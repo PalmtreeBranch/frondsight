@@ -75,10 +75,10 @@ describe("a connection", () => {
   });
   it("can be seen and made in the settings, by admins", async () => {
     const shop = await start(new FakePolar(false)); shop.sell(2, Date.now() - DAY); const { workspace_id } = (await siteById("s1"))!, admin = await signedIn(await makeMember("bo@example.com", "admin", workspace_id)), viewer = await signedIn(await makeMember("vic@example.com", "viewer", workspace_id));
-    const page = async () => String(await admin.show(Settings, { site: "s1" }, { tab: "stripe" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); expect(await page()).toContain("Other payment providers");
+    const page = async () => String(await admin.show(Settings, { site: "s1" }, { tab: "payments", open: "polar" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); expect(await page()).toMatch(/Payment providers.*Polar Not connected.*Make a token.*Connect Polar/);
     expect(await viewer.run(() => linkProvider("s1", "polar", form(shop.given)))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "nobody", form(shop.given)))).toEqual({ ok: false, error: "There is no payment provider by that name." });
     expect(await admin.run(() => linkProvider("s1", "polar", form({ key: "sk_live_x" })))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "polar", form(shop.given)))).toEqual({ ok: true });
-    expect(await page()).toContain("Reading everything since your first day. 0 payments so far"); await read(); const now = await page(); expect(now).toContain("2 payments. Asked"); expect(now).toContain("To know at once when somebody pays"); expect(now).not.toContain(shop.given.key);
+    expect(await page()).toContain("Reading everything since your first day. No payment so far."); await read(); const now = await page(); expect(now).toContain("2 payments. Asked"); expect(now).toContain("Set up a webhook"); expect(now).not.toContain(shop.given.key);
   });
 });
 

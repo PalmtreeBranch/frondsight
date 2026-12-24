@@ -137,7 +137,7 @@ describe("Stripe", () => {
       const shop = await at(); WAYS.checkouts(shop, 3); await link(KEY, "drop"); await read(); shop.keys.delete(KEY);
       // Once can be a slip over there.
       expect((await read()).error).toContain("Stripe does not know this key any more."); expect(await letters()).toEqual([]); await read(); const [letter, ...more] = await letters(); expect(more).toEqual([]);
-      expect(letter).toContain("Stripe can no longer be read"); expect(letter).toContain("Stripe does not take this key any more. Nothing new comes in until you paste another one."); expect(letter).toContain("/s1/settings?tab=stripe"); expect(letter).not.toMatch(/rk_live|working/);
+      expect(letter).toContain("Stripe can no longer be read"); expect(letter).toContain("Stripe does not take this key any more. Nothing new comes in until you paste another one."); expect(letter).toContain("/s1/settings?tab=payments&open=stripe"); expect(letter).not.toMatch(/rk_live|working/);
       for (let turn = 0; turn < 3; turn++) await read(); expect(await letters()).toEqual([]); expect(await stripeState("s1")).toMatchObject({ counts: { checkouts: 1 }, error: expect.stringContaining("does not know this key") }); expect((await stripeState("s1"))!.counts).not.toHaveProperty("told");
       // A right that was taken away needs somebody as well, and what Stripe cannot help does not.
       await link(OTHER); expect(await read()).toEqual({ more: false }); shop.denied.add("event_read"); await read(); expect(await letters()).toEqual([]); await read(); expect(await letters()).toEqual([expect.stringContaining("Payments and subscriptions from Stripe no longer come in. The key may not read Events.")]);

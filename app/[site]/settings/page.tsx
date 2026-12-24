@@ -29,14 +29,12 @@ import { Keys, type KeyRow } from "@/components/settings/keys";
 import { NotificationSettings } from "@/components/settings/notifications";
 import { countingOf } from "@/lib/money/counted.ts";
 import { DeleteSite, SiteForm } from "@/components/settings/site";
-import { OtherPayments } from "@/components/settings/payments";
+import { PaymentSettings } from "@/components/settings/payments";
 import { OneVisitor } from "@/components/settings/one-visitor";
 import { Sharing } from "@/components/settings/sharing";
 import { Widgets } from "@/components/settings/widgets";
 import { LOOKS } from "@/lib/share/looks.ts";
 import { choicesOf, listWidgets } from "@/lib/share/widget.ts";
-import { StripeSettings } from "@/components/settings/stripe";
-import { CountedTwice } from "@/components/settings/twice";
 import { TeamSettings } from "@/components/settings/team";
 import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
 import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
@@ -56,14 +54,14 @@ import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
 import { refusal } from "@/lib/usage/meter.ts";
 
 export const metadata: Metadata = { title: "Settings" };
-const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "domain", label: "Custom domain" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "domain", label: "Custom domain" }, { value: "database", label: "Database" }, { value: "payments", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
 const sentence = ({ views, seen, ends, ended, password }: Share, timezone: string, now: number) => `${password ? "With a password. " : ""}${views ? `Opened ${several(views, "time")}, last ${ago(seen, now)}` : "Nobody has opened it yet"}. ${ends ? `${ended ? "Ended" : "Works until"} ${date(ends, timezone)}` : "Works until you end it"}.`;
 /** What somebody who can only read has any use for. */
-const FOR_VIEWERS = ["team", "install", "domain", "claude"];
+const FOR_VIEWERS = ["team", "install", "payments", "domain", "claude"];
 /** What a service does not show here: people have a page of their own there, and its server is nobody's business. */
 const OWN_INSTALL = ["team", "server"];
 /** What a tab needs, when that is not to change settings of the site. */
-const NEEDS: Record<string, Right> = { install: "read", domain: "read", claude: "read", team: "read", database: "share", stripe: "share", sharing: "share", notifications: "share", server: "plan" };
+const NEEDS: Record<string, Right> = { install: "read", domain: "read", claude: "read", team: "read", database: "share", payments: "money", sharing: "share", notifications: "share", server: "plan" };
 const neededFor = (tab: string): Right => NEEDS[tab] ?? "manage";
 
 /** How many visits each list left out in the last week, in words. */
@@ -78,8 +76,8 @@ async function WidgetSettings({ site, origin, now }: { site: Site; origin: strin
 export default async function Settings({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams, { locked: "fine" }), editable = can(member.role, "manage"), now = Date.now(), origin = await requestOrigin(), ownAddress = clientIp(await headers());
   const there = TABS.filter(item => !hosted() || !OWN_INSTALL.includes(item.value)), tabs = (editable ? there : FOR_VIEWERS.flatMap(value => there.filter(item => item.value === value))).filter(item => can(member.role, neededFor(item.value))), first = tabs[0].value;
-  // A link to a tab that is not for them says so, instead of showing another one.
-  const asked = there.find(item => item.value === text(query.tab))?.value, barred = asked && !tabs.some(item => item.value === asked) ? asked : null, tab = barred ? "" : asked ?? first;
+  // A link to a tab that is not for them says so, instead of showing another one. The one for payments was called "stripe", and letters and bookmarks still lead to that.
+  const wanted = text(query.tab), asked = there.find(item => item.value === (wanted === "stripe" ? "payments" : wanted))?.value, barred = asked && !tabs.some(item => item.value === asked) ? asked : null, tab = barred ? "" : asked ?? first;
   const maker = (key: ApiKey) => (!hosted() || !key.created_by || !(member.all || key.created_by === member.id) ? undefined : key.created_by === member.id ? "you" : key.maker ?? "somebody who has left");
   const keys = tab === "install" || tab === "claude" ? (await listKeys(site.id)).map((key): KeyRow => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now), by: maker(key) })) : [];
   return <Page narrow title="Settings" lead={hosted() && member.all && <>These are for this site. Its plan and its people are on <Link className={ui.link} href={`/workspace/${site.workspace_id}`}>the page of your workspace</Link>.</>}><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
@@ -91,7 +89,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span>{!can(member.role, "delete") && <span className={ui.hint}><AskAdmin workspace={site.workspace_id} gone /></span>}</div>{can(member.role, "delete") && <DeleteSite siteId={site.id} name={site.name} left={leftOf((await settledNames([site.id])).map(row => row.name))} />}</div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} makes={can(member.role, "keys")} workspace={site.workspace_id} joined={site.joined} own={site.hostnames} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
-    {tab === "stripe" && <><CountedTwice site={site} /><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
+    {tab === "payments" && <PaymentSettings site={site} member={member} origin={origin} open={text(query.open)} />}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
     {tab === "domain" && <DomainSettings site={site} member={member} origin={origin} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}

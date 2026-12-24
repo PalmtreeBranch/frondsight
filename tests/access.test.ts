@@ -125,7 +125,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   saveLink: site => growth.saveLink(site, { name: "Taken", url: "https://acme.com/", tags: { utm_source: "taken" } as never }), deleteLink: (site, of) => growth.deleteLink(site, of.link), previewSpend: site => growth.previewSpend(site, paste, defaults), importSpend: site => growth.importSpend(site, paste, defaults), addSpend: site => growth.addSpend(site, row, true), removeSpend: site => growth.removeSpend(site, { channel: "Email", source: "newsletter", campaign: "Spring" }),
   nameCampaign: site => growth.nameCampaign(site, "1200001", "Taken"), saveChannelRules: site => growth.saveChannelRules(site, []), leadAccounts: site => growth.leadAccounts(site), tieLead: site => growth.tieLead(site, "lead", "acme"), removeLead: site => growth.removeLead(site, "lead"),
   addAddress: site => hooks.addAddress(site, form({ name: "Taken", address: "https://hooks.example.com/in" })), saveAddress: (site, of) => hooks.saveAddress(site, of.hook, form({ name: "Taken" })), switchAddress: (site, of) => hooks.switchAddress(site, of.hook, false), testAddress: (site, of) => hooks.testAddress(site, of.hook), newSecretFor: (site, of) => hooks.newSecretFor(site, of.hook), removeAddress: (site, of) => hooks.removeAddress(site, of.hook),
-  linkProvider: site => payments.linkProvider(site, "polar", form({ key: "x" })), askProvider: site => payments.askProvider(site, "polar"), unlinkProvider: site => payments.unlinkProvider(site, "polar"), countOnlyTheirs: site => payments.countOnlyTheirs(site, true), countBothAgain: site => payments.countBothAgain(site), keepBoth: site => payments.keepBoth(site), saveProviderSecret: site => payments.saveProviderSecret(site, "polar", form({ secret: "long-enough" })),
+  linkProvider: site => payments.linkProvider(site, "polar", form({ key: "x" })), askProvider: site => payments.askProvider(site, "polar"), unlinkProvider: site => payments.unlinkProvider(site, "polar"), readEverythingAgain: site => payments.readEverythingAgain(site, "polar"), countOnlyTheirs: site => payments.countOnlyTheirs(site, true), countBothAgain: site => payments.countBothAgain(site), keepBoth: site => payments.keepBoth(site), saveProviderSecret: site => payments.saveProviderSecret(site, "polar", form({ secret: "long-enough" })),
   beginUpload: site => imports.beginUpload(site, "csv", past), finishUpload: site => imports.finishUpload(site, 1, 1), lookAtTool: site => imports.lookAtTool(site, "datafast", "x", ""), readTool: site => imports.readTool(site, "datafast", "x", "", past), goOnImport: site => imports.goOnImport(site, 1), countImport: site => imports.countImport(site, 1), undoImport: site => imports.undoImport(site, 1),
   saveNote: site => notes.saveNote(site, null, { text: "Taken", link: "", day: "2026-12-01", time: "" }), showNote: site => notes.showNote(site, 1, false), removeNote: site => notes.removeNote(site, 1),
   addNoteSource: site => notes.addNoteSource(site, "github", {}), changeNoteSource: site => notes.changeNoteSource(site, GONE, { enabled: false }), showConnection: site => notes.showConnection(site, GONE), removeNoteSource: site => notes.removeNoteSource(site, GONE, true),
@@ -143,7 +143,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
 const NEEDS: Record<Right, string[]> = {
   read: [], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
   manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions"],
-  share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "saveProviderSecret", "countOnlyTheirs", "countBothAgain", "keepBoth",
+  share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "readEverythingAgain", "saveProviderSecret", "countOnlyTheirs", "countBothAgain", "keepBoth",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "endSearchConsole"],
   export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: ["createKey", "deleteKey"], plan: [],
 };
@@ -305,7 +305,7 @@ describe("a page", () => {
     expect(there).toBeGreaterThan(15);
   });
   it("does not tell whoever is in for some sites who else did something there", async () => {
-    const who = await busy(ours), tabs = ["site", "install", "database", "stripe", "exclusions", "bots", "sharing", "claude", "notifications"], { default: Page } = await pages["settings/page.tsx"].load();
+    const who = await busy(ours), tabs = ["site", "install", "database", "payments", "exclusions", "bots", "sharing", "claude", "notifications"], { default: Page } = await pages["settings/page.tsx"].load();
     // To show that all of it is there: whoever is in for every site reads who wrote the note.
     expect(named(await see(vic, "notes/page.tsx", "ours", ours))).toEqual(["eve"]); expect(named(await vic.show(Page, { site: "ours" }, { tab: "install" }))).toEqual(["eve"]);
     for (const me of ["cleo", "pam"] as const) {
@@ -332,15 +332,21 @@ describe("a page", () => {
     const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => String(await who.show((await load()).default, { site: "ours" }, { tab }));
     for (const tab of ["site", "team", "server"]) { const shown = await open(ann, tab); expect(shown).toContain("Delete this site"); expect(shown).not.toMatch(/>(Team|Server|This server|People)</); expect(shown).not.toContain("Drop values that look personal"); }
     process.env.SOURCE_MAIN_URL = "postgres://reader:secret@127.0.0.1:1/x"; try { expect(await open(ann, "database")).not.toContain("SOURCE_OTHER_URL"); } finally { delete process.env.SOURCE_MAIN_URL; }
-    for (const tab of ["", "team", "server", "nonsense", "site", "database", "stripe", "exclusions", "bots", "sharing", "notifications"]) {
-      const shown = await open(vic, tab), barred = ["site", "database", "stripe", "exclusions", "bots", "sharing", "notifications"].includes(tab); expect(shown, tab).toMatch(/>Tracking</); expect(shown, tab).not.toMatch(/Delete this site|>(Site|Database|Stripe|Notifications|Team|Server)</);
+    for (const tab of ["", "team", "server", "nonsense", "site", "database", "exclusions", "bots", "sharing", "notifications"]) {
+      const shown = await open(vic, tab), barred = ["site", "database", "exclusions", "bots", "sharing", "notifications"].includes(tab); expect(shown, tab).toMatch(/>Tracking</); expect(shown, tab).not.toMatch(/Delete this site|>(Site|Database|Stripe|Notifications|Team|Server)</);
       expect(text(shown).includes(`${onlyFor("share")} Ask ann@example.com.`), tab).toBe(barred); expect(shown.includes("On your website"), tab).toBe(!barred);
     }
+  });
+  it("shows whoever only reads how the payments come in, and nothing that connects them", async () => {
+    const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => text(String(await who.show((await load()).default, { site: "ours" }, { tab, open: "stripe" })));
+    // The tab had another name once, and links to that still lead to it.
+    for (const tab of ["payments", "stripe"]) { const shown = await open(vic, tab); expect(shown).toContain("Payment providers"); expect(shown).toMatch(/StripeOn.*Asked just now\./); expect(shown).toContain(`${onlyFor("share")} Ask ann@example.com.`); expect(shown).not.toMatch(/1234|Manage|Connect|Disconnect|Set up a webhook|igning secret|\/api\/stripe|Not connected/); }
+    const shown = await open(eve, "payments"); expect(shown).toMatch(/with the key that ends in 1234.*Read everything again.*Disconnect.*webhook.*PolarOn/s); expect(shown).not.toMatch(/Only an |has to do this/);
   });
   it("offers an editor what editors may do, and says who does the rest", async () => {
     const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => String(await who.show((await load()).default, { site: "ours" }, { tab })), told = "An admin has to do this. Ask ann@example.com.";
     const site = await open(eve, "site"); expect(site).toContain("Save changes"); expect(site).toContain("Delete this site"); expect(text(site)).toContain(told); expect(site).not.toContain(">Delete site<"); expect(site).not.toContain('name="retention_months"'); expect(text(site)).toContain("Keep visits and events"); expect(await open(ann, "site")).toContain(">Delete site<");
-    for (const tab of ["database", "stripe", "exclusions", "bots", "sharing", "notifications"]) expect(text(await open(eve, tab)), tab).not.toMatch(/Only an |has to do this/);
+    for (const tab of ["database", "payments", "exclusions", "bots", "sharing", "notifications"]) expect(text(await open(eve, tab)), tab).not.toMatch(/Only an |has to do this/);
     // Apps and keys of others are for whoever manages keys.
     expect(await open(eve, "claude")).toContain("The apps that you connected."); expect(await open(ann, "claude")).toContain("You see all of them.");
   });

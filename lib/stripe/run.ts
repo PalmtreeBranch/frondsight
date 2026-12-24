@@ -507,7 +507,7 @@ async function turn(siteId: string, { forMs = Infinity, client = (key, until) =>
     await say(message, `counts || '{"failed": ${failed}}'`);
     // Once can be a slip over there. From the second time on somebody has to hear that nothing comes in, because nobody looks at the settings every day.
     if (known && error.lasting && failed > 1) {
-      const { told } = await tellOnce(site, before, { key: `broken ${link.connected_at.getTime()}`, subject: "Stripe can no longer be read", text: error.status === 401 ? "Stripe does not take this key any more. Nothing new comes in until you paste another one." : `Payments and subscriptions from Stripe no longer come in. ${message}`, go: "settings?tab=stripe", label: "Open the settings" });
+      const { told } = await tellOnce(site, before, { key: `broken ${link.connected_at.getTime()}`, subject: "Stripe can no longer be read", text: error.status === 401 ? "Stripe does not take this key any more. Nothing new comes in until you paste another one." : `Payments and subscriptions from Stripe no longer come in. ${message}`, go: "settings?tab=payments&open=stripe", label: "Open the settings" });
       if (told !== before) await sql("update frondsight.stripe_connections set counts = counts || jsonb_build_object('told', $3::text) where site_id = $1 and connected_at = $2", [siteId, link.connected_at, told]);
     }
     return { error: message };

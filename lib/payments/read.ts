@@ -111,12 +111,12 @@ export async function readProviders(site: Site, { signal, told = {}, forMs = 9_0
       await note(own, row, "error = $3, counts = counts || $4::jsonb", [problem, JSON.stringify({ failed, next: new Date(now.getTime() + wait * MINUTE).toISOString() } satisfies Counts)]).catch(gone => { if (!(gone instanceof Replaced)) throw gone; });
       again = Math.min(again, wait);
       if (error instanceof PaymentProblem && error.lasting && failed > 1) {
-        const { told: key } = await tellOnce(site, told[row.provider], { key: `broken ${row.connected_at.getTime()}`, subject: `${provider.name} can no longer be read`, text: error.why === "key" ? `${provider.name} does not take this key any more. Nothing new comes in until you paste another one.` : `Payments and subscriptions from ${provider.name} no longer come in. ${error.message}`, go: "settings?tab=stripe", label: "Open the settings" });
+        const { told: key } = await tellOnce(site, told[row.provider], { key: `broken ${row.connected_at.getTime()}`, subject: `${provider.name} can no longer be read`, text: error.why === "key" ? `${provider.name} does not take this key any more. Nothing new comes in until you paste another one.` : `Payments and subscriptions from ${provider.name} no longer come in. ${error.message}`, go: `settings?tab=payments&open=${provider.id}`, label: "Open the settings" });
         if (key) said[row.provider] = key;
       }
     }
     if (!problem && row.key_until && row.key_until.getTime() - now.getTime() < 14 * DAY) {
-      const { told: key } = await tellOnce(site, told[row.provider], { key: `ends ${row.key_until.getTime()}`, subject: `The key for ${provider.name} ends soon`, text: `${endWords(row.key_until, site.timezone, now)}. Make a new one, and paste it under Use another key.`, go: "settings?tab=stripe", label: "Open the settings" });
+      const { told: key } = await tellOnce(site, told[row.provider], { key: `ends ${row.key_until.getTime()}`, subject: `The key for ${provider.name} ends soon`, text: `${endWords(row.key_until, site.timezone, now)}. Make a new one, and paste it under Use another key.`, go: `settings?tab=payments&open=${provider.id}`, label: "Open the settings" });
       if (key) said[row.provider] = key;
     }
     if (problem && !said[row.provider] && told[row.provider]) said[row.provider] = told[row.provider];

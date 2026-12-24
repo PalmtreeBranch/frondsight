@@ -14,8 +14,10 @@ export const sums = (amounts: Sums): string => and.format(Object.entries(amounts
 /** Where the shop tells of its own payments. With `or` for payments that each came from one of the two. */
 export const ownPlaces = (own: readonly string[], or = false): string => (own.length === 1 ? (own[0] === "sync" ? "your database" : "your server") : `your server ${or ? "or" : "and"} your database`);
 
-/** How often a provider is asked what is new. */
-export const oftenWords = (minutes: number): string => `What is new comes every ${minutes === 1 ? "minute" : `${minutes} minutes, and every minute while somebody looks at Live`}.`;
+/** On top of the settings for payments: what comes, how often, and what stays over there. */
+export const tabWords = (minutes: number): string => `Payments, refunds and subscriptions since your first day, and every ${minutes === 1 ? "minute" : `${minutes} minutes`} what is new.${minutes === 1 ? "" : " While somebody looks at Live, every minute."} Names, addresses and cards are not stored.`;
+/** Beside every provider whose totals nobody has compared with a real account yet. */
+export const TEST_VERSION = "Test version. We have not tried this with a real account yet. Compare the totals, and write to us if they differ.";
 
 /** A key is for another account than the payments that are here. In the end stands what becomes of the subscriptions, whatever somebody answers. */
 export function otherWords(name: string, { others, mixes, keeps }: Others): { title: string; text: string } {

@@ -1,4 +1,4 @@
-/** What the cards of a database and of Stripe say on both kinds of install, and that nothing secret comes to the browser with them. */
+/** What the cards of a database and of a payment provider say on both kinds of install, and that nothing secret comes to the browser with them. */
 import { signedIn } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { createElement, type ComponentType } from "react";
@@ -7,13 +7,14 @@ import Settings from "../app/[site]/settings/page.tsx";
 import { Providers } from "../components/app/providers.tsx";
 import { hosted } from "../lib/core/env.ts";
 import { encrypt } from "../lib/core/secret.ts";
+import { date } from "../lib/format.ts";
 import type { State } from "../lib/workspace/standing.ts";
 
 /** What the parts that run in the browser are given. All of it stands in the page, shown or not. */
 const { given, watched } = vi.hoisted(() => { const given: unknown[] = []; return { given, watched: (parts: Record<string, any>) => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, (props: object) => { given.push(props); return part(props); }])) }; });
 vi.mock("@/components/app/source-card", async real => watched(await real<object>()));
 vi.mock("@/components/app/source-builder", async real => watched(await real<object>()));
-vi.mock("@/components/app/stripe-card", async real => watched(await real<object>()));
+vi.mock("@/components/settings/payment-card", async real => watched(await real<object>()));
 
 const SECRET = "open-sesame", NOTE = "They owe us money", ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 let off = () => {};
@@ -25,8 +26,8 @@ afterAll(stop);
 async function siteIn(state?: State, extra?: Record<string, unknown>) {
   if (state) off = hostedOn();
   const workspace = state && await workspaceIn(state, extra); await makeSite("s1", workspace ? { workspace_id: workspace } : {}); const jo = await signedIn(await makeMember("jo@example.com", "admin", workspace)); jo.finishes = false;
-  return { workspace, plans: `/workspace/${workspace}`, tab: async (name: "database" | "stripe") => {
-    const html: string = await jo.show(props => createElement(Providers, { service: { hosted: hosted(), support: "support@example.com" }, children: createElement(Settings as ComponentType<any>, props) }), { site: "s1" }, { tab: name });
+  return { workspace, plans: `/workspace/${workspace}`, tab: async (name: "database" | "payments", open?: string) => {
+    const html: string = await jo.show(props => createElement(Providers, { service: { hosted: hosted(), support: "support@example.com" }, children: createElement(Settings as ComponentType<any>, props) }), { site: "s1" }, { tab: name, ...(open ? { open } : {}) });
     for (const text of [SECRET, NOTE]) expect(html).not.toContain(text);
     return { words: html.replace(/<(style|script)\b.*?<\/\1>/gs, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " "), links: [...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]) };
   } };
@@ -82,25 +83,50 @@ describe("the card of a database", () => {
   });
 });
 
-describe("the card of Stripe", () => {
+describe("the row of a payment provider", () => {
   const link = (over: Record<string, unknown> = {}) => insert("stripe_connections", { site_id: "s1", key_enc: encrypt(`rk_live_${SECRET}`), key_end: "7890", heard_at: ago(5), asked_at: ago(4), ok_at: ago(4), ...over });
+  const other = (over: Record<string, unknown> = {}) => insert("payment_connections", { site_id: "s1", provider: "polar", key_enc: encrypt(`polar_oat_${SECRET}`), key_end: "x9Qz", heard_at: ago(5), asked_at: ago(4), ok_at: ago(4), ...over });
+  const paid = (source: string, days: number, over: Record<string, unknown> = {}) => insert("events", { site_id: "s1", name: "payment_received", source, revenue: 20, currency: "EUR", ts: ago(days * 1_440), dedupe_key: `${source}:${days}`, ...over });
+  const day = (days: number) => date(ago(days * 1_440), "UTC");
 
   it("says when a key fails, and that it is tried again once somebody has asked for it", async () => {
-    const failed = { error: "Stripe does not know this key any more.", counts: '{"failed": 1}' }, { tab } = await siteIn("active"); await link(failed); const { words } = await tab("stripe");
-    expect(words).toMatch(/with the key that ends in 7890.*Failing.*Ask now.*Stripe could not be read.*does not know this key any more\. Last tried 4 min ago, and tried again by itself\./); expect(words).not.toContain("Waiting");
-    await sql("update frondsight.stripe_connections set asked_at = null"); expect((await tab("stripe")).words).toMatch(/Failing.*does not know this key any more\. It is tried again in a moment\./);
-    // An install of one's own asks at once, so there the button itself says what came of it.
-    off(); await reset(); const own = await siteIn(); await link(failed); expect((await own.tab("stripe")).words).toMatch(/does not know this key any more\. It is tried again by itself\..*one on your own computer does not work/);
+    const failed = { error: "Stripe does not know this key any more.", counts: '{"failed": 1}' }, { tab } = await siteIn("active"); await link(failed); const { words } = await tab("payments", "stripe");
+    expect(words).toMatch(/Stripe Failing Close.*Last tried 4 min ago, and tried again by itself, with the key that ends in 7890\..*Stripe could not be read.*does not know this key any more\..*Ask now.*Use another key/); expect(words).not.toContain("Waiting");
+    await sql("update frondsight.stripe_connections set asked_at = null"); expect((await tab("payments")).words).toMatch(/Stripe Failing Manage.*It is tried again in a moment, with the key.*does not know this key any more\./);
+    off(); await reset(); const own = await siteIn(); await link(failed); expect((await own.tab("payments", "stripe")).words).toMatch(/does not know this key any more\..*one on your own computer does not work/);
+  });
+
+  it("says how far the first read has come, whichever end it began at", async () => {
+    const { tab } = await siteIn("active"), said = async () => (await tab("payments")).words; await link({ stage: "customers", ok_at: null, counts: '{"customers": 3200}' }); await other({ stage: "past", ok_at: null });
+    let words = await said(); expect(words).toMatch(/Stripe Reading .*Reading everything since your first day\. 3,200 customers so far, and then the payments\./); expect(words).toMatch(/Polar Reading Test version .*Reading everything since your first day\. No payment so far\./);
+    // Stripe tells of the newest first, and most of the others of the oldest.
+    for (const days of [1, 40]) await paid("stripe", days); for (const days of [300, 200]) await paid("polar", days);
+    words = await said(); expect(words).toContain(`2 payments so far, back to ${day(40)}.`); expect(words).toContain(`2 payments so far, from ${day(300)} to ${day(200)}.`);
+  });
+
+  it("puts those that are connected first, and says what is good to know about each", async () => {
+    const { tab } = await siteIn("active"); await other({ name: "Acme", key_until: inDays(3), without: ["The key may not read disputes, so lost ones are not taken off."] }); await paid("polar", 2); await paid("woocommerce", 9);
+    const { words } = await tab("payments"); expect(words).toMatch(/Polar ?, Acme Ends soon Test version .*1 payment\. Asked 4 min ago, with the key that ends in x9Qz\..*may not read disputes.*The key ends on .*Make a new one, and paste it under Use another key\..*Stripe Not connected.*Paddle Not connected.*WooCommerce Not connected.*1 payment from before is still here\..*Another one/);
+    expect(words.match(/Polar/g)!.length).toBeLessThan(6);
+  });
+
+  it("names another site with the same account, to whoever may open that one", async () => {
+    const { workspace, tab } = await siteIn("active"), also = async (over: Record<string, unknown> = {}) => { await other({ counts: '{"shop": "org_1"}', ...over }); };
+    await makeSite("s2", { workspace_id: workspace, name: "Acme Shop" }); await also(); await also({ site_id: "s2" }); await link(); await link({ site_id: "s2" }); for (const site_id of ["s1", "s2"]) await paid("stripe", 3, { site_id });
+    const { words } = await tab("payments"); for (const name of ["Stripe", "Polar"]) expect(words).toContain(`This ${name} account is also connected to Acme Shop. Both sites count all of its payments.`);
+    // An editor of this site alone does not learn that there is another one.
+    const pam = await makeMember("pam@example.com", "editor", workspace); await sql("update frondsight.workspace_members set only_sites = '{s1}' where member_id = $1", [pam.id]);
+    const page = String(await (await signedIn(pam)).show(props => createElement(Providers, { service: { hosted: true, support: null }, children: createElement(Settings as ComponentType<any>, props) }), { site: "s1" }, { tab: "payments" })); expect(page).toContain("Polar"); expect(page).not.toMatch(/Acme Shop|also connected/);
   });
 
   it("calls a full month what it is, and not a failure of the key", async () => {
-    const { workspace, plans, tab } = await siteIn("active"); await link({ stage: "invoices", ok_at: null, counts: '{"customers": 91}' }); await fill(workspace); const { words, links } = await tab("stripe");
-    expect(words).toMatch(/Waits until this workspace has room again.*Waiting.*Nothing is read from Stripe right now/); expect(words).not.toMatch(/Failing|could not be read|Reading everything/); expect(links).toContain(plans);
+    const { workspace, plans, tab } = await siteIn("active"); await link({ stage: "invoices", ok_at: null, counts: '{"customers": 91}' }); await other(); await fill(workspace); const { words, links } = await tab("payments", "stripe");
+    expect(words).toMatch(/Nothing is read right now.*far more than its plan holds.*Stripe Waiting.*Waits until this workspace has room again\..*Polar Waiting.*Waits until this workspace has room again\./); expect(words).not.toMatch(/Failing|could not be read|Reading everything/); expect(links).toContain(plans); expect(words.match(/far more than its plan holds/g)).toHaveLength(1);
   });
 
   it.each(LOCKED)("leaves only the way out in a workspace %s", async (_, state, extra, why) => {
-    const { plans, tab } = await siteIn(state, extra), before = await tab("stripe"); expect(before.words).toMatch(why); expect(before.words).not.toMatch(/Open Stripe|Restricted key|webhook/i);
-    await link(); const { words, links } = await tab("stripe"); expect(words.match(why)).toHaveLength(1); expect(words).toContain("Manage"); expect(words).not.toMatch(/Ask now|webhook/i);
+    const { plans, tab } = await siteIn(state, extra), before = await tab("payments"); expect(before.words).toMatch(why); expect(before.words).not.toMatch(/Make a key|Restricted key|webhook|Not connected|Another one/i);
+    await link(); await other(); const { words, links } = await tab("payments", "stripe"); expect(words.match(why)).toHaveLength(1); expect(words.match(/Disconnect/g)).toHaveLength(2); expect(words).not.toMatch(/Ask now|webhook|Manage|Use another key|Read everything/i);
     expect(links.filter(link => link === plans)).toHaveLength(state === "suspended" ? 1 : 2);
   });
 });

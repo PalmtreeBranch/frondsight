@@ -5,6 +5,7 @@ import { openSite, staysOutside } from "@/lib/auth/access.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { connectStripe, disconnectStripe, saveStripeSecret } from "@/lib/stripe/connect.ts";
+import { readAgain } from "@/lib/payments/again.ts";
 import { askProviderSoon, connectProvider, disconnectProvider, saveHookSecret, staysOut } from "@/lib/payments/connect.ts";
 import { oldIn } from "@/lib/payments/held.ts";
 import { areDifferent, countBoth, countOnce } from "@/lib/payments/twice.ts";
@@ -55,6 +56,13 @@ export const linkProvider = async (siteId: string, provider: string, form: FormD
 export const askProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "share"); await askProviderSoon(site.id, provider); refresh(); });
 export const unlinkProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }); await disconnectProvider(site.id, provider); refresh(); });
 export const saveProviderSecret = async (siteId: string, provider: string, form: FormData) => run(async () => { const { site } = await openSite(siteId, "share"); await saveHookSecret(site.id, provider, word(form.get("secret"), 400)); refresh(); });
+
+/** Everything since the first day once more, for Stripe and for the others alike. */
+export const readEverythingAgain = async (siteId: string, provider: string) => run(async () => {
+  const { site } = await openSite(siteId, "share"); await readAgain(site.id, provider);
+  if (provider === "stripe" && !hosted()) after(() => readStripeSoon(site.id).catch(error => console.error("[frondsight] reading Stripe again failed:", error.message)));
+  refresh();
+});
 
 /** A payment that one's own server or database tells of as well. Whoever may connect a provider says which of the two counts, and it can be taken back. */
 export const countOnlyTheirs = async (siteId: string, past: boolean) => run(async () => { const { site } = await openSite(siteId, "share"); await countOnce(site, past === true); refresh(); });

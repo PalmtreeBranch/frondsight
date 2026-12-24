@@ -196,6 +196,7 @@ export const polar: PaymentProvider = {
     `Open ${page(test).slice(8)} and look at the name of the organization on the page. It has to be the one that sells on this site.`, "Go to Settings, Access Tokens, and press Create token.", "Set Expiration to No expiration. Otherwise the connection ends after 30 days.",
     `Tick ${RIGHTS.join(", ")} and ${DISPUTES}, and nothing that ends in write.`, "Press Create Token, copy it and paste it here. Polar shows it once.",
   ],
+  quick: ["Check that the right organization stands on top.", "Under Expiration choose No expiration, or it ends after 30 days.", "Create it, copy it, and paste it here."],
   // Polar made this page for a program of its own. It is the page of the steps with the name and the rights filled in.
   keyPage: (test = false) => `${page(test)}/to/dashboard/cli/token?name=FrondSight&scopes=${[...RIGHTS, DISPUTES].join(",")}`,
   wrong: given => (/^polar_oat_[A-Za-z0-9_-]{20,200}$/.test(given.key?.trim() ?? "") ? null : "A token of Polar begins with polar_oat_. Copy all of it."),

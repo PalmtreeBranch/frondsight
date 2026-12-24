@@ -16,14 +16,14 @@ import styles from "./twice.module.css";
 interface Alone { title: string; sum: string }
 
 /** Some payments count twice. Nothing changes until somebody says what they are. */
-export function CountOnce({ siteId, title, text, payments, days, from, whose, providers, alone, children }: { siteId: string; title: string; text: string; payments: string; days: number; from: string; whose: string; providers: string; alone: Alone | null; children: ReactNode }) {
+export function CountOnce({ siteId, editable, title, text, payments, days, from, whose, providers, alone, children }: { siteId: string; editable: boolean; title: string; text: string; payments: string; days: number; from: string; whose: string; providers: string; alone: Alone | null; children: ReactNode }) {
   const { busy, error, setError, act } = useAct(), toast = useToast(), [open, setOpen] = useState(false), [past, setPast] = useState(true), { focus, left } = useFocusBack();
   return <div className={styles.found}>
     <Alert tone="warning" title={title}>{text}</Alert>
     {children && <details><summary className={ui.link}>Look at the newest ones</summary>{children}</details>}
     {error && !open && <Alert tone="danger" title={error} />}
-    <div className={ui.row}><Button size="sm" disabled={busy} onClick={() => { setError(undefined); setOpen(true); }}>Count only {whose} from now on</Button>
-      <Button size="sm" variant="secondary" loading={busy && !open} onClick={() => act(() => keepBoth(siteId), () => toast("Both go on counting", "You hear about it when it happens with later payments."))}>They are different payments</Button></div>
+    {editable && <div className={ui.row}><Button size="sm" disabled={busy} onClick={() => { setError(undefined); setOpen(true); }}>Count only {whose} from now on</Button>
+      <Button size="sm" variant="secondary" loading={busy && !open} onClick={() => act(() => keepBoth(siteId), () => toast("Both go on counting", "You hear about it when it happens with later payments."))}>They are different payments</Button></div>}
     <Dialog open={open} onOpenChange={next => { setOpen(next); setError(undefined); }}>
       <DialogContent title={`Count only ${whose} payments?`} description={`What ${from} ${from.includes(" and ") ? "tell" : "tells"} still arrives with everything but its amount, because ${providers} ${providers.includes(" and ") ? "tell" : "tells"} of the same payment. You can count both again at any time.`} {...focus}>
         <div className={ui.form}>
@@ -38,14 +38,14 @@ export function CountOnce({ siteId, title, text, payments, days, from, whose, pr
 }
 
 /** Somebody has said that only the provider's count, or has just taken that back. */
-export function CountedOnce({ siteId, title, text, working, left, alone, days, providers }: { siteId: string; title: string; text: string; /** What the background is doing. */ working: "off" | "back" | null; /** Earlier ones that still count twice. */ left: { payments: string; sum: string } | null; alone: Alone | null; days: number; providers: string }) {
+export function CountedOnce({ siteId, editable, title, text, working, left, alone, days, providers }: { siteId: string; editable: boolean; title: string; text: string; /** What the background is doing. */ working: "off" | "back" | null; /** Earlier ones that still count twice. */ left: { payments: string; sum: string } | null; alone: Alone | null; days: number; providers: string }) {
   const { busy, error, act } = useAct(), toast = useToast(), one = left?.payments === "1";
   useRefresh(working ? 3_000 : null);
   return <div className={ui.stack}>
     <div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>{title}</strong><span className={ui.hint}>{text}</span></div>
-      {working !== "back" && <div className={ui.itemActions}><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => countBothAgain(siteId), () => toast("Your own payments count again"))}>Count both again</Button></div>}</div></div>
+      {editable && working !== "back" && <div className={ui.itemActions}><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => countBothAgain(siteId), () => toast("Your own payments count again"))}>Count both again</Button></div>}</div></div>
     {left && !working && <div className={styles.found}><Alert tone="warning" title={`${one ? "One earlier payment still counts" : `${left.payments} earlier payments still count`} twice`}>{left.sum ? `Revenue of the last ${days} days is ${left.sum} too high.` : null}</Alert>
-      <div className={ui.row}><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => countOnlyTheirs(siteId, true), () => toast(one ? "Its amount is taken off" : "Their amounts are taken off"))}>Take {one ? "its amount" : "their amounts"} off too</Button></div></div>}
+      {editable && <div className={ui.row}><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => countOnlyTheirs(siteId, true), () => toast(one ? "Its amount is taken off" : "Their amounts are taken off"))}>Take {one ? "its amount" : "their amounts"} off too</Button></div>}</div>}
     {alone && <Alert tone="info" title={`${alone.title}, so nobody counts them`}>{`${alone.sum ? `They came to ${alone.sum} in the last ${days} days. ` : ""}To have such payments counted, count both again, and leave the amount out on your side for what is paid through ${providers}.`}</Alert>}
     {error && <Alert tone="danger" title={error} />}
   </div>;

@@ -1,84 +1,118 @@
 "use client";
-import { useState } from "react";
-import { askProvider, linkProvider, saveProviderSecret, unlinkProvider } from "@/app/actions/payments";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { askProvider, askStripe, linkProvider, linkStripe, readEverythingAgain, saveProviderSecret, saveStripe, unlinkProvider, unlinkStripe } from "@/app/actions/payments";
 import { useAct } from "@/components/app/act";
-import { ConfirmDialog } from "@/components/app/confirm";
+import { ConfirmButton, ConfirmDialog } from "@/components/app/confirm";
 import { LinkButton } from "@/components/app/link-button";
 import { useKey } from "@/components/app/other-account";
-import { useToast } from "@/components/app/providers";
-import { cx, ui } from "@/components/app/ui";
+import { useService, useToast } from "@/components/app/providers";
+import { cx, Table, ui } from "@/components/app/ui";
 import { useRefresh } from "@/components/app/use-refresh";
 import { Alert } from "@/components/arc/alert/alert";
-import { Badge } from "@/components/arc/badge/badge";
+import { Badge, type BadgeTone } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
-import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
+import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Input } from "@/components/arc/input/input";
 import { PasswordField } from "@/components/arc/password-field/password-field";
-import { Select } from "@/components/arc/select/select";
+import { count } from "@/lib/format.ts";
+import { TEST_VERSION } from "@/lib/payments/words.ts";
+import styles from "./payments.module.css";
 
-export interface Guide { id: string; name: string; fields: { name: string; label: string; example: string; secret: boolean }[]; steps: string[]; /** Where the key is made over there. */ page: string | null }
-export interface ProviderRow extends Guide {
-  test: boolean; shop: string | null; said: string; reading: boolean; stopped: boolean; error: string | null; without: string[]; /** That the key ends, when the day is near. */ until: string | null; alone: string | null; /** That Stripe tells of some of them as well. */ once: string | null; /** Why a payment takes longer than one would think. */ slow: string | null; /** Where the checkout can say whose payment it is. */ place: string;
-  hook: { state: "made" | "set" | "broken" | "none"; said: string; steps: string[]; events: string[]; secret: string | null; ours: boolean; reachable: boolean };
+export interface Guide { id: string; name: string; fields: { name: string; label: string; example: string; secret: boolean }[]; /** Where the key is made over there. */ page: string | null; /** What the button that opens that page says. */ make: string; steps: string[]; /** The long way, for the day on which the page does not open filled in. */ byHand: string[]; /** Nobody has compared it with a real account. */ untried: boolean }
+export type Badges = { label: string; tone?: BadgeTone }[];
+export interface HookRow {
+  set: boolean; /** We made it over there by ourselves, so there is nothing to do. */ made: boolean; /** Whether it works, where anybody can tell. */ said: string | null; intro: string | null; steps: string[]; address: string; events: string[];
+  /** The secret to paste over there, where it is made here. */ secret: string | null; ours: boolean; example: string | null; /** Whether anybody can reach us from outside. */ reachable: boolean; /** What else has to be done for it. */ after: string | null;
+}
+/** What somebody has to do something about. */
+export interface Help { title: string; text: ReactNode; /** Nothing comes in because of it. */ bad?: boolean }
+export interface PaymentRow {
+  guide: Guide; /** The shop that the key belongs to, in the provider's words. */ shop: string | null; connected: boolean; /** Connected with a key, and not only through its webhook. */ key: boolean; badges: Badges; said: string | null;
+  helps: Help[]; /** What is good to know. */ notes: ReactNode[]; hook: HookRow | null; sandbox: boolean; /** After how many milliseconds there may be something new to show. */ every: number | null; reads: { label: string; count: number | null; note?: string }[];
 }
 
-function KeyForm({ siteId, guide, again, onDone }: { siteId: string; guide: Guide; again?: boolean; onDone?: () => void }) {
-  const toast = useToast(), { busy, error, send, question } = useKey(guide.name, data => linkProvider(siteId, guide.id, data), () => { toast(`${guide.name} is connected`, "Reading what happened so far."); onDone?.(); });
-  return <>{question}<form className={cx(ui.card, ui.form)} onSubmit={event => { event.preventDefault(); send(new FormData(event.currentTarget)); }}>
-    <ol className={ui.numbered}>{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>
-    {guide.page && <div className={ui.row}><LinkButton href={guide.page} external variant="secondary" size="md">Open {guide.name}</LinkButton></div>}
+const Copyable = ({ value }: { value: string }) => <div className={ui.address}><span>{value}</span><CopyButton value={value} label="Copy" variant="plain" /></div>;
+
+/** A page to open is a link in its step, and what has to be copied stands on a line of its own. */
+const Step = ({ text, address }: { text: string; address?: string }) => { const [words, behind] = address ? text.split(address) : [text]; return <>{words.split(/(https:\/\/[^\s,]+[^\s,.])/).map((part, index) => (index % 2 === 0 ? part : <a key={index} className={ui.link} href={part} target="_blank" rel="noreferrer">{part.slice(8)}</a>))}{behind !== undefined && <><Copyable value={address!} />{behind}</>}</>; };
+
+/** The page over there, the steps on it, and the fields for what it gives. */
+function KeyForm({ siteId, guide, again, onDone }: { siteId: string; guide: Guide; again?: boolean; onDone: (connected: boolean) => void }) {
+  const { hosted } = useService(), toast = useToast(), { id, name } = guide;
+  // A service may have to wait until there is room, and the row says which it is.
+  const { busy, error, send, question } = useKey(name, data => (id === "stripe" ? linkStripe(siteId, data) : linkProvider(siteId, id, data)), () => { toast(again ? `The new key of ${name} is in use` : `${name} is connected`, hosted ? undefined : "Reading what happened so far."); onDone(true); });
+  return <>{question}<form className={ui.form} onSubmit={event => { event.preventDefault(); send(new FormData(event.currentTarget)); }}>
+    {guide.page && <div className={ui.row}><LinkButton href={guide.page} external variant="secondary" size="md">{guide.make}</LinkButton><span className={ui.hint}>Opens {name} in a new tab.</span></div>}
+    <ol className={cx(ui.numbered, styles.steps)}>{guide.steps.map(step => <li key={step}><Step text={step} /></li>)}</ol>
+    {guide.byHand.length > 0 && <details><summary className={ui.link}>The page looks different?</summary><ol className={cx(ui.numbered, styles.steps, styles.byHand)}>{guide.byHand.map(step => <li key={step}><Step text={step} /></li>)}</ol></details>}
     {guide.fields.map(({ name, label, example, secret }) => (secret ? <PasswordField key={name} name={name} label={label} placeholder={example} autoComplete="off" description="It is stored encrypted, and not shown again." required /> : <Input key={name} name={name} label={label} placeholder={example} autoComplete="off" required />))}
-    {!again && <p className={ui.hint}>{`We have not tried this with a real ${guide.name} account yet. Compare the totals once everything is read, and write to us if they differ.`}</p>}
+    {guide.untried && !again && <p className={ui.hint}>{TEST_VERSION}</p>}
     {error && <Alert tone="danger" title={error} />}
-    <div className={ui.row}><Button type="submit" loading={busy}>{again ? "Use this key" : `Connect ${guide.name}`}</Button>{again && <Button variant="ghost" disabled={busy} onClick={onDone}>Cancel</Button>}</div>
+    <div className={ui.row}><Button type="submit" loading={busy}>{again ? "Use this key" : `Connect ${name}`}</Button>{again && <Button variant="ghost" disabled={busy} onClick={() => onDone(false)}>Cancel</Button>}</div>
   </form></>;
 }
 
-export function AddProvider({ siteId, guides }: { siteId: string; guides: Guide[] }) {
-  const [id, setId] = useState(""), guide = guides.find(item => item.id === id);
-  return <div className={ui.stack}>
-    <Select label="Connect another one" placeholder="Choose where you sell" value={id} onValueChange={setId} options={guides.map(({ id, name }) => ({ value: id, label: name }))} />
-    {guide && <KeyForm key={guide.id} siteId={siteId} guide={guide} />}
+/** For whoever wants a payment to be here the moment it happens. */
+function Hook({ siteId, id, name, hook, alone }: { siteId: string; id: string; name: string; hook: HookRow; /** There is no key beside it. */ alone: boolean }) {
+  const { busy, error, act } = useAct(), toast = useToast();
+  if (hook.made) return <p className={ui.hint}>{name} says at once when somebody pays. {hook.said}</p>;
+  const save = (data: FormData, then: () => void) => act(() => (id === "stripe" ? saveStripe(siteId, data) : saveProviderSecret(siteId, id, data)), then);
+  return <div className={styles.part}>
+    {hook.set && hook.said && <p className={ui.hint}>{hook.said}</p>}
+    <details open={(alone && hook.set) || undefined}><summary className={ui.link}>{hook.set && !hook.ours ? "How the webhook is set up" : "Set up a webhook"}</summary><div className={cx(ui.form, styles.inside)}>
+      {hook.intro && <p className={ui.hint}>{hook.intro}</p>}
+      {!hook.reachable && <Alert tone="info" title={`${name} cannot reach this address`}>It has to be on the internet and begin with https, so one on your own computer does not work.{alone ? "" : " Payments are read without a webhook as well, only later."}</Alert>}
+      <ol className={cx(ui.numbered, styles.steps)}>{hook.steps.map(step => <li key={step}><Step text={step} address={hook.address} />
+        {/events that stand here/.test(step) && <CodeBlock language="text" filename="Events" code={hook.events.join("\n")} />}{/secret that stands here/.test(step) && hook.secret && <Copyable value={hook.secret} />}</li>)}</ol>
+      {hook.after && <p className={ui.hint}>{hook.after}</p>}
+      {!hook.ours && <form className={ui.form} onSubmit={event => { event.preventDefault(); const form = event.currentTarget; save(new FormData(form), () => { toast(hook.set ? "The new secret is saved" : "The webhook is set up"); form.reset(); }); }}>
+        <PasswordField label={hook.set ? "New signing secret" : "Signing secret"} name="secret" placeholder={hook.example ?? undefined} autoComplete="off" description={hook.set ? "One is saved. A new one takes its place." : "It is stored encrypted, and not shown again."} required />
+        {error && <Alert tone="danger" title={error} />}
+        <div className={ui.row}><Button type="submit" variant="secondary" loading={busy}>Save secret</Button>
+          {hook.set && id === "stripe" && <ConfirmButton size="md" title="Disconnect the webhook?" text="It no longer brings payments and refunds. What has been recorded stays. Remove the endpoint in Stripe too, so it stops trying." confirm="Disconnect" done="Webhook disconnected" action={() => saveStripe(siteId, new FormData())}>Disconnect the webhook</ConfirmButton>}</div>
+      </form>}
+    </div></details>
   </div>;
 }
 
-function Hook({ siteId, row: { id, name, hook } }: { siteId: string; row: ProviderRow }) {
-  const { busy, error, act } = useAct(), toast = useToast(), set = hook.state !== "none";
-  if (hook.state === "made") return <p className={ui.hint}>{name} says at once when somebody pays. {hook.said}</p>;
-  return <details><summary className={ui.link}>{set && !hook.ours ? "How the webhook is set up" : "To know at once when somebody pays"}</summary><div className={ui.stack}>
-    {!hook.reachable && <Alert tone="info" title={`${name} cannot reach this address`}>It has to be on the internet and start with https. Payments are read without it as well, only later.</Alert>}
-    {hook.state === "broken" && <Alert tone="danger" title="The saved secret cannot be read any more">Paste it again. Until then the messages are turned away.</Alert>}
-    {hook.state === "set" && <p className={ui.hint}>{hook.said}</p>}
-    <div className={cx(ui.card, ui.form)}><ol className={ui.numbered}>{hook.steps.map(step => <li key={step}>{step}</li>)}</ol></div>
-    <CodeBlock language="text" filename="Events" code={hook.events.join("\n")} />
-    {hook.ours ? hook.secret && <CodeBlock language="text" filename="Secret" code={hook.secret} />
-      : <form className={ui.form} onSubmit={event => { event.preventDefault(); const form = event.currentTarget, data = new FormData(form); act(() => saveProviderSecret(siteId, id, data), () => { toast("Saved"); form.reset(); }); }}>
-        <PasswordField label="Signing secret" name="secret" autoComplete="off" description={set ? "One is saved. A new one takes its place." : "It is stored encrypted, and not shown again."} required />
-        {error && <Alert tone="danger" title={error} />}
-        <div className={ui.row}><Button type="submit" variant="secondary" loading={busy}>Save secret</Button></div>
-      </form>}
-  </div></details>;
-}
-
-/** How one connection is doing, and what can be done with it. */
-export function ProviderCard({ siteId, row, locked }: { siteId: string; row: ProviderRow; /** The workspace is closed for now, so nothing but disconnecting is left. */ locked: boolean }) {
-  const { busy, act } = useAct(), toast = useToast(), [changing, setChanging] = useState(false), [leaving, setLeaving] = useState(false), { name } = row;
-  useRefresh(row.reading && !row.stopped ? 5_000 : row.error && !locked ? 30_000 : null);
-  return <div className={ui.stack}>
-    <div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>{name}{row.test && " sandbox"}{row.shop && `, ${row.shop}`}</strong><span className={ui.hint}>{row.said}</span></div>
-      <div className={ui.itemActions}>{row.stopped ? <Badge tone="warning">Waiting</Badge> : row.error ? <Badge tone="danger">Failing</Badge> : <Badge tone="success">On</Badge>}
-        {!locked && <Button variant="secondary" size="sm" loading={busy} onClick={() => act(() => askProvider(siteId, row.id), () => toast(`${name} is asked in a moment`))}>Ask now</Button>}
-        <DropdownMenu label="Manage" name={`Manage ${name}`} items={[...(locked ? [] : [{ label: "Use another key", disabled: changing, onSelect: () => setChanging(true) }]), { label: "Disconnect", destructive: true, separatorBefore: !locked, onSelect: () => setLeaving(true) }]} /></div></div></div>
-    {row.error && <Alert tone={row.stopped ? "warning" : "danger"} title={row.stopped ? `Nothing is read from ${name} right now` : `${name} could not be read`}>{row.error}</Alert>}
-    {row.until && !row.error && <Alert tone="warning" title={row.until}>Make a new one, and paste it under Manage, Use another key.</Alert>}
-    {row.without.map(text => <Alert key={text} tone="info" title={text} />)}
-    {row.alone && <Alert tone="info" title={row.alone}>They count as revenue, but nobody can tell what led to them. {row.place}</Alert>}
-    {changing && <KeyForm siteId={siteId} guide={row} again onDone={() => setChanging(false)} />}
-    {row.once && <p className={ui.hint}>{row.once}</p>}
-    {!locked && row.slow && <p className={ui.hint}>{row.slow}</p>}
-    {!locked && <Hook siteId={siteId} row={row} />}
-    <ConfirmDialog open={leaving} onOpenChange={setLeaving} title={`Disconnect ${name}?`} confirm="Disconnect" done={`${name} disconnected`} action={() => unlinkProvider(siteId, row.id)}
-      text={row.test ? "The key is removed, and so are the payments and subscriptions from the sandbox." : "The key is removed. Payments and refunds that were read stay. Subscriptions leave, because nobody would say when one ends. Connecting again brings them back."} />
+/** One provider: how it is doing at a glance, and behind one button all that can be done with it. */
+export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: string; row: PaymentRow; editable: boolean; /** The workspace is closed for now, so nothing but disconnecting is left. */ locked: boolean; /** A link has led to this one. */ first: boolean }) {
+  const { guide: { id, name }, key, hook } = row, { hosted } = useService(), router = useRouter(), toast = useToast(), { busy, act } = useAct(), panel = useId();
+  const [open, setOpen] = useState(first && editable && !locked), [changing, setChanging] = useState(false), [leaving, setLeaving] = useState(false), [asking, setAsking] = useState<"new" | "all">("new"), [had, setHad] = useState(key), button = useRef<HTMLButtonElement>(null), other = useRef<HTMLButtonElement>(null), was = useRef(key);
+  // Once a key is in, or gone, the form that brought it has done its work.
+  if (had !== key) { setHad(key); setOpen(false); setChanging(false); }
+  useRefresh(row.every);
+  useEffect(() => { if (first) button.current?.scrollIntoView({ block: "center" }); }, [first]);
+  // The row has moved up to those that are connected, and whoever connected it goes with it.
+  useEffect(() => { if (key && !was.current) { button.current?.focus({ preventScroll: true }); button.current?.scrollIntoView({ block: "nearest" }); } was.current = key; }, [key]);
+  const ask = () => { setAsking("new"); act<{ busy?: boolean; later?: boolean }>(() => (id === "stripe" ? askStripe(siteId) : askProvider(siteId, id)), result => toast(id !== "stripe" || result.later ? `${name} is asked in a moment` : result.busy ? "It is being read right now" : "Up to date"), reason => { toast(id !== "stripe" || hosted ? `${name} cannot be asked right now` : `${name} could not be read`, reason); router.refresh(); }); };
+  const again = () => { setAsking("all"); act(() => readEverythingAgain(siteId, id), () => toast("Everything is read again", "This goes on in the background."), reason => toast("It is not read again now", reason)); };
+  return <div className={styles.provider}>
+    <div className={styles.head}>
+      <div className={styles.names}><strong>{name}{row.shop && `, ${row.shop}`}</strong>{row.connected ? row.badges.map(({ label, tone }) => <Badge key={label} size="sm" tone={tone ?? "neutral"}>{label}</Badge>) : <span className={ui.hint}>Not connected</span>}</div>
+      {editable && (locked ? <Button variant="secondary" size="sm" aria-label={`Disconnect ${name}`} onClick={() => setLeaving(true)}>Disconnect</Button>
+        : <Button ref={button} variant="secondary" size="sm" aria-label={`${open ? "Close" : row.connected ? "Manage" : "Connect"} ${name}`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => { setOpen(!open); setChanging(false); }}>{open ? "Close" : row.connected ? "Manage" : "Connect"}</Button>)}
+    </div>
+    {(row.said || row.notes.length > 0) && <div className={styles.text}>{row.said && <p>{row.said}</p>}{row.notes.map((note, index) => <p key={index}>{note}</p>)}</div>}
+    {row.helps.length > 0 && <div className={styles.helps}>{row.helps.map(({ title, text, bad }) => <Alert key={title} tone={bad ? "danger" : "warning"} title={title}>{text}</Alert>)}</div>}
+    {open && <div id={panel} className={styles.panel}>
+      {!key ? <KeyForm siteId={siteId} guide={row.guide} onDone={() => {}} /> : <>
+        <div className={ui.row}>
+          <Button variant="secondary" size="sm" loading={busy && asking === "new"} disabled={busy} onClick={ask}>Ask now</Button>
+          <Button variant="secondary" size="sm" loading={busy && asking === "all"} disabled={busy} onClick={again}>Read everything again</Button>
+          <Button ref={other} variant="secondary" size="sm" aria-expanded={changing} onClick={() => setChanging(!changing)}>Use another key</Button>
+          <Button variant="ghost" size="sm" onClick={() => setLeaving(true)}>Disconnect</Button>
+        </div>
+        <p className={ui.hint}>Ask now looks for what is new. Read everything again goes through all of it since your first day, once an hour at most: nothing counts twice, and payments that you chose to ignore stay out.</p>
+        {changing && <div className={styles.part}><KeyForm siteId={siteId} guide={row.guide} again onDone={() => { setChanging(false); other.current?.focus(); }} /></div>}
+      </>}
+      {hook && <Hook siteId={siteId} id={id} name={name} hook={hook} alone={!key} />}
+      {row.reads.length > 0 && <details><summary className={ui.link}>What it read</summary><div className={styles.reads}><Table label={`What was read from ${name}`} head={[{ label: "What" }, { label: "How many", num: true }]}>{row.reads.map(line => <tr key={line.label}><td>{line.label}{line.note && <span className={ui.cellSub}>{line.note}</span>}</td><td className={ui.num}>{line.count === null ? "Not yet" : count(line.count)}</td></tr>)}</Table></div></details>}
+      {row.guide.untried && key && <p className={ui.hint}>{TEST_VERSION}</p>}
+    </div>}
+    <ConfirmDialog open={leaving} onOpenChange={setLeaving} title={`Disconnect ${name}?`} confirm="Disconnect" done={`${name} disconnected`} action={() => (!key ? saveStripe(siteId, new FormData()) : id === "stripe" ? unlinkStripe(siteId) : unlinkProvider(siteId, id))}
+      text={!key ? "Its webhook no longer brings payments and refunds. What has been recorded stays. Remove the endpoint in Stripe too, so it stops trying." : row.sandbox ? "The key is removed, and so are the payments and subscriptions from the sandbox." : "The key is removed. Payments and refunds that were read stay. Subscriptions leave, because nobody would say when one ends. Connecting again brings them back."} />
   </div>;
 }
