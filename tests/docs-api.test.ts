@@ -39,6 +39,7 @@ const UNSEEN: Record<string, string> = {
   "get_domain.names.warning": "while something is in the way of a name",
   ...Object.fromEntries(["first", "all"].flatMap(which => ["payments", "revenue"].map(what => [`get_buyers.when.${which}Payments.${what}`, "where most payments come with a date and no time"]))),
   "list_segments.leftOut": "for somebody who may not see customers",
+  ...Object.fromEntries(["", ".weekday", ".hours"].map(part => [`get_buyers.when.peakOfFirstPayments${part}`, "when enough first payments fell on the same hours, which hangs on the hour that the example is drawn at"])),
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
 async function lived(): Promise<void> {
