@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { at, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { Params } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
+import { eraseAccount } from "../lib/ingest/erase.ts";
 import { conditionSql, parseCondition, stepLabel, type Condition } from "../lib/query/conditions.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
 import { beyondVisitors, originsAt, parseShape, peopleAt, revenueOf, runFunnel, seeFunnel, seeSteps, type FunnelShape } from "../lib/query/funnels.ts";
@@ -125,6 +126,12 @@ it("works out who reached which step once for a page, and anew for a program", a
   expect((await seeFunnel(site, { ...funnel, steps: [{ event: "a", label: "Began" }, { event: "b" }] }, range)).steps[0]).toMatchObject({ count: 1, label: "Began" });
   expect((await seeFunnel(site, funnel, range)).progress).toEqual(first.progress); expect(await seeSteps(site, funnel, range)).toMatchObject({ entered: 1, steps: first.steps });
   expect((await runFunnel(site, funnel, range)).steps[0].count).toBe(2); expect((await seeFunnel(site, funnel, range, undefined, { channel: "Direct" })).entered).toBe(0);
+});
+
+it("names nobody any more who was erased a moment ago", async () => {
+  const site = await makeSite(); for (const id of ["one", "two"]) { await insert("accounts", { site_id: "s1", id }); await event("came", "2026-12-02T10:00:00Z", { account_id: id }); }
+  const funnel = shape([{ event: "came" }, { event: "went" }]), there = async () => (await seeFunnel(site, funnel, range)).progress.map(entry => entry.entity).sort(); expect(await there()).toEqual(["one", "two"]);
+  await eraseAccount("s1", "one"); expect(await there()).toEqual(["two"]);
 });
 
 describe("funnels from outside", () => {

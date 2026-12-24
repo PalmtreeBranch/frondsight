@@ -81,7 +81,8 @@ export const runFunnel = (site: Site, funnel: FunnelShape, range: Pick<Range, "f
 
 /**
  * The same for a page and its files, where one click follows the other: who reached which step is worked out once and good for
- * five minutes. A program asks anew each time, because it may have sent something in between.
+ * five minutes. What took no second is good for a quarter of a minute, so whoever tries out their own steps sees them arrive. A
+ * program asks anew each time, because it may have sent something in between.
  */
 export const seeFunnel = (site: Site, funnel: FunnelShape, range: Range, by?: Split, filters: Filters = {}): Promise<FunnelResult> => tell(site, funnel, range, by, null, () => followed(site, funnel, range, filters, "now", now => follow(site, funnel, range, now, filters)));
 export const seeBefore = (site: Site, funnel: FunnelShape, range: Range, filters: Filters = {}): Promise<FunnelResult> => {
@@ -90,13 +91,17 @@ export const seeBefore = (site: Site, funnel: FunnelShape, range: Range, filters
 };
 /** For a list of funnels, which shows how many there are and nobody by themselves. What was before is on the page of each. So little can be kept however many visitors a site has. */
 export async function seeSteps(site: Site, funnel: FunnelShape, range: Range, filters: Filters = {}): Promise<Omit<FunnelResult, "progress">> {
-  const [short, called] = await Promise.all([kept(site.id, keyOf(funnel, range, filters, "steps"), 300, async () => { const { progress: _, ...rest } = await seeFunnel(site, funnel, range, undefined, filters); return rest; }), titles(site.id)]);
+  const [short, called] = await Promise.all([lasting(site, keyOf(funnel, range, filters, "steps"), async () => { const { progress: _, ...rest } = await seeFunnel(site, funnel, range, undefined, filters); return rest; }), titles(site.id)]);
   return { ...short, steps: short.steps.map((step, i) => ({ ...step, label: stepLabel(funnel.steps[i], called) })) };
 }
 const asBefore = (range: Range, now: Date) => new Date(now.getTime() - (range.from.getTime() - range.previousFrom.getTime()));
 /** What the kept answers about a funnel depend on. A period that goes on ends at another moment each time that somebody looks. */
 const keyOf = ({ entity, ordering, window_hours, steps }: FunnelShape, range: Range, filters: Filters, what: string) => JSON.stringify(["funnel", what, entity, ordering, window_hours, steps.map(({ label: _, ...step }) => step), range.from, range.previousFrom, isRunning(range) ? "" : range.to, filters]);
-const recent = <T>(site: Site, funnel: FunnelShape, range: Range, filters: Filters, what: string, work: (now: Date) => Promise<T>): Promise<T> => kept(site.id, keyOf(funnel, range, filters, what), 300, () => workOut(site.id, () => work(new Date())));
+const recent = <T>(site: Site, funnel: FunnelShape, range: Range, filters: Filters, what: string, work: (now: Date) => Promise<T>): Promise<T> => lasting(site, keyOf(funnel, range, filters, what), () => workOut(site.id, () => work(new Date())));
+function lasting<T>(site: Site, what: string, work: () => Promise<T>): Promise<T> {
+  const began = performance.now(); let took = 0;
+  return kept(site.id, what, () => (took < 1_000 ? 15 : 300), async () => { const answer = await work(); took = performance.now() - began; return answer; });
+}
 /** Somebody as they are kept: with whole millionths of a second, and what follows counted from the start, so that they take up a third of the room. */
 type Packed = [entity: string, entered: number, reached: number, out: 0 | 1, ...since: number[]];
 const pack = ({ entity, entered, reached, out, times }: FunnelProgress): Packed => { const start = Math.round(entered * 1_000); return [entity, start, reached, out ? 1 : 0, ...times.map(time => Math.round(time * 1_000) - start)]; };
