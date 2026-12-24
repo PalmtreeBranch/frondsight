@@ -30,6 +30,8 @@ const MORE: Record<string, Record<string, unknown>[]> = {
 };
 /** Every report that can be narrowed is asked so too: for a channel, for two things at once, for places where few people live, for something that nobody has, and for a segment. */
 const NARROWED: Record<string, unknown>[] = [...[{ channel: "Email" }, { country: "SE", device: "Mobile" }, { region: "SE:Gotland" }, { city: "SE:Stockholm:Vaxholm" }, { channel: "Nowhere" }].map(filters => ({ filters })), { segment: "nordics" }];
+/** Everything that a report can be split by, as it says itself. Some answers have a field more for one of them. */
+const splits = (name: string): string[] => { const { enum: all, description = "" } = reportByName(name)!.input.properties.by ?? {}; return all ?? /one of ([\w, ]+), or /i.exec(description)?.[1].split(", ") ?? []; };
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool",
@@ -98,10 +100,11 @@ it("says what every setting means, and what a report takes when it is left out",
 });
 
 describe("the answer of", () => {
+  it("many reports depends on what they are split by", () => expect(reports.filter(report => splits(report.name).length > 15).map(report => report.name)).toEqual(["get_breakdown", "run_funnel", "get_sources", "get_leads", "get_revenue", "get_recurring"]));
   it.each(reports.map(report => report.name))("%s holds what the reference says", async name => {
     const site = (await siteById("demo", true))!, seen = new Set<string>(), filled = (settings: Record<string, unknown>) => Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, typeof value === "string" && value.startsWith(":") ? known[value.slice(1)] : value]));
     const { ask } = ANSWERS[name], narrowed = "filters" in reportByName(name)!.input.properties ? NARROWED.map(more => ({ ...ask, ...more })) : [];
-    for (const settings of [ask, ...(MORE[name] ?? []), ...narrowed]) {
+    for (const settings of [ask, ...(MORE[name] ?? []), ...splits(name).map(by => ({ ...ask, by })), ...narrowed]) {
       // What an account does not keep, a report about accounts says that it cannot follow.
       const found = await reportByName(name)!.run(site, filled(settings)).catch((error: Error) => { if (narrowed.includes(settings) && /^This report cannot follow \w+\. /.test(error.message)) return null; throw error; }); if (!found) continue;
       const answer = JSON.parse(JSON.stringify(found));
