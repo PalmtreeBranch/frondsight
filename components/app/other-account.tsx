@@ -23,7 +23,7 @@ export function useKey(name: string, link: (form: FormData) => Promise<Result<Pa
     <DialogContent title={words?.title ?? ""} description={words?.text} {...focus}>
       <div className={ui.form}>{error && <Alert tone="danger" title={error} />}
         <div className={ui.row}>{!asked?.mixes && <Button disabled={busy} onClick={() => answer("keep")}>{one ? "Keep it" : "Keep them"}</Button>}
-          {!asked?.keeps && <Button variant="danger" disabled={busy} onClick={() => answer("drop")}>{one ? "Take it out" : "Take them out"}</Button>}<DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div></div>
+          {!asked?.keeps && <Button variant="danger" disabled={busy} onClick={() => answer("drop")}>{one ? "Take it out" : "Take them out"}</Button>}<DialogClose asChild><Button variant="secondary" disabled={busy}>{asked?.mixes && asked.keeps ? "Close" : "Cancel"}</Button></DialogClose></div></div>
     </DialogContent>
   </Dialog>;
   return { busy, /** What stands in the window is not said a second time below it. */ error: open ? undefined : error, send, question };
