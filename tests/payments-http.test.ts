@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { from, insert, makeSite, reset, sql, stop, UA } from "./helpers.ts";
 import { Browser } from "./signed-in.ts";
+import { charge, customer, event, FakeStripe, refund, session } from "./fake-stripe.ts";
 import { DELETE, POST } from "../app/api/v1/payments/route.ts";
 import { DELETE as dropSub, POST as sendSubs } from "../app/api/v1/subscriptions/route.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
@@ -15,6 +16,7 @@ import { save } from "../lib/payments/keep.ts";
 import { recordPayments } from "../lib/payments/server.ts";
 import type { Payment, Told } from "../lib/payments/types.ts";
 import { countBoth, countOnce, lookTwice } from "../lib/payments/twice.ts";
+import { recordStripe } from "../lib/stripe/record.ts";
 import { moneyTotals } from "../lib/query/attribution.ts";
 import { resolveRange } from "../lib/query/range.ts";
 
@@ -184,4 +186,18 @@ it("keeps the amount apart where only the provider's count, and says so", async 
 it("counts a refund in another currency by the rate of its payment", async () => {
   await sql("update frondsight.sites set convert = true"); const send = async (list: Record<string, unknown>[]) => recordPayments(await site(), list);
   await send([{ id: 1, amount: 100, currency: "EUR", timestamp: "2026-05-04T10:00:00Z" }, { id: 2, refunded: true, of: 1 }]); expect(await total()).toBe(0);
+});
+
+describe("a payment at Stripe that a person took out", () => {
+  it("stays out when its messages come again, also by its other number, and takes its refund along", async () => {
+    const shop = new FakeStripe(); process.env.STRIPE_API_URL = await shop.start();
+    try {
+      const buyer = customer("2026-05-01T10:00:00Z"), one = charge(4_900, "2026-05-01T10:00:00Z", { customer: buyer.id, currency: "usd", payment_intent: "pi_out" }), bought = session("2026-05-01T10:00:00Z", { amount_total: 4_900, currency: "usd", payment_intent: "pi_out", customer: buyer.id }), tell = async () => recordStripe(await site(), event("checkout.session.completed", bought, "2026-05-01T10:00:00Z") as never);
+      await tell(); expect(await total()).toBe(49); const [{ id }] = await sql<{ id: string }>("select id::text from frondsight.events where source = 'stripe' and revenue > 0");
+      expect(await dropPayment(await site(), { id: "pi_out" })).toBe("ignored"); expect(await total()).toBe(0);
+      await tell(); await recordStripe(await site(), event("payment_intent.succeeded", { id: "pi_out", object: "payment_intent", amount: 4_900, amount_received: 4_900, currency: "usd", customer: buyer.id, created: one.created, metadata: {} }, "2026-05-01T10:00:00Z") as never);
+      await recordStripe(await site(), event("charge.refunded", { ...one, amount_refunded: 1_000, refunded: false, refunds: { data: [refund(one, 1_000, "2026-05-02T10:00:00Z")] } }, "2026-05-02T10:00:00Z") as never);
+      expect(await total()).toBe(0); expect(await countAgain(await site(), id)).toBe(true); expect(await total()).toBe(49);
+    } finally { await shop.stop(); delete process.env.STRIPE_API_URL; }
+  });
 });

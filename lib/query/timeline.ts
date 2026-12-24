@@ -49,7 +49,7 @@ export async function accountWay(site: Site, accountId: string, { user, day, old
 const word = (value: unknown) => (typeof value === "object" && value !== null ? JSON.stringify(value) : String(value));
 export const toStep = (row: Record<string, any>, named: Titles): Step => ({
   id: row.id, at: new Date(row.ts).toISOString(), name: row.name, title: row.name === "$pageview" ? row.path ?? "/" : eventTitle(row.name, named), path: row.path, source: row.source, user: row.user_id ?? null, visit: row.visit ?? null,
-  props: Object.fromEntries(Object.entries((row.props ?? {}) as Record<string, unknown>).filter(([key]) => !isProvider(row.source) || !HIDDEN.has(key)).map(([key, value]) => [key, word(value)])), amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency, ...(row.payer ? { payer: row.payer } : {}),
+  props: Object.fromEntries(Object.entries((row.props ?? {}) as Record<string, unknown>).filter(([key]) => !isProvider(row.source) || !HIDDEN.has(key)).map(([key, value]) => [key, key === "payment" && row.source === "server" ? word(value).replace(/^s:/, "") : word(value)])), amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency, ...(row.payer ? { payer: row.payer } : {}),
 });
 
 type Between = { user?: string | null; day?: string | null; from: Date | string | null; to: Date | string | null };

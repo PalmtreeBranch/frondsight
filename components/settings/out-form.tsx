@@ -10,9 +10,10 @@ import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
 import { RunningRemoval, type Running } from "./shield";
 
+/** The button leaves with its row, so the page itself takes the focus. */
 export function CountAgain({ siteId, event, label }: { siteId: string; event: string; label: string }) {
   const { busy, act } = useAct(), toast = useToast();
-  return <Button variant="secondary" size="sm" loading={busy} aria-label={label} onClick={() => act(() => countPaymentAgain(siteId, event), () => toast("It counts again"), toast)}>Count it again</Button>;
+  return <Button variant="secondary" size="sm" loading={busy} aria-label={label} onClick={() => act(() => countPaymentAgain(siteId, event), () => { toast("It counts again"); document.querySelector("main")?.focus({ preventScroll: true }); }, toast)}>Count it again</Button>;
 }
 
 /** Takes payments out, such as those of a test: first how many they are and what they come to, then the name of the site. */
