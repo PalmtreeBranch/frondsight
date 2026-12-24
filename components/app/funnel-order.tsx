@@ -16,7 +16,7 @@ import styles from "./funnels.module.css";
 interface Item { id: string; name: string }
 function Row({ item, index, total, onMove }: { item: Item; index: number; total: number; onMove: (by: number) => void }) {
   const drag = useDragControls(), still = useReducedMotion();
-  return <Reorder.Item as="li" value={item} dragListener={false} dragControls={drag} transition={still ? { duration: 0 } : undefined}>
+  return <Reorder.Item as="li" value={item} tabIndex={undefined} dragListener={false} dragControls={drag} transition={still ? { duration: 0 } : undefined}>
     <Button type="button" variant="ghost" size="sm" iconOnly className={ui.handle} aria-label={`Move ${item.name}, number ${index + 1} of ${total}. Drag it, or press the arrow keys`} onPointerDown={event => drag.start(event)}
       onKeyDown={event => { const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0; if (by) { event.preventDefault(); if (index + by >= 0 && index + by < total) onMove(by); } }}><Icon icon={DragDropVerticalIcon} /><span>{index + 1}</span></Button>
     <span title={item.name}>{item.name}</span>{index === 0 && <Badge tone="info">Main funnel</Badge>}

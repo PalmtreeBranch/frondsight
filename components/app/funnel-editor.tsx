@@ -28,8 +28,8 @@ interface Item { key: number; step: Step }
 type Preview = Pick<FunnelResult, "steps" | "entered" | "completed" | "small" | "truncated"> & { next: Followed[]; /** Steps that no visitor can reach, and why. */ beyond: { step: number; text: string }[] };
 const filled = ({ step }: Item) => !!(step.page || step.event);
 
-/** The numbers of the funnel as it stands, asked for again a moment after the last change. */
-function usePreview(siteId: string, body: string | null) {
+/** The numbers of the funnel as it stands, asked for again a moment after the last change. Steps that cannot be counted have none, and not those of the steps before. */
+export function usePreview(siteId: string, body: string | null) {
   const [state, setState] = useState<{ of?: string; result?: Preview; error?: string }>({}), search = useSearchParams(), period = ["range", "from", "to"].map(key => search.get(key) ?? "").join(" "), of = `${period} ${body}`;
   useEffect(() => {
     if (!body) return;
@@ -37,8 +37,8 @@ function usePreview(siteId: string, body: string | null) {
     const timer = setTimeout(async () => {
       try {
         const response = await fetch(`/api/app/${siteId}/funnel`, { method: "POST", signal: stop.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ ...JSON.parse(body), range: { range, from, to } }) }), answer = await response.json();
-        setState(before => (response.ok ? { of, result: answer } : { ...before, of, error: answer.error }));
-      } catch { if (!stop.signal.aborted) setState(before => ({ ...before, of, error: "The numbers could not be read. They come back with your next change." })); }
+        setState(response.ok ? { of, result: answer } : { of, error: answer.error });
+      } catch { if (!stop.signal.aborted) setState({ of, error: "The numbers could not be read. They come back with your next change." }); }
     }, 350);
     return () => { clearTimeout(timer); stop.abort(); };
   }, [siteId, body, period, of]);
@@ -46,16 +46,16 @@ function usePreview(siteId: string, body: string | null) {
 }
 
 function StepCard({ item, index, total, first, live, siteId, known, ordered, onChange, onRemove, onMove, focus }: { item: Item; index: number; total: number; first?: FunnelResult["steps"][number]; live?: FunnelResult["steps"][number]; siteId: string; known: Known; /** The steps follow each other, so something can be asked not to happen in between. */ ordered: boolean; onChange: (step: Step) => void; onRemove: () => void; onMove: (by: number) => void; focus: boolean }) {
-  const { step } = item, titles = useTitles(), drag = useDragControls(), still = useReducedMotion(), [naming, setNaming] = useState(!!step.label), box = useRef<HTMLDivElement>(null), n = index + 1;
+  const { step } = item, titles = useTitles(), drag = useDragControls(), still = useReducedMotion(), [naming, setNaming] = useState(!!step.label), [asked, setAsked] = useState(!!step.absent), box = useRef<HTMLDivElement>(null), n = index + 1;
   useEffect(() => { if (focus) box.current?.querySelector("input")?.focus(); }, [focus]);
   const keys = (event: KeyboardEvent) => { const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0; if (by && index + by >= 0 && index + by < total) { event.preventDefault(); onMove(by); } };
-  return <Reorder.Item as="li" value={item} dragListener={false} dragControls={drag} transition={still ? { duration: 0 } : undefined} className={ui.builderStep}>
+  return <Reorder.Item as="li" value={item} tabIndex={undefined} dragListener={false} dragControls={drag} transition={still ? { duration: 0 } : undefined} className={ui.builderStep}>
     {index > 0 && live && <p className={ui.goOn}>{live.count ? <>{percent(live.fromPrevious)} {live.absent ? "did not do this" : "went on"}{live.medianSeconds !== null && <span className={ui.muted}>, usually after {duration(live.medianSeconds)}</span>}</> : live.absent ? "Nobody yet of whom that is certain" : "Nobody went on"}</p>}
     <div className={ui.builderCard}>
       <Button variant="ghost" size="sm" iconOnly className={ui.handle} aria-label={`Move step ${n}. Drag it, or press the arrow keys`} onPointerDown={event => drag.start(event)} onKeyDown={keys}><Icon icon={DragDropVerticalIcon} /><span>{n}</span></Button>
       <div ref={box} className={ui.builderFields}>
-        {(() => { const fields = <ConditionFields siteId={siteId} label={`Step ${n}`} hideLabel value={step} known={known} onChange={next => onChange({ ...next, label: step.label, absent: step.absent })} />; return (index > 0 && ordered) || step.absent ? <div className={styles.did}>
-          <Select label={`Whether step ${n} should happen`} value={step.absent ? "not" : "did"} onValueChange={next => onChange({ ...step, absent: next === "not" ? true : undefined })} options={[{ value: "did", label: "Did" }, { value: "not", label: "Did not" }]} />{fields}</div> : fields; })()}
+        {(() => { const fields = <ConditionFields siteId={siteId} label={`Step ${n}`} hideLabel value={step} known={known} onChange={next => onChange({ ...next, label: step.label, absent: step.absent })} />; return (index > 0 && ordered) || step.absent || asked ? <div className={styles.did}>
+          <Select label={`Whether step ${n} should happen`} value={step.absent ? "not" : "did"} onValueChange={next => { setAsked(true); onChange({ ...step, absent: next === "not" ? true : undefined }); }} options={[{ value: "did", label: "Did" }, { value: "not", label: "Did not" }]} />{fields}</div> : fields; })()}
         {step.absent && <p className={ui.hint}>{index === 0 ? "A funnel begins with something that happened. Choose Did, or move this step down." : index === total - 1 ? "Reached by whoever has not done it when the time to finish is over." : "Whoever does it before the next step is out."}</p>}
         {naming && <Input label="Shown as" value={step.label ?? ""} placeholder={stepLabel({ ...step, label: undefined }, titles)} maxLength={60} onChange={event => onChange({ ...step, label: event.target.value })} />}
       </div>
