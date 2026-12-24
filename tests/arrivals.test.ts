@@ -388,6 +388,17 @@ describe("who somebody is", () => {
     expect(await account("12")).toMatchObject({ created_at: at("2026-12-01T10:06:00Z"), channel: "Paid search" }); expect(await userOf("12")).toMatchObject({ account_id: "12" });
   });
 
+  // A payment and a server leave more than one trace, and old events are tidied away. So each trace has to hold by itself.
+  it.each<[string, (site: Site) => Promise<unknown>]>([
+    ["an event of a server", site => recordServerEvents(site, [{ event: "report_made", userId: "u1" }], LATER)],
+    ["a subscription", () => insert("subscriptions", { site_id: "s1", id: "sub_1", source: "stripe", account_id: "u1", status: "active", currency: "usd", monthly: 49, started_at: at("2026-12-01T10:00:00Z") })],
+    ["a customer at Stripe", () => insert("stripe_customers", { site_id: "s1", customer_id: "cus_1", account_id: "u1" })],
+  ])("is not moved into another account by a page when there is nothing but %s", async (_, trace) => {
+    const site = await makeSite(), laptop = browser(site), stranger = browser(site, { ip: "6.6.6.6" });
+    await laptop("10:00", "$identify", { uid: "u1" }); await trace(site); await stranger("11:00", "$identify", { aid: "mine", uid: "u1" });
+    expect(await userOf("u1")).toMatchObject({ account_id: "u1" }); expect(await accounts()).toContain("u1 (user)");
+  });
+
   it("is not taken out of an account by a page once something in there came from a server", async () => {
     const site = await makeSite(), laptop = browser(site), both = { uid: "12", aid: "12" };
     await laptop("10:05", "$identify", { uid: "12" }); await recordIdentify(site, { userId: "12", accountProps: { plan: "pro" } }, LATER); await laptop("10:06", "$identify", both);
