@@ -57,11 +57,14 @@ function besides(start: Date, months: number, moment: Date): number {
 function readSubscription(told: Told, object: any, test: boolean) {
   // What was begun and never paid is no subscription.
   if (object.status === "incomplete" || object.status === "incomplete_expired") return;
-  const id = must(idOf(object.id), "It has no id."), status = must(STATUS.get(object.status), "Its status is not known here."), startedAt = must(timeOf(object.created_at), "It has no date."), at = timeOf(object.updated_at) ?? startedAt, product = thing(object.product), discount = thing(object.discount), paid = thing(object.last_transaction);
+  const id = must(idOf(object.id), "It has no id."), known = must(STATUS.get(object.status), "Its status is not known here."), startedAt = must(timeOf(object.created_at), "It has no date."), at = timeOf(object.updated_at) ?? startedAt, product = thing(object.product), discount = thing(object.discount), paid = thing(object.last_transaction);
   const period = must(periodOf(product.recurring_interval ?? String(product.billing_period).replace(/^every-/, ""), product.recurring_interval_count ?? 1), "Its period is not known here."), currency = must(currencyOf(product.currency), "It has no currency."), price = must(minorOf(product.price), "It has no price."), units = minorOf(thing(listOf(object.items)[0]).units) ?? 1;
   const from = timeOf(object.current_period_start_date), until = timeOf(object.current_period_end_date), canceled = timeOf(object.canceled_at), days = minorOf(product.trial_period_days) ?? 0, planned = days > 0 ? new Date(startedAt.getTime() + days * DAY) : null, leaves = object.status === "scheduled_cancel";
   // Only the product says how long a trial is, and that can have changed since. There was one when the periods are counted from its end.
   const tried = planned && from && from.getTime() > startedAt.getTime() + DAY && besides(planned, period.months, from) < Math.min(1.5 * DAY, besides(startedAt, period.months, from)) ? planned : null;
+  // Once it is called off, or the card turned out to be empty, the status no longer says that this period is the trial. It is, when it lasts from the beginning until the trial ends. A month that was paid can be just as long, and has a payment.
+  const alike = from && until && Math.abs((until.getTime() - from.getTime()) / DAY - period.months * 30.4375) <= 3.5, first = known !== "trial" && object.status !== "active" && planned && from && until
+    && Math.abs(from.getTime() - startedAt.getTime()) < DAY && Math.abs(until.getTime() - planned.getTime()) < 1.5 * DAY && !(alike && (idOf(object.last_transaction_id) ?? idIn(object.last_transaction))) ? until : null, status: Status = first && leaves ? "trial" : known;
   const lasts = discount.duration === "forever", off = minorOf(discount.amount) ?? 0, full = price * units, left = !lasts ? full : discount.type === "percentage" ? full * (100 - Math.min(100, Math.max(0, off))) / 100 : Math.max(0, full - off);
   // With the tax inside of the price, the last payment tells how much of it that is.
   const inside = product.tax_mode === "inclusive", sum = minorOf(paid.amount_paid) ?? 0, tax = minorOf(paid.tax_amount), net = !inside ? 1 : sum > 0 && tax !== null && tax >= 0 && tax < sum ? 1 - tax / sum : null;
@@ -69,7 +72,7 @@ function readSubscription(told: Told, object: any, test: boolean) {
   const ended = status === "ended" ? (until && at >= until ? until : canceled ?? at) : null;
   told.subscriptions.push({
     ...whoseIs({ customer: object.customer, metadata: [object.metadata] }), id, at, status, products: productOf(idIn(object.product), product.name), currency, monthly: round(fromMinor(left, currency) * (net ?? 1) / period.months, 4), ...(net === null ? { rough: true } : {}), interval: period.interval, quantity: units,
-    startedAt, trialEndsAt: status === "trial" ? until : tried, canceledAt: canceled ?? (leaves ? at : null), endsAt: leaves ? until : null, endedAt: ended, pausedAt: status === "paused" ? at : null, why: null, lasting: lasts ? [CUT] : [], before: null, test: object.mode === undefined ? test : object.mode !== "prod",
+    startedAt, trialEndsAt: status === "trial" ? until : first ?? tried, canceledAt: canceled ?? (leaves ? at : null), endsAt: leaves ? until : null, endedAt: ended, pausedAt: status === "paused" ? at : null, why: null, lasting: lasts ? [CUT] : [], before: null, test: object.mode === undefined ? test : object.mode !== "prod",
   });
 }
 

@@ -244,6 +244,17 @@ describe("what is new", () => {
     expect(await sql("select status, ends_at, ended_at from frondsight.subscriptions")).toEqual([{ status: "ended", ends_at: new Date("2027-02-01T00:00:00Z"), ended_at: new Date("2027-02-01T00:00:10Z") }]);
   });
 
+  it("gives free time to somebody who pays, and calls that no trial", async () => {
+    const { sub } = await begin(), change = (values: any) => { const before = Object.fromEntries(Object.keys(values).map(key => [key, sub[key]])); Object.assign(sub, values); shop.add("/v1/events", event("customer.subscription.updated", sub, new Date(), before)); };
+    const began = `2026-11-01 subscription_started {"plan":"Basic","monthly":299,"interval":"month"}`, stops = `2026-12-22 subscription_ended {"plan":"Basic","before":299}`;
+    later(60); change({ status: "trialing", trial_start: seconds(new Date()), trial_end: seconds("2027-01-21") }); later(30); await read();
+    expect(await worth(sub.id)).toEqual(["2026-11-01 299 Basic bill", "2026-12-22 0 Basic seen"]);
+    expect(await told(sub.id)).toEqual([began, stops]);
+    vi.setSystemTime(new Date("2027-01-21T00:10:00Z")); change({ status: "active" }); later(5); await read(); expect(await told(sub.id)).toEqual([began, stops]);
+    const paid = invoice(sub, [{ amount: 29900, from: "2027-01-21", to: "2027-02-21", price: sub.items.data[0].price }], { paid_at: "2027-01-21T01:00:00Z" }); shop.add("/v1/invoices", paid); shop.add("/v1/events", event("invoice.paid", paid, "2027-01-21T01:00:00Z"));
+    vi.setSystemTime(new Date("2027-01-21T01:30:00Z")); await read(); expect(await told(sub.id)).toEqual([began, stops, `2027-01-21 subscription_resumed {"plan":"Basic","monthly":299,"interval":"month"}`]);
+  });
+
   it("goes by the last of two things that were said about the same customer or plan", async () => {
     const { buyer, sub, plans } = await begin(), was = structuredClone(sub), between = structuredClone(sub);
     later(20); between.items.data[0].quantity = 3; sub.items.data[0].price = plans.pro; buyer.metadata = { account_id: "org_c" };

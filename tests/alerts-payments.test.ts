@@ -57,6 +57,14 @@ describe("somebody who pays after a trial", () => {
     expect(await heard()).toEqual(["New customer after a trial: org_1", "New customer: EUR 49 from org_1", "New customer: EUR 49 from org_1"]);
     await month(); pays(); await read(); expect(await heard()).toEqual(["Payment: EUR 49 from org_1"]);
   });
+  it("is none before the first payment is here, and never when the card was empty", async () => {
+    const { bill, heard, read, connect } = await shop(), sub = await connect(), turns = async (status: string, was: string) => { sub.status = status; stripe.add("/v1/events", event("customer.subscription.updated", sub, new Date(), { status: was })); await read(); };
+    // When the trial ends, Stripe calls it active. An hour later it asks for the money, and tries again for two weeks.
+    await turns("active", "trialing"); expect(await heard()).toEqual([]);
+    await turns("past_due", "active"); expect(await heard()).toEqual([]);
+    await turns("active", "past_due"); stripe.add("/v1/events", event("invoice.paid", stripe.add("/v1/invoices", bill(4900, "subscription_cycle")), new Date())); await read();
+    expect(await heard()).toEqual(["New customer after a trial: org_1", "New customer: EUR 49 from org_1", "New customer: EUR 49 from org_1"]);
+  });
 });
 
 describe("an alert about a word such as Paid", () => {
