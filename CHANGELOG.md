@@ -110,6 +110,10 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - On a service, the page of the plan says what fills the month: which site, which kind of event and which event of yours, on a chart that climbs to the plan and shows where the month leads. The mails about a month that fills up name what took most of it, and the one before a trial ends says what FrondSight saw and which size holds that.
 - A launch is no longer cut off in the middle. Once a year, when a month goes beyond three times the plan, the visits to your sites are counted up to ten times the plan without a click.
 - For whoever runs a service: plans are called by the events that they hold. Sizes of 2, 5 and 10 million events a month have a price, and are sold after `deploy/hosted/try-size.sh` has tried them under full load on a server of its own. [Selling a larger size](docs/service.md#selling-a-larger-size) says how.
+- **Fake visits in a rush are left out.** When thousands of visits begin at once, from one place, and nobody stays, FrondSight counts only those who really look at the page. It goes on and off by itself, and **Settings → Exclusions** turns it on or off by hand. An alert can say when it goes on.
+- **Visits can be removed** under **Settings → Exclusions**, by period, source, country, page and host, and one event can be deleted between two days on its own page. Both are counted first, and an admin confirms them with a name.
+- Pages under **Exclusions** are compared as the reports show them, so `/orders/:id` leaves out the pages of all orders.
+- Programs have `leave_out`, `remove_visits`, `delete_events` and `get_exclusions`.
 
 ## 0.2.0, 22 December 2026
 

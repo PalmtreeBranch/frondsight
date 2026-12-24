@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Skeleton } from "@/components/arc/skeleton/skeleton";
 import { MetricBoard, type BoardMetric } from "@/components/arc-pro/analytics/metric-board";
+import { AskAdmin } from "@/components/app/ask-admin";
 import { EventActions } from "@/components/app/event-actions";
 import lines from "@/components/app/event-lines.module.css";
 import { Face } from "@/components/app/face";
@@ -21,6 +22,7 @@ import { aimEvent } from "@/lib/aim.ts";
 import { nameOfEvent, titles } from "@/lib/event-names.ts";
 import { ago, count, dateTime, decimal, duration, money, percent, pointLabels, several } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
+import { deletable } from "@/lib/ingest/remove.ts";
 import { ORIGINS } from "@/lib/labels.ts";
 import { accountName, shortId } from "@/lib/names.ts";
 import { fromAddress, itemTitle, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
@@ -29,7 +31,7 @@ import { eventTitle, humanEvent } from "@/lib/query/conditions.ts";
 import { eventAccounts, eventProps, eventReport, everybody, isEventBy, latestEvents, shareOf, silentEvents, splitEvent, splitLabel, splitsOf, whoOf, type EventTotals } from "@/lib/query/events.ts";
 import { knownProps } from "@/lib/query/known.ts";
 import { aboutMoney, isWord } from "@/lib/query/meaning.ts";
-import { chartPeriod } from "@/lib/query/range.ts";
+import { chartPeriod, isoDate } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
 import { lengthOf, listVisits, toIt } from "@/lib/query/visits.ts";
 
@@ -67,7 +69,8 @@ export default async function EventPage({ params, searchParams }: { params: Para
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{name}</span><CopyButton value={name} label="Copy name" iconOnly variant="plain" /><span>{origins.length > 0 && `Sent from ${origins.map(origin => PLACE[origin]).join(" and ")}. `}Last seen {ago(report.last, now).toLowerCase()}.</span></span>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />
       <EventAlert site={site} role={member.role} name={name} query={query} />
-      <EventActions siteId={site.id} event={named} ways={ways} manages={can(member.role, "manage")} aimed={aimEvent(site.aim) === name} /></>}>
+      <EventActions siteId={site.id} event={named} ways={ways} manages={can(member.role, "manage")} aimed={aimEvent(site.aim) === name}
+        remove={can(member.role, "manage") && deletable(name) && origins.some(origin => origin === "browser" || origin === "server") ? { days: { from: isoDate(range.from, site.timezone), to: isoDate(new Date(range.to.getTime() - 1), site.timezone) }, ask: can(member.role, "delete") ? undefined : <AskAdmin workspace={site.workspace_id} gone /> } : undefined} /></>}>
     {named.note && <p className={lines.told}>{named.note}</p>}
     {named.hidden && <p className={ui.hint}>This event is hidden from lists, menus and charts. It is still counted.</p>}
     <FilterBar {...bar} />

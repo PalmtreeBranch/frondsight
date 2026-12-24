@@ -55,6 +55,12 @@ Your code goes on sending `demo_booked`, and nothing that uses the event has to 
 
 **Actions → Hide** takes an event out of lists, menus, charts and suggestions, out of the latest events on [Live](live.md) and out of what you [share](sharing.md). It is still counted, and funnels, alerts and filters that use it go on. **Show hidden** below the list brings it back.
 
+## Delete one
+
+**Actions → Delete** on the page of an event takes it out for good, between two days that you choose. It is for events that were only a test. An admin can do that, after writing the name of the event. Visits and accounts stay.
+
+Page views go [together with their visits](tracking.md#remove-visits-that-were-counted). Payments, subscriptions and leads cannot be deleted here, and neither can what comes from your database or your payment provider, because it would come back.
+
 ## Which ones are worth sending
 
 Five to ten are enough. Take the moments in which somebody gets something out of your product: the first project, the first real result, the first colleague invited, the payment. Clicks on buttons say little, and what cannot be read at a glance is not read at all.

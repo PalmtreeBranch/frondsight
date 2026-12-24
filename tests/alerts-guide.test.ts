@@ -34,7 +34,7 @@ afterAll(stop);
 const send = async (name: string, body: unknown) => { const answer = await POST(new Request(`http://localhost/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${await createKey("shop", "Server", "write")}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return { status: answer.status, body: await answer.json() as any }; };
 
 describe("the guide to alerts", () => {
-  it("names every kind that the form offers", () => expect(table(alerts, "When").map(([kind]) => kind)).toEqual(Object.entries(KINDS).filter(([kind]) => kind !== "shield").map(([, { label }]) => label)));
+  it("names every kind that the form offers", () => expect(table(alerts, "When").map(([kind]) => kind)).toEqual(Object.values(KINDS).map(({ label }) => label)));
   it("lists every field, and no other", () => expect(table(alerts, "Field").flatMap(([names]) => quoted(names)).sort()).toEqual([...Object.keys(FIELDS).map(name => `{{${name}}}`), "{{property:name}}"].sort()));
   it("says how much is sent in an hour and in a day", () => expect(/After (\d+) messages.* up to (\d+) messages a day, and those of a workspace up to (\d+) mails/.exec(alerts)!.slice(1).map(Number)).toEqual([HOURLY, DAILY, MAILS]));
   it("says how much goes to web addresses in a day", () => { const most = Number(/up to ([\d,]+) messages a day to such addresses/.exec(messages)![1].replace(",", "")); expect([limits.hooks.allow("guide", most + 1), limits.hooks.allow("guide", most), limits.hooks.allow("guide")]).toEqual([false, true, false]); });
@@ -51,13 +51,13 @@ describe("the guide to alerts", () => {
   it("shows conditions that can be sent, for every kind", async () => {
     const kinds: string[] = [];
     for (const [names, shown] of table(alerts, "`kind`")) for (const kind of quoted(names)) {
-      kinds.push(kind); const given = quoted(shown).filter(text => text.startsWith("{")); if (["likely", "broken"].includes(kind)) { expect(shown).toBe("none"); continue; } expect(given.length, kind).toBeGreaterThan(0);
+      kinds.push(kind); const given = quoted(shown).filter(text => text.startsWith("{")); if (["likely", "shield", "broken"].includes(kind)) { expect(shown).toBe("none"); continue; } expect(given.length, kind).toBeGreaterThan(0);
       for (const conditions of given) { const { status, body } = await send("save_alert", { name: conditions, kind, conditions: JSON.parse(conditions), dry: true }); expect({ status, error: body.error }, conditions).toEqual({ status: 200, error: undefined }); }
       // The other words that a condition can be, and what else can stand in it.
       const [first] = given.map(text => JSON.parse(text)), rest = quoted(shown).filter(text => /^"/.test(text)), name = Object.keys(first)[0];
       for (const text of rest) { const more = /^"\w+": /.test(text) ? JSON.parse(`{${text}}`) : { [name]: JSON.parse(text) }; expect((await send("save_alert", { name: text, kind, conditions: { ...first, ...more }, dry: true })).status, `${kind} ${text}`).toBe(200); }
     }
-    expect(kinds.sort()).toEqual((Object.keys(KINDS) as Kind[]).filter(kind => kind !== "shield").sort());
+    expect(kinds.sort()).toEqual(Object.keys(KINDS).sort());
     const only = /`only`, a list of up to five such as `([^`]+)`\. (.*)$/m.exec(alerts)!, [fields, ops] = only[2].split(" `op` is "); expect((await send("save_alert", { name: "Only", kind: "event", conditions: { event: { event: "signup" }, only: [JSON.parse(only[1])] }, dry: true })).status).toBe(200);
     expect(quoted(fields).filter(name => !["field", "property:"].includes(name))).toEqual(Object.keys(ONLY)); expect(quoted(ops)).toEqual(Object.keys(OPS));
   });

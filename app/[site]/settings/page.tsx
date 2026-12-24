@@ -37,6 +37,7 @@ import { LOOKS, periodIn } from "@/lib/share/looks.ts";
 import { SHOWS } from "@/lib/share/shows.ts";
 import { listed } from "@/lib/sync/words.ts";
 import { choicesOf, listWidgets } from "@/lib/share/widget.ts";
+import { SpamSettings } from "@/components/settings/spam";
 import { StripeSettings } from "@/components/settings/stripe";
 import { TeamSettings } from "@/components/settings/team";
 import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
@@ -94,6 +95,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
     {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
+    {tab === "exclusions" && <SpamSettings site={site} role={member.role} rush={text(query.rush) === "1"} />}
     {tab === "domain" && <DomainSettings site={site} member={member} origin={origin} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
     {tab === "sharing" && <>{hosted() && can(member.role, "people") && <Section title="Share with an account"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Invite somebody to this site</strong><span className={ui.hint}>For a colleague or a client. They sign in with an account of their own, and see this site and no other, unless you choose more.</span></div><LinkButton href={`/workspace/${site.workspace_id}?tab=people&invite=${encodeURIComponent(site.id)}`} variant="secondary">Invite</LinkButton></div></div></Section>}

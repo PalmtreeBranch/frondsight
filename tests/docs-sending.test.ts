@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { before, odd, paths, STEPS } from "./docs-fits.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { OLD_KEYS } from "../lib/auth/roles.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { CHANGES } from "../lib/docs/changing.ts";
 import { TAKES } from "../lib/docs/sending.ts";
@@ -18,7 +19,7 @@ async function send(name: string, body: unknown, query = "") {
   return { status: answer.status, answer: await answer.json() };
 }
 beforeAll(async () => {
-  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await createKey("s1", "Server", "write");
+  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await createKey("s1", "Server", "write"); await sql("update frondsight.api_keys set rights = $1 where kind = 'write'", [[...OLD_KEYS.write, "manage", "delete"]]);
   for (const id of [VISIT, OTHER]) {
     await insert("sessions", { id, site_id: "s1", visitor_id: id, started_at: new Date(Date.now() - 60_000), last_at: new Date(), pageviews: 1, entry_path: "/pricing", exit_path: "/pricing", channel: id === VISIT ? "Email" : "Paid search", hostname: "example.com" });
     // The script gives each page view its name, and `frondsight.visit` is that name.
@@ -65,6 +66,7 @@ it("makes every change as the reference says, and nothing at all with dry", asyn
     const whole = name === "save_funnel" ? { ...send, steps: STEPS } : name === "switch_funnel" ? { id: (CHANGES.order_funnels.send.ids as string[])[0], on: false } : null; if (whole) { await ready(); expect(odd((await make(name, whole)).answer, fields, name, seen)).toEqual([]); }
     expect(paths(fields, name).filter(path => !seen.has(path)), "a sentence without a field").toEqual([]);
   }
+  await sql("delete from frondsight.sessions where visitor_id = 'fake'");
 });
 
 /** One thing with every field that the reference names. */

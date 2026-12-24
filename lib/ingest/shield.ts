@@ -1,6 +1,7 @@
 import { runSoon } from "../chores/soon.ts";
 import { sql } from "../core/db.ts";
 import { forgetSite, type Site } from "../core/sites.ts";
+import { clock, date, dateTime, several } from "../format.ts";
 import type { BrowserHit } from "./names.ts";
 import { addressGroup } from "./ratelimit.ts";
 import { skip } from "./skipped.ts";
@@ -111,6 +112,12 @@ export async function setShield(siteId: string, mode: Mode, at = new Date()): Pr
   forgetSite(siteId);
 }
 
+/** For the line on the overview and in the settings. */
+// What was held back is kept by the day, so it is said by the day.
+export function sayShield({ mode, on, since, until, held }: ShieldNow, timeZone: string, now = new Date()): string {
+  const at = (time: Date) => (Math.abs(time.getTime() - now.getTime()) < 20 * HOUR ? clock(time, timeZone) : dateTime(time, timeZone)), rest = held ? ` ${several(held, "page view")} ${held === 1 ? "was" : "were"} held back ${since && date(since, "UTC") !== date(now, "UTC") ? `since ${date(since, "UTC")}` : "today"}.` : "";
+  return `Spam protection ${!on ? `was on until ${at(until!)}` : mode === "on" ? `is on since ${at(since!)}` : `is on until ${at(until!)}`}.${rest}`;
+}
 export interface ShieldNow { mode: Mode; on: boolean; since: Date | null; until: Date | null; /** Page views that were held back on the days since then. */ held: number }
 /** How it stands, for the pages. Null when there is nothing to tell: it is off and has been for a day. */
 export async function shieldNow(site: Site, at = new Date()): Promise<ShieldNow | null> {

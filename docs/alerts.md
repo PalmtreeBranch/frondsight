@@ -17,6 +17,7 @@ Open **Alerts → New alert**. Say when it comes, what it says and where it goes
 | Stuck on a step | An account did the first thing, and the next one did not follow in the time you give it. |
 | Gone quiet | An account that was active has done nothing for some days. |
 | An account is likely to pay | An account comes up to *Very likely*, the highest step. Offered when [this is switched on](score.md). |
+| Fake visits arrive in a rush | Something sends made-up visits to the site, and the [spam protection](tracking.md#fake-visits-in-a-rush) went on by itself. |
 | Something stopped working | A connection, a source of ad costs, a web address for messages or [a name of your own](own-domain.md) needs you. |
 
 The first three can have up to five more conditions: the country is Sweden, the plan contains "pro", or a property of the event is at least 10. An amount in a currency that nobody knows a rate for cannot be held against yours, so it is always told.
@@ -122,7 +123,7 @@ The same name again changes that alert and adds no second one, and what you leav
 | `traffic` | `{"jump": true, "stop": true}` |
 | `stuck` | `{"after": "created", "until": {"event": "project_created"}, "hours": 72}`, where `after` can be an event or a page as well |
 | `quiet` | `{"event": "any", "days": 14}`, or one event in place of `"any"` |
-| `likely`, `broken` | none |
+| `likely`, `shield`, `broken` | none |
 
 The first three also take `only`, a list of up to five such as `{"field": "country", "op": "is", "value": "SE"}`. `field` is `country`, `source`, `device`, `page`, `plan`, `amount` or `property:` with a name behind it. `op` is `is`, `is_not`, `contains` or `at_least`.
 

@@ -96,7 +96,7 @@ describe("what is in the files", () => {
   };
   const LEFT: Record<string, string[]> = {
     // Secrets, where the site belongs, and how far its own work got.
-    settings: ["slack_webhook_enc", "stripe_secret_enc", "workspace_id", "closed_at", "delete_after", "unsorted_at", "setup_hidden", "last_weekly_on", "last_monthly_on", "summaries_ended_at", "shield_since", "shield_until"],
+    settings: ["slack_webhook_enc", "stripe_secret_enc", "workspace_id", "closed_at", "delete_after", "unsorted_at", "setup_hidden", "last_weekly_on", "last_monthly_on", "summaries_ended_at", "shield_since", "shield_until", "usual", "removing"],
     databases: ["address_enc", "url_env", "last_started_at", "last_ok_at", "last_error", "warnings", "version", "full_at", "wanted_at"], sent_alerts: ["attempts", "try_at"],
     // People, and places with a secret. What an alert waits for is worked out from its settings.
     alerts: ["to_whom", "awaits"], notes: ["member_id"], note_sources: ["secret_enc", "created_by", "state"], imports: ["secret_enc", "created_by", "state"], segments: ["created_by"],

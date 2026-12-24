@@ -1,5 +1,7 @@
 import { BlockList, isIP } from "node:net";
 import { domainToASCII } from "node:url";
+import { tx } from "../core/db.ts";
+import { forgetSite } from "../core/sites.ts";
 import { countryCode } from "../places/names.ts";
 import { COUNTRIES } from "../search/countries.ts";
 import { scrubPath } from "./privacy.ts";
@@ -68,6 +70,19 @@ export function readLeftOut(given: Record<LeftKind, unknown>): LeftOut {
   }
   if (Object.values(lists).flat().length > MOST) throw new Error(`${MOST} entries are the most. Take one away first.`);
   return lists;
+}
+/** Puts entries on one list and takes others off, and gives back what stands on it then. */
+export async function changeLeftOut(siteId: string, kind: LeftKind, add: string[], remove: string[], dry = false): Promise<string[]> {
+  return tx(async db => {
+    const now = (await db.query("select left_out from frondsight.sites where id = $1 for no key update", [siteId])).rows[0].left_out as LeftOut, on = now[kind] ?? [], only = (entries: string[]) => readLeftOut({ paths: "", addresses: "", countries: "", hosts: "", [kind]: entries.join("\n") })[kind] ?? [];
+    const gone = remove.length ? only(remove) : [], missing = gone.find(entry => !on.includes(entry));
+    if (missing) throw new Error(`"${missing}" is not on the list.`);
+    const next = { ...now, [kind]: [...new Set([...on.filter(entry => !gone.includes(entry)), ...(add.length ? only(add) : [])])] };
+    if (!next[kind]!.length) delete next[kind];
+    if (Object.values(next).flat().length > MOST) throw new Error(`${MOST} entries are the most. Take one away first.`);
+    if (!dry) { await db.query("update frondsight.sites set left_out = $2 where id = $1", [siteId, next]); forgetSite(siteId); }
+    return next[kind] ?? [];
+  });
 }
 /** The lists as they stand in a form. Countries are written with their names. */
 export const writeLeftOut = (lists: LeftOut): Record<LeftKind, string> => ({ paths: (lists.paths ?? []).map(inForm).join("\n"), addresses: (lists.addresses ?? []).join("\n"), countries: (lists.countries ?? []).map(code => NAMES.of(code) ?? code).join("\n"), hosts: (lists.hosts ?? []).join("\n") });

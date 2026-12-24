@@ -2,7 +2,7 @@
  * What a program can change over HTTP: an example, and a sentence for every field of the answer. The fields that go in come from
  * the list of changes itself. The pages of the API and its description for programs are made from this, and a test sends each example.
  */
-import { free, FUNNEL, group, list, maybe, sometimes, STEP, text, yes, type Fields } from "./answers.ts";
+import { free, FUNNEL, group, list, maybe, number, sometimes, STEP, text, yes, type Fields } from "./answers.ts";
 
 export interface Changing { /** For the list of all addresses. */ about: string; /** What else to read, as Markdown. */ more: string; send: Record<string, unknown>; answer: Fields; given: Record<string, unknown> }
 
@@ -11,6 +11,8 @@ const EVENTS = "[Events](../events.md#name-note-and-colour)", FUNNELS = "[Funnel
 const EVENT: Fields = { event: group("As it is shown now, or as it would be with `dry`.", { name: text("The name that it is sent with. It never changes."), title: maybe(text("What people read. Null while nobody gave it a name.")), note: maybe(text("What people here wrote about it.")), color: maybe(text("The colour of its line in charts. Null leaves the choice to FrondSight.")), hidden: yes("Whether it is out of lists and menus.") }) };
 const SAVED: Fields = { funnel: group("As it is kept, or as it would be with `dry`.", { id: sometimes(text("Its id. A new one that was only tried has none.")), name: text("Its name."), ...FUNNEL, ordering: text("`sequential` when the order of the steps matters, and `any` when it does not."), steps: list("The steps, first to last.", STEP), off: yes("Whether it is switched off.") }) };
 const PRICING = { id: ID, name: "Pricing to payment", counts: "mixed", ordering: "sequential", window_hours: 720, steps: STEPS, off: false };
+const LEAVING = "[Leave your own visits out](../tracking.md#leave-your-own-visits-out)", REMOVING = "[Remove visits that were counted](../tracking.md#remove-visits-that-were-counted)";
+const REMOVED: Fields = { found: text("How much fits."), what: text("What was asked for, in words."), removing: yes("Whether it is going now. [`get_exclusions`](get_exclusions.md) says how far it is. False with `dry`.") };
 export const CHANGES: Record<string, Changing> = {
   save_alert: {
     about: "Adds an alert or changes one, so that a script can run again.", more: `${GUIDE} has the other changes.`,
@@ -49,6 +51,18 @@ export const CHANGES: Record<string, Changing> = {
   hide_event: {
     about: "Takes an event out of lists and menus, or brings it back.", more: "[Events](../events.md#hide-one) says what goes on with a hidden one.", send: { event: "demo_booked" },
     answer: EVENT, given: { event: { name: "demo_booked", title: "Booked a demo", note: "Sent when the form on /demo is saved", color: "teal", hidden: true } },
+  },
+  leave_out: {
+    about: "Changes which pages, hosts, addresses or countries are not counted.", more: `${LEAVING} says what each list does.`, send: { kind: "pages", add: ["/admin/*"] },
+    answer: { kind: text("The list."), holds: number("How many entries are on it now, or would be with `dry`."), entries: maybe(list("The entries. Null for addresses, which only the page of the settings shows.", "text")) }, given: { kind: "pages", holds: 1, entries: ["/admin/*"] },
+  },
+  remove_visits: {
+    about: "Removes visits that should never have been counted, for good.", more: `${REMOVING} says what goes and what stays.`, send: { from: "2026-05-04", to: "2026-05-04", filters: { service: "spam.example" }, confirm: "Acme" },
+    answer: REMOVED, given: { found: "1 visit with 1 event", what: "Visits, 2026-05-04, service spam.example", removing: true },
+  },
+  delete_events: {
+    about: "Deletes one event between two days, for good.", more: "[Events](../events.md#delete-one) says for which events it is.", send: { from: "2026-05-04", to: "2026-05-04", event: "button_tested", confirm: "button_tested" },
+    answer: REMOVED, given: { found: "1 event", what: "button_tested, 2026-05-04", removing: true },
   },
   save_funnel: {
     about: "Saves a funnel, or changes one that is there.", more: `${FUNNELS} says what a step can hold.`, send: { name: "Pricing to payment", counts: "mixed", steps: STEPS },

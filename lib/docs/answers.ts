@@ -651,5 +651,15 @@ export const ANSWERS: Record<string, Answered> = {
       throughSite: maybe(group("The other way, through your own server. Null when no visit came that way since the last start.", { lastVisit: moment("When a visit last came that way."), visitorKnown: yes("Whether your server said whose visit it was.") })),
       open: text("The page in the app."),
     },
+  },  get_exclusions: {
+    part: "Everything else", about: "What the site does not count, and what is being removed.", ask: {},
+    more: "[Leave your own visits out](../tracking.md#leave-your-own-visits-out) says what each list does, and [`leave_out`](leave_out.md) changes them.",
+    answer: {
+      pages: list("The pages on the list. `/admin/*` is `/admin` with everything below it.", "text"), hosts: list("The hosts on it.", "text"), countries: list("The countries on it, with two letters.", "text"), addresses: number("How many addresses and ranges are on it. The addresses themselves are on the page of the settings only."),
+      leftOut: group("How often something was left out in the last seven days, and why.", { page: number("For its page."), host: number("For its host."), address: number("For its address."), country: number("For its country."), rush: number("Page views that the spam protection held back.") }),
+      spamProtection: group("Protection from fake visits that arrive in a rush.", { mode: text("`auto`, `on` or `off`."), on: yes("Whether it holds something back now."), since: sometimes(maybe(moment("Since when it is on, or was the last time. Only while it is on and for a day afterwards."))), until: sometimes(maybe(moment("Until when. Null when somebody switched it on."))) }),
+      removal: maybe(group("Visits or events that are being removed, or were in the last day.", { what: text("What was asked for, in words."), gone: number("How many are gone."), of: maybe(number("Of how many. Null for more than 200,000.")), at: moment("When it began."), over: maybe(moment("When it came to its end. Null while it goes on.")), stopped: sometimes(yes("True when somebody stopped it.")) })),
+      open: text("The page in the app."),
+    },
   },
 };

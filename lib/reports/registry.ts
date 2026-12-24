@@ -56,6 +56,7 @@ import { BUYERS_BY } from "../query/buyers.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unknownIn } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import { calledIn } from "./events.ts";
+import { getExclusions } from "./exclusions.ts";
 import { listSegments } from "./segments.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
@@ -453,6 +454,7 @@ const every: Report[] = [
     description: "Names of the site's own, such as stats.example.com, that the script can load from, so that fewer blockers stop it. For each one: how it stands, what to do next, the DNS record it needs, until when its certificate holds, and the last visit through it. script is where the tag of the site loads from now. throughSite says when a visit last came through the server of the site itself, the other way past blockers. It is known since the last start of the server, so null means that none came since. Use it when visits are missing, or when somebody asks how to lose fewer of them. Names are added and removed on the page under open.",
     run: async site => tidy({ ...await domainReport(site), open: linkTo(site, "/settings?tab=domain") }),
   },
+  { ...getExclusions, run: async (site, args) => tidy({ ...await getExclusions.run(site, args, FULL) as object, open: linkTo(site, "/settings?tab=exclusions") }) },
 ];
 
 /** A report that knows no filters refuses them. An answer about everybody would look like one about those that were asked for. */

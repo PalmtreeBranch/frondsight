@@ -10,7 +10,7 @@ FrondSight works with ids instead of people.
 
 **Stored about an event:** its name, when, on which page, and the properties that you send. Where you let the script [count more by itself](tracking.md#script-settings), a click that leads to another site says which host and which page of it. While somebody is signed in it says only the host, because inside a product such a link can be the way into a room or a chat.
 
-**Never stored:** IP addresses, full user agents, query strings, cookies, names, or anything typed into a form. There is no session recording.
+**Never stored:** IP addresses, full user agents, query strings, cookies, names, or anything typed into a form. There is no session recording. The list of what you leave out can hold addresses that you typed yourself.
 
 **The visitor id** is a hash of the address, the browser and the site, with a random salt that is made each day and deleted two days later. After that it cannot be worked out again. Only somebody who [agrees to it](tracking.md#returning-visitors) gets an id that lasts, and a browser that sends Global Privacy Control never does. The server heeds that signal too, whatever id comes along.
 

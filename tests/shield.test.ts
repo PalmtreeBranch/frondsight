@@ -5,7 +5,7 @@ import { shield as chore } from "../lib/chores/shield.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { takeList } from "../lib/ingest/batch.ts";
 import { takeHit } from "../lib/ingest/record.ts";
-import { GROUP, goesOn, hourOfWeek, LEAST, opened, rushFrom, setShield, shieldNow, shieldOn, UNKNOWN, usualOf, wentOn } from "../lib/ingest/shield.ts";
+import { GROUP, goesOn, hourOfWeek, LEAST, opened, rushFrom, setShield, shieldNow, sayShield, shieldOn, UNKNOWN, usualOf, wentOn } from "../lib/ingest/shield.ts";
 import { skippedWritten } from "../lib/ingest/skipped.ts";
 import { written } from "../lib/usage/meter.ts";
 import { POST } from "../app/api/e/route.ts";
@@ -64,7 +64,7 @@ describe("while it is on", () => {
 describe("a rush", () => {
   const site = { id: "s1", usual: usual(2), shield: "auto" as const, shield_until: null }, start = Date.UTC(2026, 0, 5, 12);
   /** So many visits a minute, for some minutes. True as soon as it is noticed. */
-  const come = (one: Parameters<typeof opened>[0], perMinute: number, minutes: number, { source = (_: number) => "", stays = 0 } = {}) => {
+  const come = (one: Parameters<typeof opened>[0], perMinute: number, minutes: number, { source = (_: number): string => "", stays = 0 } = {}) => {
     for (let i = 0; i < perMinute * minutes; i++) { const at = new Date(start + i * MINUTE / perMinute); if (opened(one, `v${i}`, source(i), at)) return true; if (i % 100 < stays) wentOn(one.id, `v${i}`); }
     return false;
   };
@@ -109,4 +109,10 @@ it("what is usual is the middle of the last weeks, hour by hour", () => {
   const end = Math.floor(Date.UTC(2026, 0, 5, 12) / 3_600_000), hours = [1, 2, 3, 4].map(week => ({ hour: end - week * 168, n: week === 2 ? 90_000 : 60 * week })), got = usualOf(hours, 4, end)!;
   expect(got[hourOfWeek(end * 3_600_000)]).toBe(35); expect(got.filter(Boolean)).toHaveLength(1); expect(usualOf([], 0, end)).toBeNull();
   expect(rushFrom({ usual: got }, end * 3_600_000)).toBe(LEAST); expect(rushFrom({ usual: usual(100) }, 0)).toBe(800); expect(rushFrom({ usual: null }, 0)).toBe(UNKNOWN); expect(UA).toContain("Chrome");
+});
+
+it("is told in a sentence, with the clock of the site and what was held back by the day", () => {
+  const now = new Date("2026-05-04T12:00:00Z"), since = new Date("2026-05-04T10:00:00Z"), until = new Date("2026-05-04T16:40:00Z"), say = (over: object) => sayShield({ mode: "auto", on: true, since, until, held: 12_400, ...over }, "Europe/Stockholm", now);
+  expect(say({})).toBe("Spam protection is on until 18:40. 12,400 page views were held back today."); expect(say({ mode: "on", until: null, held: 0 })).toBe("Spam protection is on since 12:00."); expect(say({ on: false, until: since, held: 1 })).toBe("Spam protection was on until 12:00. 1 page view was held back today.");
+  expect(say({ mode: "on", until: null, since: new Date("2026-05-01T10:00:00Z") })).toBe("Spam protection is on since 1 May, 12:00. 12,400 page views were held back since 1 May 2026.");
 });

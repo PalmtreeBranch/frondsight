@@ -50,9 +50,14 @@ export async function prepared(): Promise<void> {
   process.env.OWN_DOMAIN_TARGET ??= "names.example.net";
   await sql(`insert into frondsight.site_names (site_id, name, state, good_until, checked_at, certificate_until, try_at, seen_at)
     values ($1, 'stats.example.com', 'good', now() + interval '14 days', now() - interval '3 hours', now() + interval '60 days', now() + interval '20 hours', now() - interval '2 minutes')`, [DEMO]);
+  // Some pages that do not count, a rush of fake visits that is still held back, and what came before it on its way out.
+  const over = new Date(Date.now() - 40 * 60_000).toISOString(), want = { kind: "visits", from: over, to: over, filters: { service: "spam.example" }, short: true };
+  await sql(`update frondsight.sites set left_out = $2, removing = $3, shield_since = date_trunc('minute', now()) - interval '1 hour', shield_until = date_trunc('minute', now()) + interval '5 hours' where id = $1`, [DEMO, { paths: ["/admin/*", "/thanks"], hosts: ["staging.example.com"], countries: ["AQ"], addresses: ["203.0.113.0/24"] },
+    { id: "example", want, what: "Visits, 2026-05-04, service spam.example, one page in less than a second", of: 1_240, done: 1_240, at: over, over }]);
+  await sql("insert into frondsight.skipped (site_id, day, why, hits) values ($1, (now() at time zone 'utc')::date, 'page', 31), ($1, (now() at time zone 'utc')::date, 'rush', 12400) on conflict do nothing", [DEMO]);
 }
 /** Without what is only there for an example, such as a database that nobody could read. */
-export const tidied = async () => { for (const gone of ["sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", "alert_rules where site_id = $1 and kind = 'payment'", "site_names where site_id = $1 and name = 'stats.example.com'", "segments where site_id = $1"]) await sql(`delete from frondsight.${gone}`, [DEMO]); };
+export const tidied = async () => { await sql("update frondsight.sites set left_out = '{}', removing = null, shield_since = null, shield_until = null where id = $1", [DEMO]); await sql("delete from frondsight.skipped where site_id = $1", [DEMO]); for (const gone of ["sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", "alert_rules where site_id = $1 and kind = 'payment'", "site_names where site_id = $1 and name = 'stats.example.com'", "segments where site_id = $1"]) await sql(`delete from frondsight.${gone}`, [DEMO]); };
 
 /** The ids that `:visit`, `:funnel` and `:account` stand for: one who did much and paid, and whose visit is over. */
 export async function ids(): Promise<Record<string, string>> {

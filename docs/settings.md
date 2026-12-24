@@ -32,7 +32,7 @@ Below the form you switch [the score](score.md) and [single visits](visits.md) o
 | Custom domain | Let the script come from [a name of your own](own-domain.md), so that fewer blockers stop it. |
 | Database | Connect [your own Postgres](database.md). |
 | Payments | Connect [Stripe](server.md#stripe) or [another provider](payments.md). |
-| Exclusions | Leave out [your office, your test pages or a country](tracking.md#leave-your-own-visits-out). |
+| Exclusions | Leave out [your office, your test pages or a country](tracking.md#leave-your-own-visits-out), hold back [fake visits](tracking.md#fake-visits-in-a-rush), and [remove visits](tracking.md#remove-visits-that-were-counted) that were counted already. |
 | Bots | Let your server tell [which bots read your pages](bots.md), and [leave out or hide](bots.md#what-is-counted) the ones that do not matter to you. |
 | Sharing | Make [a link for people without an account](sharing.md), or a figure for your own website. |
 | Claude | Connect [an assistant](claude.md), and make keys that can only [ask for reports](api.md). |
