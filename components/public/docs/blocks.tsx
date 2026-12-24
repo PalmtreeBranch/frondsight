@@ -11,15 +11,16 @@ export interface Around { /** The page it is from, for its links. */ from: strin
 /** A piece of code as long as this has room on a line of its own, on a phone too. */
 const FITS = 26;
 /**
- * Where a piece of code among words may go on in the next line: after a gap, a long address after a slash, a long host after a dot, and whatever else
- * is long after a sign such as =. A browser would tear it after a hyphen and a question mark as well. So --dry and ?utm_source stay in one piece,
+ * Where a piece of code among words may go on in the next line: after a gap, a long host after a dot, and an address or whatever else is long after a
+ * slash or a sign such as =. A browser would tear it after a hyphen and a question mark as well. So --dry and ?utm_source stay in one piece,
  * a date does, and a bracket at either end stays with what is beside it. In a table on a phone a name such as data-click-ids gives way, because the
  * sentence beside it needs the room more.
  */
 const written = (code: string): ReactNode => {
   const out: ReactNode[] = [];
   for (const word of code.length <= 12 ? [code] : code.match(/^[[{(]+\s+\S+|\S+(?:\s+[\])}]+)+$|\S+|\s+/g) ?? []) {
-    const after = word.length <= 20 || /\s/.test(word) ? undefined : /^(?:https?:\/)?\/./.test(word) ? /(?<=[^/:]\/)(?=[^/])/ : /^[a-z\d-]+(?:\.[a-z\d-]+){2,}$/.test(word) ? /(?<=\.)/ : word.length > FITS ? /(?<=[=&(,])(?=[\w{"])/ : undefined;
+    const after = word.length <= 20 || /\s/.test(word) ? undefined : /^[a-z\d-]+(?:\.[a-z\d-]+){2,}$/.test(word) ? /(?<=\.)/
+      : word.length > FITS || /^(?:[a-z]+:\/)?\/./.test(word) ? /(?<=[^/:]\/|[@=&(])(?=[\w:{"<])|(?<=,)(?=[a-z{"])/ : undefined;
     for (const [i, part] of (after ? word.split(after) : [word]).entries()) {
       if (i) out.push(<wbr key={out.length} />);
       if (part.length <= FITS && /[-?\s]./.test(part)) out.push(<span key={out.length} className={cx(styles.whole, part.length > 12 && !/^[-?]/.test(part) && styles.gives)}>{part}</span>);
@@ -33,7 +34,7 @@ const written = (code: string): ReactNode => {
 export const saying = cx(ui.link, styles.said);
 export function Say({ words, around }: { words: Words; around: Around }): ReactNode {
   return words.map((word, i) => {
-    if (typeof word === "string") return fill(word, around.filling);
+    if (typeof word === "string") return fill(word, around.filling).replace(/(\d) (?=(?:kB|MB|GB|TB|ms)\b)/g, "$1\u00a0");
     if ("code" in word) return <code key={i}>{written(fill(word.code, around.filling))}</code>;
     if ("em" in word) return <em key={i}><Say words={word.em} around={around} /></em>;
     if ("strong" in word) { const place = around.place?.(plain(word.strong)), strong = <strong key={i}><Say words={word.strong} around={around} /></strong>; return place ? <a key={i} className={saying} href={place}>{strong}</a> : strong; }
