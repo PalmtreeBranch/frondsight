@@ -1,20 +1,23 @@
 import Link from "next/link";
-import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
+import { MetricBoard } from "@/components/arc-pro/analytics/metric-board";
 import { QuerySelect } from "@/components/app/controls";
 import { MoneyApart } from "@/components/app/money-apart";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { PayerLink } from "@/components/app/payer";
 import { PlacesCredit } from "@/components/app/places-credit";
+import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
 import { SourceName } from "@/components/app/source-name";
+import { resultsOf } from "@/lib/aim.ts";
 import type { Role } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
-import { dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
+import { dateTime, money, part, percent } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import type { Tag } from "@/lib/links.ts";
 import { accountName } from "@/lib/names.ts";
+import { MEANINGS, PAYMENTS } from "@/lib/meanings.ts";
 import { narrow } from "@/lib/narrow.ts";
 import { text, type Query } from "@/lib/page.ts";
 import { withPayers } from "@/lib/payments/payer.ts";
@@ -22,11 +25,15 @@ import { doubled } from "@/lib/payments/twice.ts";
 import { twiceWords } from "@/lib/payments/words.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
-import { isSourceBy, moneyReport, SOURCE_BY, type MoneyBy, type MoneyTotals } from "@/lib/query/attribution.ts";
+import { isSourceBy, moneyReport, SOURCE_BY, type MoneyBy } from "@/lib/query/attribution.ts";
+import { boardOf } from "@/lib/query/board.ts";
 import { eventTitle } from "@/lib/query/conditions.ts";
 import { asksVisit, type Filters } from "@/lib/query/filters.ts";
-import { chartPeriod, type Range } from "@/lib/query/range.ts";
+import { isListed, LISTED, PAID_FOR, REVENUE_PARTS, withRenewals } from "@/lib/query/money.ts";
+import { outcomes, ratedOf, sinceText } from "@/lib/query/outcomes.ts";
+import { before, chartPeriod, type Range } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
+import { webOverview } from "@/lib/query/web.ts";
 import { readLink } from "@/lib/query/whole-link.ts";
 import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
 
@@ -36,10 +43,12 @@ const days = (value: number | null) => (value === null ? "Unknown" : value < 1 ?
 export async function Payments({ site, range, query, filters, member }: { site: Site; range: Range; query: Query; filters: Filters; member: { id: string; role: Role } }) {
   const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`;
   const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
-  const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:");
-  const [report, twice, called] = await Promise.all([moneyReport(site, range, { by, model, filters }), doubled(site.id), titles(site.id)]), hidden = notSingly(filters), { totals, previous, timing } = report, latest = await withPayers(site.id, report.recent.map(row => ({ ...row, whose: row.props, props: { customer: row.customer, payment: row.payment } }))), paged = latest.some(row => row.payer), write = (value: number) => money(Math.round(value), site.currency);
-  const values = (row: Pick<MoneyTotals, "revenue" | "fresh" | "repeat">) => ({ revenue: row.revenue, fresh: row.fresh, repeat: row.repeat });
-  const points: BoardPoint[] = report.series.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: {} }));
+  const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:"), renewals = withRenewals(query), asks = text(query.for), only = isListed(asks) ? asks : undefined;
+  const [report, twice, called] = await Promise.all([moneyReport(site, range, { by, model, filters, renewals, only, latest: 50 }), doubled(site.id), titles(site.id)]), hidden = notSingly(filters), { totals, previous, timing } = report, latest = await withPayers(site.id, report.recent.map(row => ({ ...row, whose: row.props, props: { customer: row.customer, payment: row.payment } }))), paged = latest.some(row => row.payer), write = (value: number) => money(Math.round(value), site.currency);
+  // The same figures as on the overview, so the two pages never say something else about the same days.
+  const asked = { filters, model, renewals }, earlier = before(range), rated = async (range: Range) => { const came = await outcomes(site, range, asked); return { came, part: await ratedOf(site, range, asked, came) }; };
+  const [web, now, past] = await Promise.all([webOverview(site, range, filters), rated(range), range.versus === "none" ? null : rated(earlier)]), visited = web.totals.visitors > 0 || web.previous.visitors > 0;
+  const results = resultsOf({ account: false, lead: null, paid: true, recurring: false }, nouns, null).reverse(), board = boardOf(range, web, now.came, past?.came ?? null, { came: now.part, past: past?.part });
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost);
   type Row = (typeof report.rows)[number];
   const some = (value: number | null, text: (value: number) => string) => (value === null ? "" : text(value)), perNew = (row: Row) => (row.cost && row.customers >= .05 ? row.cost / row.customers : null), back = (row: Row) => (row.cost ? row.revenue / row.cost : null);
@@ -52,12 +61,13 @@ export async function Payments({ site, range, query, filters, member }: { site: 
   // A row of zeros says less than the sentence about what is in the way.
   const blank = Object.keys(filters).length > 0 && !shown.length && !totals.payers && !previous.payers && !totals.revenue && !previous.revenue;
   return <>
-    {!blank && <><MetricBoard label="Revenue over time" metrics={[{ key: "revenue", label: "Revenue", unit: "money" }, { key: "fresh", label: "First payments", unit: "money" }, { key: "repeat", label: "Later payments", unit: "money" }]} totals={values(totals)} previousTotals={values(previous)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} />
+    {!blank && <>{!renewals && <RenewalsNote aside={Math.abs(totals.aside) >= .5 ? write(totals.aside) : null} />}<MetricBoard label="Revenue over time" apart results={visited ? results : results.slice(0, 1)} metrics={[{ key: "payments", label: "Payments", unit: "count", hint: PAYMENTS }, ...(visited ? [{ key: "visitors", label: "Visitors", unit: "count", hint: MEANINGS.visitors } as const] : [])]} {...board} since={sinceText(now.part, web.totals.visitors, site.timezone)} currency={site.currency} period={chartPeriod(range, site.timezone)} tools={(!renewals || totals.repeat > 0 || previous.repeat > 0) && <WithoutRenewals on={!renewals} />} />
     <Stats>
-      <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={previous.customers} format={part} />} />
-      <Stat label={`Paying ${nouns}`} value={part(totals.payers)} delta={<Delta range={range} value={totals.payers} previous={previous.payers} format={part} />} />
-      <Stat label={`Per paying ${noun}`} value={totals.payers >= .05 ? write((totals.revenue - totals.unlinked) / totals.payers) : "None"} />
+      {REVENUE_PARTS.map(({ key, label }) => (key === "refunds" || (!totals[key] && !previous[key] && key !== "fresh") ? null : <Stat key={key} label={label} value={write(totals[key])} delta={<Delta range={range} value={totals[key]} previous={previous[key]} format={write} />} />))}
       <Stat label="Refunds" value={write(Math.abs(totals.refunds))} delta={<Delta range={range} value={-totals.refunds} previous={-previous.refunds} lowerIsBetter format={write} />} />
+      {!visited && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={previous.customers} format={part} />} />}
+      <Stat label={`Paying ${nouns}`} value={part(totals.payers)} delta={<Delta range={range} value={totals.payers} previous={previous.payers} format={part} />} />
+      {renewals && <Stat label={`Per paying ${noun}`} value={totals.payers >= .05 ? write((totals.revenue - totals.unlinked) / totals.payers) : "None"} />}
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(report.ads.earned)} from ${write(report.ads.spent)}`} />}
     </Stats></>}
     <MoneyApart site={site} range={range} member={member} filtered={Object.keys(filters).length > 0} asks />
@@ -69,7 +79,7 @@ export async function Payments({ site, range, query, filters, member }: { site: 
       {shown.length > 0 && <PlacesCredit by={by} />}
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "install" })}>let the page say who is signed in</Link>.</p>}
       {report.untold >= .5 && <p className={ui.hint}>{write(report.untold)} more came without a recorded visit. Nobody knows whether that fits your filters, so it is left out.</p>}
-      {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "payments" })}>Tie payments to {nouns}</Link>.</p>}
+      {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. Unless the provider says what they were for, they count as other payments. <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "payments" })}>Tie payments to {nouns}</Link>.</p>}
       {twice && <p className={ui.hint}>{twiceWords(twice).title}. {twiceWords(twice).text} <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "payments" })}>Say which of the two counts</Link>.</p>}
       {!report.ads && !owned && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/sources`, query, { view: "spend" })}>Add what you spend on ads</Link> to see what a new {noun} costs and what you get back.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow. Choose a shorter one for exact numbers.</p>}
@@ -86,9 +96,9 @@ export async function Payments({ site, range, query, filters, member }: { site: 
         <section className={cx(ui.card, ui.stack)} aria-label="Visits before the first payment"><div><h3 className={ui.cardTitle}>Visits before the first payment</h3><p className={ui.hint}>Usually {Math.round(timing.visits ?? 0)}. Later direct visits are not counted, because those are people using the product.</p></div><Bars rows={timing.byVisits.map(row => ({ label: row.label, value: row.customers }))} /></section>
       </div>}
     </Section>}
-    {hidden && report.recent.length > 0 && <Section title="Latest payments"><p className={ui.card}>{hidden}</p></Section>}
-    {!hidden && latest.length > 0 && <Section title="Latest payments"><Table label="Payments, the latest first" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }, ...(paged ? [{ label: "Who paid" }] : [])]}>
-      {latest.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.whose)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{eventTitle(row.name, called)}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td><td className={ui.num} title={row.was_currency && row.was !== null ? `Paid as ${money(row.was, row.was_currency)}, and counted by the rate of its day.` : undefined}>{money(row.revenue, site.currency)}{row.was_currency && row.was !== null && <span className={ui.muted}> from {money(row.was, row.was_currency)}</span>}</td>{paged && <td className={ui.nowrap}>{row.payer && <PayerLink payer={row.payer} />}</td>}</tr>)}
-    </Table></Section>}
+    {hidden && (report.recent.length > 0 || only) && <Section title="Latest payments"><p className={ui.card}>{hidden}</p></Section>}
+    {!hidden && (latest.length > 0 || only) && <Section title="Latest payments"><div className={ui.picks}><QuerySelect name="for" label="Show" fallback="all" value={only ?? "all"} options={[{ value: "all", label: "All payments" }, ...Object.entries(LISTED).map(([value, { label }]) => ({ value, label }))]} /></div>{!latest.length ? <p className={ui.card}>None of these in this period.</p> : <Table label="Payments, the latest first" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "What for" }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }, ...(paged ? [{ label: "Who paid" }] : [])]}>
+      {latest.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.whose)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td className={ui.nowrap}>{PAID_FOR[row.kind]}{row.plan && <span className={ui.cellSub}>{row.plan}</span>}</td><td>{eventTitle(row.name, called)}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td><td className={ui.num} title={row.was_currency && row.was !== null ? `Paid as ${money(row.was, row.was_currency)}, and counted by the rate of its day.` : undefined}>{money(row.revenue, site.currency)}{row.was_currency && row.was !== null && <span className={ui.muted}> from {money(row.was, row.was_currency)}</span>}</td>{paged && <td className={ui.nowrap}>{row.payer && <PayerLink payer={row.payer} />}</td>}</tr>)}
+    </Table>}</Section>}
   </>;
 }

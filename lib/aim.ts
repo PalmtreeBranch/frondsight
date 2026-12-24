@@ -1,9 +1,10 @@
 import { RESULT_MEANINGS } from "./meanings.ts";
 import { eventTitle, type Titles } from "./query/conditions.ts";
+import { REVENUE_PARTS } from "./query/money.ts";
 import type { Figure, OutcomePoint } from "./query/outcomes.ts";
 
 /** Something that comes of visits, as the overview shows it: in the second row of figures, under the line, and in every list. */
-export interface Result { key: Figure; label: string; unit: "count" | "money"; hint: string; /** What it is made of, when that is more than one thing. */ parts?: { key: keyof OutcomePoint; label: string }[] }
+export interface Result { key: Figure; label: string; unit: "count" | "money"; hint: string; /** What it is made of, when that is more than one thing. */ parts?: readonly { key: keyof OutcomePoint; label: string }[] }
 
 /** What a site can be set to as its main figure, besides an event of its own. */
 export const AIMS = { revenue: "Revenue", recurring: "New recurring revenue", customers: "New paying", signups: "New accounts", leads: "Leads" } as const satisfies Partial<Record<Figure, string>>;
@@ -24,7 +25,7 @@ export function resultsOf(has: Has, nouns: string, goal: string | null, titles?:
     ...(has.account ? [{ key: "signups", label: `New ${nouns}`, unit: "count", hint: RESULT_MEANINGS.signups } as const] : []),
     ...(paying ? [{ key: "customers", label: "New paying", unit: "count", hint: RESULT_MEANINGS.customers } as const] : []),
     ...(has.recurring ? [{ key: "recurring", label: "New recurring", unit: "money", hint: RESULT_MEANINGS.recurring } as const] : []),
-    ...(has.paid ? [{ key: "revenue", label: "Revenue", unit: "money", hint: RESULT_MEANINGS.revenue, parts: [{ key: "fresh", label: "First payments" }, { key: "repeat", label: "Later payments" }, { key: "refunds", label: "Refunds" }] } as const satisfies Result] : []),
+    ...(has.paid ? [{ key: "revenue", label: "Revenue", unit: "money", hint: RESULT_MEANINGS.revenue, parts: REVENUE_PARTS } as const satisfies Result] : []),
   ] as Result[];
 }
 

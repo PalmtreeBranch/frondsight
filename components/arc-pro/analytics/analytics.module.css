@@ -138,7 +138,9 @@
 .swatchPrevious[data-mark] { background: var(--text-secondary); }
 .barSwatch { display: inline-block; width: 8px; height: 8px; flex: none; margin-inline: 2px; border-radius: 2px; background: var(--bar-first); }
 .barSwatch[data-part="1"] { background: var(--bar-later); }
-.barSwatch[data-part="2"] { background: var(--bar-below); }
+.barSwatch[data-part="2"] { background: var(--bar-more); }
+.barSwatch[data-part="3"] { background: var(--bar-other); }
+.barSwatch[data-part="4"] { background: var(--bar-below); }
 .barSwatch[data-part="none"] { background: none; }
 .swatchNone { width: 12px; flex: none; }
 .chartHint { color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
@@ -168,7 +170,9 @@
 .barZero { background: var(--border); }
 .barPart[data-part="0"] { fill: var(--bar-first); }
 .barPart[data-part="1"] { fill: var(--bar-later); }
-.barPart[data-part="2"] { fill: var(--bar-below); }
+.barPart[data-part="2"] { fill: var(--bar-more); }
+.barPart[data-part="3"] { fill: var(--bar-other); }
+.barPart[data-part="4"] { fill: var(--bar-below); }
 .barMark { fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .barEmpty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
 .chartArea { --focus-outline-offset: 4px; position: relative; min-width: 0; border-radius: 4px; cursor: crosshair; touch-action: pan-y; user-select: none; }
@@ -562,6 +566,8 @@
 :root .screen {
   --bar-first: var(--money-first);
   --bar-later: var(--money-later);
+  --bar-more: var(--money-more);
+  --bar-other: var(--money-other);
   --bar-below: var(--border-strong);
   & .strips { display: grid; min-width: 0; gap: 8px; }
   & .kpiRow { display: flex; gap: 8px; }

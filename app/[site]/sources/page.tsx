@@ -21,6 +21,8 @@ import { Sorting } from "@/components/app/sorting";
 import { Behind, SourceName } from "@/components/app/source-name";
 import { AdSource, CostScript, MetaAds, NameOffer, PartNames, type MetaRow } from "@/components/app/ad-sources";
 import { PlacesCredit } from "@/components/app/places-credit";
+import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
+import { withRenewals } from "@/lib/query/money.ts";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { goalIn } from "@/lib/aim.ts";
@@ -69,6 +71,7 @@ export default async function Sources({ params, searchParams }: { params: Promis
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {counts && view !== "search" && <FilterBar {...bar} />}
+    {counts && !withRenewals(query) && <RenewalsNote />}
     {view === "sources" ? <Report site={site} member={member} range={range} query={query} filters={filters} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} filters={filters} bar={bar} /> : view === "links" ? <Links site={site} range={range} query={query} filters={filters} editable={editable} /> : view === "spend" ? <Spend site={site} member={member} query={query} editable={can(member.role, "spend")} connects={can(member.role, "share")} joins={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
@@ -86,7 +89,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
   const paying = has!.money || has!.recurring, able: Record<Followed, boolean> = { visitors: true, leads: has!.leads, goals: goal !== null, signups: has!.accounts, customers: paying, payments: has!.money, revenue: has!.money, recurring: has!.recurring };
   // Without a column of their own the rows are in the order of what they brought.
   const sorted = DRAWN[text(query.sort) ?? ""], of = sorted && able[sorted] ? sorted : (["revenue", "customers", "signups"] as const).find(key => able[key]) ?? "visitors", ticked = [...new Set([query.line ?? []].flat())].filter(value => !value.includes("\0")).slice(0, 20);
-  const wanted = { by, model, goal, filters }, [report, earlier] = await Promise.all([sourceReport(site, range, { ...wanted, known: true, lines: { of, values: ticked } }), sourceReport(site, before(range), wanted)]);
+  const renewals = withRenewals(query), wanted = { by, model, goal, filters, renewals }, [report, earlier] = await Promise.all([sourceReport(site, range, { ...wanted, known: true, lines: { of, values: ticked } }), sourceReport(site, before(range), wanted)]);
   const { totals } = report, past = earlier.totals, write = (value: number) => money(value, site.currency), nouns = plural(site.account_noun), linkNames = Object.fromEntries(links.map(link => [link.id, link.name])), spent = report.rows.some(row => row.cost);
 
   const whole = (value: number | null) => (value === null ? "" : write(Math.round(value))), rate = (value: number | null) => (value === null ? "" : percent(value)), figure = (key: "leads" | "goals" | "signups" | "customers", label: string): Column<SourceFigures> => ({ key, label, cell: row => part(row[key]), value: row => row[key] });
@@ -128,6 +131,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
         <QuerySelect name="by" label="Split by" fallback="channel" value={by} options={BY} keep={{ tabs: "sources" }} />
         {(has!.accounts || paying || goal) && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={CREDIT} />}
         {goals.length > 0 && <QuerySelect name="goal" label="Also count" fallback="none" keep="goal" value={goal ?? "none"} options={[{ value: "none", label: "No other event" }, ...goals.map(name => ({ value: name, label: eventTitle(name, called) }))]} />}
+        {has!.money && (!renewals || totals.payments > totals.customers || past.payments > past.customers) && <WithoutRenewals on={!renewals} />}
       </div>
       {report.known && <SeenBefore script={script} payments={payments} known={report.known} noun={site.account_noun} accounts={!!has!.accounts} paying={!!paying} to={(what, seen) => accounts(what, seen ? { seen: seen.join() } : {})} />}
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No visits in this period." /> : <LineTicks most={LINES} gone={gone}>
@@ -153,7 +157,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
 
 async function Links({ site, range, query, filters, editable }: { site: Site; range: Range; query: Query; filters: Filters; editable: boolean }) {
   const links = await sql<{ id: string; name: string; url: string }>("select id, name, url from frondsight.links where site_id = $1 order by created_at desc", [site.id]);
-  const [report, campaigns] = await Promise.all([links.length ? sourceReport(site, range, { by: "link", model: "last_known", filters }) : null, listCampaigns(site.id, new Date(Date.now() - 90 * 86_400_000))]), of = new Map(report?.rows.map(row => [row.value, row])), place = PLACES.find(({ value }) => value === text(query.place))?.value;
+  const [report, campaigns] = await Promise.all([links.length ? sourceReport(site, range, { by: "link", model: "last_known", filters, renewals: withRenewals(query) }) : null, listCampaigns(site.id, new Date(Date.now() - 90 * 86_400_000))]), of = new Map(report?.rows.map(row => [row.value, row])), place = PLACES.find(({ value }) => value === text(query.place))?.value;
   const behind = (what: New, id: string) => carry(`/${site.id}/accounts`, query, { new: what, by: "link", row: id, credit: "last_known" });
   return <>
     <Section id="builder" title="Make a link" hint="An address with tags tells this page where a visitor came from, also when the browser does not."><LinkBuilder key={place} place={place} siteId={site.id} home={site.hostnames[0] ? `https://${site.hostnames[0]}/` : ""} rules={site.channel_rules} editable={editable} /></Section>

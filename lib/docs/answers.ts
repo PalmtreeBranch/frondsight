@@ -68,9 +68,12 @@ const SEEN: Fields = {
   total: number("All of them."), visitKnown: number("Those of whom we know a visit."), onlyDirectVisits: number("The part of `visitKnown` whose visits all came directly."),
   toldWithoutVisit: number("No visit is known, but their signup or a lead says where they came from."), neverSeen: number("Nothing is known of their way. A browser that blocks the script is one reason."),
 };
+const PAID_FOR: Fields = {
+  renewals: number("What renewals of subscriptions brought."), upgrades: number("What changes to a larger plan brought."), otherPayments: number("Later payments of which nobody said what they were for."),
+};
 const RESULTS: Fields = {
   ...BROUGHT, refunds: number("What was paid back, as a number below zero."),
-  firstPayments: number("What new customers paid the first time."), laterPayments: number("Every payment after a first one."),
+  firstPayments: number("What new customers paid the first time."), laterPayments: number("Every payment after a first one: the next three together."), ...PAID_FOR,
 };
 /** Visitors by whether they had been here before. */
 const COMERS = group("The visitors by whether they had been here before. The three add up to `visitors`.", {
@@ -174,9 +177,12 @@ const LEADS: Fields = {
 const LEAD_TOTALS: Fields = { ...LEADS, daysToCustomer: maybe(number("The median of the days from asking to paying.")), alreadyCustomers: number("Leads from somebody who had paid before. They count as leads and not as new customers.") };
 
 const PAID: Fields = {
-  revenue: number("What was paid, less what was paid back."), fresh: number("What new customers paid the first time."), repeat: number("Every payment after a first one."), refunds: number("What was paid back, as a number below zero."),
+  revenue: number("What was paid, less what was paid back."), fresh: number("What new customers paid the first time."), repeat: number("Every payment after a first one: the next three together."), ...PAID_FOR, refunds: number("What was paid back, as a number below zero."), payments: number("How many payments. A refund is none."),
+  leftOutUnlinked: sometimes(number("What was left out because no account is known. Only there with `renewals=false`.")),
   unlinked: number("The part of `revenue` from payments that name no account."), payers: number("Accounts that paid."), customers: number("Accounts that paid for the first time."),
 };
+const PAID_RATES: Fields = { conversionRate: WORTH.conversionRate, revenuePerVisitor: WORTH.revenuePerVisitor };
+const WHAT_FOR = text("What it was for: `new`, `renewal`, `upgrade`, `other` or `refund`.");
 const MOVE = (says: string): Field => group(says, { payers: number("How many customers."), monthly: number("The change in what they pay a month.") });
 const RECURRING: Fields = {
   monthly: number("What subscriptions bring in a month, at the end of the period."), monthlyAtStart: number("The same when it began."),
@@ -344,7 +350,8 @@ export const ANSWERS: Record<string, Answered> = {
     part: "Customers and money", about: "Revenue by source, the visits before a first payment, and the latest payments.", ask: { by: "channel", range: "30d" },
     more: "[Payments and what led to them](../revenue.md) goes through the same page by page.",
     answer: {
-      by: text("What the rows stand for."), model: text("Which visit got the credit, as in `credit`."), totals: group("The money of the period.", PAID), truncated: yes(MORE_THAN_READ),
+      by: text("What the rows stand for."), model: text("Which visit got the credit, as in `credit`."), totals: group("The money of the period.", { ...PAID, ...PAID_RATES }), ratesSince: sometimes(maybe(moment("The first visit of all, when the period begins sooner. The rates count only what came since then."))),
+      per: PER, series: list("The money over time, the oldest first.", { at: AT, revenue: PAID.revenue, fresh: PAID.fresh, repeat: PAID.repeat, ...PAID_FOR, refunds: PAID.refunds, payments: PAID.payments, ...PAID_RATES }), truncated: yes(MORE_THAN_READ),
       unknown: number("Money without a recorded visit behind it."), otherCurrencies: list("Money that is not in `totals`, because it came in another currency that the site does not convert.", { currency: text("The currency."), revenue: number("How much, in that currency.") }),
       ads: maybe(group("What ads cost and brought. Null when no cost is known.", { spent: number("What was spent."), earned: number("Revenue of the channels that it was spent on.") })),
       paths: list("The most common ways to a first payment.", { steps: list("The channels of their visits, in order.", "text"), customers: number("New customers who came this way."), revenue: number("What they paid."), days: maybe(number("The median of the days from the first visit to paying.")) }),
@@ -358,7 +365,20 @@ export const ANSWERS: Record<string, Answered> = {
         value: text("The channel, the campaign, or whatever you asked for. `(unknown)` is money without a recorded visit."), ...LINK_PARTS, revenue: number("Revenue with the credit that you asked for."), customers: number("New customers. Shared credit makes fractions."), cost: COST,
         models: group("The revenue of this row with every other way to give credit, to see how much depends on it.", { first: number("All to the first visit."), last: number("All to the last."), last_known: number("All to the last that was not direct."), linear: number("The same share to each."), position: number("40% each to the first and the last."), decay: number("More to later visits.") }),
       }),
-      latestPayments: maybe(list("The latest ten. Null when `notListed` is there.", { ts: moment("When it was paid."), account_id: maybe(text("Who paid.")), name: text("The event that came with it."), revenue: number("How much. Below zero for a refund."), channel: maybe(text("The channel that brought the account.")) })),
+      latestPayments: maybe(list("The latest ten. Null when `notListed` is there.", { ts: moment("When it was paid."), account_id: maybe(text("Who paid.")), name: text("The event that came with it."), what: WHAT_FOR, revenue: number("How much. Below zero for a refund."), channel: maybe(text("The channel that brought the account.")) })),
+    },
+  },
+  get_payments: {
+    part: "Customers and money", about: "Single payments and refunds, each with what it was for and where it came from.", ask: { range: "30d", limit: "2" },
+    more: "[What a payment was for](../revenue.md#new-renewals-and-refunds) says how that is known.",
+    answer: {
+      ...MONEY, ...PERIOD, ...IN_PART, ...NOTHING_FITS, ...NOT_LISTED,
+      payments: maybe(list("The payments, the latest first. Null when `notListed` is there.", {
+        id: text("Its number here."), at: moment("When it was paid."), account: maybe(text("The account that paid. Null when nobody knows it.")), event: text("The event that came with it."), what: WHAT_FOR, plan: maybe(text("The plan, where somebody said it.")),
+        amount: number("How much. Below zero for a refund."), was: sometimes(number("What was paid, when it was converted.")), wasCurrency: sometimes(text("The currency of that.")), toldBy: text("Who told of it, such as `stripe` or `server`."),
+        channel: maybe(text("The channel that the account came from first.")), source: maybe(text("The campaign source, or the site with the link.")), campaign: maybe(text("The campaign.")), firstPage: maybe(text("The first page of its first visit.")), visitKnown: yes("Whether any visit of the account is known."),
+      })),
+      next: maybe(text("Give it as `after` for the ones before these. Null when there are none.")), ...OPEN,
     },
   },
   get_payment_connections: {
@@ -392,7 +412,8 @@ export const ANSWERS: Record<string, Answered> = {
         ...RECURRING, perPayingCustomer: maybe(number("What a customer pays a month, on average.")), aYear: number("Twelve times `monthly`."),
         perCustomer: sometimes(group("What to expect of one customer. Missing while too few have left to say.", { months: number("How many months one stays."), pays: number("What one pays in that time.") })),
       }),
-      before: sometimes(group("The same in the earlier period.", RECURRING)), by: text("What the rows stand for."), rows: list("One for each plan, or whatever you asked for.", { value: text("The plan, the source, or whatever you asked for."), ...LINK_PARTS, ...RECURRING }),
+      before: sometimes(group("The same in the earlier period.", RECURRING)), per: PER, points: list("What it came to at the end of each part of the period, the oldest first.", { at: AT, monthly: number("What subscriptions bring in a month."), paying: number("Customers who pay."), changes: group("By how much the month changed, by what happened.", { new: number("New customers."), returned: number("Those who came back."), upgraded: number("Those who pay more."), downgraded: number("Those who pay less."), lost: number("Those who left.") }) }),
+      by: text("What the rows stand for."), rows: list("One for each plan, or whatever you asked for.", { value: text("The plan, the source, or whatever you asked for."), ...LINK_PARTS, valuePerCustomer: maybe(number("What a customer of this row pays before leaving. Null with less than ten customers, or less than five who left.")), ...RECURRING }),
       subscriptionDetails: list("What else subscriptions can be split by. `interval` in this list is `by=sub:interval`.", "text"),
       trials: group("Trials that ended in the period.", { ended: number("How many."), wentOnToPay: number("How many of those pay now.") }),
       coming: group("What is known to come from today on, whatever the period.", {

@@ -25,3 +25,4 @@ export const eachMeans = (label: string) => `${label}, divided by visitors.`;
 /** Rows of lists that are no source, page or country, but the lack of one. */
 export const DIRECT = "Visits that came without a link: somebody typed the address, used a bookmark, or came from an app that does not say so.";
 export const NO_VISIT = "What came from people without a recorded visit, such as customers from before the script was on the site.";
+export const PAYMENTS = "How many payments came in. A refund is none.";

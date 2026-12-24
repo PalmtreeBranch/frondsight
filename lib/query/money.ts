@@ -10,6 +10,11 @@ export type PaidFor = keyof typeof PAID_FOR;
 /** The parts of revenue, by the names that they have in the numbers of a report. Together they are all of it. */
 export const REVENUE_PARTS = [{ key: "fresh", kind: "new", label: "New" }, { key: "renewed", kind: "renewal", label: "Renewals" }, { key: "changed", kind: "change", label: "Upgrades" }, { key: "other", kind: "other", label: "Other payments" }, { key: "refunds", kind: "back", label: "Refunds" }] as const satisfies { key: string; kind: PaidFor; label: string }[];
 
+/** Those that somebody can list on their own, by the word in the address (`?for=`). */
+export const LISTED = { new: { kind: "new", label: "New" }, renewals: { kind: "renewal", label: "Renewals" }, upgrades: { kind: "change", label: "Upgrades" }, other: { kind: "other", label: "Other payments" }, refunds: { kind: "back", label: "Refunds" } } as const satisfies Record<string, { kind: PaidFor; label: string }>;
+export type Listed = keyof typeof LISTED;
+export const isListed = (value: unknown): value is Listed => typeof value === "string" && Object.hasOwn(LISTED, value);
+
 /** What a row is, from its `revenue`, its `reason`, its `ts` and `first_at`, the first time that this customer paid. */
 export const kindSql = `case when revenue < 0 then 'back' when reason in ('new', 'renewal', 'change') then reason when ts = first_at then 'new' else 'other' end`;
 /** Whether a row is a new payment or went back of one. A refund that does not say of which payment is one of the payment before it. */

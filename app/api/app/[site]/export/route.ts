@@ -22,6 +22,7 @@ import { DIMENSIONS, type Filters, type Subject } from "@/lib/query/filters.ts";
 import { getFunnel, peopleAt, seeFunnel, type AtStep } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
 import { placesNamed } from "@/lib/places/credit.ts";
+import { REVENUE_PARTS, withRenewals } from "@/lib/query/money.ts";
 import { choiceRows, listRows, outcomes } from "@/lib/query/outcomes.ts";
 import { newcomers, newIn, newRows } from "@/lib/query/newcomers.ts";
 import { periodOf } from "@/lib/query/period.ts";
@@ -75,12 +76,12 @@ async function atStep(site: Site, range: Range, query: Query, filters: Filters, 
 /** The tables of the dashboard, whole and as they are filtered on screen. */
 const tables: Record<string, (site: Site, range: Range, query: Query, filters: Filters, viewer: Viewer) => Promise<string>> = {
   async sources(site, range, query, filters) {
-    const by = isSourceBy(query.by) ? query.by : "channel", goal = goalIn(query.goal, null), [report, links, recurring] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters }), linkNames(site.id), hasSubscriptions(site.id)]);
+    const by = isSourceBy(query.by) ? query.by : "channel", goal = goalIn(query.goal, null), [report, links, recurring] = await Promise.all([sourceReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", goal, filters, renewals: withRenewals(query) }), linkNames(site.id), hasSubscriptions(site.id)]);
     return toCsv([...await called(by, SOURCE_BY[by].label), "Visitors", "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), "Payments", `Revenue ${site.currency}`, `Ad spend ${site.currency}`], report.rows.map(row => [...nameOf(by, row.value, links), row.visitors, row.leads, ...(goal ? [row.goals] : []), row.signups, row.customers, ...(recurring ? [cents(row.recurring)] : []), row.payments, row.revenue, row.cost]));
   },
   async breakdown(site, range, query, filters, viewer) {
     const by = isBreakdownKey(query.by) ? query.by : "page", goal = goalIn(query.goal, site.aim), limit = 50_000, [rows, links, recurring] = await Promise.all([
-      "choose" in query ? choiceRows(site, range, by, { filters, limit, results: true, goal, viewer }) : outcomes(site, range, { by: [by], filters, goal }).then(({ by: lists }) => listRows(site, range, by, { filters, limit, viewer, brought: lists.get(by) })), linkNames(site.id), hasSubscriptions(site.id)]);
+      "choose" in query ? choiceRows(site, range, by, { filters, limit, results: true, goal, renewals: withRenewals(query), viewer }) : outcomes(site, range, { by: [by], filters, goal, renewals: withRenewals(query) }).then(({ by: lists }) => listRows(site, range, by, { filters, limit, viewer, brought: lists.get(by) })), linkNames(site.id), hasSubscriptions(site.id)]);
     const own = by === "page" ? { name: "Page", extra: "Views" } : by === "event" ? { name: "Event", extra: "Times" } : { name: by === "whole_link" ? "" : DIMENSIONS[by].label, extra: null };
     return toCsv([...await called(by, own.name), "Visitors", ...(own.extra ? [own.extra] : []), "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), "Payments", `Revenue ${site.currency}`],
       rows.map(({ value, visitors, extra, brought }) => [...(by === "event" && value !== UNKNOWN ? [value] : nameOf(by, value, links)), visitors, ...(own.extra ? [extra ?? 0] : []), brought!.leads, ...(goal ? [brought!.goals] : []), brought!.signups, brought!.customers, ...(recurring ? [cents(brought!.recurring)] : []), brought!.payments, brought!.revenue]));
@@ -97,7 +98,7 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
       rows.map(row => [row.at, row.kind, givenId(row.id), row.status, row.page, row.channel, row.source, row.medium, row.campaign, row.content, row.term, row.referrer, row.entry, row.country, row.device, ORIGINS[row.origin], row.accountId, ...then(row.id), ...cellsOf(keys, row.props)]));
   },
   async revenue(site, range, query, filters) {
-    const by = isMoneyBy(query.by) ? query.by : "channel", [report, links] = await Promise.all([moneyReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", filters }), linkNames(site.id)]);
+    const by = isMoneyBy(query.by) ? query.by : "channel", [report, links] = await Promise.all([moneyReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", filters, renewals: withRenewals(query) }), linkNames(site.id)]);
     return toCsv([...await called(by, by.startsWith("prop:") ? by.slice(5) : SOURCE_BY[by as keyof typeof SOURCE_BY].label), `Revenue ${site.currency}`, "New paying", `Ad spend ${site.currency}`, ...names.map(name => `Revenue, ${MODELS[name].label.toLowerCase()}`)], report.rows.map(row => [...nameOf(by, row.value, links), row.revenue, row.customers, row.cost, ...names.map(name => row.models[name])]));
   },
   async recurring(site, range, query, filters) {

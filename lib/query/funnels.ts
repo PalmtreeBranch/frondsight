@@ -5,6 +5,7 @@ import { titles } from "../event-names.ts";
 import { fromProvider } from "../payments/names.ts";
 import { ask, askOne, workOut } from "./ask.ts";
 import { UNKNOWN } from "./attribution-math.ts";
+import { moneySql } from "./attribution.ts";
 import { conditionSql, isMoneyWord, parseCondition, stepLabel, type Step } from "./conditions.ts";
 import { median, walk, type FunnelProgress, type FunnelRow, type Gaps } from "./funnel-math.ts";
 import { aboutMoney } from "./meaning.ts";
@@ -219,14 +220,14 @@ async function splitValues(site: Site, entity: Entity, by: Split, range: Pick<Ra
  * before the step was not brought by it. It is found by the account, else by the visitor who paid, and it counts once for a step
  * whoever of an account reached it. Null when nobody paid anything in this time.
  *
- * What a payment is worth is said by `worth` alone.
+ * Without renewals only first payments count, see `money.ts`.
  */
-export async function revenueOf(site: Site, funnel: FunnelShape, range: Pick<Range, "from" | "to">, { progress, now }: Pick<FunnelResult, "progress" | "now">): Promise<number[] | null> {
+export async function revenueOf(site: Site, funnel: FunnelShape, range: Pick<Range, "from" | "to">, { progress, now }: Pick<FunnelResult, "progress" | "now">, renewals = true): Promise<number[] | null> {
   if (!progress.length) return null;
   const windowMs = funnel.window_hours * 3_600_000, early = funnel.ordering === "any" ? windowMs : 0;
-  const paid = await ask<{ account: string | null; visitor: string | null; user: string | null; at: number; amount: number }>(site.id, `
-    select e.account_id as account, e.visitor_id as visitor, e.user_id as user, (extract(epoch from ${doneAt("e")}) * 1000)::float8 as at, ${worth("e")}::float8 as amount from frondsight.events e
-    where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.revenue <> 0 and e.currency = $4 and ${notExcluded("e")} order by e.ts limit ${MAX_ROWS}`,
+  const paid = await ask<{ account: string | null; visitor: string | null; user: string | null; at: number; amount: number }>(site.id, `${renewals ? "" : `with ${moneySql(site, { split: true })}`}
+    select e.account_id as account, e.visitor_id as visitor, e.user_id as user, (extract(epoch from ${doneAt("e")}) * 1000)::float8 as at, e.revenue::float8 as amount from frondsight.events e
+    where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.revenue <> 0 and e.currency = $4${renewals ? "" : " and e.id in (select m.id from money m where m.first)"} and ${notExcluded("e")} order by e.ts limit ${MAX_ROWS}`,
     [site.id, new Date(range.from.getTime() - early), new Date(Math.min(range.to.getTime() + windowMs, now.getTime() + 60_000)), site.currency]);
   if (!paid.length) return null;
   const { entity } = funnel, people = new Map(progress.map(entry => [entry.entity, entry])), accounts = [...new Set(paid.flatMap(({ account }) => account ?? []))], members = new Map<string, string[]>();
@@ -239,9 +240,7 @@ export async function revenueOf(site: Site, funnel: FunnelShape, range: Pick<Ran
   }
   return any ? total.map(sum => Math.round(sum * 100) / 100) : null;
 }
-/** What an event with money counts for. A refund is below zero and takes off by itself. */
-const worth = (alias: string) => `${alias}.revenue`;
-export const seeRevenue = (site: Site, funnel: FunnelShape, range: Range, result: Pick<FunnelResult, "progress" | "now">, filters: Filters = {}): Promise<number[] | null> => kept(site.id, keyOf(funnel, range, filters, `money ${result.now.getTime()}`), 300, () => revenueOf(site, funnel, range, result));
+export const seeRevenue = (site: Site, funnel: FunnelShape, range: Range, result: Pick<FunnelResult, "progress" | "now">, filters: Filters = {}, renewals = true): Promise<number[] | null> => kept(site.id, keyOf(funnel, range, filters, `money ${renewals ? "" : "first "}${result.now.getTime()}`), 300, () => revenueOf(site, funnel, range, result, renewals));
 
 /**
  * The steps that no visitor can ever reach, counted from 0: what a server, a database or a payment company says carries an account

@@ -87,12 +87,12 @@ const rated = (rate: BoardMetric & { of: Result }, values: Record<string, number
  * what came of the visits: a second row of figures, one of them drawn as bars beneath the line. Which one is kept in the
  * address, because the lists on the page show the same one. The two rates stand beside them, and are drawn as the line.
  */
-export function MetricBoard({ label, metrics, results = [], aim = null, remembers = false, totals, previousTotals, points, period, since, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = period.start === undefined ? "No earlier data" : "Nothing before", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark, onNote }: {
-  label: string; metrics: BoardMetric[]; results?: Result[]; /** The result that is shown as long as nobody chose another. */ aim?: string | null; /** The figure that somebody chooses is drawn again the next time. Only the overview does that. */ remembers?: boolean; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; period: ChartPeriod; /** The day of the first visit, when the period began sooner. Rates count from there. */ since?: string; currency?: string; canCompare?: boolean;
+export function MetricBoard({ label, metrics, results = [], aim = null, apart = false, remembers = false, totals, previousTotals, points, period, since, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = period.start === undefined ? "No earlier data" : "Nothing before", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark, onNote }: {
+  label: string; metrics: BoardMetric[]; results?: Result[]; /** The result that is shown as long as nobody chose another. */ aim?: string | null; /** In one row, results first, and what is chosen here says nothing about the lists of other pages. */ apart?: boolean; /** The figure that somebody chooses is drawn again the next time. Only the overview does that. */ remembers?: boolean; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; period: ChartPeriod; /** The day of the first visit, when the period began sooner. Rates count from there. */ since?: string; currency?: string; canCompare?: boolean;
   /** What the earlier number is called above the chart. */ before?: string; /** What is said when all of the earlier numbers are zero. For days that mostly means a site that was not there yet, for hours that nobody came. */ nothing?: string; /** The first point that is not over yet. */ openFrom?: number | null; tools?: ReactNode;
   /** What happened, in a row above the chart. */ marks?: Mark[]; /** Gives the first and the last point that a mark stands for. */ onMark?: (from: number, to: number) => void; /** Writes something down for the days of one point. */ onNote?: (from: string, to: string) => void;
 }) {
-  const uid = useId(), { search, set } = useQuery(), keep = useKeep(), [result, choose] = useAim(results, aim);
+  const uid = useId(), { search, set } = useQuery(), keep = useKeep(), shown = useAim(results, aim), [here, setHere] = useState<string>(), [result, choose] = apart ? [results.find(({ key }) => key === here) ?? results[0], setHere] : shown;
   const [outside, setOutside] = useState<Changes | null>(null), [figure, setFigure] = useView("figure"), [own, setOwn] = useState<string>(), [kept, setCompare] = useView("compare"), compare = kept === true, was = (remembers ? figure : own) ?? metrics[0].key, setChosen = remembers ? (key: string) => setFigure(key === metrics[0].key ? null : key) : setOwn;
   const rates = useMemo(() => ratesOf(results, result), [results, result]), lines = useMemo(() => [...metrics, ...rates], [metrics, rates]);
   // There was one rate once, of whatever was drawn, and somebody may have left the page with it.
@@ -123,13 +123,18 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
   const facts = (index: number): Fact[] => {
     const now = withRates(points[index].values), then = earlier && Object.keys(points[index].previous).length ? withRates(points[index].previous) : null, { long } = points[index];
     // Beside results, of the visits only how many came, what they opened, and what is drawn.
-    const web = results.length ? metrics.filter(({ key }) => key === "visitors" || key === "pageviews" || key === base.key) : metrics;
+    const web = results.length && !apart ? metrics.filter(({ key }) => key === "visitors" || key === "pageviews" || key === base.key) : metrics;
     return [...web, ...results, ...rates].flatMap(({ key, label, unit }) => { const { format } = write(unit, currency), told = now[key]; return told === undefined && !rates.some(rate => rate.key === key) ? [] : [{ key: `${long} ${key}`, label, value: told === undefined ? "–" : format(told), was: then && then[key] !== undefined ? format(then[key]) : null, brief: key !== base.key && told !== undefined && results.length > 0 && (key === "pageviews" || key === "conversion" || key === "each") }]; });
   };
   const days = (index: number): [string, string] => { const next = points[index + 1]?.day; return [points[index].day < first ? first : points[index].day, bucket === "minute" || bucket === "hour" || bucket === "day" ? points[index].day : next ? dayBefore(next) : last]; };
   const strip = { totals: withRates(totals), previous: !held ? null : earlier ? withRates(previousTotals) : nothing, before, currency, tab: { id: (key: string) => `${uid}-${key}`, controls: `${uid}-chart` } }, picked = lines.length > 1 || results.length > 0;
   return <div className={styles.screen}><section className={styles.chartCard} aria-label={label}>
-    {picked && <div className={styles.strips}>
+    {picked && apart && <div className={styles.strips}><Strip>
+      <Tiles {...strip} full name="Drawn as bars" items={results} chosen={result!.key} tone="bars" onChoose={choose} />
+      <Tiles {...strip} full name="Drawn as a line" items={metrics} chosen={base.key} onChoose={setChosen} />
+      {rates.length > 0 && <Tiles {...strip} full name="Rates, drawn as a line" items={rates} chosen={base.key} since={since} onChoose={setChosen} />}
+    </Strip></div>}
+    {picked && !apart && <div className={styles.strips}>
       <Strip><Tiles {...strip} name={results.length ? "Drawn as a line" : "Metric"} items={metrics} chosen={base.key} onChoose={setChosen} /></Strip>
       {result && <Strip rest={metrics.length - results.length - rates.length}>
         <Tiles {...strip} full={results.length + rates.length > metrics.length} name="Drawn as bars, and shown in the lists" items={results} chosen={result.key} tone="bars" onChoose={choose} />
