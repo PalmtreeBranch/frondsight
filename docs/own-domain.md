@@ -181,6 +181,10 @@ server {
 
 Then change the address in the tag to `https://stats.example.com/f.js` and add `crossorigin="anonymous"`. FrondSight does not know of this name, so **Settings → Tracking** goes on showing its own address.
 
+### On a platform such as Vercel, Railway or Render
+
+These take several names for one app, and get a certificate for each. Add `stats.example.com` to the domains of the app there, and create the record that the platform shows. When it says that the name works, change the tag [as with a proxy](#with-a-proxy-of-your-own). All of FrondSight answers at that name, also its page for signing in.
+
 ### On the server of the site itself
 
 When your site and FrondSight run on the same server, the proxy in front of the site can pass the script and the visits on without a key. The script loads `f-more.js` by itself when a page needs it. For Nginx, in the `server` block of the site:

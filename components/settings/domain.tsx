@@ -28,6 +28,7 @@ function Nearby({ site, origin }: { site: Site; origin: string }) {
     <div className={`${ui.card} ${ui.stack}`}>
       <p>With the Caddy that comes with FrondSight, set <span className={ui.code}>OWN_DOMAIN_TARGET={host}</span> and start it again. Then you add the name on this page, and its certificate comes by itself.</p>
       <p>With a proxy of your own, make a CNAME record for {name} that leads to {host}, and let the proxy answer to that name with the script and the way in for visits. The <a className={ui.link} href="/docs/own-domain#on-an-install-of-your-own">documentation</a> has the lines for Caddy and Nginx.</p>
+      <p>On a platform such as Vercel, Railway or Render, add {name} to the domains of the app there, and make the record that the platform shows. Then load the script in your tag from that name.</p>
     </div>
   </Section>;
 }
