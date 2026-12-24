@@ -1,3 +1,4 @@
+import { billingSettings } from "../operator.ts";
 import { planById, type Interval, type Plan, type PlanId } from "./plans.ts";
 
 /**
@@ -8,6 +9,8 @@ export const lookupKey = (plan: Plan, interval: Interval) => `frondsight_${plan.
 /** Each plan is a product, because Checkout and invoices show the name of the product, and the one of a price to nobody. */
 export const productId = (plan: Plan) => `frondsight_${plan.id}`;
 export const cents = (plan: Plan, interval: Interval) => Math.round(plan[interval] * 100);
+/** "€12 a month, without VAT", for a mail, where nothing beside it says what comes on top. */
+export const costs = (plan: Plan) => `€${plan.month} a month${billingSettings().tax === "off" ? "" : ", without VAT"}`;
 
 /** What somebody gets for this price. Undefined when it does not say so, or says something that nobody here knows. */
 export function soldFor(price: any): { plan: PlanId; events: number } | undefined {

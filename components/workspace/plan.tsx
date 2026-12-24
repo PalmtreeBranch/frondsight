@@ -4,6 +4,7 @@ import { Notice } from "@/components/app/notice";
 import { cx, Section, ui } from "@/components/app/ui";
 import { Skeleton } from "@/components/arc/skeleton/skeleton";
 import { can as may } from "@/lib/auth/roles.ts";
+import { inDollars, UNTRIED } from "@/lib/billing/dollars.ts";
 import { paymentsOf, planView, type Payments } from "@/lib/billing/plan-view.ts";
 import { money } from "@/lib/format.ts";
 import { facts as claims } from "@/lib/legal/facts.ts";
@@ -16,10 +17,10 @@ type Asked = { payments: Promise<Payments | undefined> };
 /** The plan of a workspace, what it has used, and how to change it. Every word about money and dates comes from `lib/billing/plan-view.ts`, and this gives each its place. */
 export async function PlanSection({ workspace: { id }, member: { role } }: TabProps) {
   const { state, title, facts, month, offers, steps } = await planView(id, role), runs = may(role, "plan"), payments = runs ? paymentsOf(id) : Promise.resolve(undefined);
-  const can = (does: string) => steps.some(step => step.does === does), now = offers.find(offer => offer.current), { vat, yearly } = claims(), needed = !!month && (month.over || month.full);
+  const can = (does: string) => steps.some(step => step.does === does), now = offers.find(offer => offer.current), { vat, yearly } = claims(), needed = !!month && (month.over || month.full || month.stopped);
   // What Stripe says comes later than the page. With a new key it does not hold up what has just been changed, or stand there with the words of before.
   const turn = Date.now();
-  const used = month && <div className={ui.stack} style={{ gap: 6 }}><p>{month.text}</p>{month.share !== null && <span className={ui.track} data-tone={month.full ? "danger" : month.over ? "warning" : undefined} aria-hidden="true"><i style={{ width: `${month.share * 100}%` }} /></span>}</div>;
+  const used = month && <div className={ui.stack} style={{ gap: 6 }}><p>{month.text}</p>{month.share !== null && <span className={ui.track} data-tone={month.full || month.stopped ? "danger" : month.over ? "warning" : undefined} aria-hidden="true"><i style={{ width: `${month.share * 100}%` }} /></span>}</div>;
   return <>
     <BackFromStripe />
     <Suspense key={`waits ${turn}`} fallback={can("end") && <div className={ui.notice}><Skeleton label="Asking Stripe what is open" lines={1} /></div>}><Waits payments={payments} /></Suspense>
@@ -36,7 +37,7 @@ export async function PlanSection({ workspace: { id }, member: { role } }: TabPr
       </div>
     </Section>
     <PlanOffers workspaceId={id} offers={offers} needed={needed} costs={now && <Suspense key={`costs ${turn}`} fallback={<div style={{ visibility: "hidden" }}><Price text={money(now.price, "EUR")} /></div>}><Costs payments={payments} price={`${money(now.price, "EUR")} a ${now.interval}`} /></Suspense>}>
-      <p className={ui.hint}>{vat} {yearly}</p>
+      <p className={ui.hint}>{[offers.some(offer => offer.does === "write") && UNTRIED, vat, yearly, await inDollars()].filter(Boolean).join(" ")}</p>
     </PlanOffers>
   </>;
 }

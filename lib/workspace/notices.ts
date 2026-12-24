@@ -1,4 +1,6 @@
-import { AGREEMENT_YEARS, ALONE_DAYS, KEEP_DAYS, PAST_DUE_DAYS, planById, plans, WARN_DAYS } from "../billing/plans.ts";
+import { boughtEvents, filled, thePlan } from "../billing/month.ts";
+import { AGREEMENT_YEARS, ALONE_DAYS, KEEP_DAYS, PAST_DUE_DAYS, plans, WARN_DAYS, type Plan } from "../billing/plans.ts";
+import { costs } from "../billing/prices.ts";
 import { botMonth } from "../bots/count.ts";
 import { isUuid, one, sql } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
@@ -7,8 +9,9 @@ import { clock, count, several } from "../format.ts";
 import { sendMail, type Mail } from "../mail.ts";
 import { printable, tellOperator } from "../operator-notes.ts";
 import { billingReady, operator, supportEmail } from "../operator.ts";
+import { launchWaits } from "../usage/launch.ts";
 import { EVENT_BYTES, usageOf, type Usage } from "../usage/meter.ts";
-import { ceilingIn, standingOf, WORKSPACE, type Standing, type WorkspaceRow } from "./standing.ts";
+import { ceilingIn, launchRoom, standingOf, WORKSPACE, type Standing, type WorkspaceRow } from "./standing.ts";
 import { adminsOf } from "./workspaces.ts";
 
 /**
@@ -19,7 +22,8 @@ import { adminsOf } from "./workspaces.ts";
 interface About {
   row: WorkspaceRow; now: Date; facts: Record<string, string>;
   /** As if it were not suspended. What a suspension means is said besides. */ stands: Standing;
-  usage?: Usage; /** How often bots came this month. */ bots?: number;
+  usage?: Usage; /** How many events a month may have by itself in a launch, when there can be one this month. */ launch?: number;
+  /** How often bots came this month. */ bots?: number;
 }
 interface Line { text: string; url?: string }
 interface Words { subject: string; intro: string; lines: (string | Line | false | null | undefined)[]; /** The tab where something can be done about it, and what. */ go?: [tab: "plan" | "people" | "data", label: string] }
@@ -37,7 +41,7 @@ const MOST = 30;
 const write = (text: (email: string) => string) => { const email = supportEmail(); return email && text(email); };
 
 const over = ({ plan }: Standing) => (plan ? "plan" : "trial");
-const holder = ({ plan, state }: Standing) => planById(plan)?.name ?? (state === "trial" ? "the trial" : "the plan");
+const holder = ({ state }: Standing) => (state === "trial" ? "the trial" : "the plan");
 /** What happens once nobody has a plan any more. */
 const without = ({ stopsAt, deletesAt }: Standing, now: Date) => [
   stopsAt && stopsAt > now && `Visits and events are still taken in until ${day(stopsAt)}, so nothing is missing if you choose a plan before then.`,
@@ -46,9 +50,18 @@ const without = ({ stopsAt, deletesAt }: Standing, now: Date) => [
 ];
 const outside = () => write(email => `If these events are not yours, write to ${email}. The id of a site can be read by everybody, so somebody else may be sending them.`);
 const ask = () => write(email => `For a larger plan than that, please write to ${email}.`);
+/** What comes with the next plan. */
+const price = (plan: Plan) => `It costs ${costs(plan)}.`;
+/** Where collecting stops need not be the end. */
+const beyond = (launch: number | undefined) => (launch ? ` Once a year visits are counted beyond that by themselves, up to ${count(launch)} events, so that a good launch is not cut off.` : "");
 const megabytes = (size: number) => `${count(size / 1_000_000)} MB`;
 /** The smallest plan that holds so many events and more than there is room for now, or else the largest. Nothing for whoever has the largest. */
 const larger = ({ state, limit }: Standing, events: number) => { const more = plans.filter(plan => state === "trial" || plan.events > limit!); return more.find(plan => plan.events >= events) ?? more.at(-1); };
+/** The next plan when it opens again what has come to its end. That one can be too small as well. */
+const wayOut = ({ row, stands, usage, now }: About, browser: boolean) => {
+  const { all, servers } = filled(usage!), plan = larger(stands, all);
+  return plan && ceilingIn(standingOf({ ...row, suspended_at: null, gift_plan: plan.id, gift_until: null }, row, true, now), row, usage!.month, browser)! > (browser ? all : servers) ? plan : undefined;
+};
 const backups = (at: Date) => { const days = operator()?.backupDays; return days ? `Copies in our backups are gone ${days} days after that at the latest, on ${day(later(at, days))}.` : undefined; };
 
 const WORDS: Record<string, (about: About) => Words> = {
@@ -56,19 +69,19 @@ const WORDS: Record<string, (about: About) => Words> = {
     subject: `The trial of ${named(row.name)} ends on ${day(until!)}`, intro: `Choose a plan before ${day(until!)}, and everything goes on as it is. Without one nobody can read the reports from then on.`,
     lines: without(standingOf({ ...row, suspended_at: null, ended_at: null }, row, true, until!), now), go: ["plan", "Choose a plan"],
   }),
-  "gift-ending": ({ row, stands: { plan, until }, now }) => {
-    const then = standingOf({ ...row, suspended_at: null, ended_at: null }, row, true, until!), first = `${named(row.name)} has the plan ${planById(plan)!.name} for free until ${day(until!)}.`, choose = " Choose a plan before then, and everything goes on as it is.";
+  "gift-ending": ({ row, stands: { limit, until }, now }) => {
+    const then = standingOf({ ...row, suspended_at: null, ended_at: null }, row, true, until!), first = `${named(row.name)} has ${thePlan(limit)} a month for free until ${day(until!)}.`, choose = " Choose a plan before then, and everything goes on as it is.";
     return {
       subject: `The free plan of ${named(row.name)} ends on ${day(until!)}`, go: ["plan", then.endedAt ? "Choose a plan" : "See your plan"],
-      intro: first + (then.endedAt ? `${choose} Without one nobody can read the reports from then on.` : then.state === "trial" ? ` From then on your trial goes on, until ${day(then.until!)}.` : ` From then on the plan counts that you pay for: ${holder(then)}, with ${count(then.limit!)} events a month.`),
+      intro: first + (then.endedAt ? `${choose} Without one nobody can read the reports from then on.` : then.state === "trial" ? ` From then on your trial goes on, until ${day(then.until!)}.` : ` From then on the plan counts that you pay for, with ${count(then.limit!)} events a month.`),
       lines: then.endedAt ? without(then, now) : [then.state === "past_due" && `A payment for it is open. Please pay it by ${moment(then.until!)}.`, then.state === "trial" ? "To go on after that, choose a plan." : "If that is not enough, choose a larger plan before then."],
     };
   },
   "payment-failed": ({ row }) => {
     // A free plan can go on beside it, so this looks at what was bought.
-    const by = later(row.past_due_since!, PAST_DUE_DAYS), plan = planById(row.plan)?.name, then = standingOf({ ...row, suspended_at: null, ended_at: null }, { ...row, status: "canceled" }, true, later(by, 1 / 86_400));
+    const by = later(row.past_due_since!, PAST_DUE_DAYS), then = standingOf({ ...row, suspended_at: null, ended_at: null }, { ...row, status: "canceled" }, true, later(by, 1 / 86_400));
     return {
-      subject: `A payment for ${named(row.name)} did not go through`, intro: `The payment for ${plan ? `the plan ${plan}` : "your plan"} is open. Please pay it by ${moment(by)}. Until then everything goes on as before.`,
+      subject: `A payment for ${named(row.name)} did not go through`, intro: `The payment for ${thePlan(boughtEvents(row))} is open. Please pay it by ${moment(by)}. Until then everything goes on as before.`,
       lines: ["The Plan tab takes you to your invoices. There you can pay the open one, with the same card or another one.", `If it stays open, the plan ends${then.endedAt ? " and nobody can read the reports any more" : ""}. Nothing more is charged then.`], go: ["plan", "Pay the invoice"],
     };
   },
@@ -92,37 +105,61 @@ const WORDS: Record<string, (about: About) => Words> = {
       ], go: held ? ["data", "Download the data"] : ["plan", "Choose a plan"],
     };
   },
-  "usage-80": ({ row, stands, usage, now }) => {
+  "usage-80": ({ row, stands, usage, launch, now }) => {
     const { events } = usage!, limit = stands.limit!, ceiling = ceilingIn(stands, row, usage!.month)!, more = larger(stands, events);
     return {
       subject: `${named(row.name)} has used ${Math.floor((events / limit) * 100)}% of its events for this month`, intro: `Since the month began it has taken in ${count(events)} events, and ${holder(stands)} holds ${count(limit)}.`,
       lines: [
-        ceiling > limit ? `Nothing stops when there are more. We keep counting, and there is never a bill for extra use. Only at ${count(ceiling)} events collecting stops until ${nextMonth(now)}.` : `At ${count(ceiling)} events visits are turned away until ${nextMonth(now)}.`,
-        more && `If there are going to be more every month, choose ${more.name}. It holds ${count(more.events)} events a month.`, outside(),
+        ceiling > limit ? `Nothing stops when there are more. We keep counting, and there is never a bill for extra use. Only at ${count(ceiling)} events collecting stops until ${nextMonth(now)}.${beyond(launch)}` : `At ${count(ceiling)} events visits are turned away until ${nextMonth(now)}.`,
+        more && `If there are going to be more every month, choose ${thePlan(more.events)}. ${price(more)}`, outside(),
       ], go: ["plan", "See your plan"],
     };
   },
-  "usage-100": ({ row, stands, usage, now }) => {
+  "usage-100": ({ row, stands, usage, launch, now }) => {
     const { events } = usage!, more = larger(stands, events);
     return {
       subject: `${named(row.name)} has used up the events of its ${over(stands)}`, intro: `Since the month began it has taken in ${count(events)} events, and ${holder(stands)} holds ${count(stands.limit!)}. We keep counting, and there is never a bill for extra use.`,
       lines: [
-        more ? `Please choose a larger plan. ${more.name} holds ${count(more.events)} events a month.` : ask(),
-        `At ${count(ceilingIn(stands, row, usage!.month)!)} events collecting stops until ${nextMonth(now)}. That is a guard against loops and abuse.`, outside(),
+        more ? `Please choose ${thePlan(more.events)}. ${price(more)}` : ask(),
+        `At ${count(ceilingIn(stands, row, usage!.month)!)} events collecting stops until ${nextMonth(now)}. That is a guard against loops and abuse.${beyond(launch)}`, outside(),
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
-  "usage-full": ({ row, stands, usage, now }) => {
-    const { events, bytes: size } = usage!, ceiling = ceilingIn(stands, row, usage!.month)!, used = Math.max(events, size / EVENT_BYTES), next = nextMonth(now);
-    // Servers and databases go on beyond the ceiling, so the next plan can be too small as well.
-    const more = [larger(stands, used)].find(plan => plan && standingOf({ ...row, suspended_at: null, gift_plan: plan.id, gift_until: null }, row, true, now).ceiling! > used);
+  "usage-full": about => {
+    const { row, stands, usage, now } = about, more = wayOut(about, true);
+    const { month, events, bytes: size } = usage!, ceiling = ceilingIn(stands, row, month, true)!, others = ceilingIn(stands, row, month)!, { servers } = filled(usage!), next = nextMonth(now);
     return {
       subject: `${named(row.name)} takes in no more visits until ${next}`,
       intro: events >= ceiling ? `Since the month began it has taken in ${count(events)} events. At ${count(ceiling)} collecting stops, as a guard against loops and abuse.`
         : `Since the month began it has taken in ${count(events)} events that take up ${megabytes(size)}. At ${megabytes(ceiling * EVENT_BYTES)} collecting stops, as a guard against loops and abuse. That is ${EVENT_BYTES / 1_000} kB for each of ${count(ceiling)} events.`,
       lines: [
-        `Visits, and everything else that browsers send, are turned away until ${next}. They will be missing from the reports.`, "What your servers send with a key and what is read from your databases still comes in, until it is that much by itself.",
-        more ? `As soon as you choose ${more.name}, collecting goes on. It holds ${count(more.events)} events a month.` : ask(), outside(),
+        `Visits, and everything else that browsers send, are turned away until ${next}. They will be missing from the reports.`,
+        servers >= others ? "So is what your servers send with a key, and what is read from your databases." : `What your servers send with a key and what is read from your databases still comes in, until it is ${others === ceiling ? "that much" : `${count(others)} events`} by itself.`,
+        more ? `As soon as you choose ${thePlan(more.events)}, collecting goes on. ${price(more)}` : ask(), outside(),
+      ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
+    };
+  },
+  /** Room was made for a launch, and nobody had to do anything for it. */
+  "usage-launch": ({ row, stands, usage, now }) => {
+    const { month, events, bytes: size } = usage!, most = ceilingIn(stands, row, month, true)!, others = ceilingIn(stands, row, month)!, more = larger(stands, filled(usage!).all), next = nextMonth(now), large = events < others;
+    return {
+      subject: `${named(row.name)} went far beyond its plan, and we go on counting`,
+      intro: `Since the month began it has taken in ${count(events)} events${large ? ` that take up ${megabytes(size)}` : ""}, and the plan holds ${count(stands.limit!)}. At ${count(others)} collecting would have stopped, so we made room: visits are counted up to ${count(most)} events until ${next}.`,
+      lines: [
+        "This happens by itself once a year, so that a good launch is not cut off. It costs nothing extra.", `What your servers send with a key and what is read from your databases still stops at ${count(others)} events, counted by itself.`,
+        more ? `If there are going to be as many every month, choose ${thePlan(more.events)}. ${price(more)}` : ask(), outside(),
+      ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
+    };
+  },
+  /** Only what does not come from browsers has reached the end. */
+  "usage-servers": about => {
+    const { row, stands, usage, now } = about, others = ceilingIn(stands, row, usage!.month)!, next = nextMonth(now), more = wayOut(about, false);
+    return {
+      subject: `${named(row.name)} takes in nothing more from your servers until ${next}`,
+      intro: `Since the month began your servers and databases have filled the room of ${count(others)} events. There we stop to take in what they send, as a guard against loops.`,
+      lines: [
+        `What your servers send with a key, and what is read from your databases, is turned away until ${next}. It will be missing from the reports.`, "Visits, and everything else that browsers send, are still counted.",
+        more ? `As soon as you choose ${thePlan(more.events)}, it goes on. ${price(more)}` : ask(),
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
@@ -131,7 +168,7 @@ const WORDS: Record<string, (about: About) => Words> = {
     const more = larger(stands, bots!), next = nextMonth(now);
     return {
       subject: `${named(row.name)} counts no more visits of bots until ${next}`, intro: `Visits of people and your events are counted as before. Only the page Bots stands still: since the month began bots came ${count(bots!)} times, and ${holder(stands)} holds ${count(stands.limit!)} of their visits.`,
-      lines: [`What bots fetch until ${next} will be missing there.`, more ? `As soon as you choose ${more.name}, their visits are counted again. It holds ${count(more.events)} a month.` : ask()], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
+      lines: [`What bots fetch until ${next} will be missing there.`, more ? `As soon as you choose ${thePlan(more.events)}, their visits are counted again. ${price(more)}` : ask()], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
   /** The first line is the subject, when more follows. */
@@ -223,7 +260,8 @@ async function deliver(to: { email: string }[], mail: Mail, what: string, taken?
 export async function tell(row: WorkspaceRow, kind: string, { facts = {}, period, now = new Date() }: { facts?: Record<string, string>; period?: string; now?: Date } = {}): Promise<Outcome> {
   const what = `"${kind}" for workspace ${row.id}`;
   const send = async (taken?: () => Promise<unknown>) => {
-    const mail = compose(kind, { row, now, facts, stands: standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage: kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined, bots: kind === "bots-full" ? (await botMonth(row.id, now)).used : undefined });
+    const stands = standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage = kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined;
+    const mail = compose(kind, { row, now, facts, stands, usage, launch: usage && (await launchWaits(row, stands, now)) ? launchRoom(stands.limit!) : undefined, bots: kind === "bots-full" ? (await botMonth(row.id, now)).used : undefined });
     const outcome = await deliver(await adminsOf(row.id), mail, what, taken);
     if (outcome !== "sent" && !period) await tellOperator(`untold ${kind} ${row.id}`, `Nobody could be told by mail: ${mail.subject}. Write to the admins yourself. The command workspace ${row.id} shows who they are.`);
     return outcome;

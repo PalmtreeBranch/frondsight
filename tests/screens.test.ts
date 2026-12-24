@@ -104,7 +104,7 @@ describe("the page of a workspace", () => {
     off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); expect(words(await page(ann, id))).toContain("The trial has ended");
     // Stripe takes its time, and the page waits for it.
     const asked = vi.spyOn(billing, "refreshForPage").mockImplementation(async () => { await new Promise(done => setTimeout(done, 200)); await insert("billing", { workspace_id: id, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: inDays(30) }); });
-    expect(words(await page(ann, id, { from: "stripe" }))).toContain("The plan Growth is paid by the month."); expect(asked.mock.calls).toEqual([[id, "stripe"]]);
+    expect(words(await page(ann, id, { from: "stripe" }))).toContain("The plan with 500,000 events is paid by the month."); expect(asked.mock.calls).toEqual([[id, "stripe"]]);
   });
 });
 

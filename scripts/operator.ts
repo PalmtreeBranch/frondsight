@@ -4,7 +4,7 @@ import { resetLink } from "../lib/accounts/links.ts";
 import { ownerOf } from "../lib/auth/rights.ts";
 import { checkEmail } from "../lib/auth/rules.ts";
 import { cancelPlan } from "../lib/billing/billing.ts";
-import { LINK_HOURS, planById, plans, RESET_HOURS } from "../lib/billing/plans.ts";
+import { LINK_HOURS, planById, RESET_HOURS, sizes } from "../lib/billing/plans.ts";
 import { checkBilling, setUpBilling } from "../lib/billing/setup.ts";
 import { isUuid, one, sql, tx } from "../lib/core/db.ts";
 import { hosted, publicUrl } from "../lib/core/env.ts";
@@ -49,12 +49,12 @@ function whole(word: string, most: number, what: string): number {
 }
 
 const standsNow = (row: WorkspaceRow) => standingOf(row, row, billingReady());
-/** One or two words, for a list. */
-function label(row: WorkspaceRow): string { const { state, plan } = standsNow(row); return [state.replace("_", " "), planById(plan)?.name].filter(Boolean).join(", "); }
+/** A few words, for a list. */
+function label(row: WorkspaceRow): string { const { state, plan, limit } = standsNow(row); return [state.replace("_", " "), plan && limit && `${count(limit)} events`].filter(Boolean).join(", "); }
 /** How a workspace stands, in sentences. After a change they say what follows from it. */
 function stands(row: WorkspaceRow): string {
   const { state, plan, gift, limit, collects, until, cancels, endedAt, stopsAt, deletesAt } = standsNow(row);
-  const what = `${planById(plan)?.name ?? "A plan of its own"}${gift ? " as a gift" : ""}, ${count(limit ?? 0)} events a month.`;
+  const what = `${count(limit ?? 0)} events a month${gift ? ", as a gift" : ""}.`;
   switch (state) {
     case "closed": return `Closed since ${day(row.closed_at!)}. For its people it no longer exists.${row.delete_after ? ` Its data is deleted from ${day(row.delete_after)} on.` : ""}`;
     case "suspended": return `Suspended since ${day(row.suspended_at!)}: ${(row.suspended_for ?? "no reason was written down").replace(/\.+$/, "")}. Nobody can read its reports, and nothing is taken in.${deletesAt ? ` Its time goes on meanwhile, so it is deleted from ${day(deletesAt)} on.` : ""}`;
@@ -67,6 +67,8 @@ function stands(row: WorkspaceRow): string {
   }
 }
 
+/** What a gift holds, in words. One that nobody knows any more goes by its id. */
+const eventsOf = (id: string) => { const plan = planById(id); return plan ? `${count(plan.events)} events a month` : id; };
 /** The workspace with this id, or a sentence with the way to the right one. A closed one only for a command that says so. */
 async function find(id: string, closed = false): Promise<WorkspaceRow> {
   if (!isUuid(id)) throw new Error(`"${id}" is not the id of a workspace. Look it up with: workspaces ${id}`);
@@ -119,7 +121,7 @@ async function workspace([id]: string[], say: Say) {
   const list = (title: string, rows: string[][]) => { if (!rows.length) return; say(""); say(title); for (const line of columns(rows.map(cells => cells.map(printable)), "  ")) say(line); };
   say(row.name); say(row.id); say(""); say(stands(row));
   say([`Made on ${day(row.created_at)}.`, row.trial_ends_at && row.trial_ends_at > row.created_at && `Trial until ${day(row.trial_ends_at)}.`,
-    row.gift_plan && `Gift: ${planById(row.gift_plan)?.name ?? row.gift_plan}${row.gift_until ? ` until ${day(row.gift_until)}` : " without an end"}.`, row.lifted_until && +row.lifted_until > now && `Lifted until ${day(row.lifted_until)}.`].filter(Boolean).join(" "));
+    row.gift_plan && `Gift: ${eventsOf(row.gift_plan)}${row.gift_until ? ` until ${day(row.gift_until)}` : " without an end"}.`, row.lifted_until && +row.lifted_until > now && `Lifted until ${day(row.lifted_until)}.`, row.self_lifted_at && `A launch made room on ${day(row.self_lifted_at)}.`].filter(Boolean).join(" "));
   say(`${count(use.events)}${limit === null ? " events" : ` of ${count(limit)} events`} in ${month(use.month)}${limit === null ? "" : ` (${percent(use.events / limit)})`}, ${bytes(use.bytes)}.${use.refused ? ` ${count(use.refused)} were refused.` : ""}${use.past ? ` Besides those, ${count(use.past)} from before it was made.` : ""}`);
   const agreement = await one("select company, country, company_number, accepted_by, accepted_at from frondsight.agreements where workspace_id = $1 order by accepted_at desc limit 1", [row.id]);
   if (agreement) say(`Agreement with ${[agreement.company, agreement.country, agreement.company_number].filter(Boolean).join(", ")}. Accepted by ${agreement.accepted_by} on ${day(agreement.accepted_at)}.`);
@@ -140,12 +142,12 @@ async function workspace([id]: string[], say: Say) {
 }
 
 async function gift([id, word, months]: string[], say: Say) {
-  const row = await find(id), plan = planById(word.toLowerCase());
+  const row = await find(id), number = word.replace(/[,._]/g, ""), plan = sizes.find(size => size.id === word.toLowerCase() || String(size.events) === number);
   if (word === "off") {
     if (!(await change(id, "gift_until = now()", [], say, "gift_plan is not null and (gift_until is null or gift_until > now())"))) throw new Error(`${row.name} has no gift that still runs.`);
     return;
   }
-  if (!plan) throw new Error(`There is no plan called "${word}". Choose ${plans.map(item => item.id).join(", ")}, or off to end a gift.`);
+  if (!plan) throw new Error(`There is no plan with ${/^\d+$/.test(number) ? count(Number(number)) : `"${word}"`} events. Write ${sizes.map(size => size.events).join(", ")}, or off to end a gift.`);
   await change(id, "gift_plan = $2, gift_until = now() + $3::int * interval '1 month', ended_at = null", [plan.id, months === undefined ? null : whole(months, 120, "months")], say);
   if (!billingReady()) say("This install has no plans yet. The gift counts from the day it has.");
   else if (row.subscription_id && !["none", "canceled", "incomplete_expired"].includes(row.status)) say("The plan it pays for goes on besides, and the larger of the two counts. Only an admin of the workspace, or you at Stripe, can end the payments.");
@@ -310,7 +312,7 @@ async function invite([address]: string[], say: Say) {
 const COMMANDS: Record<string, Command> = {
   workspaces: { usage: "[text]", about: "All workspaces, or those that fit a name, an address, a site or a Stripe customer.", words: [0, Infinity], run: workspaces },
   workspace: { usage: "<id>", about: "Everything about one: its people, sites, errors, use, dates and messages.", words: [1, 1], run: workspace },
-  gift: { usage: "<id> <plan|off> [months]", about: "Gives it a plan for nothing. Without months it has no end. \"off\" ends it now.", words: [2, 3], run: gift },
+  gift: { usage: "<id> <events|off> [months]", about: "Gives it a plan for nothing, such as 500000. Without months it has no end. \"off\" ends it now.", words: [2, 3], run: gift },
   trial: { usage: "<id> <days>", about: "Gives it a trial of so many days from today. It never gets shorter.", words: [2, 2], run: trial },
   lift: { usage: "<id>", about: "Lets it take in ten times its plan until the end of this month.", words: [1, 1], run: lift },
   suspend: { usage: "<id> <reason>", about: "Locks it at once and cancels its plan. Its admins read the reason.", words: [2, Infinity], run: suspend },

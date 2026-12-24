@@ -193,8 +193,8 @@ test("the agreement names the customer and the operator, whatever somebody typed
 
 test("every number comes from what enforces it", async () => {
   // Another set of numbers has to change every sentence that names one of them.
-  const odd = { TRIAL_DAYS: 11, TRIAL_EVENTS: 2_345_678, CEILING: 5, HISTORY_MONTHS: 27, PAST_DUE_DAYS: 19, COLLECT_DAYS: 17, KEEP_DAYS: 83, WARN_DAYS: 6, CLOSE_DAYS: 9, ALONE_DAYS: 95, AGREEMENT_YEARS: 12, TRIALS_MONTHS: 29, SESSION_DAYS: 33, LINK_HOURS: 23, INVITE_DAYS: 8 };
-  const others = [{ id: "starter", name: "Starter", events: 111_000, month: 6, year: 66 }, { id: "growth", name: "Growth", events: 555_000, month: 13, year: 143 }, { id: "scale", name: "Scale", events: 1_111_000, month: 21, year: 231 }];
+  const odd = { TRIAL_DAYS: 11, TRIAL_EVENTS: 2_345_678, CEILING: 5, LIFTED: 14, LAUNCH_MONTHS: 10, LAUNCH_EVENTS: 12_345_678, HISTORY_MONTHS: 27, PAST_DUE_DAYS: 19, COLLECT_DAYS: 17, KEEP_DAYS: 83, WARN_DAYS: 6, CLOSE_DAYS: 9, ALONE_DAYS: 95, AGREEMENT_YEARS: 12, TRIALS_MONTHS: 29, SESSION_DAYS: 33, LINK_HOURS: 23, INVITE_DAYS: 8 };
+  const others = [{ id: "starter", events: 111_000, month: 6, year: 66 }, { id: "growth", events: 555_000, month: 13, year: 143 }, { id: "scale", events: 1_111_000, month: 21, year: 231 }];
   const all = (name: TextName, texts: { legalText: typeof legalText }) => pieces({ ...texts.legalText(name, undefined, at("2027-01-05T12:00:00Z"))!, parts: texts.legalText(name)!.parts.filter(part => !part.id.startsWith("section-")) }).map(plain);
   service({ OWN_SITE: "abcdefghijkl", BACKUP_DAYS: "41" });
   const before = Object.fromEntries(NAMES.map(name => [name, all(name, { legalText })])), saidBefore = Object.values(facts());
@@ -279,13 +279,13 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   note_sources: ["privacy", "which sources of notes you added", "id site_id kind settings secret_enc enabled last_at created_by created_at asked_at ok_at error state"],
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
-  sites: ["privacy", "whether you get alerts and summaries", "joined left_out score own_accounts accounts_fixed id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
+  sites: ["privacy", "whether you get alerts and summaries", "joined left_out score own_accounts accounts_fixed id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days shield shield_until workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
   invitations: ["privacy", "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you", "id workspace_id email role only_sites token_hash invited_by created_at expires_at opens"],
   agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
   trials: ["privacy", "For the trial we also keep a hash of your email address", "address_hash used_at"],
   billing: ["privacy", "the number under which Stripe knows you", "workspace_id customer_id subscription_id checkout_id plan interval events status period_end cancel_at past_due_since checked_at"],
-  workspaces: ["privacy", "If we suspend a workspace, the reason is kept with it", "id name created_at trial_ends_at gift_plan gift_until lifted_until suspended_at suspended_for ended_at closed_at delete_after owner_id"],
+  workspaces: ["privacy", "If we suspend a workspace, the reason is kept with it", "id name created_at trial_ends_at gift_plan gift_until lifted_until self_lifted_at suspended_at suspended_for ended_at closed_at delete_after owner_id"],
   operator_notes: ["privacy", "It can name a workspace or an email address", "key text noted_at sent_at"],
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };

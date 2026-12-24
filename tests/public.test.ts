@@ -10,7 +10,7 @@ import { hostedOn, makeMember, reset, sql, stop } from "./helpers.ts";
 import { TITLE, PUBLIC_PAGES } from "../components/public/pages.ts";
 import { alert, link, monday, pictures } from "../components/public/pictures.ts";
 import { startSession } from "../lib/auth/session.ts";
-import { plans, TRIAL_DAYS } from "../lib/billing/plans.ts";
+import { LARGER, plans, sizes, TRIAL_DAYS } from "../lib/billing/plans.ts";
 import { pool } from "../lib/core/db.ts";
 import { opening } from "../lib/docs/read.ts";
 import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
@@ -107,7 +107,7 @@ describe("what search engines see of a service", () => {
     service();
     const html = await show("/"), data = told(html);
     expect(data).toMatchObject({ "@type": "SoftwareApplication", url: "https://stats.example.com", provider: { name: "Acme AB", email: "support@example.com" } });
-    expect(data.offers.map((offer: any) => [offer.name, offer.price, offer.priceCurrency])).toEqual(plans.map(plan => [plan.name, plan.month, "EUR"]));
+    expect(data.offers.map((offer: any) => [offer.name, offer.price, offer.priceCurrency])).toEqual(plans.map(plan => [`${plan.events.toLocaleString("en")} events a month`, plan.month, "EUR"]));
     for (const text of [data.description, data.provider.name, data.provider.address, data.provider.vatID]) expect(words(html)).toContain(text);
     service({ ...NO_BILLING, OPERATOR_NAME: "Acme </script><script>alert(1)</script>" });
     const hostile = await show("/");
@@ -151,28 +151,31 @@ describe.each(Object.keys(SERVICES))("the pages of a service %s", name => {
 });
 
 describe("the prices", () => {
-  const table = (html: string) => [...html.matchAll(/<tr>(?:<th scope="row">)([^<]*)<\/th><td>([^<]*)<\/td><td>€([^<]*)<\/td><td>€([^<]*)<\/td><\/tr>/g)].map(row => row.slice(1));
+  const table = (html: string) => [...html.matchAll(/<tr><th scope="row">([\d,]+)( <a href="mailto:[^"]*">Write to us<\/a>)?<\/th><td>€([^<]*)<\/td><td>€([^<]*)<\/td><\/tr>/g)].map(([, events, write, ...prices]) => [events, !!write, ...prices]);
   it("are the ones that are charged, on both pages", async () => {
     service();
-    const sold = plans.map(plan => [plan.name, plan.events.toLocaleString("en"), String(plan.month), String(plan.year)]);
+    // Whoever grows reads what the sizes will cost that nobody can buy yet, and whom to ask for them.
+    const sold = sizes.map(plan => [plan.events.toLocaleString("en"), LARGER.includes(plan), String(plan.month), String(plan.year)]);
     for (const path of PAGES) { const html = await show(path); expect(table(html), path).toEqual(sold); expect(words(html)).toContain(`${TRIAL_DAYS} days`); }
     expect(words(await show("/pricing"))).toContain(`From €${Math.min(...plans.map(plan => plan.month))} a month`);
     // "A year costs as much as ten months" has to be true of every plan.
-    for (const plan of plans) expect(plan.year / plan.month, plan.name).toBe(plans[0].year / plans[0].month);
+    for (const plan of sizes) expect(plan.year / plan.month, plan.id).toBe(plans[0].year / plans[0].month);
+    // Without anybody to write to, only what can be bought stands there.
+    service({ SUPPORT_EMAIL: undefined }); expect(table(await show("/pricing"))).toEqual(sold.slice(0, plans.length)); expect(await show("/pricing")).not.toContain("under full load");
   });
   it("come with an example that adds up", async () => {
     service();
     const rows = [...(await show("/pricing")).matchAll(/<th scope="row">([^<]*)<\/th><td>([\d,]+)<\/td><\/tr>/g)].map(([, what, events]) => [what, Number(events.replaceAll(",", ""))] as const), numbers = rows.map(([, events]) => events), together = rows.findIndex(([what]) => what === "Together");
     expect(together).toBeGreaterThan(1); expect(numbers.slice(0, together).reduce((a, b) => a + b)).toBe(numbers[together]);
     expect(rows[0]).toEqual(["10,000 visits with four pages each", 10_000 * 4]); expect(rows[1]).toEqual(["500 people who do 100 things that you track", 500 * 100]);
-    const plan = plans.find(plan => rows[together + 1][0].startsWith(plan.name))!;
+    const plan = plans.find(plan => rows[together + 1][0] === `The plan for €${plan.month} a month has room for`)!;
     expect(rows[together + 1][1]).toBe(plan.events); expect(plan.events).toBeGreaterThanOrEqual(numbers[together]);
   });
   it("say everything that happens with a plan", async () => {
     for (const tax of ["managed", "automatic", "off"]) {
       service({ BILLING_TAX: tax });
       const text = words(await show("/pricing")), fact = facts();
-      for (const name of ["trial", "trialEnds", "trialOnce", "trialRoom", "trialPlan", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "gaps", "past", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
+      for (const name of ["trial", "trialEnds", "trialOnce", "trialRoom", "trialPlan", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "launch", "gaps", "past", "bots", "invoices", "alone", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
     }
   });
   it("are none without billing, and the page says so", async () => {

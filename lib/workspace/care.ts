@@ -1,4 +1,5 @@
 import { endSubscription, refreshSubscription, repairSubscriptions } from "../billing/billing.ts";
+import { filled } from "../billing/month.ts";
 import { AGREEMENT_YEARS, ALONE_DAYS, PAST_DUE_DAYS, TRIALS_MONTHS } from "../billing/plans.ts";
 import { botMonth } from "../bots/count.ts";
 import { sql, tx } from "../core/db.ts";
@@ -6,7 +7,8 @@ import { hosted } from "../core/env.ts";
 import { mailReady, sendMail } from "../mail.ts";
 import { printable } from "../operator-notes.ts";
 import { billingReady, operator, supportEmail } from "../operator.ts";
-import { EVENT_BYTES, usageOf } from "../usage/meter.ts";
+import { launchWaits } from "../usage/launch.ts";
+import { usageOf } from "../usage/meter.ts";
 import { watchServer } from "../watch.ts";
 import { closeOver, dayOf, dropPeople, isOver, later, openWorkspace, owes, removeClosed } from "./close.ts";
 import { tell } from "./notices.ts";
@@ -67,9 +69,14 @@ async function due(row: WorkspaceRow, now: Date): Promise<[kind: string, period:
   if (stands.gift && until && later(until, -BEFORE.gift) <= now && standingOf(row, row, true, until).state !== "open") list.push(["gift-ending", dayOf(until)]);
   if (owes(row) && row.past_due_since) list.push(["payment-failed", dayOf(row.past_due_since)]);
   if (limit) {
-    const { month, events, bytes } = await usageOf(row.id, now), ceiling = ceilingIn(stands, row, month)!;
-    if (events >= ceiling || bytes >= ceiling * EVENT_BYTES) list.push(["usage-full", `${month}/${ceiling}`]);
-    else if (events >= limit * 0.8) list.push([events >= limit ? "usage-100" : "usage-80", `${month}/${limit}`]);
+    const usage = await usageOf(row.id, now), { month, events } = usage, { all, servers } = filled(usage), most = ceilingIn(stands, row, month, true)!, others = ceilingIn(stands, row, month)!;
+    // When the next page view makes room for a launch, nothing has stopped, and nobody should read that it has.
+    if (all >= most && !(await launchWaits(row, stands, now))) list.push(["usage-full", `${month}/${most}`]);
+    else {
+      if (all >= others && most > others) list.push(["usage-launch", month]);
+      else if (events >= limit * 0.8) list.push([events >= limit ? "usage-100" : "usage-80", `${month}/${limit}`]);
+      if (servers >= others) list.push(["usage-servers", `${month}/${others}`]);
+    }
     // Visits of bots have as much room again, beside the events.
     if ((await botMonth(row.id, now)).used > limit) list.push(["bots-full", `${month}/${limit}`]);
   }

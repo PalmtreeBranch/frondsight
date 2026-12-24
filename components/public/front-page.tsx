@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cx, ui } from "@/components/app/ui";
 import { plans } from "@/lib/billing/plans.ts";
 import { publicUrl } from "@/lib/core/env.ts";
+import { count } from "@/lib/format.ts";
 import { facts, NO_BACKUPS, word } from "@/lib/legal/facts.ts";
 import { billingReady, exampleLink, operator } from "@/lib/operator.ts";
 import { MODELS } from "@/lib/query/attribution-math.ts";
@@ -118,7 +119,7 @@ function StructuredData() {
   const data = {
     "@type": "SoftwareApplication", name: "FrondSight", description: WHAT, url, applicationCategory: "BusinessApplication", operatingSystem: "Web",
     provider: who ? { "@type": "Organization", name: who.name, address: who.address, email: who.email, vatID: who.vat } : undefined,
-    offers: billingReady() ? plans.map(plan => ({ "@type": "Offer", name: plan.name, price: plan.month, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: plan.month, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } })) : undefined,
+    offers: billingReady() ? plans.map(plan => ({ "@type": "Offer", name: `${count(plan.events)} events a month`, price: plan.month, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: plan.month, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } })) : undefined,
   };
   return <Structured data={data} />;
 }

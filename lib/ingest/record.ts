@@ -5,6 +5,7 @@ import { hosted } from "../core/env.ts";
 import { isBusy } from "../core/gate.ts";
 import { forgetSite, lastKnown, siteById, type Site } from "../core/sites.ts";
 import { MARKS, markOf } from "../links.ts";
+import { launching } from "../usage/launch.ts";
 import { countUsage, overPlan, refusal, refusals, storing, tally, tallyRoom, type Amount } from "../usage/meter.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
 import { classify, passedThrough, ruleFor } from "./channel.ts";
@@ -19,7 +20,7 @@ import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, isOwn, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
 import { accountFrom, creditVisit, join, nowShares, sortOut, type Credited } from "./person.ts";
 import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
-import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
+import { addressGroup, hitLimit, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { noteAddress } from "./shared.ts";
 import { COMMANDS, type BrowserHit } from "./names.ts";
 import { skip } from "./skipped.ts";
@@ -102,11 +103,12 @@ function sayBusy() {
 async function take(hit: BrowserHit & { s: string }, headers: Headers, told: string[], now = new Date(), patient = once): Promise<HitAnswer> {
   const site = await patient(() => siteById(hit.s));
   if (!site) return "unknown-site";
-  if (limits.siteHits.allow(limitKey(site))) {
+  const launch = await patient(() => launching(site.workspace_id, now));
+  if (hitLimit(launch).allow(limitKey(site))) {
     try { return await recordBrowserHit(site, hit, headers, now, patient, told); }
     catch (error) { if (!isGone(error)) throw error; forgetSite(site.id); return "unknown-site"; }
   }
-  warnFull(site.id);
+  warnFull(site.id, now.getTime(), launch);
   missed(site, hit, headers, now);
   return "site-full";
 }

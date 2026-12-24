@@ -43,11 +43,14 @@ vi.mock("../lib/billing/billing.ts", async original => {
 
 const watch = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../lib/watch.ts", () => ({ watchServer: watch }));
+/** How full the disk of the server is. From 70 percent on no room is made for a launch. */
+const disk = vi.hoisted(() => ({ share: 90 }));
+vi.mock("../lib/core/disks.ts", () => ({ disks: async () => [{ place: ".data", size: 1e12, share: disk.share }] }));
 
 let box: Mailbox, off = () => {};
 beforeAll(async () => { box = await openMailbox(); });
 beforeEach(async () => {
-  await reset(); box.letters.length = 0; box.refuse = () => false; stripe.told.length = 0; stripe.plans.clear(); stripe.before = async () => {};
+  await reset(); disk.share = 90; box.letters.length = 0; box.refuse = () => false; stripe.told.length = 0; stripe.plans.clear(); stripe.before = async () => {};
   off = hostedOn({ SMTP_URL: box.url }); for (const what of ["warn", "error"] as const) vi.spyOn(console, what).mockImplementation(() => {});
 });
 afterEach(() => {
@@ -133,14 +136,14 @@ describe("a message to the admins", () => {
     expect(await sql("select kind, period from frondsight.notices")).toEqual([{ kind: "trial-ending", period: "2027-03-08" }]);
   });
   it("says what counts when a free plan ends", async () => {
-    const free = { ...old, gift_plan: "scale", gift_until: after(7) }, subject = 'The free plan of "Acme" ends on 12 March 2027', first = '"Acme" has the plan Scale for free until 12 March 2027.', paid = " From then on the plan counts that you pay for: ", LARGER = "If that is not enough, choose a larger plan before then.";
+    const free = { ...old, gift_plan: "scale", gift_until: after(7) }, subject = 'The free plan of "Acme" ends on 12 March 2027', first = '"Acme" has the plan with 1,000,000 events a month for free until 12 March 2027.', paid = " From then on the plan counts that you pay for, with ", LARGER = "If that is not enough, choose a larger plan before then.";
     expect(await read(await workspaceIn("active", free, { status: "canceled" }), "gift-ending")).toEqual([subject, `${first} Choose a plan before then, and everything goes on as it is. Without one nobody can read the reports from then on.`, [TAKEN("26 March 2027"), ...KEPT("11 May 2027")], "Choose a plan (plan)"]);
-    expect(await read(await workspaceIn("active", free, { plan: "starter", events: 100_000 }), "gift-ending")).toEqual([subject, `${first}${paid}Starter, with 100,000 events a month.`, [LARGER], "See your plan (plan)"]);
-    expect(await read(await workspaceIn("past_due", free, { past_due_since: before(1) }), "gift-ending")).toEqual([subject, `${first}${paid}Growth, with 500,000 events a month.`, ["A payment for it is open. Please pay it by 18 March 2027 at 14:32 UTC.", LARGER], "See your plan (plan)"]);
+    expect(await read(await workspaceIn("active", free, { plan: "starter", events: 100_000 }), "gift-ending")).toEqual([subject, `${first}${paid}100,000 events a month.`, [LARGER], "See your plan (plan)"]);
+    expect(await read(await workspaceIn("past_due", free, { past_due_since: before(1) }), "gift-ending")).toEqual([subject, `${first}${paid}500,000 events a month.`, ["A payment for it is open. Please pay it by 18 March 2027 at 14:32 UTC.", LARGER], "See your plan (plan)"]);
     expect(await read(await workspaceIn("trial", { ...free, trial_ends_at: after(11) }), "gift-ending")).toEqual([subject, `${first} From then on your trial goes on, until 16 March 2027.`, ["To go on after that, choose a plan."], "See your plan (plan)"]);
   });
   it("says until when a payment can be made up for", async () => {
-    const subject = 'A payment for "Acme" did not go through', intro = "The payment for the plan Growth is open. Please pay it by 19 March 2027 at 14:32 UTC. Until then everything goes on as before.", PORTAL = "The Plan tab takes you to your invoices. There you can pay the open one, with the same card or another one.";
+    const subject = 'A payment for "Acme" did not go through', intro = "The payment for the plan with 500,000 events is open. Please pay it by 19 March 2027 at 14:32 UTC. Until then everything goes on as before.", PORTAL = "The Plan tab takes you to your invoices. There you can pay the open one, with the same card or another one.";
     expect(await read(await workspaceIn("past_due", old, { past_due_since: NOW }), "payment-failed")).toEqual([subject, intro, [PORTAL, "If it stays open, the plan ends and nobody can read the reports any more. Nothing more is charged then."], "Pay the invoice (plan)"]);
     // With a free plan beside it, the reports stay open.
     expect(await read(await workspaceIn("past_due", { ...old, gift_plan: "scale", gift_until: null }, { past_due_since: NOW }), "payment-failed")).toEqual([subject, intro, [PORTAL, "If it stays open, the plan ends. Nothing more is charged then."], "Pay the invoice (plan)"]);
@@ -161,27 +164,51 @@ describe("a message to the admins", () => {
       points("To keep it, write to support@example.com before then. The workspace is suspended, so no plan can be chosen.", "23 April 2027"), "Download the data (data)"]);
   });
   it("says how much of a month is used up, where it stops, and which plan holds more", async () => {
-    const using = async (events: number, plan: Record<string, unknown> | null, extra: Record<string, unknown> = {}, bytes = 0) => { const id = await workspaceIn(plan ? "active" : "trial", { ...old, ...(plan ? {} : { trial_ends_at: after(3) }), ...extra }, plan ?? {}); await insert("usage", { workspace_id: id, day: "2027-03-02", events, bytes }); await insert("usage", { workspace_id: id, day: "2027-02-28", events: 5_000_000 }); return id; };
-    const starter = { plan: "starter", events: 100_000 }, scale = { plan: "scale", events: 1_000_000 }, HOLDS = { Growth: "Growth holds 500,000 events a month.", Scale: "Scale holds 1,000,000 events a month." }, GUARD = "That is a guard against loops and abuse.", ASK = "For a larger plan than that, please write to support@example.com.";
-    expect(await read(await using(82_345, starter), "usage-80")).toEqual(['"Acme" has used 82% of its events for this month', "Since the month began it has taken in 82,345 events, and Starter holds 100,000.",
-      ["Nothing stops when there are more. We keep counting, and there is never a bill for extra use. Only at 300,000 events collecting stops until 1 April 2027.", "If there are going to be more every month, choose Growth. It holds 500,000 events a month.", OUTSIDE], "See your plan (plan)"]);
+    const using = async (events: number, plan: Record<string, unknown> | null, extra: Record<string, unknown> = {}, bytes = 0, browser = events) => { const id = await workspaceIn(plan ? "active" : "trial", { ...old, ...(plan ? {} : { trial_ends_at: after(3) }), ...extra }, plan ?? {}); await insert("usage", { workspace_id: id, day: "2027-03-02", events, browser, bytes, browser_bytes: browser ? bytes : 0 }); await insert("usage", { workspace_id: id, day: "2027-02-28", events: 5_000_000 }); return id; };
+    const starter = { plan: "starter", events: 100_000 }, scale = { plan: "scale", events: 1_000_000 }, NEXT = "the plan with 500,000 events", COSTS = "It costs €12 a month, without VAT.", MOST = "the plan with 1,000,000 events", FOR = "It costs €19 a month, without VAT.", GUARD = "That is a guard against loops and abuse.", ASK = "For a larger plan than that, please write to support@example.com.";
+    expect(await read(await using(82_345, starter), "usage-80")).toEqual(['"Acme" has used 82% of its events for this month', "Since the month began it has taken in 82,345 events, and the plan holds 100,000.",
+      ["Nothing stops when there are more. We keep counting, and there is never a bill for extra use. Only at 300,000 events collecting stops until 1 April 2027.", `If there are going to be more every month, choose ${NEXT}. ${COSTS}`, OUTSIDE], "See your plan (plan)"]);
     expect(await read(await using(812_345, null), "usage-80")).toEqual(['"Acme" has used 81% of its events for this month', "Since the month began it has taken in 812,345 events, and the trial holds 1,000,000.",
-      ["At 1,000,000 events visits are turned away until 1 April 2027.", "If there are going to be more every month, choose Scale. It holds 1,000,000 events a month.", OUTSIDE], "See your plan (plan)"]);
-    expect(await read(await using(100_345, starter), "usage-100")).toEqual(['"Acme" has used up the events of its plan', "Since the month began it has taken in 100,345 events, and Starter holds 100,000. We keep counting, and there is never a bill for extra use.",
-      [`Please choose a larger plan. ${HOLDS.Growth}`, `At 300,000 events collecting stops until 1 April 2027. ${GUARD}`, OUTSIDE], "Choose a larger plan (plan)"]);
+      ["At 1,000,000 events visits are turned away until 1 April 2027.", `If there are going to be more every month, choose ${MOST}. ${FOR}`, OUTSIDE], "See your plan (plan)"]);
+    expect(await read(await using(100_345, starter), "usage-100")).toEqual(['"Acme" has used up the events of its plan', "Since the month began it has taken in 100,345 events, and the plan holds 100,000. We keep counting, and there is never a bill for extra use.",
+      [`Please choose ${NEXT}. ${COSTS}`, `At 300,000 events collecting stops until 1 April 2027. ${GUARD}`, OUTSIDE], "Choose a larger plan (plan)"]);
     expect((await read(await using(1_000_345, scale), "usage-100")).slice(2)).toEqual([[ASK, `At 3,000,000 events collecting stops until 1 April 2027. ${GUARD}`, OUTSIDE], "See your plan (plan)"]);
     const TURNED = "Visits, and everything else that browsers send, are turned away until 1 April 2027. They will be missing from the reports.", SERVERS = "What your servers send with a key and what is read from your databases still comes in, until it is that much by itself.", full = '"Acme" takes in no more visits until 1 April 2027';
-    expect(await read(await using(1_500_000, {}), "usage-full")).toEqual([full, "Since the month began it has taken in 1,500,000 events. At 1,500,000 collecting stops, as a guard against loops and abuse.", [TURNED, SERVERS, "As soon as you choose Scale, collecting goes on. It holds 1,000,000 events a month.", OUTSIDE], "Choose a larger plan (plan)"]);
+    expect(await read(await using(1_500_000, {}), "usage-full")).toEqual([full, "Since the month began it has taken in 1,500,000 events. At 1,500,000 collecting stops, as a guard against loops and abuse.", [TURNED, SERVERS, `As soon as you choose ${MOST}, collecting goes on. ${FOR}`, OUTSIDE], "Choose a larger plan (plan)"]);
+    // When the servers have filled it as well, nothing at all comes in, and nobody reads that something does.
+    expect((await read(await using(1_500_000, {}, {}, 0, 0), "usage-full"))[2]).toEqual([TURNED, "So is what your servers send with a key, and what is read from your databases.", `As soon as you choose ${MOST}, collecting goes on. ${FOR}`, OUTSIDE]);
     // Few events can be as large as many.
     expect((await read(await using(600_000, {}, {}, 3_000_000_000), "usage-full"))[1]).toBe("Since the month began it has taken in 600,000 events that take up 3,000 MB. At 3,000 MB collecting stops, as a guard against loops and abuse. That is 2 kB for each of 1,500,000 events.");
     // A plan that is full as well is no way out.
     expect((await read(await using(3_000_000, {}), "usage-full")).slice(2)).toEqual([[TURNED, SERVERS, ASK, OUTSIDE], "See your plan (plan)"]);
+    // Whoever has not had a launch in the last year hears that one is not cut off, as long as the server has room for it.
+    const LAUNCH = " Once a year visits are counted beyond that by themselves, up to 1,000,000 events, so that a good launch is not cut off.", fresh = { self_lifted_at: null }; disk.share = 69;
+    expect((await read(await using(82_345, starter, fresh), "usage-80"))[2]).toContain(`Nothing stops when there are more. We keep counting, and there is never a bill for extra use. Only at 300,000 events collecting stops until 1 April 2027.${LAUNCH}`);
+    expect((await read(await using(100_345, starter, fresh), "usage-100"))[2]).toContain(`At 300,000 events collecting stops until 1 April 2027. ${GUARD}${LAUNCH}`);
+    disk.share = 70; expect((await read(await using(100_345, starter, fresh), "usage-100"))[2]).toContain(`At 300,000 events collecting stops until 1 April 2027. ${GUARD}`);
+  });
+  it("says that room was made for a launch, how much, and what still stops", async () => {
+    const using = async (usage: Record<string, unknown>, plan: Record<string, unknown> = {}) => { const id = await workspaceIn("active", { ...old, self_lifted_at: NOW }, plan); await insert("usage", { workspace_id: id, day: "2027-03-02", ...usage }); return id; };
+    const subject = '"Acme" went far beyond its plan, and we go on counting', ONCE = "This happens by itself once a year, so that a good launch is not cut off. It costs nothing extra.";
+    expect(await read(await using({ events: 310_000, browser: 309_000 }, { plan: "starter", events: 100_000 }), "usage-launch")).toEqual([subject, "Since the month began it has taken in 310,000 events, and the plan holds 100,000. At 300,000 collecting would have stopped, so we made room: visits are counted up to 1,000,000 events until 1 April 2027.",
+      [ONCE, "What your servers send with a key and what is read from your databases still stops at 300,000 events, counted by itself.", "If there are going to be as many every month, choose the plan with 500,000 events. It costs €12 a month, without VAT.", OUTSIDE], "Choose a larger plan (plan)"]);
+    // The largest plan that is sold gets ten million, and nobody can buy more by themselves.
+    expect(await read(await using({ events: 3_100_000, browser: 3_100_000 }, { plan: "scale", events: 1_000_000 }), "usage-launch")).toEqual([subject, "Since the month began it has taken in 3,100,000 events, and the plan holds 1,000,000. At 3,000,000 collecting would have stopped, so we made room: visits are counted up to 10,000,000 events until 1 April 2027.",
+      [ONCE, "What your servers send with a key and what is read from your databases still stops at 3,000,000 events, counted by itself.", "For a larger plan than that, please write to support@example.com.", OUTSIDE], "See your plan (plan)"]);
+    expect((await read(await using({ events: 200_000, browser: 200_000, bytes: 620_000_000, browser_bytes: 620_000_000 }, { plan: "starter", events: 100_000 }), "usage-launch"))[1]).toContain("it has taken in 200,000 events that take up 620 MB, and the plan holds 100,000.");
+  });
+  it("says when only what does not come from browsers is turned away", async () => {
+    const using = async (events: number, plan: Record<string, unknown>) => { const id = await workspaceIn("active", { ...old, self_lifted_at: NOW }, plan); await insert("usage", { workspace_id: id, day: "2027-03-02", events, browser: 10 }); return id; };
+    const said = (much: string, last: string) => [`Since the month began your servers and databases have filled the room of ${much} events. There we stop to take in what they send, as a guard against loops.`,
+      ["What your servers send with a key, and what is read from your databases, is turned away until 1 April 2027. It will be missing from the reports.", "Visits, and everything else that browsers send, are still counted.", last]];
+    expect(await read(await using(300_010, { plan: "starter", events: 100_000 }), "usage-servers")).toEqual(['"Acme" takes in nothing more from your servers until 1 April 2027', ...said("300,000", "As soon as you choose the plan with 500,000 events, it goes on. It costs €12 a month, without VAT."), "Choose a larger plan (plan)"]);
+    expect(await read(await using(3_000_010, { plan: "scale", events: 1_000_000 }), "usage-servers")).toEqual(['"Acme" takes in nothing more from your servers until 1 April 2027', ...said("3,000,000", "For a larger plan than that, please write to support@example.com."), "See your plan (plan)"]);
   });
   it("says that only the visits of bots are not counted any more", async () => {
     const using = async (bots: number, plan: Record<string, unknown> | null) => { const id = await workspaceIn(plan ? "active" : "trial", { ...old, ...(plan ? {} : { trial_ends_at: after(3) }) }, plan ?? {}); await insert("usage", { workspace_id: id, day: "2027-03-02", events: 10, bots }); await insert("usage", { workspace_id: id, day: "2027-02-28", bots: 5_000_000 }); return id; };
     const MISSING = "What bots fetch until 1 April 2027 will be missing there.";
-    expect(await read(await using(100_345, { plan: "starter", events: 100_000 }), "bots-full")).toEqual(['"Acme" counts no more visits of bots until 1 April 2027', "Visits of people and your events are counted as before. Only the page Bots stands still: since the month began bots came 100,345 times, and Starter holds 100,000 of their visits.",
-      [MISSING, "As soon as you choose Growth, their visits are counted again. It holds 500,000 a month."], "Choose a larger plan (plan)"]);
+    expect(await read(await using(100_345, { plan: "starter", events: 100_000 }), "bots-full")).toEqual(['"Acme" counts no more visits of bots until 1 April 2027', "Visits of people and your events are counted as before. Only the page Bots stands still: since the month began bots came 100,345 times, and the plan holds 100,000 of their visits.",
+      [MISSING, "As soon as you choose the plan with 500,000 events, their visits are counted again. It costs €12 a month, without VAT."], "Choose a larger plan (plan)"]);
     expect((await read(await using(1_000_345, { plan: "scale", events: 1_000_000 }), "bots-full")).slice(2)).toEqual([[MISSING, "For a larger plan than that, please write to support@example.com."], "See your plan (plan)"]);
   });
   it("says who deleted something, and until when it can be taken back", async () => {
@@ -307,7 +334,8 @@ describe("a year of one workspace", () => {
     for (const [site, workspace_id] of [["s1", id], ["s2", other]]) { await makeSite(site, { workspace_id }); await insert("events", { site_id: site, ts: morning("2027-01-11"), name: "pageview", source: "browser" }); }
     return id;
   }
-  const uses = (id: string, day: string, events: number) => sql("insert into frondsight.usage as u (workspace_id, day, events) values ($1, $2, $3) on conflict (workspace_id, day) do update set events = u.events + excluded.events", [id, day, events]);
+  /** So many page views. */
+  const uses = (id: string, day: string, events: number) => sql("insert into frondsight.usage as u (workspace_id, day, events, browser) values ($1, $2, $3, $3) on conflict (workspace_id, day) do update set events = u.events + excluded.events, browser = u.browser + excluded.browser", [id, day, events]);
   const left = async () => [await count("workspaces"), await count("sites"), await count("events"), await count("members")];
   const ME = "jo@example.com", BOSS = "support@example.com";
   /** What happens to this workspace in the year. */
@@ -416,6 +444,17 @@ describe("what is due", () => {
     expect(await hears(id, after(0.6))).toEqual(['"Acme" counts no more visits of bots until 1 April 2027']); expect(await hears(id, after(0.7))).toEqual([]);
     // Next month everything begins again.
     expect(await hears(id, after(28))).toEqual([]); await insert("usage", { workspace_id: id, day: "2027-04-01", events: 400_000 }); expect(await hears(id, after(28))).toEqual(['"Acme" has used 80% of its events for this month']);
+  });
+  it("is that room was made for a launch, and not that anything stopped, once the next page view makes it", async () => {
+    disk.share = 10; const id = await workspaceIn("active", { ...old, self_lifted_at: null }, { plan: "starter", events: 100_000 }); await insert("usage", { workspace_id: id, day: "2027-03-02", events: 300_000, browser: 300_000 });
+    expect(await hears(id)).toEqual(['"Acme" has used up the events of its plan']);
+    await sql("update frondsight.workspaces set self_lifted_at = $1", [NOW]); await sql("update frondsight.usage set events = 300001, browser = 300001"); expect(await hears(id, after(0.1))).toEqual(['"Acme" went far beyond its plan, and we go on counting']); expect(await hears(id, after(0.2))).toEqual([]);
+    // What the servers send is measured by itself, and has no part in it.
+    await sql("update frondsight.usage set events = 600001"); expect(await hears(id, after(0.3))).toEqual(['"Acme" takes in nothing more from your servers until 1 April 2027']);
+    await sql("update frondsight.usage set events = 1000000, browser = 1000000"); expect(await hears(id, after(0.4))).toEqual(['"Acme" takes in no more visits until 1 April 2027']); expect(await hears(id, after(0.5))).toEqual([]);
+    // In the month after that everything is as it was before, and the year is not over.
+    await insert("usage", { workspace_id: id, day: "2027-04-01", events: 300_000, browser: 300_000 }); expect(await hears(id, after(28))).toEqual(['"Acme" takes in no more visits until 1 May 2027']);
+    expect((await sql("select kind, period from frondsight.notices order by sent_at")).map(({ kind, period }) => `${kind} ${period}`)).toEqual(["usage-100 2027-03/100000", "usage-launch 2027-03", "usage-servers 2027-03/300000", "usage-full 2027-03/1000000", "usage-full 2027-04/300000"]);
   });
   it("counts the ceiling of the trial for the month in which the trial ended", async () => {
     const id = await workspaceIn("active", { created_at: before(18), trial_ends_at: before(4) }, { plan: "starter", events: 100_000 }); await insert("usage", { workspace_id: id, day: "2027-03-02", events: 900_000 });

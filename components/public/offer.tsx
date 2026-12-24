@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { LinkButton } from "@/components/app/link-button";
 import { cx, ui } from "@/components/app/ui";
-import { plans } from "@/lib/billing/plans.ts";
+import { inDollars, UNTRIED } from "@/lib/billing/dollars.ts";
+import { LARGER, plans } from "@/lib/billing/plans.ts";
 import { count } from "@/lib/format.ts";
 import { facts } from "@/lib/legal/facts.ts";
 import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
@@ -33,13 +34,17 @@ export async function Start({ beside }: { beside?: boolean }) {
   </div>;
 }
 
-/** What is sold. Nothing at all without billing. */
-function Prices() {
+/** What is sold, and what it will cost to grow beyond that. For the sizes that nobody can buy yet there has to be somebody to write to. Nothing at all without billing. */
+async function Prices() {
   if (!billingReady()) return null;
-  return <Figures label="Plans and prices" className={styles.prices}>
-    <thead><tr><th scope="col">Plan</th><th scope="col">Events a month</th><th scope="col">By the month</th><th scope="col">By the year</th></tr></thead>
-    <tbody>{plans.map(plan => <tr key={plan.id}><th scope="row">{plan.name}</th><td>{count(plan.events)}</td><td>€{plan.month}</td><td>€{plan.year}</td></tr>)}</tbody>
-  </Figures>;
+  const email = supportEmail(), larger = email ? LARGER : [], below = [larger.length && UNTRIED, await inDollars()].filter(Boolean).join(" ");
+  return <div className={styles.table}>
+    <Figures label="Plans and prices" className={styles.prices}>
+      <thead><tr><th scope="col">Events a month</th><th scope="col">By the month</th><th scope="col">By the year</th></tr></thead>
+      <tbody>{[...plans, ...larger].map(plan => <tr key={plan.id}><th scope="row">{count(plan.events)}{larger.includes(plan) && <> <a href={`mailto:${email}`}>Write to us</a></>}</th><td>€{plan.month}</td><td>€{plan.year}</td></tr>)}</tbody>
+    </Figures>
+    {below && <p>{below}</p>}
+  </div>;
 }
 
 /** A small table. With large letters on a small screen it scrolls in its card, like every table of the app, and by keyboard too. */

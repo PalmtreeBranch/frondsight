@@ -167,41 +167,41 @@ describe("a customer, from the first day to the last", () => {
 
     // Nobody loses a day of the trial by buying early, and nobody is reminded who has bought.
     await on("2026-01-13"); await buy(acme, "starter"); await news();
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-01-24", title: "Starter", facts: ["The plan Starter is paid by the month. The first payment is on 24 Jan 2026, and nothing is charged before."], steps: "cancel portal", month: "8 of 1,000 events this month." });
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-01-24", title: "1,000 events a month", facts: ["The plan with 1,000 events is paid by the month. The first payment is on 24 Jan 2026, and nothing is charged before."], steps: "cancel portal", month: "8 of 1,000 events this month." });
     await on("2026-01-22"); await on("2026-01-24");
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-02-24", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: "12 of 1,000 events this month.", charged: [625] });
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-02-24", title: "1,000 events a month", facts: ["The plan with 1,000 events is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: "12 of 1,000 events this month.", charged: [625] });
 
     // Three times what the plan holds, and a little more. Payments still find room, or a sum would have holes.
-    await on("2026-02-10"); await many(acme, 3_010); await round(); const full = "3,010 events this month, and the plan Starter holds 1,000. Nothing more is taken in until 1 Mar 2026.";
+    await on("2026-02-10"); await many(acme, 3_010); await round(); const full = "3,010 events this month, and the plan holds 1,000. Nothing more is taken in until 1 Mar 2026.";
     expect(await look(acme)).toEqual({
-      ...QUIET, state: "active 2026-02-24", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: full, banner: [full, "Choose a larger plan"], viewer: `${full} An admin can choose a larger plan.`, mails: ['anna@example.com: "Acme AB" takes in no more visits until 1 March 2026'],
+      ...QUIET, state: "active 2026-02-24", title: "1,000 events a month", facts: ["The plan with 1,000 events is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: full, banner: [full, "Choose a larger plan"], viewer: `${full} An admin can choose a larger plan.`, mails: ['anna@example.com: "Acme AB" takes in no more visits until 1 March 2026'],
       doors: { ...SHUT, key: "402 This workspace has taken in far more than its plan holds, so nothing more is taken in until 1 March. An admin can choose a larger plan.", stored: 1 },
     });
     // 7 euros more for the 14 days that are left of 31, and a quarter of it on top for taxes. The doors are open with the answer of Stripe, before anything goes round.
     const more = await take(acme, "growth"); expect(more[1]).toBe(1_500); expect(Math.abs(more[0] - 394), CENT).toBeLessThanOrEqual(1);
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-02-24", title: "Growth", facts: ["The plan Growth is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: "3,011 of 5,000 events this month.", charged: [more[0]] });
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-02-24", title: "5,000 events a month", facts: ["The plan with 5,000 events is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: "3,011 of 5,000 events this month.", charged: [more[0]] });
 
     // A smaller one, once the month that needed the larger one is over. What is paid already is credit.
     await on("2026-02-24"); await on("2026-03-05"); const less = await take(acme, "starter"); expect(less[1]).toBe(625);
     expect(Math.abs(less[0] + 592), CENT).toBeLessThanOrEqual(1);
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-24", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 24 Mar 2026."], steps: "cancel portal", month: "0 of 1,000 events this month.", charged: [1_500] });
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-24", title: "1,000 events a month", facts: ["The plan with 1,000 events is paid by the month. It renews on 24 Mar 2026."], steps: "cancel portal", month: "0 of 1,000 events this month.", charged: [1_500] });
 
     await on("2026-03-20"); await cancelPlan(id);
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-24 cancels", title: "Starter", facts: ["The plan Starter was cancelled and ends on 24 Mar 2026. Until then everything stays as it is. After that the reports close until an admin chooses a plan. Events are taken in until 7 Apr 2026, and what is stored is deleted on 23 May 2026."], steps: "keep portal", month: "4 of 1,000 events this month." });
-    await on("2026-03-24"); const ended = "The plan Starter has ended, so the reports are closed.";
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-24 cancels", title: "1,000 events a month", facts: ["The plan with 1,000 events was cancelled and ends on 24 Mar 2026. Until then everything stays as it is. After that the reports close until an admin chooses a plan. Events are taken in until 7 Apr 2026, and what is stored is deleted on 23 May 2026."], steps: "keep portal", month: "4 of 1,000 events this month." });
+    await on("2026-03-24"); const ended = "The plan with 1,000 events has ended, so the reports are closed.";
     expect(await look(acme)).toEqual({
-      ...QUIET, state: "ended", title: "The plan Starter has ended", facts: ["The reports are closed until an admin chooses a plan.", "Events are taken in until 7 Apr 2026.", "What is stored is kept until 23 May 2026, and then deleted."], steps: "portal", month: "8 of 1,000 events this month.",
+      ...QUIET, state: "ended", title: "The plan with 1,000 events has ended", facts: ["The reports are closed until an admin chooses a plan.", "Events are taken in until 7 Apr 2026.", "What is stored is kept until 23 May 2026, and then deleted."], steps: "portal", month: "8 of 1,000 events this month.",
       banner: [`${ended} Events are taken in until 7 Apr 2026.`, "Choose a plan"], viewer: `${ended} Events are taken in until 7 Apr 2026. An admin can choose a plan.`, mails: ['anna@example.com: The plan of "Acme AB" has ended'], doors: { ...OPEN, reports: `402 ${locked("plan")}`, claude: locked("plan") },
     });
     await on("2026-04-08"); const kept = `${ended} What is stored is kept until 23 May 2026, and then deleted.`;
     expect(await look(acme)).toEqual({
-      ...QUIET, state: "ended", title: "The plan Starter has ended", facts: ["The reports are closed until an admin chooses a plan.", "No events have been taken in since 7 Apr 2026.", "What is stored is kept until 23 May 2026, and then deleted."], steps: "portal",
+      ...QUIET, state: "ended", title: "The plan with 1,000 events has ended", facts: ["The reports are closed until an admin chooses a plan.", "No events have been taken in since 7 Apr 2026.", "What is stored is kept until 23 May 2026, and then deleted."], steps: "portal",
       banner: [kept, "Choose a plan"], viewer: `${kept} An admin can choose a plan.`, mails: ['anna@example.com: "Acme AB" takes in no more visits and events'], doors: over("plan"),
     });
 
     // Comes back, and pays less what was left over.
     await on("2026-04-20"); await buy(acme, "growth");
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-05-20", title: "Growth", facts: ["The plan Growth is paid by the month. It renews on 20 May 2026."], steps: "cancel portal", month: "0 of 5,000 events this month.", charged: [1_500 + less[0]] });
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-05-20", title: "5,000 events a month", facts: ["The plan with 5,000 events is paid by the month. It renews on 20 May 2026."], steps: "cancel portal", month: "0 of 5,000 events this month.", charged: [1_500 + less[0]] });
 
     // Leaves for good. What is paid at Stripe ends with it, and nobody can tell from outside that there was ever anything here.
     await on("2026-05-02"); await closeWorkspace(id, "anna@example.com"); expect([...stripe.subscriptions.values()].map(sub => [sub.status, sub.cancel_at_period_end])).toEqual([["canceled", true], ["active", true]]);
@@ -253,7 +253,7 @@ describe("a payment for a workspace that takes in nothing any more", () => {
   it.each<[string, (who: Customer) => Promise<unknown>, (who: Customer) => Promise<unknown>]>([
     ["at once when somebody comes back from the checkout before Stripe has told us", back, news], ["at once when Stripe tells us before somebody comes back", news, back], ["within the hour when nobody comes back and Stripe is not heard", lost, back],
   ])("opens every door %s", async (_, first, then) => {
-    const acme = await signUp(), runs = { ...QUIET, state: "active 2026-03-08", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 8 Mar 2026."], steps: "cancel portal" }; await on("2026-01-24"); await on("2026-02-08"); mail();
+    const acme = await signUp(), runs = { ...QUIET, state: "active 2026-03-08", title: "1,000 events a month", facts: ["The plan with 1,000 events is paid by the month. It renews on 8 Mar 2026."], steps: "cancel portal" }; await on("2026-01-24"); await on("2026-02-08"); mail();
     // How a workspace stands is remembered for some seconds, and that must not hold up whoever has just paid.
     await pay(acme, "starter"); expect(await doors(acme)).toEqual(over("trial")); await first(acme); expect(await look(acme)).toEqual({ ...runs, month: "0 of 1,000 events this month.", charged: [625] });
     // Whoever says it second changes nothing.

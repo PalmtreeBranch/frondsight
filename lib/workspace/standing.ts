@@ -1,4 +1,4 @@
-import { CEILING, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS, LIFTED, PAST_DUE_DAYS, planById, plans, TRIAL_EVENTS, type Interval, type PlanId } from "../billing/plans.ts";
+import { CEILING, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS, LAUNCH_EVENTS, LIFTED, PAST_DUE_DAYS, planById, TRIAL_EVENTS, UNKNOWN_EVENTS, type Interval, type PlanId } from "../billing/plans.ts";
 import { one } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { billingReady, supportEmail } from "../operator.ts";
@@ -15,6 +15,8 @@ export interface Standing {
   limit: number | null;
   /** Where collecting stops in a month. Empty without a limit, and where nothing is collected anyway. */
   ceiling: number | null;
+  /** The month, such as "2026-12" in UTC, in which more than that is taken in from browsers, because a launch went well. */
+  launch: string | null;
   /** How many events from before the workspace was made are taken in, altogether. */
   past: number | null;
   /** May the reports be read. */
@@ -36,8 +38,10 @@ export interface BillingRow {
   period_end: Date | null; cancel_at: Date | null; past_due_since: Date | null; checked_at: Date;
 }
 
-const OPEN: Standing = Object.freeze({ state: "open", plan: null, gift: false, limit: null, ceiling: null, past: null, reports: true, collects: true, until: null, cancels: false, endedAt: null, stopsAt: null, deletesAt: null });
+const OPEN: Standing = Object.freeze({ state: "open", plan: null, gift: false, limit: null, ceiling: null, launch: null, past: null, reports: true, collects: true, until: null, cancels: false, endedAt: null, stopsAt: null, deletesAt: null });
 const later = (date: Date, days: number) => new Date(date.getTime() + days * 86_400_000);
+/** Such as "2026-12". Months are those of UTC, as everywhere where something is counted. */
+export const monthOfDay = (at: Date) => at.toISOString().slice(0, 7);
 
 /** The first case that fits counts, from the top down. `billing` is whether there are plans at all. */
 export function standingOf(workspace: Workspace | undefined, subscription: BillingRow | undefined, billing: boolean, now = new Date()): Standing {
@@ -46,11 +50,12 @@ export function standingOf(workspace: Workspace | undefined, subscription: Billi
   if (!billing) return OPEN;
 
   const lifted = !!workspace.lifted_until && workspace.lifted_until > now;
-  const plan = (id: PlanId | null, limit: number, gift: boolean) => ({ plan: id, gift, limit, ceiling: limit * (lifted ? LIFTED : CEILING), past: limit * HISTORY_MONTHS });
+  const launch = workspace.self_lifted_at ? monthOfDay(workspace.self_lifted_at) : null;
+  const plan = (id: PlanId | null, limit: number, gift: boolean) => ({ plan: id, gift, limit, ceiling: limit * (lifted ? LIFTED : CEILING), launch, past: limit * HISTORY_MONTHS });
   const trial = { plan: null, gift: false, limit: TRIAL_EVENTS, ceiling: TRIAL_EVENTS * (lifted ? LIFTED : 1), past: TRIAL_EVENTS };
   // What was bought counts, not today's list of plans. A number that is missing must never turn into "no limit".
   const status = subscription && !["none", "incomplete", "incomplete_expired"].includes(subscription.status) ? subscription.status : null, known = planById(subscription?.plan);
-  const bought = status ? plan(known?.id ?? null, subscription!.events ?? known?.events ?? plans.at(-1)!.events, false) : null;
+  const bought = status ? plan(known?.id ?? null, subscription!.events ?? known?.events ?? UNKNOWN_EVENTS, false) : null;
   const given = planById(workspace.gift_plan), gift = given ? plan(given.id, given.events, true) : null;
   const larger = (first: typeof bought, second: typeof bought) => (first && second ? (second.limit > first.limit ? second : first) : first ?? second);
 
@@ -91,9 +96,17 @@ export async function standing(workspaceId: string, fresh = false): Promise<Stan
 /** After every change of a workspace or its plan. */
 export const forgetStanding = (workspaceId: string) => { cache.delete(workspaceId); };
 
-/** The ceiling of one month, such as "2026-12" in UTC. The month in which the trial ended, and those before it, keep at least that of the trial, or a first purchase would shut out what the trial let in. */
-export function ceilingIn(standing: Standing, workspace: Pick<Workspace, "trial_ends_at">, month: string): number | null {
-  return standing.ceiling !== null && workspace.trial_ends_at && month <= workspace.trial_ends_at.toISOString().slice(0, 7) ? Math.max(standing.ceiling, TRIAL_EVENTS) : standing.ceiling;
+/** How far a launch may go with a plan of so many events a month. The largest plans have as much without one. */
+export const launchRoom = (limit: number) => Math.max(limit * CEILING, Math.min(limit * LIFTED, LAUNCH_EVENTS));
+/**
+ * The ceiling of one month, such as "2026-12" in UTC. The month in which the trial ended, and those before it, keep at least
+ * that of the trial, or a first purchase would shut out what the trial let in. `browser` asks for what browsers send: only
+ * that has more room in the month of a launch.
+ */
+export function ceilingIn(standing: Standing, workspace: Pick<Workspace, "trial_ends_at">, month: string, browser = false): number | null {
+  const { ceiling, limit, launch } = standing;
+  if (ceiling === null) return null;
+  return Math.max(ceiling, workspace.trial_ends_at && month <= monthOfDay(workspace.trial_ends_at) ? TRIAL_EVENTS : 0, browser && launch === month && limit !== null ? launchRoom(limit) : 0);
 }
 
 /** Why the reports of a workspace cannot be read, and the way out. */
