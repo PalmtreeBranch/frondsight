@@ -202,27 +202,34 @@ async function forward(db: Queryable, siteId: string, visit: { accountId: string
 
 /**
  * For the page that a buyer comes back to, when the payment was here first: the visit that the script calls `key` belongs to
- * that customer. Everything is looked at once more after it is locked, because the buyer can be signing in just now.
+ * that customer. It ends as if the page had been first, with the user whom the payment named. Everything is looked at once
+ * more after it is locked, because the buyer can be signing in just now.
  */
 export async function tieVisit(db: Queryable, siteId: string, customer: string, key: string): Promise<void> {
   const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], tied: string | null = link?.account_id ?? null, loose = link?.made_by === HEARSAY;
   const visit = (await visitsBy(db, siteId, [key])).get(key);
   if (!visit) return;
+  const { rows: [paid] } = await db.query(`select p.user_id as "user" from (select e.user_id, e.ts from frondsight.events e where e.site_id = $1 and e.source = '${whoIs(customer)?.provider ?? "stripe"}' and e.props ->> 'customer' = $2 and e.revenue > 0 offset 0) p order by p.ts desc limit 1`, [siteId, customer]);
   const account = known(tied, customer, loose) ?? seenIn(visit, customer, loose) ?? tied ?? customer;
   if (account !== tied) { await tieCustomer(db, siteId, customer, account); await hearsay(db, siteId, [customer]); }
   await touchAccount(db, siteId, { id: account, trusted: true });
-  await give(db, siteId, visit, account, null);
+  await give(db, siteId, visit, account, paid?.user ?? null);
 }
-/** The same for a guest at Stripe, who has no number. All that is known is `payment`, the key under which the money was stored. */
+/**
+ * The same for a guest at Stripe, who has no number. All that is known is `payment`, the key under which the money was stored.
+ * It can have named the account itself, or a visit that is not here, and then only that one's beginning stands in for them.
+ */
 export async function tieGuest(db: Queryable, siteId: string, payment: string, key: string): Promise<void> {
   const visit = (await visitsBy(db, siteId, [key])).get(key);
   if (!visit) return;
-  const { rows } = await db.query(`with paid as (select e.id, e.props ->> 'payment' as payment from frondsight.events e where e.site_id = $1 and e.dedupe_key = $2 and e.source = 'stripe' and e.account_id is null)
-    select id from paid union select back.id from paid cross join lateral (select e.id from frondsight.events e where e.site_id = $1 and e.source = 'stripe' and e.props ->> 'payment' = paid.payment and e.account_id is null) back`, [siteId, payment]), account = visit.accountId ?? visit.home ?? buyerOf(key);
-  if (!rows.length) return;
+  const { rows: [paid] } = await db.query(`select e.id, e.account_id as account, e.user_id as "user", e.props ->> 'payment' as number from frondsight.events e where e.site_id = $1 and e.dedupe_key = $2 and e.source = 'stripe'`, [siteId, payment]);
+  if (!paid) return;
+  const account: string = known(paid.account, null, false) ?? visit.accountId ?? visit.home ?? paid.account ?? buyerOf(key);
   await touchAccount(db, siteId, { id: account, trusted: true });
-  await db.query("update frondsight.events set account_id = $3 where site_id = $1 and id = any($2)", [siteId, rows.map(row => row.id), account]);
-  await give(db, siteId, visit, account, null);
+  if (paid.account && paid.account !== account) await moveAccount(db, siteId, paid.account, account);
+  // What went back of it goes along.
+  if (!paid.account) await db.query("update frondsight.events e set account_id = $4 where e.site_id = $1 and e.account_id is null and e.id = any(array(select $2::bigint union select b.id from frondsight.events b where b.site_id = $1 and b.source = 'stripe' and b.props ->> 'payment' = $3))", [siteId, paid.id, paid.number, account]);
+  await give(db, siteId, visit, account, paid.user);
 }
 
 /** What is left of customers of Stripe whose payment turned out to be that of an order, when nothing else is here of them. `accounts` are visits that stood in for one. */

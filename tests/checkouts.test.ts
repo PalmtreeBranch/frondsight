@@ -128,6 +128,30 @@ describe("a payment at Stripe and the page after it", () => {
   const written = async () => (await import("./recount.ts")).asItIs(workspace);
 });
 
+/** The message of the provider and the page that the buyer comes back to are seconds apart, so nobody knows which is first. */
+describe("a payment and its page end the same, whichever is first", () => {
+  const SIGNED: [string, BrowserHit][] = [["nobody", {}], ["u1", { uid: "u1" }], ["u1 of org_1", { uid: "u1", aid: "org_1" }]], NAMED = [[null, null], [null, "u1"], [null, "u2"], ["org_1", null], ["org_1", "u1"], ["org_2", null], ["org_2", "u2"]] as const;
+  const end = async () => {
+    const all = await Promise.all(["select id, channel from frondsight.accounts where site_id = $1 order by 1", "select user_id, account_id from frondsight.sessions where site_id = $1", "select user_id, account_id from frondsight.events where site_id = $1 and revenue is not null", "select customer_id, account_id from frondsight.stripe_customers where site_id = $1"].map(text => sql(text, [site.id])));
+    // A guest goes by the visit, and that is another one each time.
+    return JSON.parse(JSON.stringify(all).replace(/buyer_[0-9a-f]{12}/g, "a guest"));
+  };
+  it.each([["stripe", "cus_1"], ["stripe", null], ["polar", "c1"], ["paddle", "c1"]] as const)("at %s for the customer %s", async (provider, customer) => {
+    let n = 0; const number = { stripe: NUMBER, polar: POLAR, paddle: PADDLE }[provider];
+    for (const shared of [true, false]) for (const [who, hit] of SIGNED) for (const [account, user] of NAMED) for (const elsewhere of [false, true]) {
+      const ends: unknown[] = [];
+      for (const first of ["page", "payment"]) {
+        site = await makeSite(`${provider}_${n++}`, { currency: "USD", workspace_id: workspace, own_accounts: shared }); await look(0, { ...AD, ...hit });
+        // Some name a visit that is not here, such as one that was erased.
+        const visit = elsewhere ? randomUUID() : null, pay = () => (provider === "stripe" ? buys(2, { customer, metadata: { ...(account && { account_id: account }), ...(user && { user_id: user }), ...(visit && { frondsight_visit: `fs_visit_${visit}` }) } })
+          : save(site, provider, told({ payments: [paid({ customer, account, user, visit, checkout: number })] }), {})), back = () => look(3, { ...hit, co: number });
+        if (first === "page") { await back(); await pay(); } else { await pay(); await back(); } ends.push(await end());
+      }
+      expect(ends[1], `${shared ? "people share accounts" : "each user is one"}, signed in: ${who}, named: ${account} ${user}${elsewhere ? " and a visit from elsewhere" : ""}`).toEqual(ends[0]);
+    }
+  }, 120_000);
+});
+
 describe("a payment at Polar and at Paddle", () => {
   it.each([["polar", POLAR], ["paddle", PADDLE]] as const)("%s finds the page with its number, whichever is first", async (provider, number) => {
     await look(0, AD); await look(3, { co: number.toUpperCase().toLowerCase() }); await save(site, provider, told({ payments: [paid({ customer: "c1", checkout: number })] }), {}); expect(await accounts()).toMatchObject([{ id: `${provider}:c1`, channel: "Paid search" }]);

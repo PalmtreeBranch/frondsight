@@ -9,7 +9,7 @@
 import type { Queryable } from "../core/db.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
-import { storing } from "../usage/meter.ts";
+import { storing, there } from "../usage/meter.ts";
 import { tieGuest, tieVisit } from "./owner.ts";
 
 const DAY = 86_400_000;
@@ -24,13 +24,14 @@ const mark = (number: string) => sha256(`checkout ${number}`);
 /** The number of a payment, as long as somebody can still come to the page with it. */
 export const freshCheckout = (number: string | null | undefined, at: Date, now = new Date()): string | null => (number && now.getTime() - at.getTime() < 3 * DAY ? checkoutNumber(number) : null);
 
-/** A page view came with this number, and `visit` is what the script calls it. The first one keeps it. When the payment is here already, it belongs to this visit from now on. */
+/** A page view came with this number, and `visit` is what the script calls it. The first one keeps it. When a payment is here already that waits for the page, it belongs to this visit from now on. One that knew its visit by itself has left nothing here. */
 export async function keepCheckout(site: Pick<Site, "id" | "workspace_id">, number: string, visit: string): Promise<void> {
   await storing(site, async db => {
     const { rows: [first] } = await db.query(`insert into frondsight.checkouts as c (site_id, key, visit) select $1, $2, $3 where exists (select 1 from frondsight.events e where e.site_id = $1 and e.dedupe_key = 'b:' || $3)
-      on conflict (site_id, key) do update set visit = excluded.visit where c.visit is null returning c.customer_id as customer`, [site.id, mark(number), visit]);
-    if (first?.customer) await tieVisit(db, site.id, first.customer, visit);
-    else if (first && number.startsWith("cs_")) await tieGuest(db, site.id, `st:${number}`, visit);
+      on conflict (site_id, key) do update set visit = excluded.visit where c.visit is null returning c.customer_id as customer, ${there("c")} as waits`, [site.id, mark(number), visit]);
+    if (!first?.waits) return;
+    if (first.customer) await tieVisit(db, site.id, first.customer, visit);
+    else if (number.startsWith("cs_")) await tieGuest(db, site.id, `st:${number}`, visit);
   });
 }
 
