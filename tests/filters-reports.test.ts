@@ -23,10 +23,12 @@ afterAll(stop);
 describe("a filter that cannot be followed", () => {
   it("is refused when it does not exist, or its value cannot be read", async () => {
     const wrong: [object, string][] = [
-      [{ contry: "SE" }, 'There is no filter called "contry". The keys are channel, service,'], [{ "country.is": "SE" }, "There is no filter called"], [{ __proto__: null, constructor: "x" }, 'There is no filter called "constructor"'], [{ "visits.has": "2" }, "There is no filter called"], [{ "reached.has": "paid" }, "There is no filter called"], [{ "account:": "x" }, "There is no filter called"],
+      [{ contry: "SE" }, 'There is no filter called "contry". The keys are channel, service,'], [{ "country.is": "SE" }, "There is no filter called"], [{ __proto__: null, constructor: "x" }, 'There is no filter called "constructor"'], [{ "visits.has": "2" }, "There is no filter called"], [{ "reached.has": "paid" }, "Each can end in .not, all but reached and visits in .has or .hasnt, and visits in .least or .most."], [{ "account:": "x" }, "There is no filter called"],
       [{ visits: "many" }, "visits wants a whole number from 1 to 1000."], [{ "visits.least": 0 }, "visits.least wants a whole number from 1 to 1000."], [{ visits: ["1", "2.5"] }, "visits wants a whole number"],
       [{ channel: null }, 'channel wants a text, or a list of them. "(none)" stands for those without it.'], [{ channel: { is: "Email" } }, "channel wants a text"], [{ channel: ["Email", 7] }, "channel wants a text"], [{ "account:plan": { a: 1 } }, "account:plan wants a text"],
       [{ country: "Swedn" }, 'There is no country called "Swedn". Write its two letters, such as SE.'], [{ "country.not": ["SE", "Europe"] }, 'There is no country called "Europe"'],
+      // Elsewhere several values are written with commas. Here a page or a campaign can have one in its name.
+      [{ "country.not": "SE,NO" }, 'There is no country called "SE,NO". Write its two letters, such as SE. Several are a list, or over HTTP one after the other: filter.country.not=SE&filter.country.not=NO.'],
       [{ page: `/${"x".repeat(300)}` }, "A value of page is longer than 300 characters."], [{ page: Array.from({ length: 51 }, (_, i) => `/${i}`) }, "page has 51 values. 50 are the most."],
       [Object.fromEntries([...FILTER_KEYS.slice(0, 11)].map(name => [name, "1"])), TOO_MANY], [["SE"], "filters must be an object"],
     ];
@@ -46,7 +48,7 @@ describe("a filter that cannot be followed", () => {
   });
   it("is no filter when it is empty", async () => {
     const everybody = await ask("get_overview");
-    for (const filters of [{ channel: "" }, { channel: [] }, { channel: ["", " "], page: "" }]) expect((await ask("get_overview", filters)).web, JSON.stringify(filters)).toEqual(everybody.web);
+    for (const filters of [{ channel: "" }, { channel: [] }, { channel: ["", " "], page: "" }, null as unknown as object]) expect((await ask("get_overview", filters)).web, JSON.stringify(filters)).toEqual(everybody.web);
     expect(everybody.product).toMatchObject({ created: 3, paying: 2, revenue: 140 }); for (const name of ["filtersFollowedInPart", "nothingFits", "notKnown", "productLeftOut"]) expect(everybody).not.toHaveProperty(name);
   });
 });

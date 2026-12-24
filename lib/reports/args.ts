@@ -36,12 +36,12 @@ export interface Narrowed { filters: Filters; /** Whether there are any. */ any:
  * follow, each with the reason. Leaving it out would answer a question nobody asked.
  */
 export async function narrowedBy(site: Pick<Site, "id">, args: Record<string, any>, subject: Subject, viewer: Viewer): Promise<Narrowed> {
-  let given = args.filters === undefined ? {} : args.filters;
+  let given = args.filters ?? {};
   // Over HTTP they are written one by one, as filter.channel=Email. Whoever sends all of them as text means the same.
   if (typeof given === "string") try { given = JSON.parse(given); } catch { given = null; }
   if (!given || typeof given !== "object" || Array.isArray(given)) throw new Error('filters must be an object, for example {"channel":"Email"}.');
   for (const [name, value] of Object.entries(given)) {
-    if (!isFilterName(name)) throw new Error(`There is no filter called ${JSON.stringify(name.slice(0, 80))}. The keys are ${FILTER_KEYS.join(", ")}, and account: with a property. Each can end in .not, .has or .hasnt.`);
+    if (!isFilterName(name)) throw new Error(`There is no filter called ${JSON.stringify(name.slice(0, 80))}. The keys are ${FILTER_KEYS.join(", ")}, and account: with a property. Each can end in .not, all but reached and visits in .has or .hasnt, and visits in .least or .most.`);
     const asked = parseName(name)!, values = [value].flat();
     if (values.length > MOST_VALUES) throw new Error(`${name} has ${values.length} values. ${MOST_VALUES} are the most.`);
     for (const one of values) {
@@ -51,7 +51,7 @@ export async function narrowedBy(site: Pick<Site, "id">, args: Record<string, an
       const clean = cleanValue(asked, one);
       if (clean === undefined) throw new Error(asked.key === "visits" ? `${name} wants a whole number from 1 to 1000.` : `${name} wants a text, or a list of them. "(none)" stands for those without it.`);
       // A country that does not exist is a mistake, and not an answer of nobody.
-      if (asked.key === "country" && (asked.test === "is" || asked.test === "not") && clean !== NONE && !/^[A-Z]{2}$/.test(clean)) throw new Error(`There is no country called ${JSON.stringify(clean)}. Write its two letters, such as SE.`);
+      if (asked.key === "country" && (asked.test === "is" || asked.test === "not") && clean !== NONE && !/^[A-Z]{2}$/.test(clean)) throw new Error(`There is no country called ${JSON.stringify(clean)}. Write its two letters, such as SE.${clean.includes(",") ? ` Several are a list, or over HTTP one after the other: filter.${name}=SE&filter.${name}=NO.` : ""}`);
     }
   }
   const asked = args.segment, segment = asked === undefined || asked === null || asked === "" ? null : await segmentNamed(site.id, String(asked));
