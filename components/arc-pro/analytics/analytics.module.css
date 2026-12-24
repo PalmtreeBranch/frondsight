@@ -217,6 +217,9 @@
 .logoMuted { display: block; flex: none; color: var(--text-muted); }
 
 .cardFoot { width: fit-content; align-self: flex-start; }
+.cardFeet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; }
+.cardNext { padding: 6px 10px; color: var(--link-accent); font-size: var(--v2-text-caption, 12px); text-decoration: none; }
+.cardNext:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .goalCols { display: grid; grid-template-columns: 72px 168px; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); text-align: right; }
 .goalRow { height: 44px; }

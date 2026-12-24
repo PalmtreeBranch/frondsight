@@ -15,6 +15,7 @@ import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
+import { NEXT_PLACES } from "@/lib/next-post.ts";
 import { later, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { accountTotals, allSilent, productTotals, silentAccounts } from "@/lib/query/accounts.ts";
 import { filterLabel } from "@/lib/query/filters.ts";
@@ -43,7 +44,7 @@ export const metadata: Metadata = { title: "Overview" };
 const placed = (noted: Mark[], series: SeriesPoint[]) => { let from = 0; return noted.flatMap(mark => { const point = series.findIndex(({ at }, i) => i >= from && at === mark.at); if (point < 0) return []; from = point + 1; return [{ ...mark, point }]; }); };
 /** The cards with their tabs. The list of the open tab comes with the page: the first one, or what somebody had open the last time. The others are asked for when somebody opens them. */
 const CARDS = [
-  { name: "where", title: "Where from", empty: "No visits in this period.", tabs: [{ key: "channel", label: "Channel" }, { key: "referrer", label: "Referring site" }, { key: "utm_campaign", label: "Campaign" }] },
+  { name: "where", title: "Where from", empty: "No visits in this period.", tabs: [{ key: "channel", label: "Channel" }, { key: "service", label: "Service" }, { key: "utm_campaign", label: "Campaign" }] },
   { name: "pages", title: "Pages", empty: "No page views in this period.", tabs: [{ key: "page", label: "Viewed" }, { key: "entry", label: "First" }, { key: "exit", label: "Last" }] },
   { name: "places", title: "Countries", empty: "No visits in this period.", tabs: [{ key: "country", label: "Country" }], map: true },
   { name: "devices", title: "Devices", empty: "No visits in this period.", tabs: [{ key: "device", label: "Type" }, { key: "browser", label: "Browser" }, { key: "os", label: "System" }] },
@@ -78,6 +79,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
     notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: admin, marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
   }, shared = { siteId: site.id, results, aim, currency: site.currency, added: range.added };
+  const posts = Object.fromEntries(NEXT_PLACES.map(({ place }) => [place, `${carry(`/${site.id}/sources`, query, { view: "links", place })}#builder`]));
   return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     {/* The page says at its end where places are from. */}
@@ -100,7 +102,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
         {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
       </Section>
       <BreakdownGrid>
-        {cards.map(({ open, ...card }, i) => <BreakdownCard key={card.name} {...shared} {...card} by={open} first={lists[i]} />)}
+        {cards.map(({ open, ...card }, i) => <BreakdownCard key={card.name} {...shared} {...card} by={open} first={lists[i]} posts={card.name === "where" ? posts : undefined} />)}
       </BreakdownGrid>
       {results.length > 0 && <p className={ui.hint}>Whatever came of visits stands with the first visit of whoever did it, even when that was before this period. <Link className={ui.link} href={carry(`/${site.id}/sources`, query)}>Sources</Link> can share it out in other ways.</p>}
       {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}
