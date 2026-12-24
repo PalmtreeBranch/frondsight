@@ -393,6 +393,7 @@ describe("who somebody is", () => {
     ["an event of a server", site => recordServerEvents(site, [{ event: "report_made", userId: "u1" }], LATER)],
     ["a subscription", () => insert("subscriptions", { site_id: "s1", id: "sub_1", source: "stripe", account_id: "u1", status: "active", currency: "usd", monthly: 49, started_at: at("2026-12-01T10:00:00Z") })],
     ["a customer at Stripe", () => insert("stripe_customers", { site_id: "s1", customer_id: "cus_1", account_id: "u1" })],
+    ["somebody else in there", site => browser(site, { ip: "5.6.7.8" })("10:30", "$identify", { aid: "u1", uid: "u2" })],
   ])("is not moved into another account by a page when there is nothing but %s", async (_, trace) => {
     const site = await makeSite(), laptop = browser(site), stranger = browser(site, { ip: "6.6.6.6" });
     await laptop("10:00", "$identify", { uid: "u1" }); await trace(site); await stranger("11:00", "$identify", { aid: "mine", uid: "u1" });
