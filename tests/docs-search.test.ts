@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import PublicLayout from "../app/(public)/layout.tsx";
@@ -36,7 +37,7 @@ describe("looking something up", () => {
       ["/docs/settings#your-account", "change my password", "change my email", "delete my account"], ["/docs/settings#help", "support", "how do I contact you"], ["/docs/settings#site", "rename a site"], ["/docs/install#see-whether-it-works", "is the script working", "test the script"], ["/docs/tracking#when-nothing-arrives", "no visits", "I see no visits", "nothing shows up"],
       ["/docs/tracking#leave-your-own-visits-out", "leave out a country", "exclude a country", "block a country", "spam"], ["/docs/figures#visits", "are bots counted?", "bot traffic"], ["/docs/events", "goal", "custom goals", "custom events"], ["/docs/figures#what-came-of-visits", "Conversion", "conversion rate"],
       ["/docs/settings#site", "add a second site", "multiple sites"], ["/docs/settings#your-account", "dark mode"], ["/docs/reports#periods", "last 24 hours", "hourly"], ["/docs/install", "page speed", "does the script slow down my site"], ["/docs/figures#visits", "unique visitors"],
-      ["/docs/server#stripe", "stripe", "how do I connect Stripe?", "Stripe API key"], ["/docs/server#a-webhook-to-know-at-once", "Stripe webhook"], ["/docs/selling#another-provider-or-invoices-of-your-own", "does it work with PayPal?", "Lemon Squeezy"], ["/docs/selling#see-whether-it-works", "test mode"], ["/docs/hosting", "system requirements", "how much memory does it need"], ["/docs/privacy", "where is my data stored?", "where are your servers", "data processing agreement"], ["/docs/history#google-analytics", "Google Analytics"], ["/docs/people#all-sites-or-some-of-them", "for my clients"],
+      ["/docs/server#stripe", "stripe", "how do I connect Stripe?", "Stripe API key"], ["/docs/server#a-webhook-to-know-at-once", "Stripe webhook"], ["/docs/selling#another-provider-or-invoices-of-your-own", "does it work with PayPal?", "Lemon Squeezy"], ["/docs/selling#see-whether-it-works", "test mode"], ["/docs/hosting", "is FrondSight open source?", "license"], ["/docs/hosting", "system requirements", "how much memory does it need"], ["/docs/privacy", "where is my data stored?", "where are your servers", "data processing agreement"], ["/docs/history#google-analytics", "Google Analytics"], ["/docs/people#all-sites-or-some-of-them", "for my clients"],
       ["/docs/settings#plan-and-invoices", "how much does it cost?", "is there a free plan", "what happens when I reach my limit"], ["/docs/tracking#leave-your-own-visits-out", "opt out", "opt-out"], ["/docs/attribution#channels", "why is direct traffic so high?"], ["/docs/figures#when-a-number-looks-wrong", "how accurate is it?"], ["/docs/figures#visits", "how long is a visit"], ["/docs/reports#downloads", "export everything"],
       // The names of others for our figures, and our own as they stand in the app.
       ["/docs/figures#subscriptions", "ltv", "churn", "value of a customer", "Late payments", "In a year, as it is now"], ["/docs/figures#leads", "cost per lead", "From lead to customer"], ["/docs/figures#accounts-and-money", "refunds"],
@@ -51,10 +52,14 @@ describe("looking something up", () => {
     for (const ask of ["single page app", "single-page app", "Does it work with single-page apps?", "client-side routing"]) expect(first(ask), ask).toBe("/docs/tracking"); expect(places("e-mail report")).toEqual(places("email report"));
     expect(search("30 days").every(({ to }) => library().all.get(to.slice("/docs/".length).split("#")[0]))).toBe(true); expect(search("20").flatMap(({ line }) => line.filter(([, hit]) => hit).map(([text]) => text)).filter(text => !/(^|\D)20(\D|$)/.test(text))).toEqual([]);
   });
+  it("finds the page of all versions, which stands beside the docs", () => {
+    for (const ask of ["what is new?", "What's new", "changelog", "release notes", "news"]) expect(search(ask)[0], ask).toEqual({ to: "/news", page: "What is new", line: [["Every version of FrondSight with what it brought.", false]] });
+    expect(places("new accounts")).not.toContain("/news"); expect(existsSync(new URL("../app/(public)/news/page.tsx", import.meta.url))).toBe(true);
+  });
   it("leads only to places that exist, up to ten of them and three on one page", () => {
     for (const [says] of WORDS) for (const say of says.split(", ")) {
       const found = search(say); expect(found.length, say).toBeGreaterThan(0); expect(found.length).toBeLessThanOrEqual(10); expect(new Set(found.map(({ to }) => to)).size).toBe(found.length);
-      for (const { to, page, heading, line } of found) {
+      for (const { to, page, heading, line } of found.filter(({ to }) => to !== "/news")) {
         const [path, id] = to.slice("/docs/".length).split("#"), sheet = library().all.get(path); expect(sheet?.title, to).toBe(page);
         if (id) expect(sheet!.blocks.some(block => block.kind === "heading" && block.id === id), to).toBe(true); else expect(heading).toBeUndefined();
         expect(line.map(([text]) => text).join("").trim(), to).not.toBe(""); expect(line.map(([text]) => text).join("").length, to).toBeLessThan(170);
