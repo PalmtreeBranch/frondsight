@@ -204,6 +204,15 @@ describe("what somebody made", () => {
     // A site that is deleted can come back, and what is about it with it. Nobody can go there now.
     await closeSite("one"); expect((await theirs(workspace, sam))[0]).toBe("key: Key “write one”, Site one (deleted), last used 3 days ago"); expect(JSON.stringify(await everything())).not.toContain("hooks.example.com");
   });
+  it("is found by the sites, without looking through what everybody else made", async () => {
+    const { workspace, ann } = await acme(), plans: string[] = [];
+    // Each question is asked for its plan first. The database only looks through a whole table here when it has no other way.
+    await tx(async db => {
+      await db.query("set local enable_seqscan = off");
+      await leftIn({ query: async (text: string, values: unknown[]) => { plans.push((await db.query(`explain ${text}`, values)).rows.map(row => row["QUERY PLAN"]).join("\n")); return db.query(text, values); } } as never, workspace, ann.id);
+    });
+    expect(plans).toHaveLength(5); expect(plans.filter(plan => plan.includes("Seq Scan"))).toEqual([]);
+  });
   const left = (over: Partial<Left>): Left => ({ id: "a", kind: "key", name: "Key “A”", about: "", href: null, sites: ["one"], rights: ["send"], madeWith: null, ...over });
   it("is not made while whoever makes it is taken out, or may no longer do that", async () => {
     const { workspace } = await acme(), sam = await placed("sam@example.com", "editor", workspace), one = (await siteById("one"))!, place = `where member_id = '${sam.id}'`;

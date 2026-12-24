@@ -1059,6 +1059,8 @@ update frondsight.workspaces w set owner_id = (select p.member_id from frondsigh
   where not exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.member_id = w.owner_id and p.role = 'admin');
 -- What somebody's Google account shows at a site goes by the domains that the site has today. One that is added from now on waits for whoever connected it.
 update frondsight.outside o set settings = o.settings || jsonb_build_object('hosts', to_jsonb(s.hostnames)) from frondsight.sites s where s.id = o.site_id and o.service = 'google_search';
+-- What somebody made is asked for by its sites. It comes last, because no key can be noted as used until all of this is through.
+create index api_keys_site on frondsight.api_keys (site_id) where site_id is not null;
 `,
   },
 ];

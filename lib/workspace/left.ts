@@ -13,7 +13,9 @@ import { asksAbout, does, named, type Left, type LeftKind, type Reach } from "./
 
 interface KeyRow { id: string; name: string; kind: "read" | "write" | "token"; rights: string[] | null; sites: string[] | null; site_id: string | null; made_with: string | null; at: Date | null; over: boolean; by: string | null }
 interface Row { id: string; site_id: string; name: string; kind: string; at: Date | null; by: string }
-const OF = "in (select id from frondsight.sites where workspace_id = $1)", KEYS = `(k.workspace_id = $1 or k.site_id ${OF})`;
+const THEIRS = "select id from frondsight.sites where workspace_id = $1", OF = `in (${THEIRS})`;
+/** An array, because beside an "or" the database would look through the keys of the whole service for what is in a question. */
+const KEYS = `(k.workspace_id = $1 or k.site_id = any(array(${THEIRS})))`;
 
 /** What each person made, by their id: keys first, then what shows, then what gets messages and notes. With `by`, only what this one made. */
 export async function leftIn(db: Queryable, workspaceId: string, by: string | null = null, now = Date.now()): Promise<Map<string, Left[]>> {
