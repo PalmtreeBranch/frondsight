@@ -4,12 +4,13 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
+import { useTitles } from "@/components/app/event-titles";
 import { ui, cx } from "@/components/app/ui";
 import { clock, country, date, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
 import { ORIGINS, type Origin } from "@/lib/labels.ts";
 import { PROVIDERS, isProvider } from "@/lib/payments/names.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import type { LiveEvent } from "@/lib/query/live.ts";
 import styles from "./live.module.css";
 
@@ -18,7 +19,7 @@ const origin = (source: string) => (isProvider(source) ? PROVIDERS[source] : ORI
 
 /** What happened last, from the website, from servers, from a database and from payments. */
 export function Log({ siteId, events, at, timezone, one, onPick }: { siteId: string; events: LiveEvent[]; at: string; timezone: string; /** Only one visitor is shown, so nobody has to be named. */ one: boolean; onPick: (visit: string) => void }) {
-  const search = useSearchParams(), [all, setAll] = useState(false), shown = all ? events : events.slice(0, FIRST);
+  const search = useSearchParams(), titles = useTitles(), [all, setAll] = useState(false), shown = all ? events : events.slice(0, FIRST);
   let day = date(at, timezone);
   return <section className={cx(ui.card, ui.stack)} aria-label="Latest events">
     <h2 className={ui.cardTitle}>{one ? "What they did" : "Latest events"}</h2>
@@ -31,7 +32,7 @@ export function Log({ siteId, events, at, timezone, one, onPick }: { siteId: str
           {event.visit && event.who ? <button type="button" className={styles.plain} data-second={event.account ? "" : undefined} aria-label={`Show only ${event.who}`} onClick={() => onPick(event.visit!)}>{event.who}</button> : !event.account && <span className={ui.muted}>{origin(event.source)}</span>}
         </span>}
         <div className={styles.what}>
-          <strong>{event.name === "$pageview" ? event.path ?? "A page" : humanEvent(event.name)}</strong>
+          <strong>{event.name === "$pageview" ? event.path ?? "A page" : eventTitle(event.name, titles)}</strong>
           {typeof event.amount === "number" && event.currency && <b>{money(event.amount, event.currency)}</b>}{event.renewal && <Badge size="sm">Renewal</Badge>}
           {props.length > 0 && <p className={ui.props}>{props.map(([key, value]) => <span key={key}>{key} <b>{value}</b></span>)}</p>}
         </div>

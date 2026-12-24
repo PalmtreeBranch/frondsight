@@ -7,8 +7,9 @@ import { Input } from "@/components/arc/input/input";
 import { Icon } from "@/components/arc/lib/icons";
 import { Select } from "@/components/arc/select/select";
 import { count } from "@/lib/format.ts";
-import { conditionLabel, humanEvent, type Condition, type PropFilter, type PropOp } from "@/lib/query/conditions.ts";
+import { conditionLabel, eventTitle, type Condition, type PropFilter, type PropOp, type Titles } from "@/lib/query/conditions.ts";
 import type { Known, KnownProp } from "@/lib/query/known.ts";
+import { useTitles } from "./event-titles";
 import { ui } from "./ui";
 
 const OPS: { value: PropOp; label: string }[] = [{ value: "is", label: "is" }, { value: "is_not", label: "is not" }, { value: "contains", label: "contains" }, { value: "gt", label: "is more than" }, { value: "lt", label: "is less than" }, { value: "exists", label: "is set" }, { value: "not_exists", label: "is not set" }];
@@ -25,14 +26,14 @@ function sections(pages: string[]): string[] {
 }
 
 /** Every event and page there is, the most common first. */
-export function choices(known: Known, value: Condition): ComboboxOption[] {
+export function choices(known: Known, value: Condition, titles?: Titles): ComboboxOption[] {
   const seen = (name: string) => (known.counts[name] ? count(known.counts[name]) : undefined);
   const list: ComboboxOption[] = [
-    ...known.events.map(name => ({ value: `e:${name}`, label: humanEvent(name), keywords: [name], detail: seen(name), group: "Events" })),
+    ...known.events.map(name => ({ value: `e:${name}`, label: eventTitle(name, titles), keywords: [name], detail: seen(name), group: "Events" })),
     ...(known.pages.length ? ["/*", ...sections(known.pages), ...known.pages.filter(page => page !== "/*")] : []).map(page => ({ value: `p:${page}`, label: conditionLabel({ page }), keywords: [page], detail: seen(page), group: "Pages" })),
   ];
   const chosen = keyOf(value);
-  if (chosen && !list.some(option => option.value === chosen)) list.unshift({ value: chosen, label: conditionLabel(value), detail: "Not seen yet" });
+  if (chosen && !list.some(option => option.value === chosen)) list.unshift({ value: chosen, label: conditionLabel(value, titles), detail: seen(value.page ?? value.event ?? "") ?? "Not seen yet" });
   return list;
 }
 
@@ -58,7 +59,7 @@ const withChosen = (list: ComboboxOption[], value: string) => (value && !list.so
 
 /** Picks an event or a page, and narrows an event down by its properties, unless it is `plain`. A name that has not been recorded yet can be typed too. */
 export function ConditionFields({ siteId, label, hideLabel, plain, value, known, onChange }: { siteId: string; label: string; hideLabel?: boolean; plain?: boolean; value: Condition; known: Known; onChange: (next: Condition) => void }) {
-  const list = value.filters ?? [], options = useMemo(() => choices(known, value), [known, value]), props = useProps(siteId, value.event, list.length > 0);
+  const list = value.filters ?? [], titles = useTitles(), options = useMemo(() => choices(known, value, titles), [known, value, titles]), props = useProps(siteId, value.event, list.length > 0);
   const setFilter = (index: number, next: PropFilter | null) => onChange({ ...value, filters: next ? list.map((item, i) => (i === index ? next : item)) : list.filter((_, i) => i !== index) });
   return <div className={ui.stack} style={{ gap: 10 }} role="group" aria-label={label}>
     <Combobox label={label} hideLabel={hideLabel} value={keyOf(value)} options={options} create={typed} onValueChange={next => onChange(next ? read(next) : { event: "" })} placeholder="Choose an event or a page" emptyMessage="Nothing recorded yet. Type the name of an event, or a page such as /pricing." autoCapitalize="none" autoComplete="off" spellCheck={false} />

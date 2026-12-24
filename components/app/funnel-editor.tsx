@@ -18,6 +18,7 @@ import type { Known } from "@/lib/query/known.ts";
 import { WINDOWS } from "@/lib/query/windows.ts";
 import { useAct } from "./act";
 import { ConditionFields } from "./condition-fields";
+import { useTitles } from "./event-titles";
 import { LinkButton } from "./link-button";
 import { cx, ui } from "./ui";
 
@@ -43,7 +44,7 @@ function usePreview(siteId: string, body: string | null) {
 }
 
 function StepCard({ item, index, total, first, live, siteId, known, onChange, onRemove, onMove, focus }: { item: Item; index: number; total: number; first?: FunnelResult["steps"][number]; live?: FunnelResult["steps"][number]; siteId: string; known: Known; onChange: (step: Step) => void; onRemove: () => void; onMove: (by: number) => void; focus: boolean }) {
-  const { step } = item, drag = useDragControls(), still = useReducedMotion(), [naming, setNaming] = useState(!!step.label), box = useRef<HTMLDivElement>(null), n = index + 1;
+  const { step } = item, titles = useTitles(), drag = useDragControls(), still = useReducedMotion(), [naming, setNaming] = useState(!!step.label), box = useRef<HTMLDivElement>(null), n = index + 1;
   useEffect(() => { if (focus) box.current?.querySelector("input")?.focus(); }, [focus]);
   const keys = (event: KeyboardEvent) => { const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0; if (by && index + by >= 0 && index + by < total) { event.preventDefault(); onMove(by); } };
   return <Reorder.Item as="li" value={item} dragListener={false} dragControls={drag} transition={still ? { duration: 0 } : undefined} className={ui.builderStep}>
@@ -52,7 +53,7 @@ function StepCard({ item, index, total, first, live, siteId, known, onChange, on
       <Button variant="ghost" size="sm" iconOnly className={ui.handle} aria-label={`Move step ${n}. Drag it, or press the arrow keys`} onPointerDown={event => drag.start(event)} onKeyDown={keys}><Icon icon={DragDropVerticalIcon} /><span>{n}</span></Button>
       <div ref={box} className={ui.builderFields}>
         <ConditionFields siteId={siteId} label={`Step ${n}`} hideLabel value={step} known={known} onChange={next => onChange({ ...next, label: step.label })} />
-        {naming && <Input label="Shown as" value={step.label ?? ""} placeholder={conditionLabel(step)} maxLength={60} onChange={event => onChange({ ...step, label: event.target.value })} />}
+        {naming && <Input label="Shown as" value={step.label ?? ""} placeholder={conditionLabel(step, titles)} maxLength={60} onChange={event => onChange({ ...step, label: event.target.value })} />}
       </div>
       <div className={ui.builderCount} aria-hidden={!live}>{live && <><b>{count(live.count)}</b><span className={ui.track}><i style={{ width: `${first?.count ? (live.count / first.count) * 100 : 0}%` }} /></span></>}</div>
       <div className={ui.row} style={{ gap: 0, flexWrap: "nowrap" }}>

@@ -1,11 +1,12 @@
 import { isUuid, Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { placeOf } from "../places/show.ts";
 import type { Viewer } from "../share/view.ts";
 import { openTimes, tell, type StoryEntry, type StoryLater } from "../story.ts";
 import { ask, askOne } from "./ask.ts";
-import { humanEvent } from "./conditions.ts";
+import { eventTitle, type Titles } from "./conditions.ts";
 import { filterSql, LATE, meanwhile, notExcluded, type Filters } from "./filters.ts";
 import { mayFollow, namesAll, person, toEvent, toPerson, type LivePerson, type PersonRow } from "./live.ts";
 
@@ -24,9 +25,9 @@ export interface Visits {
 }
 type VisitRow = PersonRow & { entry_path: string | null; campaign: string | null; names: string[]; paid: number | null };
 
-const toVisit = (site: Site, viewer: Viewer, row: VisitRow): Visit => {
-  const titles = [...new Set(row.names.map(name => humanEvent(name)))];
-  return { ...toPerson(site, viewer, row), entry: row.entry_path, campaign: row.campaign, did: titles.slice(0, DID), more: Math.max(0, titles.length - DID), paid: row.account_id && viewer.accounts && viewer.money ? row.paid ?? 0 : null };
+const toVisit = (site: Site, viewer: Viewer, row: VisitRow, called: Titles): Visit => {
+  const done = [...new Set(row.names.map(name => eventTitle(name, called)))];
+  return { ...toPerson(site, viewer, row), entry: row.entry_path, campaign: row.campaign, did: done.slice(0, DID), more: Math.max(0, done.length - DID), paid: row.account_id && viewer.accounts && viewer.money ? row.paid ?? 0 : null };
 };
 /**
  * Everything that happened in visit `s`: what the page sent, and what a server, a database or a payment company told of the account
@@ -49,7 +50,7 @@ export async function listVisits(site: Site, viewer: Viewer, range: { from: Date
   const params = new Params(), from = params.add(range.from), label = params.add(site.account_label_prop ?? ""), tests = [notExcluded("s"), ...filterSql(params, site.id, filters, "s", from)].join(" and ");
   const rows = await ask<VisitRow>(site.id, `with page as materialized (select s.* from (select s.* from frondsight.sessions s where ${near(params, from)} order by ${NEWEST} limit ${LOOKED}) s where ${tests} order by ${NEWEST} limit ${limit + 1})
     select ${person(label)}, ${beside(site, viewer, params)} from page s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id order by ${NEWEST}`, params.values);
-  const visits = rows.slice(0, limit).map(row => toVisit(site, viewer, row));
+  const called = await titles(site.id), visits = rows.slice(0, limit).map(row => toVisit(site, viewer, row, called));
   if (rows.length > limit) return { visits, next: visits[visits.length - 1].id };
   const rest = new Params(), end = await askOne<{ id: string; at: Date }>(site.id, `select s.id, s.started_at as at from frondsight.sessions s where ${near(rest, rest.add(range.from))} order by ${NEWEST} offset ${LOOKED - 1} limit 1`, rest.values);
   return end ? { visits, next: end.id, until: end.at.toISOString() } : { visits, next: null };
@@ -70,7 +71,7 @@ export async function visitOf(site: Site, viewer: Viewer, id: string): Promise<W
   const row = await askOne<WholeRow>(site.id, `select ${person(label)}, ${beside(site, viewer, params)}, s.referrer_host, s.utm_source, s.utm_medium, s.utm_campaign, s.utm_content, s.utm_term, s.hostname, s.user_id
     from frondsight.sessions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = ${own} and s.id = ${which} and ${notExcluded("s")}`, params.values);
   if (!row) return null;
-  const visit = toVisit(site, viewer, row), account = viewer.accounts ? row.account_id : null, user = viewer.accounts ? row.user_id : null, known = account ? "account" : user ? "user" : visit.lasting ? "visitor" : "day";
+  const called = await titles(site.id), visit = toVisit(site, viewer, row, called), account = viewer.accounts ? row.account_id : null, user = viewer.accounts ? row.user_id : null, known = account ? "account" : user ? "user" : visit.lasting ? "visitor" : "day";
   const [column, value] = account ? ["account_id", account] : user ? ["user_id", user] : ["visitor_id", row.visitor_id], same = `s.site_id = $1 and s.${column} = $2 and s.id <> $3`;
   const [events, others, later, life] = await Promise.all([
     ask<Record<string, any>>(site.id, `select e.* from frondsight.sessions s cross join lateral ${happened(viewer, "e.id, e.ts, e.name, e.source, e.path, e.props, e.revenue, e.currency")} e where s.site_id = $1 and s.id = $2 order by e.ts, e.id limit ${ENTRIES + 1}`, [site.id, id]),
@@ -79,12 +80,12 @@ export async function visitOf(site: Site, viewer: Viewer, id: string): Promise<W
     account ? ask<Record<string, any>>(site.id, `select id, ts, name, source, path, props, revenue, currency, ts < $3::timestamptz as before from frondsight.events where site_id = $1 and account_id = $2 and (ts > $4::timestamptz + interval '${LATE}' or (ts > $4 and session_id is not null) or (ts < $3 and revenue > 0)) and (session_id is null or session_id <> $5)
       and (revenue is not null or name in ($6, 'lead', '${LIFECYCLE.join("', '")}')) order by ts, id limit 200`, [site.id, account, row.started_at, row.last_at, id, site.signup_event]) : [],
   ]);
-  const shown = events.slice(0, ENTRIES), told = (event: Record<string, any>): StoryEntry => ({ at: event.ts, name: event.name, title: humanEvent(event.name), source: event.source, path: event.path, to: event.props?.to ?? null, lead: event.name === "lead" ? event.props?.kind ?? null : null, amount: event.revenue === null ? null : Number(event.revenue), currency: event.currency, renewal: event.props?.reason === "renewal" });
+  const shown = events.slice(0, ENTRIES), told = (event: Record<string, any>): StoryEntry => ({ at: event.ts, name: event.name, title: eventTitle(event.name, called), source: event.source, path: event.path, to: event.props?.to ?? null, lead: event.name === "lead" ? event.props?.kind ?? null : null, amount: event.revenue === null ? null : Number(event.revenue), currency: event.currency, renewal: event.props?.reason === "renewal" });
   const entries = shown.map(told), open = openTimes(entries, row.last_at);
   return {
     ...visit, user, known, cut: events.length > ENTRIES, referrer: row.referrer_host, hostname: row.hostname, tags: { source: row.utm_source, medium: row.utm_medium, campaign: row.utm_campaign, content: row.utm_content, term: row.utm_term },
     others: others.map(other => toPerson(site, viewer, other)),
-    entries: shown.map((event, i) => { const { ts, name, source, path, props, amount, currency } = toEvent(site, viewer, { ...event, session_id: id, visitor_id: null, account_id: null, label: null }); return { id: event.id, at: ts, name, title: name === "$pageview" ? path ?? "/" : humanEvent(name), path, source, props, ...(viewer.money ? { amount, currency } : {}), open: open[i] === null ? null : Math.round(open[i]!) }; }),
+    entries: shown.map((event, i) => { const { ts, name, source, path, props, amount, currency } = toEvent(site, viewer, { ...event, session_id: id, visitor_id: null, account_id: null, label: null }); return { id: event.id, at: ts, name, title: name === "$pageview" ? path ?? "/" : eventTitle(name, called), path, source, props, ...(viewer.money ? { amount, currency } : {}), open: open[i] === null ? null : Math.round(open[i]!) }; }),
     story: tell({ startedAt: row.started_at, lastAt: row.last_at, channel: row.channel, source: row.utm_source, referrer: row.referrer_host, campaign: row.utm_campaign, device: row.device, account: visit.account?.name ?? null, user, customer: life.some(event => event.before), entries, later: { by: known, visits: later?.visits ?? 0, last: later?.last ?? null, entries: life.filter(event => !event.before).map(told) } }, { site, viewer, place: placeOf(row) }),
   };
 }

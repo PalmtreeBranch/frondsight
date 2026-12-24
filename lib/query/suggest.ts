@@ -1,4 +1,5 @@
 import { plural, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
 import type { FunnelDraft } from "./funnels.ts";
@@ -55,12 +56,12 @@ export async function suggestFunnels(site: Site, known: Known): Promise<Suggesti
   const reach = new Map<string, number>();
   for (const row of rows) reach.set(row.name, (reach.get(row.name) ?? 0) + 1);
   const start = reach.has(site.signup_event) ? site.signup_event : [...reach].sort((a, b) => b[1] - a[1])[0]?.[0], signup = start === site.signup_event ? start : undefined;
-  const found: Suggestion[] = [], nouns = plural(site.account_noun), label = (event: string) => conditionLabel({ event }).toLowerCase();
+  const called = await titles(site.id), found: Suggestion[] = [], nouns = plural(site.account_noun), label = (event: string) => conditionLabel({ event }, called).toLowerCase();
   const paying = start && paid && paid.name !== start ? usualOrder(rows, start, paid.name) : undefined, whole = !!paying && paying.events.length > 2 && paying.events.at(-1) === paid.name;
   const { events, hours } = whole ? paying : start ? usualOrder(rows, start) : { events: [], hours: 0 };
   if (events.length > 1) found.push({
     key: "usual", text: whole ? `What most ${nouns} do on the way to their first payment, in the usual order.` : `The order in which most ${nouns} get going, worked out from what they have done so far.`,
-    draft: { name: `${start === signup ? "Signup" : conditionLabel({ event: events[0] })} to ${whole ? "first payment" : label(events[events.length - 1])}`, entity: "account", ordering: "sequential", window_hours: windowFor(hours), steps: events.map(event => ({ event })) },
+    draft: { name: `${start === signup ? "Signup" : conditionLabel({ event: events[0] }, called)} to ${whole ? "first payment" : label(events[events.length - 1])}`, entity: "account", ordering: "sequential", window_hours: windowFor(hours), steps: events.map(event => ({ event })) },
   });
   const visited = known.pages.length > 0, prices = known.pages.find(page => PRICES.test(page));
   if (visited && signup) found.push({

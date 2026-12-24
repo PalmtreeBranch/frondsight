@@ -2,6 +2,7 @@ import { goalIn, resultsOf, type Result } from "../aim.ts";
 import { Params } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
 import { plural, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { accountName } from "../names.ts";
 import { isProvider } from "../payments/names.ts";
 import { mayName, placeName, placeOf } from "../places/show.ts";
@@ -188,7 +189,7 @@ export const liveHistory = (site: Site, given: Pick<LiveOnly, "filters"> = {}, n
 export interface LiveToday { visitors: number; pageviews: number; /** What came of the visits since midnight, without amounts for whoever may not see them. */ results: (Pick<Result, "key" | "label" | "unit"> & { value: number })[]; currency: string }
 /** What today has brought so far, for a screen on the wall. */
 export const liveToday = (site: Site, viewer: Viewer): Promise<LiveToday> => kept(site.id, asked("today", viewer), 60, async () => {
-  const [range, any] = await Promise.all([periodOf(site, { range: "today" }), setupState(site)]), goal = goalIn(undefined, site.aim), results = resultsOf(any, plural(site.account_noun), goal).filter(result => viewer.money || (result.unit === "count" && result.key !== "customers"));
+  const [range, any] = await Promise.all([periodOf(site, { range: "today" }), setupState(site)]), goal = goalIn(undefined, site.aim), results = resultsOf(any, plural(site.account_noun), goal, await titles(site.id)).filter(result => viewer.money || (result.unit === "count" && result.key !== "customers"));
   const [visits, came] = await Promise.all([
     askOne<{ visitors: number; pageviews: number }>(site.id, `select ${visitorsSql("s")}::int as visitors, coalesce(sum(s.pageviews), 0)::int as pageviews from frondsight.sessions s where s.site_id = $1 and s.started_at >= $2 and ${notExcluded("s")}`, [site.id, range.from]),
     results.length ? outcomes(site, range, { goal }) : null,

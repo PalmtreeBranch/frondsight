@@ -6,14 +6,15 @@ import { Button } from "@/components/arc/button/button";
 import { Switch } from "@/components/arc/switch/switch";
 import { clock, country, date, money } from "@/lib/format.ts";
 import { ORIGINS, type Origin } from "@/lib/labels.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import type { TimelineEvent } from "@/lib/query/accounts.ts";
 import { useQuery } from "./controls";
+import { useTitles } from "./event-titles";
 import { cx, ui } from "./ui";
 
 export function Timeline({ siteId, accountId, timezone, first }: { siteId: string; accountId: string; timezone: string; first: TimelineEvent[] }) {
   const { set } = useQuery(), hide = useSearchParams().get("pages") === "hide", [older, setOlder] = useState<TimelineEvent[]>([]), [state, setState] = useState<"idle" | "busy" | "failed">("idle"), [ended, setEnded] = useState(first.length < 100);
-  const events = [...first, ...older];
+  const events = [...first, ...older], titles = useTitles();
   const more = async () => {
     setState("busy");
     try {
@@ -30,7 +31,7 @@ export function Timeline({ siteId, accountId, timezone, first }: { siteId: strin
       const on = date(event.ts, timezone), head = on !== day, props = Object.entries(event.props ?? {}); day = on;
       return [head && <li key={`d${on}`} className={ui.day}>{on}</li>, <li key={event.id} className={ui.event}>
         <time dateTime={new Date(event.ts).toISOString()}>{clock(event.ts, timezone)}</time>
-        <div><strong>{event.name === "$pageview" ? event.path : humanEvent(event.name)}</strong>{event.revenue !== null && event.currency && <> {money(Number(event.revenue), event.currency)}</>}
+        <div><strong>{event.name === "$pageview" ? event.path : eventTitle(event.name, titles)}</strong>{event.revenue !== null && event.currency && <> {money(Number(event.revenue), event.currency)}</>}
           {(props.length > 0 || event.user_id) && <p className={ui.props}>{event.user_id && <span>user <b>{event.user_id.length > 14 ? event.user_id.slice(0, 8) : event.user_id}</b></span>}{props.map(([key, value]) => <span key={key}>{key} <b>{String(value)}</b></span>)}</p>}</div>
         <span className={cx(ui.muted, ui.small)}>{[ORIGINS[event.source as Origin] ?? event.source, event.country && country(event.country)].filter(Boolean).join(", ")}</span>
       </li>];

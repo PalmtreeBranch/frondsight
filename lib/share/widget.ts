@@ -4,6 +4,7 @@ import { stillMay } from "../auth/rights.ts";
 import { one, sql, tx } from "../core/db.ts";
 import { randomId } from "../core/secret.ts";
 import { plural, siteById, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { count, money } from "../format.ts";
 import { askOne } from "../query/ask.ts";
 import { notExcluded } from "../query/filters.ts";
@@ -27,7 +28,7 @@ const EVERY = { live: 30, minutes: 30, week: 300, chart: 300 } as const;
 
 /** What a site has to show: visits, and what came of them. */
 export async function choicesOf(site: Site): Promise<Choice[]> {
-  const results = resultsOf(await setupState(site), plural(site.account_noun), aimEvent(site.aim));
+  const results = resultsOf(await setupState(site), plural(site.account_noun), aimEvent(site.aim), await titles(site.id));
   return [{ key: "visitors", label: "Visitors", money: false }, { key: "pageviews", label: "Page views", money: false }, ...results.map(({ key, label, unit }) => ({ key, label, money: unit === "money" || key === "customers" }))];
 }
 

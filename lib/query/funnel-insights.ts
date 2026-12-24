@@ -1,4 +1,5 @@
 import type { Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
 import { bare, conditionLabel, type Condition } from "./conditions.ts";
 import { apart, type FunnelProgress } from "./funnel-math.ts";
@@ -36,8 +37,9 @@ export async function doneAfter(site: Site, funnel: Pick<FunnelShape, "entity" |
     select d.name, d.path, count(distinct t.n) as count
     from (select a, v, start, start + $5::int * interval '1 hour' as stop, n from unnest($2::text[], $3::text[], $4::timestamptz[]) with ordinality as x(a, v, start, n)) t ${eventsOf(funnel.entity)}
     group by 1, 2 order by 3 desc, 1, 2 limit 60`, [site.id, accounts, visitors, sample.map(item => new Date(item.at)), funnel.window_hours]);
+  const called = await titles(site.id);
   return rows.filter(row => (row.name === "$pageview" ? row.path !== null : !row.name.startsWith("$")) && !funnel.steps.some(step => covers(step, row.name, row.path))).slice(0, limit)
-    .map(row => { const step: Condition = row.path !== null ? { page: row.path } : { event: row.name }; return { step, label: conditionLabel(step), count: row.count, share: row.count / sample.length }; });
+    .map(row => { const step: Condition = row.path !== null ? { page: row.path } : { event: row.name }; return { step, label: conditionLabel(step, called), count: row.count, share: row.count / sample.length }; });
 }
 
 export interface Driver { kind: "event" | "channel" | "prop"; name: string; value?: string; people: number; finished: number; others: number; othersFinished: number }
@@ -70,7 +72,8 @@ export async function drivers(site: Site, funnel: FunnelShape, progress: FunnelP
         select null as key, channel as value, count(*) as people, count(*) filter (where won) as done from t where channel is not null group by 2
         union all select p.key, p.value, count(*), count(*) filter (where won) from t, jsonb_each_text(t.props) p where p.value is not null group by 1, 2) f where f.people >= $4::int`, [site.id, ids(funnel.entity, decided.map(entry => entry.entity))[0], decided.map(finished), LEAST]),
   ]);
-  for (const row of events) if ((row.path !== null || !row.name.startsWith("$")) && !funnel.steps.some(step => covers(step, row.name, row.path))) add({ kind: "event", name: conditionLabel(row.path !== null ? { page: row.path } : { event: row.name }) }, row.people, row.done, still.length, won);
+  const called = await titles(site.id);
+  for (const row of events) if ((row.path !== null || !row.name.startsWith("$")) && !funnel.steps.some(step => covers(step, row.name, row.path))) add({ kind: "event", name: conditionLabel(row.path !== null ? { page: row.path } : { event: row.name }, called) }, row.people, row.done, still.length, won);
   for (const row of facts) add({ kind: row.key === null ? "channel" : "prop", name: row.key ?? "Channel", value: row.value }, row.people, row.done, row.all, row.won);
   found.sort((a, b) => Math.abs(b.score) - Math.abs(a.score));
   return { thin: false, hours, up: found.filter(({ score }) => score > 0).slice(0, 5).map(({ driver }) => driver), down: found.filter(({ score }) => score < 0).slice(0, 5).map(({ driver }) => driver) };

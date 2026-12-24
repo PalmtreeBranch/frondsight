@@ -16,12 +16,14 @@ import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { can } from "@/lib/auth/roles.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
+import { titles } from "@/lib/event-names.ts";
 import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { itemTitle, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { allSilent, propKeys } from "@/lib/query/accounts.ts";
+import type { Titles } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
 import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
@@ -40,9 +42,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /** An alert for whoever stops at this step from now on. It watches accounts, so it needs both steps to be about one. */
-function stuckRule(funnel: Funnel, step: number) {
+function stuckRule(funnel: Funnel, step: number, called: Titles) {
   const [{ label: _, ...after }, { label: __, ...until }] = [funnel.steps[step], funnel.steps[step + 1]];
-  return { name: `Stopped after "${stepLabel(funnel.steps[step]).slice(0, 60)}"`, kind: "stuck", config: { after, until, hours: Math.min(2160, funnel.window_hours) } };
+  return { name: `Stopped after "${stepLabel(funnel.steps[step], called).slice(0, 60)}"`, kind: "stuck", config: { after, until, hours: Math.min(2160, funnel.window_hours) } };
 }
 
 async function didInstead({ site, funnel, progress, step, names }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; step: number; names: Names }) {
@@ -109,7 +111,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
 
     {entered > 0 && <div id="stopped"><Section title={`Stopped after "${steps[step].label}"`} hint={lost[step] ? `${count(lost[step])} ${noun(lost[step])} reached this step and not the next one${steps[step].waiting ? `. ${count(steps[step].waiting)} still ${steps[step].waiting === 1 ? "has" : "have"} time` : ""}.` : "Nobody stopped here in this period."}
       action={lost[step] > 0 && <div className={ui.row}>{owned && !hidden && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "stopped", id, step: String(step + 1), by: null })} />}
-        {watchable && <LinkButton variant="secondary" href={carry(`/${site.id}/alerts/new`, query, { draft: JSON.stringify(stuckRule(funnel, step)) })}>Tell me when this happens</LinkButton>}</div>}>
+        {watchable && <LinkButton variant="secondary" href={carry(`/${site.id}/alerts/new`, query, { draft: JSON.stringify(stuckRule(funnel, step, await titles(site.id))) })}>Tell me when this happens</LinkButton>}</div>}>
       {lost[step] > 0 && <div className={owned ? ui.split : undefined}>
         {owned && (hidden ? <p className={ui.card}>{hidden}</p> : <div className={ui.stack}><Table label={`Stopped after ${steps[step].label}`} head={[{ label: capital(names.one) }, { label: "Reached this step" }, { label: "Status" }, { label: "Last seen" }]}>
           {listed.map(row => <tr key={row.entity}>

@@ -1,7 +1,8 @@
 import { isUuid, Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { ask, askOne, workOut } from "./ask.ts";
-import { conditionLabel, conditionSql, parseCondition, type Step } from "./conditions.ts";
+import { conditionLabel, conditionSql, parseCondition, type Step, type Titles } from "./conditions.ts";
 import { median, walk, type FunnelProgress, type FunnelRow } from "./funnel-math.ts";
 import type { Silent } from "./accounts.ts";
 import { besideAccount, columnOf, DIMENSIONS, eventSql, notExcluded, silentEvent, type Dimension, type Filters } from "./filters.ts";
@@ -41,7 +42,7 @@ export function parseFunnel(input: any): FunnelDraft {
   return { name, ...parseShape(input) };
 }
 
-export const stepLabel = (step: Step) => step.label || conditionLabel(step);
+export const stepLabel = (step: Step, titles?: Titles) => step.label || conditionLabel(step, titles);
 /** What one of those who go through a funnel is called. */
 export const entityNoun = (site: Pick<Site, "account_noun">, { entity }: Pick<FunnelShape, "entity">) => (entity === "account" ? site.account_noun : entity === "user" ? "user" : "visitor");
 
@@ -98,10 +99,10 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
     return !!fits;
   } : undefined);
   const count = funnel.steps.map((_, i) => progress.filter(entry => entry.reached > i).length), seconds = (entry: FunnelProgress, a: number, b: number) => Math.abs(entry.times[b] - entry.times[a]) / 1000;
-  const steps = funnel.steps.map((step, i): FunnelStepResult => {
+  const called = await titles(site.id), steps = funnel.steps.map((step, i): FunnelStepResult => {
     const stopped = i === total - 1 ? [] : progress.filter(entry => entry.reached === i + 1), waiting = stopped.filter(entry => isWaiting(entry, windowMs, now)).length;
     return {
-      label: stepLabel(step), count: count[i], fromPrevious: i ? (count[i - 1] ? count[i] / count[i - 1] : 0) : 1, fromStart: count[0] ? count[i] / count[0] : 0,
+      label: stepLabel(step, called), count: count[i], fromPrevious: i ? (count[i - 1] ? count[i] / count[i - 1] : 0) : 1, fromStart: count[0] ? count[i] / count[0] : 0,
       waiting, dropped: stopped.length - waiting, medianSeconds: i ? median(progress.filter(entry => entry.reached > i).map(entry => seconds(entry, i - 1, i))) : null,
     };
   });

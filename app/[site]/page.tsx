@@ -13,6 +13,7 @@ import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
+import { titles } from "@/lib/event-names.ts";
 import { count, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
 import { NEXT_PLACES } from "@/lib/next-post.ts";
@@ -59,7 +60,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{editable ? <SetupList {...setup} /> : <p className={ui.hint}>Somebody is still setting this up.</p>}</Page>;
 
   fill(page, "goal", view.goal);
-  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = results.find(({ key }) => key === view.aim)?.key ?? mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
+  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal, await titles(site.id)), aim = results.find(({ key }) => key === view.aim)?.key ?? mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
   // The visits and what they brought follow everything. How the accounts stand follows only what an account keeps, so with anything else it is left out.
   const [{ filters, bar, viewer, any: only }, own] = await Promise.all([narrowed(site, member, query, "money"), narrowed(site, member, query, "accounts")]), stands = any.account && !own.left.length, silent = only && stands ? await silentAccounts(site, own.filters) : null, unsaid = allSilent(silent);
   const cards = CARDS.map(card => { const tabs: BreakdownTab[] = card.name === "places" && credit ? [...card.tabs, ...PLACES] : card.tabs; return { ...card, title: card.name === "places" && credit ? "Places" : card.title, tabs, open: (tabs.find(({ key }) => key === view.tabs?.[card.name]) ?? tabs[0]).key }; }), open = cards.map(card => card.open);

@@ -1,7 +1,8 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
-import { humanEvent } from "./conditions.ts";
+import { eventTitle, type Titles } from "./conditions.ts";
 import { accountSql, filterSql, notExcluded, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
@@ -12,7 +13,7 @@ export interface JourneyResult { nodes: { id: string; label: string; column: num
 export const MOST_UNITS = { session: 20_000, account: 2_000 };
 
 const OTHER = "\u0000other", END = "\u0000end";
-const labelOf = (step: string) => step === OTHER ? "Other" : step === END ? "Stopped" : step.startsWith("/") ? step : humanEvent(step);
+const labelOf = (step: string, called: Titles) => step === OTHER ? "Other" : step === END ? "Stopped" : step.startsWith("/") ? step : eventTitle(step, called);
 
 /** What people do next. Repeats of the same step are folded into one, and rare branches are grouped as "Other". The filters ask for the visit, and for an account the visit that brought it. */
 export async function journeys(site: Site, range: Range, query: JourneyQuery, filters: Filters = {}): Promise<JourneyResult> {
@@ -66,8 +67,8 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery, fi
       flow.set(`${id}\u0001${target}`, (flow.get(`${id}\u0001${target}`) ?? 0) + count);
     }
   }
-  const rank = (id: string) => id.endsWith(END) ? 2 : id.endsWith(OTHER) ? 1 : 0;
-  const nodes = [...size].sort((a, b) => rank(a[0]) - rank(b[0]) || b[1] - a[1]).map(([id]) => { const split = id.indexOf(":"); return { id, label: labelOf(id.slice(split + 1)), column: Number(id.slice(0, split)) }; });
+  const called = await titles(site.id), rank = (id: string) => id.endsWith(END) ? 2 : id.endsWith(OTHER) ? 1 : 0;
+  const nodes = [...size].sort((a, b) => rank(a[0]) - rank(b[0]) || b[1] - a[1]).map(([id]) => { const split = id.indexOf(":"); return { id, label: labelOf(id.slice(split + 1), called), column: Number(id.slice(0, split)) }; });
   const links = [...flow].map(([key, value]) => { const [source, target] = key.split("\u0001"); return { source, target, value }; }).sort((a, b) => b.value - a.value);
-  return { nodes, links, total, sampled: (paths[0]?.units ?? 0) >= MOST_UNITS[query.unit], paths: paths.slice(0, 12).map(path => ({ steps: path.steps.map(labelOf), count: path.count })), starts: starts.map(row => ({ ...row, label: labelOf(row.value) })) };
+  return { nodes, links, total, sampled: (paths[0]?.units ?? 0) >= MOST_UNITS[query.unit], paths: paths.slice(0, 12).map(path => ({ steps: path.steps.map(step => labelOf(step, called)), count: path.count })), starts: starts.map(row => ({ ...row, label: labelOf(row.value, called) })) };
 }

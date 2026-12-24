@@ -1,6 +1,7 @@
 import { aimEvent, mainResult, resultsOf, type Result } from "../aim.ts";
 import { publicUrl } from "../core/env.ts";
 import { plural, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { count, duration, money, percent, several } from "../format.ts";
 import { withQuery } from "../href.ts";
 import { valueLabel } from "../labels.ts";
@@ -47,7 +48,7 @@ export interface Figure { key: string; label: string; /** Null where nobody know
  * times is left out, unless it is what the site is set to.
  */
 export async function broughtBy(site: Site, has: SetupState, goal: string | null, now: Outcome, then: Outcome): Promise<{ results: Result[]; main: Brings | null; figures: Figure[] }> {
-  const nouns = plural(site.account_noun), noun = (n: number) => (n === 1 ? site.account_noun : nouns), results = resultsOf(has, nouns, goal), main = mainResult(results, site.aim);
+  const nouns = plural(site.account_noun), noun = (n: number) => (n === 1 ? site.account_noun : nouns), results = resultsOf(has, nouns, goal, await titles(site.id)), main = mainResult(results, site.aim);
   // Where no account says when it began, nobody knows how many are new, and a zero would be a guess.
   const born = now.signups || then.signups || (has.account && !!(await askOne(site.id, "select 1 from frondsight.accounts where site_id = $1 and created_at is not null limit 1", [site.id])));
   const words = (key: Brings, label: string): Pick<Figure, "write" | "say"> | null => {
