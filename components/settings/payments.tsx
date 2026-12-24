@@ -24,7 +24,7 @@ import { RIGHTS } from "@/lib/stripe/client.ts";
 import { keyPage, missedEvents, stripeHook, stripeState, type StripeHook, type StripeState } from "@/lib/stripe/connect.ts";
 import { STAGES, stripeMinutes, type Stage } from "@/lib/stripe/run.ts";
 import { refusal } from "@/lib/usage/meter.ts";
-import { standing } from "@/lib/workspace/standing.ts";
+import { lockedText, standing } from "@/lib/workspace/standing.ts";
 import { Locked } from "./locked";
 import { Copyable, PaymentCard, type Badges, type Guide, type Help, type HookRow, type PaymentRow } from "./payment-card";
 import styles from "./payments.module.css";
@@ -199,13 +199,13 @@ export async function PaymentSettings({ site, member, origin, open }: { site: Si
   return <>
     <CountedTwice site={site} editable={editable} />
     <Section title="Payment providers" hint={tabWords(minutes)}>
-      {locked ? <Locked standing={place} workspaceId={site.workspace_id} /> : no && rows.length > 0 && <Notice tone="warning" title="Nothing is read right now" action={<LinkButton href={plans} variant="secondary">See the plans</LinkButton>}>{no.text}</Notice>}
+      {locked ? can(member.role, "plan") ? <Locked standing={place} workspaceId={site.workspace_id} /> : <p className={ui.muted}>{lockedText(place)}</p> : no && rows.length > 0 && <Notice tone="warning" title="Nothing is read right now" action={<LinkButton href={plans} variant="secondary">See the plans</LinkButton>}>{no.text}</Notice>}
       {shown.length > 0 && <div className={ui.group}>
         {shown.map(row => <PaymentCard key={row.guide.id} siteId={site.id} row={row} editable={editable} locked={locked} first={open === row.guide.id} />)}
         {editable && !locked && <div className={styles.provider}><div className={styles.head}><div className={styles.names}><strong>Another one</strong></div><LinkButton href="/docs/server" plain variant="secondary">How it works</LinkButton></div>
           <div className={styles.text}><p>An app store, Lemon Squeezy, a bank: your server can send the payments that anybody else takes, and they count in the same way.</p></div></div>}
       </div>}
-      {!editable && <>{!rows.length && !locked && <p className={ui.muted}>No provider is connected.</p>}<p className={ui.hint}>Something to connect or to change here? <AskAdmin workspace={site.workspace_id} right="share" /></p></>}
+      {!editable && !locked && <>{!rows.length && <p className={ui.muted}>No provider is connected.</p>}<p className={ui.hint}>Something to connect or to change here? <AskAdmin workspace={site.workspace_id} right="share" /></p></>}
       {foreign.length > 0 && <Alert tone="warning" title={`Payments in ${list.format(foreign)} are not added up`}>{site.convert ? "They stand apart until there is a rate for them. The European Central Bank publishes rates for about thirty currencies, every working day." : <>Reports count in {site.currency}, and amounts in another currency are left out rather than mixed. {home ? "To add them up as well, switch on “Count other currencies as well”" : `If ${foreign[0]} is what you sell in, make it the currency of this site`} <Link className={ui.link} href={`/${site.id}/settings`}>under Site</Link>.</>}</Alert>}
     </Section>
   </>;

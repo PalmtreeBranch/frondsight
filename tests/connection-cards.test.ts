@@ -195,8 +195,10 @@ describe("the row of a payment provider", () => {
   });
 
   it.each(LOCKED)("leaves only the way out in a workspace %s", async (_, state, extra, why) => {
-    const { plans, tab } = await siteIn(state, extra), before = await tab("payments"); expect(before.words).toMatch(why); expect(before.words).not.toMatch(/Make a key|Restricted key|webhook|Not connected|Another one/i);
+    const { workspace, plans, tab } = await siteIn(state, extra), before = await tab("payments"); expect(before.words).toMatch(why); expect(before.words).not.toMatch(/Make a key|Restricted key|webhook|Not connected|Another one/i);
     await link(); await other(); const { words, links } = await tab("payments", "stripe"); expect(words.match(why)).toHaveLength(1); expect(words.match(/Disconnect/g)).toHaveLength(2); expect(words).not.toMatch(/Ask now|webhook|Manage|Use another key|Read everything/i);
     expect(links.filter(link => link === plans)).toHaveLength(state === "suspended" ? 1 : 2);
+    // Whoever may only read is not led to a plan that they cannot choose, and not told whom to ask for what nobody can do now.
+    const seen = await tab("payments", "stripe", await signedIn(await makeMember("vic@example.com", "viewer", workspace))); expect(seen.words.match(why)).toHaveLength(1); expect(seen.words).toMatch(/Stripe .*Polar /); expect(seen.words).not.toMatch(/Disconnect|Choose a plan|Something to connect/); expect(seen.links.filter(link => link === plans)).toHaveLength(1);
   });
 });
