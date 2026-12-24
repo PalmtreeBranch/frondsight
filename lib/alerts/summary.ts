@@ -121,7 +121,7 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
   read.forEach((rows, i) => lists.set(LISTS[i][0], (rows ?? []).filter(({ value }) => value !== UNKNOWN && value !== NONE).sort((a, b) => (result ? amount(b) - amount(a) : 0) || b.visitors - a.visitors)));
   const [tech, funnels, stuck, recurring, notes] = await Promise.all([
     seen ? part("devices", () => Promise.all((["browser", "device", "os"] as const).map(key => breakdown(site, range, key, {}, 2).then(rows => rows.find(({ value }) => value !== NONE && value !== UNKNOWN))))) : null,
-    part("funnels", () => listFunnels(site.id).then(all => funnelsIn(site, all, range, now))),
+    part("funnels", () => listFunnels(site.id).then(all => funnelsIn(site, all.filter(funnel => !funnel.off_at), range, now))),
     part("alerts", () => stuckNow(site)),
     has.recurring ? part("recurring revenue", () => recurringTotals(site, range)) : null,
     listNotes(site, { from: period.from, to: period.to, kinds: ["note", "release", "mention", "source"], limit: NOTES + 1 }, { kind: "member", role: null, money: true, visits: true, accounts: true }).then(found => found.notes),

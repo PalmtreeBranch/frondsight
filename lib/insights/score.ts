@@ -76,7 +76,7 @@ async function knownSince(siteId: string): Promise<{ since: Date; own: boolean }
 export async function mainSteps(siteId: string): Promise<Step[]> {
   const steps = (await askOne<{ steps: Step[] }>(siteId, "select steps from frondsight.funnels where site_id = $1 and off_at is null order by position, created_at limit 1", [siteId]))?.steps ?? [];
   // A step that was saved by an older version and cannot be asked for any more is no reason to give no score at all.
-  return steps.filter(step => { try { conditionSql(step, new Params()); return true; } catch { return false; } }).slice(0, MOST_STEPS);
+  return steps.filter(step => { if (step.absent) return false; try { conditionSql(step, new Params()); return true; } catch { return false; } }).slice(0, MOST_STEPS);
 }
 
 /**
