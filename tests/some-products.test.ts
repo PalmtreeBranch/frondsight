@@ -176,7 +176,7 @@ describe("what somebody ticked", () => {
   it("is a name that somebody knows again, however long it is", () => {
     const long = `Annual subscription ${"to everything ".repeat(40)}`;
     expect(nameFor(long, true)).toBe(long.slice(0, 200).trim()); expect(nameFor("  Pro\u202e ", true)).toBe("Pro"); expect(nameFor("Course of jane.doe@example.com", true)).toBeNull();
-    expect(freshWords("Stripe", ["Pro", long]).title).toBe("New at Stripe: Pro and Annual subscription to everything to everything to everythi…"); expect(freshWords("Polar", ["A", "B", "C", "D", "E"]).title).toBe("New at Polar: A, B, C, and 2 more");
+    expect(freshWords("Stripe", ["Pro", long]).title).toBe("New at Stripe: Pro and Annual subscription to everything to everything to everythi…"); expect(freshWords("Polar", ["A", "B", "C", "D", "E"]).title).toBe("New at Polar: A, B, C and 2 more");
   });
   it("is offered only where there is something to choose between", () => {
     const none: Chosen | null = null, row = (sold: Record<string, string | null>, chosen: Chosen | null = none) => ({ sold, chosen, again_at: null, counts: {} });
