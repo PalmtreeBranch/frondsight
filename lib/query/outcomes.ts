@@ -3,7 +3,7 @@ import { hiddenEvents } from "../event-names.ts";
 import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
-import { answers, load, NONE, pathOf, UNKNOWN, wayTo, type Step, type StepBy } from "./attribution.ts";
+import { answers, asideOf, load, NONE, pathOf, UNKNOWN, wayTo, type Step, type StepBy } from "./attribution.ts";
 import { besides, namedIn, meanwhile, wantsVisit, type Filters } from "./filters.ts";
 import { slotAt, type Range } from "./range.ts";
 import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
@@ -24,6 +24,8 @@ export interface Outcomes {
   payers?: Map<BreakdownKey, Map<string, Set<string>>>;
   /** How many paid in all, when somebody asked for that. */
   paying?: number;
+  /** As in `MoneyTotals`. */
+  aside: number;
   truncated: boolean;
 }
 
@@ -106,7 +108,7 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
        union select v.id::text, e.name from frondsight.sessions v join frondsight.events e on ${meanwhile("e", "v")} where v.site_id = $1 and v.id = any($2::uuid[]) and e.site_id = $1 and e.name <> '$pageview'`}`, [site.id, [...visits.keys()]]);
     for (const { id, value } of seen) if (value !== null) { const row = of(rows, value, nothing), brought = visits.get(id)!; for (const figure of FIGURES) row[figure] += brought[figure]; if (payers) for (const who of paidIn.get(id) ?? []) of(payers.get(key)!, value, some).add(who); }
   })); };
-  return { made: { totals, points, by: lists, ...(payers ? { payers, paying: paying.size } : {}), truncated }, whole };
+  return { made: { totals, points, by: lists, ...(payers ? { payers, paying: paying.size } : {}), aside: asideOf(payments, narrowed), truncated }, whole };
 }
 
 export interface ListRow extends BreakdownRow { brought?: Outcome; /** What the row is called, for somebody who is not told what the other events of the site are called. */ called?: string }

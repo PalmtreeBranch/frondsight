@@ -23,6 +23,16 @@ describe("without renewals", () => {
   });
 });
 
+it("says without renewals what nobody is linked to, in every report that leaves it out", async () => {
+  const site = await makeSite(), run = (name: string, args: object = {}) => reportByName(name)!.run(site, { renewals: false, ...args }) as Promise<any>; await insert("accounts", { site_id: "s1", id: "a" });
+  await pay("a", new Date(Date.now() - 2 * DAY), 50); await pay(null, new Date(Date.now() - DAY), 30); await pay(null, new Date(Date.now() - DAY), 9, { reason: "new" }); await pay(null, new Date(Date.now() - DAY), -4);
+  for (const [name, of] of [["get_overview", (a: any) => [a.results.revenue, a.leftOutUnlinked]], ["get_sources", (a: any) => [a.totals.revenue, a.leftOutUnlinked]], ["get_revenue", (a: any) => [a.totals.revenue, a.totals.leftOutUnlinked]]] as const) {
+    expect(of(await run(name)), name).toEqual([59, 26]); expect(JSON.stringify(await run(name, { renewals: true }))).not.toContain("leftOut");
+    // Only a filter that needs a visit leaves them out before.
+    expect(of(await run(name, { filters: { "channel.not": "Email" } })), name).toEqual([59, 26]); expect(of(await run(name, { filters: { channel: "Email" } })), name).toEqual([0, 0]);
+  }
+});
+
 describe("rates from the first visit on", () => {
   it.each([["7d", "hour"], ["30d", "day"], ["90d", "week"], ["12m", "month"], ["all", undefined], ["month", "week"]] as const)("belong to the same points as the rest, %s by %s", async (key, per) => {
     const site = await makeSite("s1", { timezone: "Europe/Stockholm" }), now = new Date("2026-04-02T10:30:00Z");

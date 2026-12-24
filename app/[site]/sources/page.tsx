@@ -71,7 +71,7 @@ export default async function Sources({ params, searchParams }: { params: Promis
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {counts && view !== "search" && <FilterBar {...bar} />}
-    {counts && !withRenewals(query) && <RenewalsNote />}
+    {counts && view !== "sources" && !withRenewals(query) && <RenewalsNote />}
     {view === "sources" ? <Report site={site} member={member} range={range} query={query} filters={filters} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} filters={filters} bar={bar} /> : view === "links" ? <Links site={site} range={range} query={query} filters={filters} editable={editable} /> : view === "spend" ? <Spend site={site} member={member} query={query} editable={can(member.role, "spend")} connects={can(member.role, "share")} joins={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
@@ -115,6 +115,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
   // A row of zeros says less than the sentence about what is in the way.
   const blank = Object.keys(filters).length > 0 && !report.rows.length && !earlier.rows.length;
   return <>
+    {!renewals && <RenewalsNote aside={report.aside} currency={site.currency} />}
     {!blank && <Stats>
       <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta range={range} value={totals.visitors} previous={past.visitors} />} />
       {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta range={range} value={totals.leads} previous={past.leads} format={part} />} />}

@@ -79,7 +79,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {editable && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     {/* The page says at its end where places are from. */}
     <FilterBar {...bar} places={null} />
-    {!renewals && any.paid && <RenewalsNote />}
+    {!renewals && any.paid && <RenewalsNote aside={came?.aside} currency={site.currency} />}
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {seen && !only && !isOpenDemo(site.id) && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: renewals ? "Revenue" : "Revenue without renewals", value: write(came.totals.revenue) }] : [])]} />}

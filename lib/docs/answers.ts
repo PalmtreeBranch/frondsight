@@ -176,9 +176,10 @@ const LEADS: Fields = {
 };
 const LEAD_TOTALS: Fields = { ...LEADS, daysToCustomer: maybe(number("The median of the days from asking to paying.")), alreadyCustomers: number("Leads from somebody who had paid before. They count as leads and not as new customers.") };
 
+const LEFT_OUT: Fields = { leftOutUnlinked: sometimes(number("What was left out because no account is known. Only there with `renewals=false`.")) };
 const PAID: Fields = {
   revenue: number("What was paid, less what was paid back."), fresh: number("What was new: the first payment of a customer or of a subscription."), repeat: number("Every payment that was not new: the next three together."), ...PAID_FOR, refunds: number("What was paid back, as a number below zero."), payments: number("How many payments. A refund is none."),
-  leftOutUnlinked: sometimes(number("What was left out because no account is known. Only there with `renewals=false`.")),
+  ...LEFT_OUT,
   unlinked: number("The part of `revenue` from payments that name no account."), payers: number("Accounts that paid."), customers: number("Accounts that paid for the first time."),
 };
 const PAID_RATES: Fields = { conversionRate: WORTH.conversionRate, revenuePerVisitor: WORTH.revenuePerVisitor };
@@ -207,7 +208,7 @@ export const ANSWERS: Record<string, Answered> = {
       results: group("What the visits brought. Each result stands with the visit that `credit` names, also when that visit was before the period.", RESULTS), resultsBefore: sometimes(group("The same in the earlier period.", RESULTS)),
       ratesSince: sometimes(maybe(moment("The first visit of all. It is there when the period begins sooner, because the rates count only what came since then. Null when there was no visit yet."))),
       notCounted: sometimes(list("What was paid in other currencies in the period and is in no sum. Only without `filters`.", { currency: text("The currency."), payments: number("How many payments."), amount: number("What they add up to, in that currency.") })),
-      notCountedWhy: sometimes(text("`off` when the site does not convert, `later` when the rates are still to come, `none` when the central bank has no rate for it.")),
+      notCountedWhy: sometimes(text("`off` when the site does not convert, `later` when the rates are still to come, `none` when the central bank has no rate for it.")), ...LEFT_OUT,
       product: sometimes(group("The whole business, whatever brought it. With filters it is the accounts that fit, without `leads` and `revenue`.", { ...PRODUCT, leads: sometimes(PRODUCT.leads), revenue: sometimes(PRODUCT.revenue) })),
       productBefore: sometimes(group("The same in the earlier period.", { ...PRODUCT, leads: sometimes(PRODUCT.leads), revenue: sometimes(PRODUCT.revenue) })),
       productLeftOut: sometimes(text("Why `product` is not there: accounts do not keep what a filter asks.")), ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN,
@@ -290,7 +291,7 @@ export const ANSWERS: Record<string, Answered> = {
       by: text("What the rows stand for."), model: text("Which visit got the credit, as in `credit`."), goal: maybe(text("The event that you named in `goal`.")),
       ads: maybe(group("What ads cost and brought. Null when no cost is known.", { spent: number("What was spent."), earned: number("Revenue of the channels that it was spent on.") })), ...MONEY, ...PERIOD,
       totals: group("All rows together.", { visitors: number("Visitors, each counted once."), ...BROUGHT, goals: number("Everybody who did the event that you named in `goal`. 0 when you named none.") }),
-      ...IN_PART, ...NOTHING_FITS, ...BY_PLACE, visitorsWithoutSource: number("Visitors who came without a link, who opened the site by its address, for example."),
+      ...IN_PART, ...NOTHING_FITS, ...BY_PLACE, visitorsWithoutSource: number("Visitors who came without a link, who opened the site by its address, for example."), ...LEFT_OUT,
       known: sometimes(group("How complete the rows are: of how many new accounts and customers a visit is known. Not there with a filter about a visit, because then everybody who is left has one.", { newAccounts: group("Accounts that were created in the period.", SEEN), newCustomers: group("Accounts that paid for the first time in it.", SEEN) })), truncated: yes(MORE_THAN_READ),
       rows: list("One for each source. Shared credit makes fractions of customers.", { value: text("The channel, the campaign, or whatever you asked for. `(unknown)` is what came without a recorded visit."), visitors: number("Visitors, each counted once."), ...LINK_PARTS, ...BROUGHT, goals: number("Everybody who did the event that you named in `goal`."), cost: COST }),
     },
