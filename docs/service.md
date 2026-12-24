@@ -321,10 +321,11 @@ Make a new server, as in [the first start](#1-a-key-for-signing-in), and wait un
 scp frondsight-settings.txt root@203.0.113.8:/opt/frondsight/deploy/hosted/.env
 ```
 
-Where people sign in as `debian` or `ubuntu`, it is this line:
+Where people sign in as `debian` or `ubuntu`, it is these two:
 
 ```bash
-ssh debian@203.0.113.8 "sudo tee /opt/frondsight/deploy/hosted/.env > /dev/null" < frondsight-settings.txt
+scp frondsight-settings.txt debian@203.0.113.8:
+ssh debian@203.0.113.8 "sudo install -m 600 frondsight-settings.txt /opt/frondsight/deploy/hosted/.env && rm frondsight-settings.txt"
 ```
 
 Then, on the server:
@@ -395,6 +396,8 @@ git pull
 ```
 
 This builds the new version while the old one goes on, brings the tables up to date, and starts the new one next to the old one. Only when it works does the old one go, so nobody notices and no page view is lost. When the new version does not start, the old one simply goes on. Read [what changed](../CHANGELOG.md) first.
+
+If `cloud-init.yml` got the name of a tag from you, there is no branch that `git pull` could follow, and it says so. There, `git fetch --tags && git checkout v2.0` gets the version that you name.
 
 An update can be interrupted, by a lost connection or because the server went down. The service then goes on with one of the two versions. Run the update again, or `./service.sh back` for the old one.
 

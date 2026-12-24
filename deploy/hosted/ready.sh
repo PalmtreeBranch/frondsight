@@ -30,13 +30,14 @@ way_in() {
   if [ -z "$at" ]; then at=${OWN[0]:-$(calls_from)}; at=${at:-$(value OUTGOING_IP)}; fi
   [ -n "$at" ] && [ "${at,,}" != none ] || at="<the address of this server>"
 }
-# What to type there to get it. Nothing leaves the server by itself.
+# What to type there to get it. Nothing leaves the server by itself. Whoever needs sudo here gets it as a file as well, because the
+# window of Windows would write down in other letters what comes through it.
 fetch() {
-  local who at gate file; way_in; file=$(readlink -f .env)
-  if [ "$who" = "$(id -un)" ]; then
-    if [[ "$at" == *:* ]]; then at="[$at]"; fi
-    printf '  scp %s%s@%s:%s frondsight-settings.txt\n' "$([ "$gate" = 22 ] || echo "-P $gate ")" "$who" "$at" "$file"
-  else printf '  ssh %s%s@%s sudo cat %s > frondsight-settings.txt\n' "$([ "$gate" = 22 ] || echo "-p $gate ")" "$who" "$at" "$file"; fi
+  local who at gate with=scp; way_in
+  if [[ "$at" == *:* ]]; then at="[$at]"; fi
+  if [ "$who" != "$(id -un)" ]; then with='sftp -s "sudo /usr/lib/openssh/sftp-server"'; fi
+  if [ "$gate" != 22 ]; then with+=" -P $gate"; fi
+  printf '  %s %s@%s:%s frondsight-settings.txt\n' "$with" "$who" "$at" "$(readlink -f .env)"
 }
 remind() {
   local day
