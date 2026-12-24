@@ -425,9 +425,10 @@ every_company() {
   yes "Then no other company handles data of your customers, and the agreement says so. Is that right?" no || { keep SUBPROCESSORS ""; return 1; }
   keep SUBPROCESSORS none
 }
-# The countries of the companies to which the server and the storage belong.
+# The countries of the companies to which the server and the storage belong, when both of them were named. One alone says only half of it.
 stand() {
   local at country text=''
+  [ ${#HOLDS[@]} = 2 ] || return 0
   for at in "${HOLDS[@]}"; do IFS='|' read -r _ country _ <<<"${ROWS[at]}"; country=${country# } country=${country% }; [[ "$text" == *"$country"* ]] || text+="${text:+ and }$country"; done
   printf '%s\n' "$text"
 }

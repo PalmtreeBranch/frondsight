@@ -131,6 +131,9 @@ describe("one part of it", () => {
     const every: Talk = [[/^Which company does this server/, ""], [/^Which company does the storage/, ""], [/^Which company sends/, ""], [/^Which company has/, ""], [/^Is there another/, ""]], nobody = /^Then no other company handles data of your customers, and the agreement says so\. Is that right\? \[no\]$/;
     await pad.run(["setup", "company"], [...others, [right, "change"], ...every, [nobody, ""], [/^Every country/, ""]]); expect(pad.value("SUBPROCESSORS")).toBe("");
     await pad.run(["setup", "company"], [...others, ...every, [nobody, "yes"], [/^Every country/, ""]]); expect(pad.value("SUBPROCESSORS")).toBe("none");
+    // For a server of one's own nobody is named, and then the country of the storage is only half of the answer. So nothing is proposed that somebody could take by mistake.
+    pad.env = whole({ SUBPROCESSORS: "", DATA_REGION: "" }); await pad.run(["setup", "company"], [...others, every[0], [/^Which company does the storage/, "Example Inc"], [/^In which country/, "Sweden"], [/\[Backups\]$/, ""], ...every.slice(2), [right, ""], [/^Every country in which the server and the storage for the backups stand, in English\.$/, "Germany and Sweden"]]);
+    expect([pad.value("SUBPROCESSORS"), pad.value("DATA_REGION")]).toEqual(["Example Inc | Sweden | Backups", "Germany and Sweden"]); pad.env = whole({ SUBPROCESSORS: "none" });
     const again = await pad.run(["setup", "company"], [...others, [right, ""], [/^Every country/, ""]]); expect(again.said).toContain("The agreement says that no other company handles data of your customers.\n\nIs that right?"); expect(pad.value("SUBPROCESSORS")).toBe("none");
   });
 

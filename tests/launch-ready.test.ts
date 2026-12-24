@@ -81,6 +81,8 @@ describe("ready", () => {
     wall("8000,9200/tcp (Acme) on eth0 ALLOW IN    Anywhere"); expect(await named()).toBe("9200, and the firewall"); wall("Anywhere                   ALLOW IN    Anywhere"); expect(await named()).toBe(FREE.replaceAll("no firewall", "the firewall"));
     // What closes it is not the same for each of them, and server.sh takes no rule away that somebody has made.
     const { said } = await pad.run(["ready", "--check"]); expect(said).toContain('[ ] A program listens to everybody on port 9200, and the firewall has a rule that lets everybody in. This shows its number, and "ufw delete" with that number takes it away: ufw status numbered\n'); expect(said).not.toContain("./server.sh");
+    // The rest is still as it should be, but not what stands above it.
+    expect(said).not.toContain("only what it has to"); expect(said).toContain("[x] The server takes keys and no passwords, and installs security updates by itself.\n");
   });
   it("speaks of the copy of a rehearsal until it is gone, and so does status, because it holds what customers have deleted since", async () => {
     const LEFT = 'The copy from "rehearse" is still on this server. It holds what customers have deleted since, so take it away on the same day: ./service.sh rehearse stop\n';

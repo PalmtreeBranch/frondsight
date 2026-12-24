@@ -96,7 +96,7 @@ due() { DUE=$((DUE + 1)); tell "[ ] $1" "${@:2}"; }
 # What only a person can know: a name, the settings that it depends on, and what has to be so. What was confirmed for other settings
 # has to be confirmed again. After a change of the legal texts, these have to be read again.
 ready() {
-  local day last port how kept key wrong=() unsure='' lacking='' DUE=0 ENDLESS=1
+  local day last port how kept key wrong=() only='lets in only what it has to, ' unsure='' lacking='' DUE=0 ENDLESS=1
   case "${1:-}" in "") ;; --check) local CHECKING=1 ;; *) fail "Write it like this: ./service.sh ready, or: ./service.sh ready --check" ;; esac
   begin
   tell "Before the first customer:" ""
@@ -111,7 +111,7 @@ ready() {
   if runs && answers; then if how=$(app account 2>/dev/null); then good "$how"; else due "$OUTSIDE"; fi; fi
 
   # server.sh puts a firewall in front of the others. These two nobody can close but whoever wanted them open.
-  while read -r port how; do case "$how" in
+  while read -r port how; do only=''; case "$how" in
     container) due "A container publishes port $port to everybody, and no firewall of this server keeps people out. Publish it on 127.0.0.1 only, or take it away." ;;
     allowed) due "A program listens to everybody on port $port, and the firewall has a rule that lets everybody in. This shows its number, and \"ufw delete\" with that number takes it away: ufw status numbered" ;;
     *) wrong+=("A program listens to everybody on port $port, and no firewall of this server keeps people out.") ;;
@@ -121,7 +121,7 @@ ready() {
   if ! how=$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null); then unsure=1; elif ! grep -q '"[1-9]' <<<"$how"; then wrong+=("Security updates do not install themselves."); fi
   free -b 2>/dev/null | awk '/^Swap/ && $2 > 0 {found = 1} END {exit !found}' || wrong+=("There is no swap, and an update can run out of memory while it builds the app.")
   if [ ${#wrong[@]} != 0 ]; then due "The server is not as it should be. ${wrong[*]} This puts it right, on Debian and Ubuntu: ./server.sh"
-  elif [ -z "$unsure" ]; then good "The server lets in only what it has to, takes keys and no passwords, and installs security updates by itself."; fi
+  elif [ -z "$unsure" ]; then good "The server ${only}takes keys and no passwords, and installs security updates by itself."; fi
 
   day=$(noted mail "$(sender)")
   if [ -n "$day" ]; then good "A mail arrived, as you said on $day."; else due "Nobody has said yet that a mail arrived. This sends one: ./service.sh setup mail"; fi
