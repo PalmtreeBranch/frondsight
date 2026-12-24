@@ -23,6 +23,7 @@ import { silentWords } from "../lib/query/accounts.ts";
 import { readFilters, testsOf, type FilterKey, type FilterTest } from "../lib/query/filters.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { breakdown } from "../lib/query/web.ts";
+import { addSegment } from "../lib/segments.ts";
 import { keyView, memberView, shareView, type Viewer } from "../lib/share/view.ts";
 
 /** What somebody reads and downloads when a report is narrowed. That the numbers are right is held against a plain count in `filters-pages.test.ts`. */
@@ -100,6 +101,15 @@ describe("a list to choose from", () => {
     expect(await list("by=country&country=(none)&choose=1&limit=1")).toEqual([["SE", 2], ["(none)", 1]]); expect(await list("by=country&country=SE&country=NO&choose=1")).toEqual([["SE", 2], ["(none)", 1]]);
     // What is left out is no choice of this list, and the filters of other fields count. Last stands who paid without a visit that anybody knows of.
     expect(await list("by=country&country.not=SE&choose=1")).toEqual([["(none)", 1]]); expect(await list("by=country&country=SE&reached=paid&choose=1")).toEqual([["SE", 1]]); expect(await list("by=country&country=SE&choose=1&results=1")).toEqual([["SE", 2, 1], ["(none)", 1, 0], ["(unknown)", 0, 0]]);
+  });
+});
+
+describe("an address that names two segments", () => {
+  it("goes by the first of them, on the page, in its lists and in its links", async () => {
+    const site = (await siteById("s1"))!, [phones, north] = [await addSegment(site, { accounts: true, member: null }, { name: "Nobody", filters: { device: "Tablet" } }), await addSegment(site, { accounts: true, member: null }, { name: "North", filters: { country: "SE" } })];
+    const { html, text } = await shows(Sources, { range: "30d", segment: [phones.id, north.id] }); expect(text).toContain("Nobody in this period fits the segment “Nobody”."); expect(html).not.toContain(`segment=${north.id}`);
+    expect(await (await me.ask(LIST, `/api/app/s1/breakdown?range=30d&by=country&segment=${phones.id}&segment=${north.id}`, { site: "s1" })).json()).toEqual([]);
+    await sql("delete from frondsight.segments");
   });
 });
 

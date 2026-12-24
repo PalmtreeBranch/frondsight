@@ -105,9 +105,9 @@ export interface BarProps { siteId: string; subject: Subject; noun: string; acco
  * its numbers are those without it, and the bar says why.
  */
 export async function narrowed(site: Site, member: Insider, query: Query, subject: Subject): Promise<Asked & { viewer: Viewer; bar: BarProps; /** Whether any filter is followed. */ any: boolean }> {
-  const viewer = memberView(member.role, member.all), segments = await segmentsOf(site.id), segment = segments.find(({ id }) => id === text(query.segment)) ?? null;
-  // Everybody is shown when somebody has deleted it since. The bar says so, and no link or download of the page may name it any more.
-  if (!segment) delete query.segment;
+  const viewer = memberView(member.role, member.all), segments = await segmentsOf(site.id), segment = segments.find(({ id }) => id === [query.segment].flat()[0]) ?? null;
+  // Everybody is shown when somebody has deleted it since. The bar says so, and no link or download of the page may name it any more. Of several it is the first, as in the browser and in the lists that come later.
+  if (segment) query.segment = segment.id; else delete query.segment;
   const asked = filtersFor(subject, viewer, query, segment?.filters), tests = testsOf(asked.filters);
   // The countries of search terms are what Google says, and out of no file.
   const places = subject === "search" ? null : await placesTold(tests.map(({ key }) => key));
