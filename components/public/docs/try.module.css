@@ -16,6 +16,7 @@
 .filter { display: grid; grid-template-columns: minmax(0, 10rem) auto; justify-content: start; gap: 8px; width: 100%; }
 .filter > button { justify-self: start; }
 .filter:has(input) { grid-template-columns: minmax(0, 10rem) minmax(0, 9rem) minmax(0, 1fr) auto; }
+.filter[data-property]:has(input) { grid-template-columns: minmax(0, 7rem) minmax(0, 8rem) minmax(0, 8rem) minmax(0, 1fr) auto; }
 .more { padding: 6px 0; border: 0; background: none; color: var(--link-accent); font: inherit; font-size: var(--text-sm); text-underline-offset: 3px; cursor: pointer; }
 .more:hover { text-decoration: underline; }
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
@@ -24,7 +25,7 @@
 .answer[data-busy] { opacity: .6; }
 .answer figure { margin: 0; }
 @media (max-width: 24rem) { .field[data-long] { grid-column: 1 / -1; } }
-@media (max-width: 40rem) { .filter:has(input) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .filter input { grid-column: 1 / -1; } }
+@media (max-width: 40rem) { .filter:has(input), .filter[data-property]:has(input) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .filter:not([data-property]) input { grid-column: 1 / -1; } }
 @media (pointer: coarse) { .try :is(select, input) { min-height: 44px; font-size: 1rem; } .more { min-height: 44px; } }
 /* It needs scripts, and it says nothing on paper. */
 @media (scripting: none) { .try { display: none; } }

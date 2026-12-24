@@ -7,9 +7,9 @@ import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn }
 import Chapter from "../app/(public)/docs/[...path]/page.tsx";
 import { POST } from "../app/api/app/[site]/try/route.ts";
 import { GET } from "../app/api/v1/reports/[name]/route.ts";
-import { curlOf } from "../lib/docs/asking.ts";
+import { curlOf, filterOf } from "../lib/docs/asking.ts";
 import { tryingOf } from "../lib/docs/trying.ts";
-import { FILTER_NAMES } from "../lib/query/filters.ts";
+import { FILTER_NAMES, parseName } from "../lib/query/filters.ts";
 import { askedIn } from "../lib/reports/asked.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
 import { reports } from "../lib/reports/registry.ts";
@@ -80,7 +80,7 @@ describe("the form on the page of a report", () => {
   it("has a field for every setting, and every filter with all that can stand behind its name", () => {
     for (const { name, input } of reports) {
       const { fields, filters } = tryingOf(name)!, wanted = Object.keys(input.properties); expect([...fields.map(field => field.name), ...(filters.length ? ["filters"] : [])].sort(), name).toEqual(wanted.sort()); expect(fields.filter(field => field.needed).map(field => field.name).sort()).toEqual([...(input.required ?? [])].sort());
-      if (filters.length) expect(filters.flatMap(({ key, tests }) => tests.map(test => key + test)).sort()).toEqual([...FILTER_NAMES].sort());
+      if (filters.length) expect(filters.flatMap(({ key, tests }) => tests.map(test => key + test)).sort()).toEqual([...FILTER_NAMES, "account:", "account:.not", "account:.has", "account:.hasnt"].sort());
       // It begins with settings that fit any site, so that a click on the button brings numbers wherever nothing else is needed.
       for (const { name: field, start, options } of fields) if (start !== undefined) { expect(options === undefined || options.includes(start), `${name}: ${field}`).toBe(true); expect(field).not.toMatch(/_id$|^(event|goal)$/); }
     }
@@ -97,6 +97,17 @@ describe("the form on the page of a report", () => {
     const fresh = await signedIn(await makeMember("jo@example.com", "viewer", null)); expect(await show(fresh, "api/get_breakdown")).toContain("As soon as there is");
     // An address that takes data is not tried out, because it would write something.
     for (const path of ["api/events", "api/spend", "api"]) expect(await show(vic, path), path).not.toContain("try-it");
+  });
+  it("asks by a property of an account as well, whatever that is called", async () => {
+    const { vic } = await service(); for (const [id, plan] of [["a1", "Pro"], ["a2", "Free"]]) await insert("accounts", { id, site_id: "ours", props: { plan, "it's 100% \"fun\" & more": "yes", "plan.not": plan }, last_seen_at: new Date() });
+    for (const [property, test, value, means] of [["plan", "", "Pro", "is"], ["plan", ".not", "Pro", "not"], ["plan", ".has", "ro", "has"], ["it's 100% \"fun\" & more", "", "yes", "is"], ["plan.not", "", "Pro", "is"], [" plan ", "", "Pro", "is"]] as const) {
+      const name = filterOf("account:", test, property); expect(parseName(name.slice("filter.".length)), name).toMatchObject({ key: `account:${property.trim()}`, test: means });
+      const { status, body } = await ask(vic, "ours", "list_accounts", new URLSearchParams([[name, value]]).toString()); expect([status, body.accounts?.length], name).toEqual([200, property.startsWith("it") ? 2 : 1]);
+    }
+    expect(filterOf("channel", ".not")).toBe("filter.channel.not"); expect(filterOf("visits", ".least", "left from before")).toBe("filter.visits.least");
+    // In an address the name of a setting is written like its value, and to a command line a quotation mark is the end.
+    const strange = filterOf("account:", "", "it's 100% \"fun\" & more"), written = /'([^']+)'/.exec(curlOf("list_accounts", [["sort", "revenue"], [strange, "a b"]]))![1]; expect(askedIn(new URLSearchParams(`${written.split("=")[0]}=a+b`), reports.find(({ name }) => name === "list_accounts")!)).toEqual({ filters: { [strange.slice("filter.".length)]: ["a b"] } });
+    expect(curlOf("list_accounts", [[strange, "Pro"]])).toContain(`/list_accounts?filter.account:it%27s%20100%25%20%22fun%22%20%26%20more=Pro"`); expect(curlOf("list_accounts", [[filterOf("account:", "", "plan"), "Pro"]])).toContain(`/list_accounts?filter.account:plan=Pro"`);
   });
   it("shows the same question for a command line, whatever stands in the fields", () => {
     expect(curlOf("get_overview", [], { address: "https://stats.example.com", key: "fs_read_..." })).toBe('curl "https://stats.example.com/api/v1/reports/get_overview" \\\n  -H "Authorization: Bearer fs_read_..."');
