@@ -115,6 +115,14 @@ describe("the row of a payment provider", () => {
     expect(words.match(/Polar/g)!.length).toBeLessThan(6);
   });
 
+  it("asks nobody for a webhook that they never set up, where the secret is made here", async () => {
+    const { tab } = await siteIn("active"), said = async () => (await tab("payments", "woocommerce")).words; await other({ provider: "woocommerce", secret_enc: encrypt("made-here-for-the-shop"), heard_at: ago(600) }); await paid("woocommerce", 0);
+    let words = await said(); expect(words).toContain("Set up a webhook"); expect(words).toContain("made-here-for-the-shop"); expect(words).not.toMatch(/Nothing has come yet|webhook said nothing/);
+    // One message shows that it is there. A payment that comes without one is worth a word from then on.
+    await sql("update frondsight.payment_connections set counts = '{\"messages\": 1}'"); words = await said(); expect(words).toMatch(/Somebody has paid, and the webhook said nothing about it.*How the webhook is set up/);
+    await sql("update frondsight.payment_connections set heard_at = now()"); expect(await said()).toMatch(/It works\. The last message came just now\./);
+  });
+
   it("names another site with the same account, to whoever may open that one", async () => {
     const { workspace, tab } = await siteIn("active"), also = async (over: Record<string, unknown> = {}) => { await other({ counts: '{"shop": "org_1"}', ...over }); };
     await makeSite("s2", { workspace_id: workspace, name: "Acme Shop" }); await also(); await also({ site_id: "s2" }); await link(); await link({ site_id: "s2" }); for (const site_id of ["s1", "s2"]) await paid("stripe", 3, { site_id });

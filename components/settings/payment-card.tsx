@@ -61,7 +61,7 @@ function Hook({ siteId, id, name, hook, alone }: { siteId: string; id: string; n
   const save = (data: FormData, then: () => void) => act(() => (id === "stripe" ? saveStripe(siteId, data) : saveProviderSecret(siteId, id, data)), then);
   return <div className={styles.part}>
     {hook.set && hook.said && <p className={ui.hint}>{hook.said}</p>}
-    <details open={(alone && hook.set) || undefined}><summary className={ui.link}>{hook.set && !hook.ours ? "How the webhook is set up" : "Set up a webhook"}</summary><div className={cx(ui.form, styles.inside)}>
+    <details open={(alone && hook.set) || undefined}><summary className={ui.link}>{hook.set ? "How the webhook is set up" : "Set up a webhook"}</summary><div className={cx(ui.form, styles.inside)}>
       {hook.intro && <p className={ui.hint}>{hook.intro}</p>}
       {!hook.reachable && <Alert tone="info" title={`${name} cannot reach this address`}>It has to be on the internet and begin with https, so one on your own computer does not work.{alone ? "" : " Payments are read without a webhook as well, only later."}</Alert>}
       <ol className={cx(ui.numbered, styles.steps)}>{hook.steps.map(step => <li key={step}><Step text={step} address={hook.address} />
