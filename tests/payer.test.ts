@@ -18,6 +18,7 @@ import { resolveRange } from "../lib/query/range.ts";
 import { visitOf } from "../lib/query/visits.ts";
 import { reportByName } from "../lib/reports/registry.ts";
 import { memberView, shareView } from "../lib/share/view.ts";
+import { demo } from "../scripts/demo.ts";
 import { openChats } from "./chat-services.ts";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 
@@ -70,6 +71,9 @@ describe("who paid, as the provider knows them", () => {
     await joined("cus_7", "cus_7"); expect((await payersFor("s1", "cus_7")).map(payer => payer.id)).toEqual(["cus_7"]);
     await joined("buyer_1"); await paid(20, { account_id: "buyer_1", props: { payment: "pi_old" } }); await paid(10, { account_id: "buyer_1", props: { payment: "pi_new" } }); expect(await payersFor("s1", "buyer_1")).toEqual([{ provider: "Stripe", what: "payment", id: "pi_new", page: `${STRIPE}/payments/pi_new` }]);
     expect(await payersFor("s2", "acme")).toEqual([]); expect(await payersFor("s1", "nobody")).toEqual([]);
+  });
+  it("leads nobody to Stripe for a customer of the made-up site", async () => {
+    await demo(); const { of } = await payersOf("demo"), told = await sql("select source, props from frondsight.events where site_id = 'demo' and source = 'stripe'"); expect(told.length).toBeGreaterThan(50); expect(told.filter(({ source, props }) => of({ source, props }))).toEqual([]);
   });
 });
 

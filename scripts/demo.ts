@@ -127,7 +127,8 @@ export async function demo(now = new Date()): Promise<{ id: string; accounts: nu
         if (chance(.05)) event(t + 4 * 3_600_000, "report_exported", "browser", { user, account, props: { format: "pdf" } });
       }
       // Two weeks for free from the day it goes live. After that every month, or a whole year at once for less.
-      const yearly = chance(.16), interval = yearly ? "year" : "month", customerId = `cus_demo${n}`, worth = () => plans[plan][interval] / (yearly ? 12 : 1);
+      // No number at Stripe has a hyphen, so no page leads there to look for somebody who was made up.
+      const yearly = chance(.16), interval = yearly ? "year" : "month", customerId = `cus_demo-${n}`, worth = () => plans[plan][interval] / (yearly ? 12 : 1);
       const charge = (from: number, until: number) => { for (let t = from; t < now.getTime() && t < until; t += (yearly ? 365 : 30) * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan][interval], props: { plan, interval, customer: customerId } }); };
       const trialEnds = at + 14 * day, stays = chance(.8 + good), over = Math.min(stays ? at + lifetime : trialEnds, lifetime < 14 * day ? trialEnds : Infinity), began = { id: `sub_demo${n}`, accountId: account, customerId, startedAt: new Date(at), trialEndsAt: new Date(trialEnds), props: { interval } };
       const facts: Fact[] = [{ at: began.startedAt, monthly: 0, plan, how: "start" }], tell = (when: number, monthly: number) => facts.push({ at: new Date(when), monthly, plan, how: "seen" });
