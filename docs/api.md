@@ -22,7 +22,7 @@ The key is shown once, so copy it into the settings of your program. It never be
 
 A key does no more than [whoever made it](people.md#change-or-remove-somebody) may do at that moment. So make it with the account of somebody who stays.
 
-**Change** gives it other rights, sites or another end, and the secret stays. **Renew** gives it a new secret. The old one can go on for a day or a week, so that nothing stands still in between. **Revoke** ends it at once, together with the keys that were made with it. The list says when each was last used and how often.
+**Change** gives it other rights, sites or another end, and the secret stays. **Renew** gives it a new secret. The old one can go on for a day or a week, so that nothing stands still in between. **Revoke** ends it at once, together with the keys that were made with it. A change leaves those as they are. The list says when each was last used and how often.
 
 ### Several sites
 

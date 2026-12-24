@@ -103,3 +103,20 @@ it("finds a site by its domain, in whatever letters it is written", async () => 
   for (const site of ["b\u00fccher.example.com", "B\u00dcCHER.example.com", "https://b\u00fccher.example.com/x", "xn--bcher-kva.example.com", "s2"]) expect((await ask(key, "list_funnels", { site })).status, site).toBe(200);
   expect(await ask(key, "list_funnels", { site: "nope" })).toMatchObject({ status: 404, body: { code: "unknown_site" } });
 });
+
+describe("ids of another site of the same workspace", () => {
+  it("are answered like none at all, by reports and by changes", async () => {
+    await makeSite("s2", { workspace_id: ws, single_visits: true }); const key = await make(["read", "visits", "money", "manage", "notes"]), none = randomUUID(), there = randomUUID(); await insert("sessions", { id: there, site_id: "s2", visitor_id: "v2", started_at: ago(5), last_at: ago(1), pageviews: 1 });
+    const [{ id: funnel }] = await sql<{ id: string }>("insert into frondsight.funnels (site_id, name, entity, steps) values ('s2', 'Theirs', 'visitor', $1) returning id", [JSON.stringify([{ page: "/a" }, { event: "b" }])]), send = async (name: string, body: object) => { const answer = await change(call(key, body) as never, named(name) as never); return { status: answer.status, body: await answer.json() as any }; };
+    const alike = async (get: (id: string) => Promise<object>, theirs: string, field: string) => { const answer = await get(theirs); expect(answer).toMatchObject({ status: 404, body: { code: "not_found", field } }); expect(JSON.parse(JSON.stringify(answer).replaceAll(theirs, none))).toEqual(await get(none)); };
+    for (const name of ["run_funnel", "explain_funnel"]) await alike(id => ask(key, name, { funnel_id: id }), funnel, "funnel_id"); await alike(id => ask(key, "get_visit", { visit_id: id }), there, "visit_id");
+    for (const [name, more] of [["save_funnel", { name: "Mine" }], ["switch_funnel", { on: false }], ["delete_funnel", {}]] as const) await alike(id => send(name, { id, ...more }), funnel, "id");
+    for (const [name, more] of [["switch_alert", { on: false }], ["delete_alert", {}]] as const) expect(await send(name, { id: none, ...more }), name).toMatchObject({ status: 404, body: { code: "not_found", field: "id" } });
+    expect(await sql("select name, off_at from frondsight.funnels")).toEqual([{ name: "Theirs", off_at: null }]);
+  });
+});
+
+it("answers every message of an assistant or none, and never leaves some out", async () => {
+  const key = await make(["read"]), say = async (many: number) => { const answer = await mcp(call(key, Array.from({ length: many }, (_, id) => ({ jsonrpc: "2.0", id, method: "ping" })))); return [answer.status, await answer.json() as any] as const; };
+  const [status, all] = await say(20); expect([status, all.map((one: any) => one.id)]).toEqual([200, Array.from({ length: 20 }, (_, id) => id)]); expect(await say(21)).toEqual([400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send up to 20 messages at once." } }]);
+});
