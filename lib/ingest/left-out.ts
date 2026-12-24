@@ -1,5 +1,6 @@
 import { BlockList, isIP } from "node:net";
 import { domainToASCII } from "node:url";
+import { countryCode } from "../places/names.ts";
 import { COUNTRIES } from "../search/countries.ts";
 import { skip, skippedOf, skippedWritten } from "./skipped.ts";
 
@@ -32,7 +33,7 @@ const READ: Record<LeftKind, (text: string) => string> = {
     return text.toLowerCase();
   },
   countries(text) {
-    const code = text.toUpperCase(), found = CODES.has(code) ? code : byName.get(plain(text));
+    const code = text.toUpperCase(), found = CODES.has(code) ? code : byName.get(plain(text)) ?? countryCode(text);
     if (!found) throw new Error(`"${text}" is not a country that we know. Write its English name, or its two letters such as SE.`);
     return found;
   },
