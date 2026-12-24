@@ -134,7 +134,7 @@ describe("Meta in the background", () => {
     await connect(); expect(await run()).toBe(1); expect(await stored()).toEqual([610.2, 90.05, 12]); expect(await countMetaCosts("s1")).toBe(3);
     const { next, okAt } = await metaState("s1"); expect(okAt).not.toBeNull(); expect(await wait()).toBeCloseTo((next!.getTime() - Date.now()) / 60_000, -1); expect((await choreRow(META_CHORE, "s1"))!.state).toEqual({});
     // Somebody else's chore wakes it too early. Meta is not asked for that.
-    const asked = meta.asked.length; await due(); await run(); expect(meta.asked).toHaveLength(asked); expect(await wait()).toBeGreaterThan(30);
+    const asked = meta.asked.length; await due(); await run(); expect(meta.asked).toHaveLength(asked); expect(await wait()).toBeCloseTo((next!.getTime() - Date.now()) / 60_000, -1);
     await readMetaSoon("s1"); await run(); expect(meta.asked.length).toBeGreaterThan(asked); expect(told()).toEqual([]);
     await disconnectMeta(site, { amounts: true }); expect(await run()).toBe(0); expect(await sql("select 1 from frondsight.chores")).toEqual([]); expect(await countMetaCosts("s1")).toBe(0);
   });
