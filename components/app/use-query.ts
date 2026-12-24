@@ -1,6 +1,6 @@
 "use client";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 
 /**
  * Where the last press leads, until that page is there. Whatever shows or changes the address goes by this, so a press is seen
@@ -100,7 +100,7 @@ export function changed(search: URLSearchParams | string, changes: Changes): URL
 export interface SetOptions { /** The way back leads to where one was before. */ replace?: boolean; /** One of several presses that follow each other, such as an arrow. */ series?: boolean }
 /** The address bar holds the state of every report, so a view can be shared, saved and gone back to. */
 export function useQuery() {
-  const router = useRouter(), pathname = usePathname(), there = useSearchParams(), [busy, start] = useTransition(), shown = useSyncExternalStore(subscribe, now, none), mine = useRef<Asked | null>(null);
+  const router = useRouter(), pathname = usePathname(), there = useSearchParams(), [busy, start] = useTransition(), [answered, setAnswered] = useState<Asked | null>(null), shown = useSyncExternalStore(subscribe, now, none);
   const waiting = shown?.path === pathname ? shown : null, search = useMemo(() => new URLSearchParams(waiting ? waiting.query : there.toString()), [waiting, there]);
   useEffect(() => {
     const here = { path: pathname, query: there.toString() };
@@ -109,19 +109,21 @@ export function useQuery() {
     if (ahead && (ahead.path !== pathname || same(ahead, here) || (!asked && !next))) goTo(null);
   }, [pathname, there]);
   useEffect(() => {
-    if (busy || !mine.current || asked !== mine.current) return;
+    // The page that came may have been followed by the next one already, which is still on its way.
+    if (!answered || asked !== answered) return;
     // The address was the same already, or the page did not come.
     came();
     if (!asked && !next) goTo(null);
-  }, [busy]);
+  }, [answered]);
   const set = useCallback((changes: Changes, { replace = false, series = false }: SetOptions = {}) => {
     const query = changed(ahead?.path === pathname ? ahead.query : window.location.search, changes).toString(), to = { path: pathname, query }, at = Date.now();
     // The arrow keys choose as they move along a row of tabs.
     const quick = series || at - last < PATIENCE || window.event?.type === "keydown", over = replace && next?.replace !== false;
     goTo(to);
     next = { ready: at + (quick ? PAUSE : 0), replace: over, ask: () => {
-      asked = mine.current = { ...to, at: Date.now() }; last = asked.at;
-      start(() => { if (over) router.replace(addressOf(to), { scroll: false }); else router.push(addressOf(to), { scroll: false }); });
+      const mine: Asked = asked = { ...to, at: Date.now() };
+      last = mine.at;
+      start(() => { setAnswered(mine); if (over) router.replace(addressOf(to), { scroll: false }); else router.push(addressOf(to), { scroll: false }); });
     } };
     plan();
   }, [router, pathname]);
