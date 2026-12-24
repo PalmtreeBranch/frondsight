@@ -35,6 +35,7 @@ const ROUTES = ["alert", "notes", "notes?from=2026-01-01&to=2099-01-01", "bots",
 
 type Things = { account: string; funnel: string; rule: string; visit: string; last: string };
 let ann: Browser, mine: Things, theirs: Things, workspace: string, off = () => {};
+PAGES.settings.push("tab=domain"); ROUTES.push("names");
 const at = async (path: string) => import(/* @vite-ignore */ fileURLToPath(new URL(`../app/${path}`, import.meta.url)));
 /** Of the customer who did most, and of whom the other site knows nothing special. */
 const thingsOf = async (site: string) => (await sql<Things>(`select a.id as account, (select id from frondsight.funnels where site_id = $1 order by position limit 1) as funnel, (select s.id from frondsight.sessions s where s.site_id = $1 and s.account_id = a.id order by s.started_at limit 1) as visit, (select id from frondsight.alert_rules where site_id = $1 order by name limit 1) as rule, (select max(id)::text from frondsight.events where site_id = $1 and account_id = a.id) as last
@@ -61,8 +62,8 @@ beforeAll(async () => {
 
   // It is about noon in all of them, so that no day ends while they are asked.
   const hour = now.getUTCHours(), timezone = `Etc/GMT${hour < 12 ? "-" : "+"}${Math.abs(hour - 12)}`;
-  // More files than somebody gets in an hour.
-  vi.spyOn(limits.download, "allow").mockReturnValue(true);
+  // More files than somebody gets in an hour, and more pages than a workspace gets in a minute.
+  vi.spyOn(limits.download, "allow").mockReturnValue(true); vi.spyOn(limits.pages, "allow").mockReturnValue(true);
   off = hostedOn(); const ours = await workspaceIn("active", { name: "Ours" }); workspace = await workspaceIn("active", { name: "Theirs" }); const admin = await makeMember("ann@example.com", "admin", ours), other = await makeMember("bob@example.com", "admin", workspace); ann = await signedIn(admin);
   await sql("update frondsight.sites set workspace_id = $1, timezone = $2", [ours, timezone]); forgetSite("demo"); await sql("delete from frondsight.workspaces where id not in ($1, $2)", [ours, workspace]); for (const [id, workspace_id] of [["empty", ours], ["begun", ours], ["twin", workspace]]) await makeSite(id, { workspace_id, timezone });
   const visit = async (site: string, started_at: Date, names: string[]) => { const session = await of("sessions", { id: randomUUID(), visitor_id: "somebody", started_at, last_at: started_at, entry_path: "/", exit_path: "/", channel: "Direct" }, site); for (const name of names) await of("events", { ts: started_at, name, source: "browser", visitor_id: "somebody", session_id: session.id, path: "/" }, site); };
@@ -73,6 +74,8 @@ beforeAll(async () => {
   for (const [site, { rule, account }, word] of [["demo", mine, "Not there yet."], ["twin", theirs, "only_there"]] as const) await of("sent", { rule_id: rule, rule: "Stuck", kind: "stuck", key: "stuck:1", place: "none", account_id: account, about: JSON.stringify({ type: "alert.accounts", path: `/${site}/accounts/${account}`, account, words: { subject: `Stuck: ${account}`, body: word, ready: true } }), at: old, try_at: null, last_error: "Nobody is chosen." }, site);
   await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: "{https://claude.ai/cb}" }); const [twins] = await sql("select id from frondsight.sources where site_id = 'twin'"); for (const id of [source.id, twins.id]) await insert("source_cursors", { source_id: id, stream: "accounts", rows_synced: 7 });
   for (const [site, member, workspace_id] of [["demo", admin, ours], ["twin", other, workspace]] as const) for (const kind of ["read", "write"]) { await of("api_keys", { name: `Key of ${site}`, kind, prefix: "fs_x", hash: `${site} ${kind}`, created_by: member.id, last_used_at: old }, site); await of("oauth_grants", { client_id: "app", member_id: member.id, workspace_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) }, site); }
+  // The demo site waits for a name that the twin has, and has one that the twin waits for. All of them have just been looked at, so nobody is asked about them.
+  for (const [site, name, state] of [["demo", "stats.acme.com", "good"], ["demo", "visits.acme.com", "waiting"], ["twin", "visits.acme.com", "good"], ["twin", "stats.acme.com", "waiting"]]) await of("site_names", { name, state, error: state === "good" ? null : "proof", checked_at: now, ...(state === "good" && { good_until: new Date(+now + 864e5), certificate_until: new Date(+now + 60 * 864e5), seen_at: old }) }, site);
   // Whoever is there now stays there for as long as this takes.
   await sql("update frondsight.sessions set last_at = now() where last_at > now() - interval '10 minutes'");
   await sql("analyze"); vi.useFakeTimers({ toFake: ["Date"], now });

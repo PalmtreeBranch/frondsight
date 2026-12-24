@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { readBody } from "@/lib/api/http.ts";
 import { hosted } from "@/lib/core/env.ts";
+import { noteName } from "@/lib/domain/names.ts";
 import { isList, LIST_BYTES, SINGLE_BYTES, takeList, type ListAnswer } from "@/lib/ingest/batch.ts";
 import { clientIp } from "@/lib/ingest/client.ts";
 import { addressGroup, limits } from "@/lib/ingest/ratelimit.ts";
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
   if (text === null || (!list && Buffer.byteLength(text) > SINGLE_BYTES)) return done(413, "too-large");
   const told: string[] = [], { answer, answers, why }: ListAnswer = list ? await takeList(text, request.headers) : { answer: await takeHit(text, request.headers, told) }, rest = firstSkipped();
   if (why) told.push(why);
+  if (answer === "ok") noteName(request.headers.get("host"), text);
   if (hosted() && firstOfAll()) after(() => written());
   if (rest) after(rest);
   return done(STATUS[answer], answer, told, answers);

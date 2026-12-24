@@ -12,6 +12,7 @@ import * as delivery from "../app/actions/delivery.ts";
 import * as growth from "../app/actions/growth.ts";
 import * as hooks from "../app/actions/hooks.ts";
 import * as imports from "../app/actions/imports.ts";
+import * as names from "../app/actions/names.ts";
 import * as notes from "../app/actions/notes.ts";
 import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
@@ -41,9 +42,9 @@ vi.mock("@/components/app/new-site", () => ({ NewSite: ({ places, chosen }: Reco
 /** Two workspaces with the same things in them. Ann runs the first, Vic may read it, and Bob runs the other. */
 let off = () => {}, ann: Browser, vic: Browser, bob: Browser, nobody: Browser, ours: Home, theirs: Home;
 /** Some of what is tried here would ask a server somewhere. Nobody answers there, so that no test calls a stranger. */
-const world = globalThis as unknown as { __frondsightOutside?: Outside };
-beforeEach(async () => { await reset(); world.__frondsightOutside = { instead: () => "http://127.0.0.1:9", wait: async () => {} }; });
-afterEach(() => { off(); off = () => {}; delete world.__frondsightOutside; });
+const world = globalThis as unknown as { __frondsightOutside?: Outside; __frondsightNames?: object };
+beforeEach(async () => { await reset(); world.__frondsightOutside = { instead: () => "http://127.0.0.1:9", wait: async () => {} }; world.__frondsightNames = { dns: "127.0.0.1:9" }; });
+afterEach(() => { off(); off = () => {}; delete world.__frondsightOutside; delete world.__frondsightNames; });
 afterAll(stop);
 const refused = (error: string | RegExp) => ({ ok: false, error: typeof error === "string" ? error : expect.stringMatching(error) }), noSite = "This site no longer exists.", noWorkspace = "This workspace no longer exists.", onlyAdmin = /^Only an (editor or an )?admin can do this\.$/;
 const JUNK = ["x", "", "x".repeat(10_000), "\0", NaN, undefined, null, {}, ["x"], 7] as string[];
@@ -55,6 +56,7 @@ async function fill(id: string, workspace: string, email: string) {
   await of("campaigns", { id: "1200001", name: "Spring" }); await of("spend", { first_day: "2026-12-01", last_day: "2026-12-01", channel: "Email", auto_channel: "Email", utm_source: "newsletter", utm_campaign: "Spring", campaign_id: "1200001", amount: 5 }); await of("channel_rules", { field: "utm_source", op: "is", value: "newsletter", channel: "Email" });
   await of("leads", { id: "lead", source: "server", at: now, kind: "Demo", kind_key: "demo" }); await of("subscriptions", { id: "sub", source: "server", account_id: "acme", status: "active", currency: "SEK", monthly: 5, started_at: now });
   await of("signals", { kind: "host", detail: "acme.app" }); await of("stripe_connections", { key_enc: "x", key_end: "1234", heard_at: now, asked_at: now }); await sql("insert into frondsight.oauth_clients (id, name, redirect_uris) values ('app', 'Claude', '{https://claude.ai/cb}') on conflict do nothing");
+  await insert("site_names", { site_id, name: "stats.acme.com", created_by: admin.id });
   await sql("update frondsight.sites set hostnames = '{acme.com}', stripe_secret_enc = 'x', alert_emails = $2 where id = $1", [id, [email]]); forgetSite(id);
   return {
     id, workspace, admin, member: admin.id, app: (await insert("oauth_grants", { client_id: "app", member_id: admin.id, workspace_id: workspace, site_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) })).id as string,
@@ -104,6 +106,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   askDownload: site => care.askDownload(site, "events"), erasePerson: site => care.erasePerson(site, "user", "jo"), removeSite: site => care.removeSite(site, "Test"),
   makeCostKey: site => ads.makeCostKey(site, "google"), connectMetaAds: site => ads.connectMetaAds(site, "x", "never"), chooseMetaAds: site => ads.chooseMetaAds(site, ["1"], false), readMetaAds: site => ads.readMetaAds(site, ""), endMetaAds: site => ads.endMetaAds(site, true), forgetCosts: site => ads.forgetCosts(site, "google"),
   joinCosts: site => ads.joinCosts(site, { kind: "source", says: "a", source: null }, "b"), keepCosts: site => ads.keepCosts(site, { kind: "source", says: "a", source: null }), partCosts: site => ads.partCosts(site, "source a"),
+  addOwnName: site => names.addOwnName(site, "taken.acme.com"), checkOwnName: site => names.checkOwnName(site, "stats.acme.com"), removeOwnName: site => names.removeOwnName(site, "stats.acme.com"), testPath: site => names.testPath(site, "nginx", ""),
   makeWidget: site => shares.makeWidget(site, { name: "x", look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }), shareSite: site => shares.shareSite(site, { name: "Board", money: true, password: "", ends: "never" }), endSharing: site => shares.endSharing(site, "a"),
   saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), endSearchConsole: site => search.endSearchConsole(site),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
@@ -115,7 +118,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts, names].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);
@@ -143,7 +146,7 @@ describe("an action about a site", () => {
     expect(await everything(ours)).toEqual(before);
   });
   it("still works while the workspace is locked where it takes something away, and nowhere else", async () => {
-    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite", "endMetaAds", "endSharing", "endSearchConsole"];
+    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite", "endMetaAds", "endSharing", "endSearchConsole", "checkOwnName", "removeOwnName"];
     for (const name of Object.keys(ACTIONS)) {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));
@@ -252,7 +255,7 @@ describe("a route of the dashboard", () => {
     for (const query of [`report=alert&id=${ours.rule}`, `report=stopped&id=${ours.funnel}&step=1`]) { expect((await said(await ask(vic, "export", "ours", query))).status).toBe(200); expect((await said(await ask(bob, "export", "theirs", query))).status).toBe(404); }
   });
   it("says why while the workspace is locked, apart from what the settings show", async () => {
-    await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(name === "status" ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }
+    await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(["status", "names"].includes(name) ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }
   });
 });
 

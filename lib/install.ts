@@ -1,9 +1,9 @@
 import { an } from "./format.ts";
-import { QUEUE, snippet } from "./snippet.ts";
+import { OWN_NAME, QUEUE, snippet } from "./snippet.ts";
 
 /** What the script can count by itself. Each one is an attribute, so it can be switched on without touching other code. */
-export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean; /** The domains between which the id of a visitor who agreed goes along. */ hosts?: string[] }
-export const EXTRAS: { key: Exclude<keyof Extras, "hosts">; label: string; description: string }[] = [
+export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean; /** The domains between which the id of a visitor who agreed goes along. */ hosts?: string[]; /** The script comes from a name of the site's own. */ own?: boolean }
+export const EXTRAS: { key: Exclude<keyof Extras, "hosts" | "own">; label: string; description: string }[] = [
   { key: "leads", label: "Leads", description: "Taps on phone numbers and email links, and what is booked or sent through Calendly, Cal.com, HubSpot, Typeform and Tally." },
   { key: "outbound", label: "Clicks to other sites", description: "Counted as outbound_link_clicked." },
   { key: "downloads", label: "Downloads", description: "Files such as PDF, ZIP and CSV, as file_downloaded." },
@@ -16,9 +16,11 @@ export const EXTRAS: { key: Exclude<keyof Extras, "hosts">; label: string; descr
 /** The attributes for the chosen extras, as pairs. */
 export function attributes(extras: Extras): [string, string][] {
   const track = (["leads", "outbound", "downloads", "forms"] as const).filter(key => extras[key]).join(" ");
-  return [...(track ? [["data-track", track]] : []), ...(["payments", "hash", "local"] as const).filter(key => extras[key]).map(key => [`data-${key}`, "true"]), ...(extras.hosts?.length ? [["data-hosts", extras.hosts.join(" ")]] : [])] as [string, string][];
+  return [...(track ? [["data-track", track]] : []), ...(["payments", "hash", "local"] as const).filter(key => extras[key]).map(key => [`data-${key}`, "true"]), ...(extras.hosts?.length ? [["data-hosts", extras.hosts.join(" ")]] : []), ...(extras.own ? [OWN_NAME] : [])] as [string, string][];
 }
 const written = (pairs: [string, string][], gap = " ") => pairs.map(([name, value]) => `${gap}${name}="${value}"`).join("");
+/** React writes this one differently. */
+const inJsx = (extras: Extras) => written(attributes(extras)).replace(OWN_NAME[0], "crossOrigin");
 
 export interface Guide { key: string; label: string; file: string; language: string; where: string; note?: string; code: (origin: string, siteId: string, extras: Extras) => string }
 const html = (origin: string, siteId: string, extras: Extras) => snippet(origin, siteId, written(attributes(extras)));
@@ -34,7 +36,7 @@ export const GUIDES: Guide[] = [
     <html lang="en">
       <head>
         <script dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />
-        <script defer src="${origin}/f.js" data-site="${siteId}"${written(attributes(extras))} />
+        <script defer src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />
       </head>
       <body>{children}</body>
     </html>
@@ -64,7 +66,7 @@ export const GUIDES: Guide[] = [
     <html lang="en">
       <head>
         <script dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />
-        <script defer src="${origin}/f.js" data-site="${siteId}"${written(attributes(extras))} />
+        <script defer src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />
         <Meta />
         <Links />
       </head>
@@ -87,7 +89,7 @@ import type { GatsbySSR } from "gatsby";
 export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) => {
   setHeadComponents([
     <script key="frondsight-queue" dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />,
-    <script key="frondsight" defer src="${origin}/f.js" data-site="${siteId}"${written(attributes(extras))} />,
+    <script key="frondsight" defer src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />,
   ]);
 };`,
   },
@@ -134,14 +136,14 @@ export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) =
 ];
 
 /** Everything a coding assistant needs to know to put FrondSight into a project, with the rules about personal data. */
-export function assistantPrompt({ origin, siteId, noun, signup, extras, hosted }: { origin: string; siteId: string; noun: string; signup: string; extras: Extras; /** Somebody else runs it, so it is not a server of theirs. */ hosted?: boolean }): string {
+export function assistantPrompt({ origin, tag = origin, siteId, noun, signup, extras, hosted }: { origin: string; /** Where the script comes from, when that is a name of the site's own. */ tag?: string; siteId: string; noun: string; signup: string; extras: Extras; /** Somebody else runs it, so it is not a server of theirs. */ hosted?: boolean }): string {
   return `Add FrondSight, our ${hosted ? "" : "self-hosted "}analytics, to this project.
 
 1. Put these two tags in the head of every page, in the place this framework uses for that:
 
-${snippet(origin, siteId, written(attributes(extras)))}
+${snippet(tag, siteId, written(attributes(extras)))}
 
-   If there is a content security policy, allow ${origin} in script-src and connect-src, and allow the inline line with a nonce or a hash.
+   If there is a content security policy, allow ${tag} in script-src and connect-src, and allow the inline line with a nonce or a hash.
 
 2. After sign-in, and on every page load while someone is signed in, call this in the browser. An "account" is what we call ${an(noun)}:
 

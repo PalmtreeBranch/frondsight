@@ -18,20 +18,20 @@ import { toTop } from "./to-top";
 import { cx, ui } from "./ui";
 import { usePolling } from "./use-polling";
 
-export interface InstallProps { siteId: string; origin: string; noun: string; signup: string; /** The domains whose visitors are one after a yes. */ hosts?: string[] }
+export interface InstallProps { siteId: string; origin: string; /** Where the tag loads the script from: a name of the site's own, or the same. */ tag?: string; noun: string; signup: string; /** The domains whose visitors are one after a yes. */ hosts?: string[] }
 const LOCAL = /^https?:\/\/(localhost|127\.|\[::1\]|[^/]*\.(local|localhost)(:|$))/;
 
 /** The code to paste, for the way the site was built. */
-export function InstallGuide({ siteId, origin, noun, signup, hosts }: InstallProps) {
-  const [key, setKey] = useState("html"), [chosen, setExtras] = useState<Extras>({}), extras = { ...chosen, hosts }, guide = GUIDES.find(item => item.key === key)!, { hosted, support } = useService();
+export function InstallGuide({ siteId, origin, tag = origin, noun, signup, hosts }: InstallProps) {
+  const [key, setKey] = useState("html"), [chosen, setExtras] = useState<Extras>({}), extras = { ...chosen, hosts, own: tag !== origin }, guide = GUIDES.find(item => item.key === key)!, { hosted, support } = useService();
   return <div className={ui.stack}>
     {LOCAL.test(origin) ? <Alert tone="info" title="This address only works on this computer">That is fine for trying it out: switch on "Visits on localhost" below.{!hosted && " Once FrondSight is online, set PUBLIC_URL to its address and the code here follows."}</Alert>
       : origin.startsWith("http:") && <Alert tone="warning" title="This address is not on https">Browsers do not let a site on https load anything from it. {hosted ? support && `Write to ${support}.` : "Put FrondSight behind https first."}</Alert>}
     <div className={ui.fields}><Select label="What is your site built with?" value={key} onValueChange={setKey} options={GUIDES.map(item => ({ value: item.key, label: item.label }))} description={guide.where} /></div>
-    <CodeBlock language={guide.language} filename={guide.file} code={guide.code(origin, siteId, extras)} />
+    <CodeBlock language={guide.language} filename={guide.file} code={guide.code(tag, siteId, extras)} />
     {guide.note && <p className={ui.hint}>{guide.note}</p>}
     <details><summary className={ui.link}>Count more without extra code</summary><div className={ui.checks}>{EXTRAS.map(item => <Checkbox key={item.key} label={item.label} description={item.description} checked={!!extras[item.key]} onCheckedChange={on => setExtras({ ...chosen, [item.key]: on === true })} />)}</div></details>
-    <div className={cx(ui.card, ui.row, ui.between)}><div className={ui.itemText}><strong>Rather let your coding assistant do it?</strong><span className={ui.hint}>This prompt covers the script, sign-in, server events and the rules about personal data.</span></div><CopyButton label="Copy the prompt" value={assistantPrompt({ origin, siteId, noun, signup, extras, hosted })} /></div>
+    <div className={cx(ui.card, ui.row, ui.between)}><div className={ui.itemText}><strong>Rather let your coding assistant do it?</strong><span className={ui.hint}>This prompt covers the script, sign-in, server events and the rules about personal data.</span></div><CopyButton label="Copy the prompt" value={assistantPrompt({ origin, tag, siteId, noun, signup, extras, hosted })} /></div>
   </div>;
 }
 

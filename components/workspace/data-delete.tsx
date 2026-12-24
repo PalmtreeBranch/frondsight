@@ -15,17 +15,17 @@ import { ALONE_DAYS, CLOSE_DAYS } from "@/lib/billing/plans.ts";
 import { several } from "@/lib/format.ts";
 import styles from "./data.module.css";
 
-interface Gone { id: string; name: string; /** For how many days there are copies, when there are any. */ backups?: number }
+interface Gone { id: string; name: string; /** For how many days there are copies, when there are any. */ backups?: number; /** What stays behind at the domain of its owner. */ left?: string }
 
 /** `plan` says whether the workspace has one that goes on. */
-export function DeleteSite({ id, name, backups, plan }: Gone & { plan: boolean }) {
-  return <Delete what="site" name={name} backups={backups} lead="It closes at once. Nobody can open it any more, and it takes in nothing." points={[plan && "The workspace keeps its plan, at the same price."]} action={typed => removeSite(id, typed)} />;
+export function DeleteSite({ id, name, backups, plan, left }: Gone & { plan: boolean }) {
+  return <Delete what="site" name={name} backups={backups} lead="It closes at once. Nobody can open it any more, and it takes in nothing." points={[plan && "The workspace keeps its plan, at the same price.", !!left && left]} action={typed => removeSite(id, typed)} />;
 }
 /** `paid` is what becomes of the money, when there is a plan. */
-export function DeleteWorkspace({ id, name, email, backups, paid }: Gone & { email: string; paid?: string }) {
+export function DeleteWorkspace({ id, name, email, backups, paid, left }: Gone & { email: string; paid?: string }) {
   const router = useRouter();
   return <Delete what="workspace" name={name} email={email} backups={backups} lead="It closes at once, with all of its sites. Nobody can open it any more, and it takes in nothing."
-    points={[paid !== undefined && `Its plan ends too, and nothing more is charged. ${paid}`, `People keep their own accounts. Whoever is in no other workspace for ${ALONE_DAYS} days loses theirs.`]} action={(typed, password) => deleteWorkspace(id, typed, password)} then={() => router.replace("/")} />;
+    points={[paid !== undefined && `Its plan ends too, and nothing more is charged. ${paid}`, `People keep their own accounts. Whoever is in no other workspace for ${ALONE_DAYS} days loses theirs.`, !!left && left]} action={(typed, password) => deleteWorkspace(id, typed, password)} then={() => router.replace("/")} />;
 }
 
 /** Says what goes and when, and asks for its name. With an address also for the password of whoever has it, because that ends everything. */

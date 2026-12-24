@@ -44,10 +44,11 @@ export function SiteForm({ site, nouns, events, most, counting }: { site: SiteVa
   </SaveForm>;
 }
 
-export function DeleteSite({ siteId, name }: { siteId: string; name: string }) {
+/** `left` says what stays behind at the domain of its owner. */
+export function DeleteSite({ siteId, name, left }: { siteId: string; name: string; left?: string }) {
   const [typed, setTyped] = useState(""), { busy, error, act } = useAct(), { hosted, support } = useService();
   const goes = hosted ? `It closes at once: nobody can open it, and nothing is taken in any more. ${CLOSE_DAYS} days later every event, funnel, alert and key of this site is deleted.${support ? ` Until then you can write to ${support} to get it back.` : ""}` : "Every event, funnel, alert and key of this site is removed for good.";
-  return <Dialog><DialogTrigger asChild><Button variant="danger" size="sm">Delete site</Button></DialogTrigger><DialogContent title={`Delete ${name}?`} description={goes}>
+  return <Dialog><DialogTrigger asChild><Button variant="danger" size="sm">Delete site</Button></DialogTrigger><DialogContent title={`Delete ${name}?`} description={left ? `${goes} ${left}` : goes}>
     <form className={ui.form} onSubmit={event => { event.preventDefault(); act(() => deleteSite(siteId, typed)); }}>
       <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" />{error && <Alert tone="danger" title={error} />}
       <div><Button type="submit" variant="danger" loading={busy} disabled={typed.trim() !== name}>Delete this site</Button></div>

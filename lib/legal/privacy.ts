@@ -1,5 +1,6 @@
 import { AGREEMENT_YEARS, ALONE_DAYS, HISTORY_MONTHS, INVITE_DAYS, LINK_HOURS, SESSION_DAYS, TRIALS_MONTHS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
+import { target } from "../domain/name.ts";
 import { billingReady, billingSettings, ownSite } from "../operator.ts";
 import { SHARE_DAYS } from "../share/links.ts";
 import { facts, many } from "./facts.ts";
@@ -53,6 +54,7 @@ export function privacy({ who, changed }: Given): Text {
         `When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind, so that no more come. It is made with a key that only we have, and the address cannot be read from it. This is our legitimate interest in not writing to you against your will ${INTEREST}. It is deleted with the site.`,
         "Your browser also keeps the sums of the overview that you opened last, for when there is no network, and which address for messages it was given. Both go when you sign out, and we do not see them.",
         "If you connect Google Search Console by signing in with Google, we keep the permission that Google gives us, encrypted, and read the search terms of the property you chose for your workspace. We use nothing else of your Google account, and what we do with it follows the Google API Services User Data Policy, including its Limited Use requirements. The permission ends when you disconnect, and when you leave the workspace.",
+        !!target() && "If you enter a name of your own for a site, such as stats.example.com, we keep the name and that you entered it, for as long as the site has it and a week longer. We get a certificate for that name from Let's Encrypt. Everybody can look up which names have a certificate, so choose one that gives nothing away.",
         "The people in your workspace see your email address and your role. Whoever you invite reads your address in the invitation."),
 
       part("invited", "If somebody invites you",
@@ -104,6 +106,7 @@ export function privacy({ who, changed }: Given): Text {
         paid && "Stripe takes the payments. It handles data in other countries too, also outside the European Economic Area, and its own notice says on what ground.",
         "An app that you connect, such as Claude, can read the reports of the sites that you pick for it.",
         "If you switch on messages for a device, Apple, Google, Mozilla or Microsoft carry them to it, whichever made its browser. They cannot read them.",
+        !!target() && "If you enter a name of your own for a site, Let's Encrypt gets that name to make the certificate for it, and nothing about you or your visitors.",
         "Authorities get what a law makes us hand over.",
         "We sell nothing of this and use it for no advertising.",
         f.region),
