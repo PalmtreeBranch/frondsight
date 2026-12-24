@@ -100,7 +100,7 @@ Green is better and red is worse. A bounce rate that falls is green.
 
 **Fewer or more visitors than in another tool, such as Google Analytics.** [Ad blockers](tracking.md#through-your-own-site) stop many scripts, and which ones differs from tool to tool. Tools also differ in when a visit ends, in whether they count bots and people who said no to cookies, and in the time zone of a day. Two tools never agree. What counts is whether both go up and down together.
 
-**More visitors than people you know of.** The same person on a phone and a computer is two visitors. Without consent, so is the same person on two days.
+**More visitors than people you know of.** The same person on a phone and a computer is two visitors. Without consent, so is the same person on two days. With it, so is whoever goes from one of your domains to another, until you [name both](tracking.md#one-visitor-on-several-domains).
 
 **Revenue differs from Stripe.** Payments count with their tax and on the day they came in, and refunds are taken off on the day they were made. Stripe's own reports often take off fees as well. Accounts that you leave out of reports are not in the sum. Neither are payments in another currency, unless you [have them converted](payments.md#several-currencies). **Revenue** lists those below its table.
 
