@@ -58,6 +58,25 @@ describe("when they pay and how long they take", () => {
   });
 });
 
+describe("money that is not a plain payment", () => {
+  it("adds up to Sources and Revenue with refunds, nothing, another currency, two payments at once and nobody", async () => {
+    const site = await makeSite(), ask = (name: string, args: object = {}): Promise<any> => reports.find(one => one.name === name)!.run(site, { from: "2026-12-01", to: "2026-12-19", ...args }), more = (account: string | null, time: string, revenue: number, extra: object = {}) => insert("events", { site_id: site.id, ts: at(time), name: "invoice_paid", source: "stripe", account_id: account, revenue, currency: site.currency, ...extra });
+    for (const id of ["back", "free", "far", "twice", "old", "half"]) { await insert("accounts", { site_id: site.id, id, created_at: at("2026-12-01T08:00Z") }); await visit(site, id, "2026-12-01T08:00Z", "/", { aid: id, uid: `u-${id}` }); }
+    await more("back", "2026-12-07T10:00Z", 100); await more("back", "2026-12-08T10:00Z", -100, { name: "refund" });
+    await more("free", "2026-12-07T10:00Z", 0); await more("far", "2026-12-07T10:00Z", 70, { currency: "JPY" });
+    await more("twice", "2026-12-07T10:00Z", 40); await more("twice", "2026-12-07T10:00Z", 40);
+    // Paid before the period, and in it only got something back.
+    await more("old", "2026-11-03T10:00Z", 90); await more("old", "2026-12-09T10:00Z", -30, { name: "refund" });
+    await more("half", "2026-12-10T10:00Z", 50); await more("half", "2026-12-11T10:00Z", -20, { name: "refund" }); await more(null, "2026-12-12T10:00Z", 11);
+    const buyers = await ask("get_buyers"), { totals } = await sourceReport(site, december), { buyers: each, all } = await boughtIn(site, december), cells = all.flat();
+    expect([buyers.customers, buyers.payments, buyers.revenue]).toEqual([totals.customers, totals.payments, totals.revenue]); expect(each.map(({ who }) => who).sort()).toEqual(["a:back", "a:half", "a:twice"]); expect(each.map(({ revenue }) => revenue).sort((a, b) => a - b)).toEqual([0, 30, 80]);
+    // The weeks count what was paid. What went back is no payment, and hangs on no hour.
+    expect(cells.reduce((sum, cell) => sum + cell.payments, 0)).toBe(5); expect(cells.reduce((sum, cell) => sum + cell.revenue, 0)).toBe(241); expect(cells.every(({ revenue }) => revenue >= 0)).toBe(true); expect(buyers.time).toMatchObject({ customers: 3, firstVisitKnown: 3 });
+    expect((await ask("list_accounts", { pays: "customers" })).accounts.map((row: any) => row.id).sort()).toEqual(["back", "far", "half", "old", "twice"]);
+    expect((await ask("list_accounts", { new: "paid" })).accounts.map((row: any) => row.id).sort()).toEqual(["back", "half", "twice"]);
+  });
+});
+
 describe("the visits before a payment", () => {
   it("counts them all, and says that somebody paid on the first one only when that is so", async () => {
     const site = await makeSite(), signs = (id: string) => ({ aid: id, uid: `user-${id}` });
