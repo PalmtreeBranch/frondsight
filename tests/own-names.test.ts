@@ -124,6 +124,9 @@ describe("Where a name leads", () => {
     // A name server that knows the domain, and says nothing about who runs it, is another thing.
     dns.set("www.amce.com", { a: ["198.51.100.20"] }); expect((await lookAt("stats.amce.com", GOAL)).seen).toEqual({});
   });
+  it("belongs into the domain above an alias, and not to whoever that alias leads to", async () => {
+    dns.set("app.acme.com", { cname: "shops.example.org" }); dns.set("shops.example.org", { ns: ["ns1.example.org"] }); expect((await lookAt("stats.app.acme.com", GOAL)).seen).toMatchObject({ zone: "acme.com", at: "Cloudflare" });
+  });
   it("comes from the customer's own name servers, and not from one that may remember an hour ago", async () => {
     const theirs = await NameServer.open({ "x.acme.com": { cname: GOAL }, [proofName("x.acme.com")]: { txt: ["frondsight=1"] } });
     try {
