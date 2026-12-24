@@ -36,8 +36,8 @@ export function Keep({ siteId, name, months, totals, most, kept, ask, gone }: { 
         {error && !goes && <Alert tone="danger" title={error} />}
         <div><Button type="submit" loading={busy && !goes} disabled={time === months && on === totals}>Save</Button></div>
       </form>}
-      {kept && <div className={ui.item}><div className={ui.itemText}><strong>{`Totals of ${several(kept.days, "day")} are kept`}</strong><span className={ui.hint}>{`${daysText([[kept.first, kept.last]])}. The visits of these days are gone.`}</span>{gone && <span className={ui.hint}>{gone}</span>}</div>{!gone && <DeleteTotals siteId={siteId} name={name} days={kept.days} />}</div>}
     </div>
+    {kept && <div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>{`Totals of ${several(kept.days, "day")} are kept`}</strong><span className={ui.hint}>{`${daysText([[kept.first, kept.last]])}. The visits of these days are gone.`}</span>{gone && !ask && <span className={ui.hint}>{gone}</span>}</div>{!gone && <DeleteTotals siteId={siteId} name={name} days={kept.days} />}</div></div>}
     <Dialog open={!!goes} onOpenChange={open => { if (!open && !busy) { setGoes(undefined); setTyped(""); } }}>{goes && <DialogContent title={`Keep visits for ${timeText(time)} only?`} description={`Visits from before ${dayText(goes.since)} are deleted: ${several(goes.visits, "visit")}. ${on ? "Their totals by day stay." : "Nothing of those days stays in the reports."} Payments, leads and accounts stay, and accounts keep where they came from.`}>
       <form className={ui.form} onSubmit={event => { event.preventDefault(); save(); }}>
         <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" />{error && <Alert tone="danger" title={error} />}

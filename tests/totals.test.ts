@@ -123,11 +123,18 @@ describe("a day that goes", () => {
     }
   });
 
+  it("begin with the first visit, so the history of another tool still has room before it", async () => {
+    // The limit moves on every day, also while a site has nothing old enough yet.
+    await makeSite("s1", { timezone: ZONE, retention_months: 1, gone_until: at("2026-01-01T00:00:00Z") }); for (const day of ["03", "05"]) await came(`2026-10-${day}T12:00:00Z`);
+    await dropOldData(await site(), at("2026-11-10T12:00:00Z")); expect(await gone()).toMatchObject({ first_day: "2026-10-03", days: "{[2026-10-03,2026-10-10)}" });
+    await dropOldData(await site(), at("2026-11-12T12:00:00Z")); expect((await gone()).days).toBe("{[2026-10-03,2026-10-12)}");
+  });
+
   it("goes altogether while the switch is off, and stays from the day it is on again", async () => {
     await makeSite("s1", { timezone: ZONE, retention_months: 1, keep_totals: false }); for (const day of ["01", "02", "10", "11"]) await came(`2026-10-${day}T12:00:00Z`);
     const visits = async () => (await webOverview(await site(), range("2026-10-01", "2026-10-31"))).totals.visits;
     await dropOldData(await site(), at("2026-11-05T12:00:00Z")); expect(await visits()).toBe(2); expect(await keptTotals("s1")).toBeNull(); expect(await sql("select 1 from frondsight.imports")).toEqual([]);
-    await sql("update frondsight.sites set keep_totals = true"); await dropOldData(await site(), NOW); expect(await visits()).toBe(2); expect(await keptTotals("s1")).toEqual({ days: 49, first: "2026-10-05", last: "2026-11-22" });
+    await sql("update frondsight.sites set keep_totals = true"); await dropOldData(await site(), NOW); expect(await visits()).toBe(2); expect(await keptTotals("s1")).toEqual({ days: 44, first: "2026-10-10", last: "2026-11-22" });
     // A longer time brings nothing back, and nothing is there twice.
     await sql("update frondsight.sites set retention_months = 24"); await came("2026-11-22T12:00:00Z"); await came("2026-11-23T12:00:00Z"); expect(await dropOldData(await site(), NOW)).toBe(2); expect(await visits()).toBe(2);
     expect((await webOverview(await site(), range("2026-10-01", "2026-12-20"))).totals.visits).toBe(3);

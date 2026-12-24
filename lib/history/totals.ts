@@ -111,14 +111,14 @@ export async function letGo(siteId: string, since: Date): Promise<{ until: Date 
     }
     const [first] = (await db.query("select started_at as at from frondsight.sessions where site_id = $1 and started_at >= coalesce($2::timestamptz, '-infinity') and started_at < $3 order by started_at limit 1", [siteId, gone, limit])).rows;
     if (!first && !had) return to(limit);
-    const day = first ? isoDate(first.at, tz) : last, own = had ?? await begin(db, siteId, gone ? isoDate(gone, tz) : day), over = midnight(moveDay(day, 1), tz);
+    const day = first ? isoDate(first.at, tz) : last, own = had ?? await begin(db, siteId, day), over = midnight(moveDay(day, 1), tz);
     let rows = -(await forget(db, own, "1900-01-01", day));
     if (first) rows += await addUp(db, siteId, own.id, day, gone && gone > midnight(day, tz) ? gone : midnight(day, tz), over);
-    // Days on which nobody came are known as well, and read as zero. When no other day waits, the time up to the limit is one of those.
+    // Days on which nobody came are known as well, and read as zero, but not those before the first visit: another tool may have counted them, and its history can still be brought along. When no other day waits, the time up to the limit is one of those.
     const more = !!(await db.query("select 1 from frondsight.sessions where site_id = $1 and started_at >= $2 and started_at < $3 limit 1", [siteId, over, limit])).rows.length, until = more ? day : last;
     if (!more) rows -= await forget(db, own, moveDay(day, 1), last);
-    await db.query(`update frondsight.imports set days = days + datemultirange(daterange(least($2::date, $3::date), $3::date, '[]')), first_day = least(first_day, $2::date), last_day = greatest(last_day, $3::date),
-      redo_from = case when redo_from is not null and $3::date < last_day then greatest(redo_from, $3::date + 1) end where id = $1`, [own.id, gone ? isoDate(gone, tz) : day, until]);
+    await db.query(`update frondsight.imports set days = days + datemultirange(daterange(least($2::date, $3::date, greatest($4::date, first_day)), $3::date, '[]')), first_day = least(first_day, $2::date), last_day = greatest(last_day, $3::date),
+      redo_from = case when redo_from is not null and $3::date < last_day then greatest(redo_from, $3::date + 1) end where id = $1`, [own.id, day, until, gone && isoDate(gone, tz)]);
     await changed(db, own, rows);
     return to(more ? over : limit);
   });
