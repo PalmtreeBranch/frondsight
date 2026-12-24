@@ -22,6 +22,12 @@ describe("the lists", () => {
   });
   it.each([["paths", "pricing", "is not a page"], ["paths", "/a*b*c*d*e*f*g", "more than 5 stars"], ["paths", `/${"x".repeat(200)}`, "200 characters at most"], ["addresses", "203.0.113", "is not an address"], ["addresses", "203.0.113.0/33", "is not an address"], ["addresses", "0.0.0.0/0", "is not an address"], ["addresses", "1.2.3.4/8/9", "is not an address"],
     ["countries", "Atlantis", "is not a country"], ["hosts", "not a host", "is not a host"], ["hosts", "exa*mple.com", "is not a host"], ["paths", Array.from({ length: 201 }, (_, i) => `/${i}`).join("\n"), "200 entries are the most"]])("say what is wrong: %s %s", (kind, text, said) => { expect(() => readLeftOut({ ...EMPTY, [kind]: text })).toThrow(said); });
+  it.each([["https://example.com/thanks/", "/thanks"], ["/pricing/", "/pricing"], ["/pricing?x=1#faq", "/pricing"], ["/%C3%B6l", "/öl"], ["https://example.com/app/#/orders", "/app/orders"], ["/#/orders", "/orders"], ["/orders/:id", "/orders/:id"], ["/admin/*/", "/admin/*"], ["/a%2Cb%20c", "/a,b c"]])("are compared as the reports show a page: %s", async (typed, shown) => {
+    const lists = readLeftOut({ ...EMPTY, paths: typed }); expect(lists.paths).toEqual([shown]); expect(readLeftOut(writeLeftOut(lists))).toEqual(lists);
+    // What was saved before stands there as it was typed.
+    expect(whyLeftOut({ paths: [typed] }, { path: shown, hostname: "example.com", address: "", country: () => null })).toBe("page");
+  });
+  it.each([["paths", "/orders/123456", "Write /orders/:id to leave out all of them"], ["paths", "/*", "leave everybody out"], ["addresses", "0.0.0.0/1", "leave everybody out"], ["addresses", "10.0.0.0/7", "begins at /8"]])("say what would not do what somebody wants: %s %s", (kind, text, says) => expect(() => readLeftOut({ ...EMPTY, [kind]: text })).toThrow(says));
   it("fit what they name and nothing beside it", () => {
     const yes = [["/pricing", "/pricing"], ["/admin/*", "/admin"], ["/admin/*", "/admin/users/7"], ["/*/edit", "/post/7/edit"], ["/a*b*c", "/a-b-c"], ["/*", "/"], ["/a*a", "/aa"]], no = [["/pricing", "/pricing/team"], ["/admin/*", "/administrators"], ["/a*a", "/a"], ["/a*bc*bcd", "/abcd"], ["/pricing", "/Pricing"]];
     for (const [pattern, path] of yes) expect(fits(pattern, path), `${pattern} ${path}`).toBe(true); for (const [pattern, path] of no) expect(fits(pattern, path), `${pattern} ${path}`).toBe(false);

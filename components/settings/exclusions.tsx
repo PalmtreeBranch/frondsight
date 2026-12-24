@@ -10,7 +10,7 @@ import { Textarea } from "@/components/arc/textarea/textarea";
 
 type Lists = Record<"paths" | "addresses" | "countries" | "hosts", string>;
 const FIELDS: { key: keyof Lists; label: string; placeholder: string; description: string }[] = [
-  { key: "paths", label: "Pages", placeholder: "/admin/*", description: "/pricing is that page alone, and /admin/* is everything below /admin." },
+  { key: "paths", label: "Pages", placeholder: "/admin/*", description: "/pricing is that page alone, and /admin/* is /admin with everything below it. Pages count as the reports show them, so you can also paste an address." },
   { key: "hosts", label: "Hosts", placeholder: "staging.example.com", description: "*.example.com is everything below example.com." },
   { key: "addresses", label: "Addresses", placeholder: "203.0.113.7", description: "The IP addresses of your office, or a range such as 203.0.113.0/24." },
   { key: "countries", label: "Countries", placeholder: "Sweden", description: "By name, or with two letters such as SE." },
