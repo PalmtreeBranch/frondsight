@@ -28,8 +28,10 @@ beforeAll(async () => { chats = await openChats(); push = await openPushService(
 beforeEach(async () => { await reset(); delete holder.__frondsightKept; holder.__frondsightOutside = { instead: to => push.instead(to) ?? chats.instead(to) }; });
 afterAll(async () => { delete holder.__frondsightOutside; await chats.close(); await push.close(); undo(); await stop(); });
 
+/** The clock of a site where it is noon right now. What waits for the night there begins at two, so by the clock of UTC these tests would fail in the first two hours of each day. */
+const east = 12 - new Date().getUTCHours(), noon = east ? `Etc/GMT${east > 0 ? "-" : "+"}${Math.abs(east)}` : "UTC";
 const quiet = async () => {}, fresh = async (): Promise<Site> => { forgetSite("s1"); return (await siteById("s1", true))!; };
-async function shop(extra = {}) { const slack = chats.slack(); await makeSite("s1", { name: "Shop", currency: "EUR", timezone: "UTC", score: true, slack_webhook_enc: encrypt(slack.url), ...extra }); return { slack, site: await fresh() }; }
+async function shop(extra = {}) { const slack = chats.slack(); await makeSite("s1", { name: "Shop", currency: "EUR", timezone: noon, score: true, slack_webhook_enc: encrypt(slack.url), ...extra }); return { slack, site: await fresh() }; }
 /** Three quarters of those who invited somebody paid a week later, and one in 25 of the others. Those in `late` began five days ago, when nobody has paid yet, and some of them invited on the day after. */
 async function company(late: string[], invited: string[], accounts = 300) {
   const day = "interval '1 day'";
