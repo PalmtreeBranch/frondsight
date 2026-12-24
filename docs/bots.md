@@ -461,7 +461,7 @@ Requests with `GET` and `HEAD` for pages, and for texts such as `robots.txt`, `l
 
 The domain has to be on the list of the site under **Settings → Site**. Visits that are more than a week old are too late. For one bot, up to 200 different pages count in an hour. More than that stand together under "other pages".
 
-On a hosted service a month holds as many visits of bots as your plan holds events, beside the events themselves. When that room is full, the admins get a mail, and visits of bots are counted again when the next month begins or a larger plan is chosen.
+On a hosted service a month holds as many visits of bots as your plan holds events, beside the events themselves. **Settings → Bots** says how many there were so far, and how many of them on this site. When that room is full, the admins get a mail, and visits of bots are counted again when the next month begins or a larger plan is chosen.
 
 Under **Settings → Bots** you can leave out what you do not want to count: everything that comes for one purpose, a kind such as SEO tools, a company, or a single bot such as GPTBot while the others of OpenAI stay. It is not counted from then on, takes no room in the month, and cannot be brought back. **Hide** does less: the page Bots shows such a bot only when you ask for it, and it is counted all the same.
 

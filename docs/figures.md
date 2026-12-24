@@ -87,7 +87,7 @@ These stand under **Revenue → Recurring revenue**, below what [came and went](
 
 | Figure | How it is counted |
 | --- | --- |
-| Pages fetched | Every page or file that [a bot](bots.md) asked for, once each time. |
+| Pages fetched | Every page or file that [a bot](bots.md) asked for, once each time. A bot that is [hidden](bots.md#what-is-counted) is counted, but the page leaves it out of its sums until you ask for it. |
 | Ended with an error | Of those, how many got an error instead of a page, for example because it is gone. "Unknown" when your setup does not tell how a page was answered. |
 
 ## The small figure beside each one

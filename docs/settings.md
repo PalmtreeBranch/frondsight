@@ -33,7 +33,7 @@ Below the form you switch [the score](score.md) and [single visits](visits.md) o
 | Database | Connect [your own Postgres](database.md). |
 | Payments | Connect [Stripe](server.md#stripe) or [another provider](payments.md). |
 | Exclusions | Leave out [your office, your test pages or a country](tracking.md#leave-your-own-visits-out). |
-| Bots | See [which bots read your pages](bots.md). |
+| Bots | Let your server tell [which bots read your pages](bots.md), and [leave out or hide](bots.md#what-is-counted) the ones that do not matter to you. |
 | Sharing | Make [a link for people without an account](sharing.md), or a figure for your own website. |
 | Claude | Connect [an assistant](claude.md), and make keys that can only [ask for reports](api.md). |
 | Notifications | Say where [alerts and summaries](alerts.md) go, and [set up the places](messages.md). |

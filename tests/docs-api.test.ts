@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { odd, paths } from "./docs-fits.ts";
 import { reset, stop } from "./helpers.ts";
+import { saveBotSettings } from "../lib/bots/settings.ts";
 import { sql } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { ANSWERS } from "../lib/docs/answers.ts";
@@ -37,7 +38,7 @@ const UNSEEN: Record<string, string> = {
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
 async function lived(): Promise<void> {
-  notePassed("demo", false);
+  notePassed("demo", false); await saveBotSettings("demo", { unseen: ["gptbot", "company:openai"] });
   const latest = "(select id from frondsight.sessions where site_id = 'demo' and account_id is null order by last_at desc limit 1)", day = STRANGE;
   await sql("update frondsight.sessions set hostname = 'www.demo.example', region = 'Stockholm', city = 'Stockholm', lat = 59.3, lon = 18.1 where site_id = 'demo' and country = 'SE'");
   await sql(`insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, revenue, currency) select site_id, last_at, 'invoice_paid', 'stripe', visitor_id, id, 49, 'EUR' from frondsight.sessions where id = ${latest}`);

@@ -464,6 +464,7 @@ export const ANSWERS: Record<string, Answered> = {
     answer: {
       connected: yes("False while no server tells of visits by bots."), lastVisit: maybe(moment("The hour of the latest visit.")), ...PERIOD, totals: group("All bots together.", FETCHED), before: sometimes(group("The same in the earlier period.", FETCHED)),
       unconfirmed: number("How many more only said that they were such a bot. `unconfirmed=true` counts them in."), estimated: yes("True when part of the period is only kept by month, so that the figures are worked out from that."),
+      hiddenOnPage: sometimes(list("What somebody here has hidden on the page Bots: a bot, a company or a purpose. It is counted in this answer, so the page shows less.", "text")),
       classes: list("By what they come for.", { class: text("`answer`: somebody asked an assistant. `search`: an index is built. `training`: pages are collected for models. `other`: everything else."), ...FETCHED, before: FETCHES_BEFORE }),
       companies: list("By who sends them, the largest first.", {
         company: text("The company."), ...FETCHED, before: FETCHES_BEFORE, last: maybe(moment("The hour of its latest visit.")),
