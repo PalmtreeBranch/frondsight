@@ -1,21 +1,24 @@
 import { pointLabels } from "../format.ts";
-import type { Outcomes } from "./outcomes.ts";
+import { MEANINGS } from "../meanings.ts";
+import { FIGURES, type OutcomePoint, type Outcomes, type Rated } from "./outcomes.ts";
 import type { Range } from "./range.ts";
 import type { SeriesPoint, webOverview } from "./web.ts";
 
 /** The figures of visits, as the overview and a page that somebody shared show them above their chart. */
-export const METRICS: { key: string; label: string; unit: "count" | "percent" | "seconds"; lowerIsBetter?: boolean }[] = [
-  { key: "visitors", label: "Visitors", unit: "count" }, { key: "visits", label: "Visits", unit: "count" }, { key: "pageviews", label: "Page views", unit: "count" },
-  { key: "bounceRate", label: "Bounce rate", unit: "percent", lowerIsBetter: true }, { key: "duration", label: "Visit time", unit: "seconds" },
+export const METRICS: { key: string; label: string; unit: "count" | "number" | "percent" | "seconds"; lowerIsBetter?: boolean; hint: string }[] = [
+  { key: "visitors", label: "Visitors", unit: "count", hint: MEANINGS.visitors }, { key: "visits", label: "Visits", unit: "count", hint: MEANINGS.visits }, { key: "pageviews", label: "Page views", unit: "count", hint: MEANINGS.pageviews },
+  { key: "pagesPerVisitor", label: "Pages per visitor", unit: "number", hint: MEANINGS.pagesPerVisitor }, { key: "bounceRate", label: "Bounce rate", unit: "percent", lowerIsBetter: true, hint: MEANINGS.bounceRate }, { key: "duration", label: "Visit time", unit: "seconds", hint: MEANINGS.duration },
 ];
-/** What came of the visits of a point. Nothing when nobody asked for it. */
-const brought = (found: Outcomes | null, i: number): Record<string, number> => ({ ...found?.points[i] });
-const values = (point?: SeriesPoint) => Object.fromEntries([...METRICS.map(({ key }) => key), "imported"].map(key => [key, Number(point?.[key as "visitors"] ?? 0)]));
+/** Beside what came of visits, the part of it that a rate may count, under the same names with `of:` before them. It is there only where the two differ. */
+const rated = (part?: OutcomePoint): Record<string, number> => (part ? Object.fromEntries(FIGURES.map(key => [`of:${key}`, part[key]])) : {});
+const values = (point?: SeriesPoint): Record<string, number> => ({ ...Object.fromEntries(["visitors", "visits", "pageviews", "bounceRate", "duration", "imported"].map(key => [key, Number(point?.[key as "visitors"] ?? 0)])), pagesPerVisitor: perVisitor(point) });
+/** Page views for each visitor, and 0 when nobody came. */
+export const perVisitor = (point?: Pick<SeriesPoint, "pageviews" | "visitors">) => (point?.visitors ? point.pageviews / point.visitors : 0);
 
 /** What the chart draws: visits, and what came of them, in this period and in the one before. */
-export function boardOf(range: Range, web: Awaited<ReturnType<typeof webOverview>>, came: Outcomes | null, past: Outcomes | null) {
+export function boardOf(range: Range, web: Awaited<ReturnType<typeof webOverview>>, came: Outcomes | null, past: Outcomes | null, parts: { came?: Rated | null; past?: Rated | null } = {}) {
   return {
-    totals: { ...values(web.totals as unknown as SeriesPoint), ...came?.totals } as Record<string, number>, previousTotals: { ...values(web.previous as unknown as SeriesPoint), ...past?.totals } as Record<string, number>,
-    points: web.series.map((point, i) => { const was = web.previousSeries[i]; return { ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { ...values(point), ...brought(came, i) }, previous: was ? { ...values(was), ...brought(past, i) } : {} }; }),
+    totals: { ...values(web.totals as unknown as SeriesPoint), ...came?.totals, ...rated(parts.came?.totals) } as Record<string, number>, previousTotals: { ...values(web.previous as unknown as SeriesPoint), ...past?.totals, ...rated(parts.past?.totals) } as Record<string, number>,
+    points: web.series.map((point, i) => { const was = web.previousSeries[i]; return { ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { ...values(point), ...came?.points[i], ...rated(parts.came?.points[i]) } as Record<string, number>, previous: was ? ({ ...values(was), ...past?.points[i], ...rated(parts.past?.points[i]) } as Record<string, number>) : ({} as Record<string, number>) }; }),
   };
 }

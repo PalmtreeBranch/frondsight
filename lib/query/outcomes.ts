@@ -1,3 +1,4 @@
+import { kept } from "../core/kept.ts";
 import type { Site } from "../core/sites.ts";
 import { hiddenEvents } from "../event-names.ts";
 import type { Viewer } from "../share/view.ts";
@@ -44,6 +45,23 @@ export function broughtBy(site: Site, range: Range, options: Asked = {}): { figu
   // Whoever asks for the lists says what became of them, and that may be later.
   lists.catch(() => {});
   return { figures, lists };
+}
+
+/** The part of what came that a rate may hold against visitors. `since` is the first visit of all, and null when there was none. */
+export interface Rated { since: Date | null; totals: OutcomePoint; points: OutcomePoint[] }
+const firstVisit = async (siteId: string) => { const at = await kept<string | null>(siteId, "first visit", found => (found ? 60 : 0), async () => (await ask<{ at: Date | null }>(siteId, "select min(started_at) as at from frondsight.sessions where site_id = $1", [siteId]))[0].at?.toISOString() ?? null); return at === null ? null : new Date(at); };
+/**
+ * A rate counts only the days of which both sides are known. Sales of three years against the visitors since this morning would
+ * say nothing, so what came before the first visit stays out of it. Null when that is nothing, because the period began later.
+ */
+export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "filters" | "goal" | "model">, came: Outcomes): Promise<Rated | null> {
+  const since = await firstVisit(site.id);
+  if (since && since <= range.from) return null;
+  const none = came.points.map(blank);
+  if (!since || since >= range.to) return { since, totals: blank(), points: none };
+  // The points end with the period, and those before the first visit have nothing.
+  const { totals, points } = await outcomes(site, { ...range, from: since }, options);
+  return { since, totals, points: [...none.slice(points.length), ...points] };
 }
 
 interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model; payers?: boolean }

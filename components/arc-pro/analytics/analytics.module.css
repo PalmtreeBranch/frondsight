@@ -140,6 +140,7 @@
 .barSwatch[data-part="1"] { background: var(--bar-later); }
 .barSwatch[data-part="2"] { background: var(--bar-below); }
 .barSwatch[data-part="none"] { background: none; }
+.swatchNone { width: 12px; flex: none; }
 .chartHint { color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
 .chartTools { display: flex; flex: none; align-items: center; gap: 16px; }
 .compare { min-height: 32px; gap: 10px; color: var(--text-secondary); font-size: var(--v2-text-body, 12.5px); }
@@ -189,6 +190,22 @@
 .tooltipRow b { margin-left: auto; padding-left: 12px; color: var(--foreground); font-weight: 500; }
 .tooltipDelta { color: var(--danger); font-size: var(--v2-text-caption, 12px); }
 .tooltipDelta[data-good] { color: var(--success); }
+/* The box of one point stays until it is closed. It lies over the plot, beside its point, and below the chart where that is narrow. */
+.dayLayer { position: relative; z-index: 3; grid-column: 2; grid-row: 1; pointer-events: none; }
+.plot[data-marks] > .dayLayer { grid-row: 2; }
+.dayBox { position: absolute; top: 0; left: var(--at); display: grid; width: max-content; max-width: 360px; gap: 8px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--md-float); box-shadow: var(--shadow-floating); font-size: var(--v2-text-body, 13px); pointer-events: auto; transform: translateX(12px); }
+.dayBox[data-side="left"] { transform: translateX(calc(-100% - 12px)); }
+.dayHead strong { font-weight: 500; }
+.dayFacts { border-collapse: collapse; }
+.dayFacts th { padding: 2px 0; color: var(--text-secondary); font-weight: 400; text-align: left; }
+.dayFacts td { padding: 2px 0 2px 20px; text-align: right; white-space: nowrap; }
+.dayFacts td + td, .dayFacts thead th { color: var(--text-muted); }
+.dayFacts thead th { padding-left: 20px; font-size: var(--v2-text-caption, 12px); text-align: right; }
+.dayFoot { display: flex; flex-wrap: wrap; gap: 4px; }
+@container screen-main (max-width: 640px) {
+  .dayLayer, .plot[data-marks] > .dayLayer { grid-column: 1 / -1; grid-row: auto; margin-top: 12px; }
+  .dayBox, .dayBox[data-side="left"] { position: static; width: auto; max-width: none; transform: none; box-shadow: none; }
+}
 .xAxis { position: relative; grid-column: 2; color: var(--text-muted); font-size: var(--v2-text-caption, 11.5px); }
 .xAxis span { position: absolute; top: 8px; white-space: nowrap; }
 
@@ -541,6 +558,9 @@
   --bar-later: var(--money-later);
   --bar-below: var(--border-strong);
   & .strips { display: grid; min-width: 0; gap: 8px; }
+  & .kpiRow { display: flex; gap: 8px; }
+  & .kpiRow .kpis { min-width: max-content; }
+  & .kpiRow .kpi { min-width: 122px; }
   & .kpis[data-tone="bars"] .kpi[aria-selected="true"], & .kpis[data-tone="bars"] .kpi[aria-selected="true"]:hover { border-color: color-mix(in oklab, var(--bar-first) 55%, var(--border)); background: color-mix(in oklab, var(--bar-first) 9%, transparent); }
   & .kpis[data-tone="bars"] .kpi[aria-selected="true"] .kpiLabel { color: var(--foreground); }
   & .key { color: var(--text-secondary); }
