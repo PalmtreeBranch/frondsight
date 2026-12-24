@@ -87,3 +87,19 @@ it("lets a key from before go on with the changes that it could make", async () 
   expect(await send("name_event", { event: "order_placed", title: "Ordered" })).toBe(200); expect(await send("save_funnel", { name: "To order", steps: PAYING.slice(0, 2) })).toBe(200); expect(await send("save_segment", { name: "Phones", filters: { device: "Mobile" } })).toBe(200);
   expect(await send("change_site", { name: "Mine now" })).toBe(403);
 });
+
+describe("a program that makes keys", () => {
+  it("is told in its own words what is wrong with a name or a site", async () => {
+    const key = await make(["read", "keys"], { sites: null }), send = async (body: object) => { const answer = await change(call(key, { rights: ["read"], dry: true, ...body }) as never, named("create_key") as never); return { status: answer.status, body: await answer.json() as any }; };
+    for (const name of [7, null, ["x"], {}]) expect(await send({ name }), JSON.stringify(name)).toMatchObject({ status: 400, body: { code: "wrong_value", field: "name", error: "name must be text." } });
+    for (const sites of [[], "s1", [null], [{}]]) expect(await send({ name: "x", sites }), JSON.stringify(sites)).toMatchObject({ status: 400, body: { code: "wrong_value", field: "sites", error: expect.stringMatching(/^sites must be a list/) } });
+    expect(await send({ name: "x", sites: ["s1", "nope"] })).toMatchObject({ status: 400, body: { field: "sites", error: 'There is no site with the id "nope".', known: ["s1"] } });
+    expect((await send({ name: " a\n b\u0000c ", sites: ["s1"] })).body).toMatchObject({ name: "a b c", sites: ["s1"] }); expect((await send({ name: "x" })).body.sites).toBeNull();
+  });
+});
+
+it("finds a site by its domain, in whatever letters it is written", async () => {
+  await makeSite("s2", { workspace_id: ws, hostnames: ["xn--bcher-kva.example.com"] }); const key = await make(["read"], { sites: ["s1", "s2"] });
+  for (const site of ["b\u00fccher.example.com", "B\u00dcCHER.example.com", "https://b\u00fccher.example.com/x", "xn--bcher-kva.example.com", "s2"]) expect((await ask(key, "list_funnels", { site })).status, site).toBe(200);
+  expect(await ask(key, "list_funnels", { site: "nope" })).toMatchObject({ status: 404, body: { code: "unknown_site" } });
+});

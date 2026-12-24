@@ -20,7 +20,7 @@ export type OldFor = keyof typeof OLD_FOR;
 
 const GONE = "This key no longer exists.", DAY = 86_400_000;
 const mayDo = (hand: Hand): readonly Right[] => { const own = (ROLES[hand.role].rights as readonly Right[]).filter(right => right !== "plan"); return hand.key ? own.filter(right => hand.key!.rights.includes(right)) : own; };
-const nameOf = (value: unknown) => { const name = String(value ?? "").replace(/\s+/g, " ").trim(); if (!name) throw new Error("Give the key a name."); if (name.length > 60) throw new Error("A name can have up to 60 characters."); return name; };
+export const nameOf = (value: unknown) => { const name = String(value ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim(); if (!name) throw new Error("Give the key a name."); if (name.length > 60) throw new Error("A name can have up to 60 characters."); return name; };
 function rightsOf(given: unknown): Right[] {
   if (!Array.isArray(given) || !given.length) throw new Error("Tick at least one thing that the key may do.");
   const strange = given.find(right => !isRight(right) || right === "plan");

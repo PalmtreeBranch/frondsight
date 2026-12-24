@@ -1,5 +1,5 @@
 import type { Opened } from "../auth/keys.ts";
-import { changeKey, listKeys, makeKey, OLD_FOR, renewKey, revokeKey, type Hand, type OldFor } from "../auth/making.ts";
+import { changeKey, listKeys, makeKey, nameOf, OLD_FOR, renewKey, revokeKey, type Hand, type OldFor } from "../auth/making.ts";
 import { forKeys, isRight, RIGHTS, type Right, type Role } from "../auth/roles.ts";
 import { opensSites } from "../auth/keys.ts";
 import { planById } from "../billing/plans.ts";
@@ -78,6 +78,18 @@ function rightsIn(value: unknown): Right[] {
   const strange = value.find(one => !isRight(one)); if (strange !== undefined) throw new Wrong("wrong_value", `There is no right called ${quoted(strange)}.`, { field: "rights", known: forKeys(Object.keys(RIGHTS) as Right[]) });
   return [...new Set(value)] as Right[];
 }
+/** What the form checks in words about ticks and pages, said for a program. */
+function sitesIn(value: unknown, sites: Site[]): string[] | null {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || !value.length || value.some(one => typeof one !== "string")) throw new Wrong("wrong_value", "sites must be a list of at least one id of a site, or null for every site.", { field: "sites" });
+  const strange = value.find(one => !sites.some(({ id }) => id === one));
+  if (strange !== undefined) throw new Wrong("wrong_value", `There is no site with the id ${quoted(strange)}.`, { field: "sites", known: sites.slice(0, 100).map(({ id }) => id) });
+  return value;
+}
+function nameIn(value: unknown): string {
+  if (typeof value !== "string") throw new Wrong("wrong_value", "name must be text.", { field: "name" });
+  return nameOf(value);
+}
 const endIn = (value: unknown) => (value === "never" ? null : value as string);
 const id = (value: unknown): string => { if (!isUuid(value)) throw new Wrong("not_found", "No key has that id. list_keys gives the ids there are.", { field: "id" }); return value.toLowerCase(); };
 /** The key that is asked about, as this hand sees it. Any other is answered like one that does not exist. */
@@ -104,8 +116,8 @@ export const placeChanges: WorkspaceChange[] = [
   {
     scope: "workspace", name: "create_key", title: "Make a key", right: "keys", input: object(KEY_FIELDS, ["name", "rights"]),
     description: "Makes a key that may do no more than this one, opens no other site and ends no later. key in the answer is shown this once. What a key made ends with it.",
-    async run({ opened }, { name, rights, sites, ends }, _, { dry }) {
-      const wanted = { name: String(name), rights: rightsIn(rights), sites: (sites ?? null) as string[] | null, ends: endIn(ends) ?? null }, hand = await handOf(opened);
+    async run({ opened, sites: open }, { name, rights, sites, ends }, _, { dry }) {
+      const wanted = { name: nameIn(name), rights: rightsIn(rights), sites: sitesIn(sites, open), ends: endIn(ends) ?? null }, hand = await handOf(opened);
       const made = await makeKey(hand, opened.workspaceId, wanted, dry); if (dry) return { dry: true, would: "add", name: wanted.name, rights: made.rights, sites: made.sites, endsAt: made.endsAt };
       return { id: made.id, key: made.key, name: wanted.name, rights: made.rights, sites: made.sites, endsAt: made.endsAt };
     },
@@ -113,10 +125,10 @@ export const placeChanges: WorkspaceChange[] = [
   {
     scope: "workspace", name: "change_key", title: "Change a key", right: "keys", input: object({ ...KEY, ...KEY_FIELDS }, ["id"]),
     description: "Gives a key another name, other rights, sites or another end. The key itself stays the same, and what you do not send stays as it is.",
-    async run({ opened }, { id: asked, name, rights, sites, ends }, _, { dry }) {
-      const hand = await handOf(opened), { id, name: was } = await keyFor(hand, opened.workspaceId, asked), wanted = { ...(name === undefined ? {} : { name: String(name) }), ...(rights === undefined ? {} : { rights: rightsIn(rights) }), ...(sites === undefined ? {} : { sites: sites as string[] | null }), ...(ends === undefined ? {} : { ends: endIn(ends) }) };
+    async run({ opened, sites: open }, { id: asked, name, rights, sites, ends }, _, { dry }) {
+      const hand = await handOf(opened), { id, name: was } = await keyFor(hand, opened.workspaceId, asked), wanted = { ...(name === undefined ? {} : { name: nameIn(name) }), ...(rights === undefined ? {} : { rights: rightsIn(rights) }), ...(sites === undefined ? {} : { sites: sitesIn(sites, open) }), ...(ends === undefined ? {} : { ends: endIn(ends) }) };
       if (!Object.keys(wanted).length) throw new Wrong("missing", "Give at least one field to change.");
-      const { rights: now, sites: opens, endsAt } = await changeKey(hand, opened.workspaceId, id, wanted, dry); return { ...(dry ? { dry: true, would: "change" } : {}), id, name: name ?? was, rights: now, sites: opens, endsAt };
+      const { rights: now, sites: opens, endsAt } = await changeKey(hand, opened.workspaceId, id, wanted, dry); return { ...(dry ? { dry: true, would: "change" } : {}), id, name: wanted.name ?? was, rights: now, sites: opens, endsAt };
     },
   },
   {

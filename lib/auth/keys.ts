@@ -1,3 +1,4 @@
+import { domainToASCII } from "node:url";
 import { one, sql, type Queryable } from "../core/db.ts";
 import { sleeps } from "../core/env.ts";
 import { randomToken, sha256 } from "../core/secret.ts";
@@ -94,7 +95,7 @@ export function pickSite(sites: Site[], asked: string | null | undefined, one = 
     if (sites.length === 1) return sites[0];
     throw sites.length ? new Refused(400, "which_site", `This ${one} opens ${sites.length} sites. Say which one with ?site= and its id or its domain.`, known) : new Refused(404, "unknown_site", "There is no site here yet.");
   }
-  const byId = sites.find(({ id }) => id === asked), host = (asked.includes("://") ? URL.parse(asked)?.hostname ?? asked : asked).toLowerCase(), found = byId ? [byId] : sites.filter(({ hostnames }) => hostnames.includes(host));
+  const byId = sites.find(({ id }) => id === asked), said = (asked.includes("://") ? URL.parse(asked)?.hostname ?? asked : asked).toLowerCase(), host = domainToASCII(said) || said, found = byId ? [byId] : sites.filter(({ hostnames }) => hostnames.includes(host));
   if (found.length > 1) throw new Refused(400, "which_site", `${found.length} sites have the domain ${host.slice(0, 80)}. Give the id of the one that is meant.`, found.map(({ id, name }) => ({ id, name })));
   if (!found.length) throw new Refused(404, "unknown_site", `This ${one} opens no site called ${JSON.stringify(asked.slice(0, 80))}.`, known);
   return found[0];
