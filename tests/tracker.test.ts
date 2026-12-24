@@ -89,6 +89,7 @@ describe("the script on a website", () => {
     expect(page.sent[0]).toMatchObject({ s: "s1", n: "$pageview", u: "https://shop.example/invite/:id", r: "https://mail.example", us: "news", um: "email", ci: "gclid" });
     expect(JSON.stringify(page.sent)).not.toMatch(/secret|abc123|anna|3f2b8c1e/);
     expect(page.storage.size).toBe(0);
+    for (const address of ["anna@example.com", "anna%40example.com"]) expect(open(`https://shop.example/people/${address}/orders`).sent[0].u).toBe("https://shop.example/people/:redacted/orders");
   });
   it("names the mark of an ad, never its value, and the number of the campaign", () => {
     const sent = (query: string) => { const [{ ci, ui, uc }] = open(`https://shop.example/?${query}`).sent; return [ci, ui, uc]; };
@@ -504,6 +505,7 @@ describe("the two files", () => {
       await page.arrive(); expect(page.names()).toEqual(split === "yes" ? ["$pageview", "$ping"] : ["$pageview"]); if (split === "yes") { expect(page.sent[1]).toMatchObject({ vid: ID, vn: 2 }); page.api("track", "opened"); expect(page.sent[2]).toMatchObject({ vid: ID }); expect(page.sent[2].vn).toBeUndefined(); }
       // A no that the page said in the meantime holds.
       const no = open(`https://app.example.com/a${mark}`, { split, data: hosts, referrer: "https://www.example.com/", before: `${QUEUE};frondsight("consent",false);` }); no.pass(1_000); await no.arrive(); expect(no.names()).toEqual(["$pageview"]); expect(no.storage.size).toBe(0);
+      const never = open(`https://app.example.com/a${mark}`, { split, data: hosts, referrer: "https://www.example.com/", gpc: true }); never.pass(1_000); await never.arrive(); expect(never.names()).toEqual(["$pageview"]); expect(never.storage.size).toBe(0);
       // Somebody who leaves before that is counted too.
       const left = open(`https://app.example.com/a${mark}`, { split, data: hosts }); left.hide(); expect(left.names()).toEqual(["$pageview", "$ping"]);
     }
