@@ -26,6 +26,5 @@ it("the list has every call and command", () => {
 });
 it("ids are kept only of marks that the server knows, and never that of Meta", () => { expect(CLICK_IDS.filter(name => !(name in MARKS))).toEqual([]); expect(CLICK_IDS).not.toContain("fbclid"); });
 it("the list has every field that the server reads", () => {
-  // Sent for the check of who came from a data center, which reads it once it is there.
-  const waiting = ["g"]; expect(all(server, /\b(?:hit|given)\.([a-z]+)\b/g)).toEqual(Object.keys(FIELDS).filter(name => !waiting.includes(name)).sort());
+  expect(all(server, /\b(?:hit|given)\.([a-z]+)\b/g)).toEqual(Object.keys(FIELDS).sort());
 });
