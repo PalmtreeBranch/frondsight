@@ -85,7 +85,7 @@ describe("a page", () => {
   const html = (page: any, query: Record<string, string> = {}): Promise<string> => me.show(page, { site: "s1" }, query);
   it("comes in the period and with the open tab that somebody left, and names both in its links", async () => {
     await sql("update frondsight.sessions set referrer_host = 'news.example.com' where visitor_id like 'p2%'"); const before = await html(Overview); expect(before).toContain("Last 30 days"); expect(before).not.toContain("news.example.com");
-    await keepView(ann.id, "s1", { range: "12m", tabs: { where: "referrer", devices: "os" } });
+    await keepView(ann.id, "s1", { range: "12m", tabs: { where: "service", devices: "os" } });
     const now = await html(Overview); expect(now).toContain("Last 12 months"); expect(await html(Overview, { range: "7d" })).toContain("Last 7 days");
     // The list of the open tab comes with the page, so nothing has to be asked for once more.
     expect(now).not.toContain("Reading the list"); expect(now).toContain("news.example.com");

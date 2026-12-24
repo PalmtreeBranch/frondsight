@@ -4,20 +4,23 @@ import { QuerySelect } from "@/components/app/controls";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { PlacesCredit } from "@/components/app/places-credit";
+import { SourceName } from "@/components/app/source-name";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
-import { valueLabel } from "@/lib/labels.ts";
+import type { Tag } from "@/lib/links.ts";
 import { accountName } from "@/lib/names.ts";
+import { narrow } from "@/lib/narrow.ts";
 import { text, type Query } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
-import { moneyReport, SOURCE_BY, type MoneyBy, type MoneyTotals } from "@/lib/query/attribution.ts";
+import { isSourceBy, moneyReport, SOURCE_BY, type MoneyBy, type MoneyTotals } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { asksVisit, type Filters } from "@/lib/query/filters.ts";
 import { chartPeriod, type Range } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
+import { readLink } from "@/lib/query/whole-link.ts";
 import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
 
 const days = (value: number | null) => (value === null ? "Unknown" : value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
@@ -25,7 +28,7 @@ const days = (value: number | null) => (value === null ? "Unknown" : value < 1 ?
 /** What was paid, and the visits that led to it. */
 export async function Payments({ site, range, query, filters }: { site: Site; range: Range; query: Query; filters: Filters }) {
   const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`;
-  const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
+  const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:");
   const report = await moneyReport(site, range, { by, model, filters }), hidden = notSingly(filters), { totals, previous, timing } = report, write = (value: number) => money(Math.round(value), site.currency);
   const values = (row: Pick<MoneyTotals, "revenue" | "fresh" | "repeat">) => ({ revenue: row.revenue, fresh: row.fresh, repeat: row.repeat });
@@ -38,6 +41,7 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
     ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: Row) => some(row.cost || null, write), value: (row: Row) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: Row) => some(perNew(row), write), value: perNew }, { key: "return", label: "Return", cell: (row: Row) => some(back(row), percent), value: back }] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 100), head: Head[] = [{ label: options.find(option => option.value === by)!.label }, ...headings(columns, sort, "revenue", path, query)];
+  const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, { saved: links, whole: by === "whole_link" ? report.rows.flatMap(row => readLink(row.value) ?? []) : [] }) : null; return step && withQuery(path, query, step); };
   // A row of zeros says less than the sentence about what is in the way.
   const blank = Object.keys(filters).length > 0 && !shown.length && !totals.payers && !previous.payers && !totals.revenue && !previous.revenue;
   return <>
@@ -51,8 +55,8 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
     </Stats></>}
     <Section title="Where the money comes from" hint={owned ? `By what each ${noun} has as its ${by.slice(5)} now.` : MODELS[model].hint} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "revenue" })} />}>
       <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} keep={{ tabs: "revenue" }} />{!owned && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={names.map(value => ({ value, label: MODELS[value].label }))} />}</div>
-      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No payments in this period." /> : <Table label="Revenue by source" head={head}>
-        {shown.map(row => <tr key={row.value}><td><span className={ui.truncate}>{valueLabel(by, row.value, linkNames)}</span></td>{columns.map(column => <td key={column.key} className={ui.num}>{column.cell(row)}</td>)}</tr>)}
+      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No payments in this period." /> : <Table label="Revenue by source" head={head} names>
+        {shown.map(row => <tr key={row.value}><td><SourceName by={by} value={row.value} names={linkNames} href={into(row.value)} /></td>{columns.map(column => <td key={column.key} className={ui.num}>{column.cell(row)}</td>)}</tr>)}
       </Table>}
       {shown.length > 0 && <PlacesCredit by={by} />}
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>let the page say who is signed in</Link>.</p>}
@@ -63,8 +67,8 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow. Choose a shorter one for exact numbers.</p>}
     </Section>
     {!owned && shown.length > 1 && <Section title="The same money, credited in every way" hint="A source that earns much more under First visit introduces people. One that earns more under Last visit closes them. If a row hardly changes, you can trust it either way.">
-      <Table label="Revenue under every way to give credit" head={[{ label: SOURCE_BY[by as keyof typeof SOURCE_BY].label }, ...names.map(name => ({ label: MODELS[name].label, num: true, href: withQuery(path, query, { credit: name === "first" ? null : name }), chosen: name === model }))]}>
-        {shown.slice(0, 12).map(row => <tr key={row.value}><td><span className={ui.truncate}>{valueLabel(by, row.value, linkNames)}</span></td>{names.map(name => <td key={name} className={ui.num} data-chosen={name === model ? "" : undefined}>{write(row.models[name])}</td>)}</tr>)}
+      <Table label="Revenue under every way to give credit" head={[{ label: SOURCE_BY[by as keyof typeof SOURCE_BY].label }, ...names.map(name => ({ label: MODELS[name].label, num: true, href: withQuery(path, query, { credit: name === "first" ? null : name }), chosen: name === model }))]} names>
+        {shown.slice(0, 12).map(row => <tr key={row.value}><td><SourceName by={by} value={row.value} names={linkNames} /></td>{names.map(name => <td key={name} className={ui.num} data-chosen={name === model ? "" : undefined}>{write(row.models[name])}</td>)}</tr>)}
       </Table>
     </Section>}
     {report.paths.length > 0 && <Section title="The way to a first payment" hint={`Every visit of the ${nouns} that paid in this period, up to the first payment.`}>

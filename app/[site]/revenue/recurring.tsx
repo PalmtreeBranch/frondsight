@@ -8,6 +8,7 @@ import { FlowChart, type FlowPoint } from "@/components/app/flow-chart";
 import { LeaveOutShort } from "@/components/app/leave-out-short";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { LinkButton } from "@/components/app/link-button";
+import { SourceName } from "@/components/app/source-name";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
@@ -15,7 +16,6 @@ import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { an, count, date, dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
-import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { text, type Query } from "@/lib/page.ts";
 import { propKeys, silentAccounts } from "@/lib/query/accounts.ts";
@@ -79,8 +79,8 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
     </Section>}
     <Section title="Where it comes from" hint={credited ? MODELS[model].hint : by === "plan" ? `Whoever has two plans counts under both.` : by.startsWith("prop:") ? `By what each ${noun} has as its ${by.slice(5)} now.` : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "recurring", view: null })} />}>
       <div className={ui.picks}><QuerySelect name="split" label="Split by" fallback="plan" value={by} options={options} keep={{ tabs: "recurring" }} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
-      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="accounts" none="Nobody paid a subscription in this period." silent={silent} /> : <Table label={`Recurring revenue by ${label.toLowerCase()}`} head={head}>
-        {shown.map(row => <tr key={row.value}><td><span className={ui.truncate}>{valueLabel(by, row.value, Object.fromEntries(links.map(link => [link.id, link.name])))}</span></td>{columns.map(column => <td key={column.key} className={ui.num}>{column.cell(row)}</td>)}</tr>)}
+      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="accounts" none="Nobody paid a subscription in this period." silent={silent} /> : <Table label={`Recurring revenue by ${label.toLowerCase()}`} head={head} names>
+        {shown.map(row => <tr key={row.value}><td><SourceName by={by} value={row.value} names={Object.fromEntries(links.map(link => [link.id, link.name]))} /></td>{columns.map(column => <td key={column.key} className={ui.num}>{column.cell(row)}</td>)}</tr>)}
       </Table>}
       {shown.length > 0 && <PlacesCredit by={by} />}
       {steady && shown.some(row => row.figures.months < STEADY && row.figures.moves.lost.payers >= .05) && <p className={ui.hint}>Lost per month is left empty where only a few {nouns} pay. One of them more or less would change it completely.</p>}

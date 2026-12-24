@@ -133,6 +133,18 @@ describe("a filter that is changed", () => {
   });
 });
 
+describe("a row of a report", () => {
+  const table = (html: string, label: string) => { const [, body] = new RegExp(`aria-label="${label}"[\\s\\S]*?<tbody>([\\s\\S]*?)</tbody>`).exec(html)!; return [...body.matchAll(/<tr[\s\S]*?<\/tr>/g)].map(([row]) => { const [, cell] = /<td[^>]*>([\s\S]*?)<\/td>/.exec(row)!; return { says: plain(cell).trim(), href: /href="([^"]+)"/.exec(cell)?.[1].replaceAll("&amp;", "&") ?? null }; }); };
+  it("narrows Sources, Leads and Revenue to itself, unless nobody can be narrowed to it", async () => {
+    const link = "/ No campaign tags", nobody = { says: "No known visit", href: null }, split = { by: "whole_link", range: "30d" };
+    const [sources, leads, revenue] = await Promise.all([Sources, Leads, Revenue].map(page => shows(page, split)));
+    expect(table(sources.html, "Sources")).toEqual([{ says: link, href: "/s1/sources?range=30d&entry=%2F&by=country" }, nobody]); expect(table(leads.html, "Leads by whole link")).toEqual([{ says: link, href: "/s1/leads?range=30d&entry=%2F&by=country" }]);
+    expect(table(revenue.html, "Revenue by source")).toEqual([{ says: link, href: "/s1/revenue?range=30d&entry=%2F&by=country" }, nobody]); expect((await shows(Revenue, { range: "30d", entry: "/", by: "country" })).text).toContain("Sweden SEK 100 100%");
+    // The comparison below says every way at once, and a subscription belongs to an account that can have had many visits.
+    expect(table(revenue.html, "Revenue under every way to give credit").map(row => row.href)).toEqual([null, null]); expect(table((await shows(Revenue, { view: "recurring", split: "whole_link", range: "30d" })).html, "Recurring revenue by whole link")).toEqual([{ says: link, href: null }]);
+  });
+});
+
 describe("what a server told of an account during a visit", () => {
   it("is in the list of events, about money only for whoever may see customers, and never on a shared page", async () => {
     const site = (await siteById("s1"))!, [{ at }] = await sql<{ at: Date }>("select started_at + interval '1 minute' as at from frondsight.sessions where account_id = 'a1'");

@@ -8,13 +8,13 @@ import { LeadSetup } from "@/components/app/lead-setup";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Pager } from "@/components/app/pager";
 import { PlacesCredit } from "@/components/app/places-credit";
+import { SourceName } from "@/components/app/source-name";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { sql } from "@/lib/core/db.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { an, count, dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
-import { valueLabel } from "@/lib/labels.ts";
 import type { Tag } from "@/lib/links.ts";
 import { accountName, shortId } from "@/lib/names.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
@@ -84,8 +84,8 @@ async function Report({ site, range, query, filters, editable }: { site: Site; r
     </Stats></>}
     <Section title="What became of them" hint={credited ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "leads", view: null, p: null })} />}>
       <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} keep={{ tabs: "leads" }} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
-      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No leads in this period." /> : <Table label={`Leads by ${label.toLowerCase()}`} head={head}>
-        {shown.map(row => { const href = into(row.value), name = valueLabel(by, row.value, names); return <tr key={row.value}><td>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${name}`}>{name}</Link> : <span className={cx(ui.truncate, row.value.startsWith("(") && ui.muted)}>{name}</span>}</td>{columns.map(column => <td key={column.label} className={ui.num}>{column.cell(row)}</td>)}</tr>; })}
+      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No leads in this period." /> : <Table label={`Leads by ${label.toLowerCase()}`} head={head} names>
+        {shown.map(row => <tr key={row.value}><td><SourceName by={by} value={row.value} names={names} href={into(row.value)} /></td>{columns.map(column => <td key={column.label} className={ui.num}>{column.cell(row)}</td>)}</tr>)}
       </Table>}
       {shown.length > 0 && <PlacesCredit by={by} />}
       <p className={ui.hint}>{capital(an(noun))} with several leads counts once, and they share it. Everything is counted up to today, also for a period that has passed.</p>
