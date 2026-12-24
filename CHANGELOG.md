@@ -21,6 +21,9 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **The first page of an app with addresses such as `/app#/orders` counts once.** Its router adds `#/` to `/app` by itself, and until now that counted as a second view.
 - **Live** shows signups, payments, or everything but pages by themselves, so that they do not go under on a busy site. Payments and what your server sends stay in the list when you filter or follow one visitor.
 - The globe on **Live** has a face for each visitor, with what they did last. Choose a face to follow them, or a country to filter by it.
+- **Links for people without an account** show what you tick: the overview with the same cards as your own, the services and campaigns that people came from, Live with its map and globe, amounts for each source, page and country, and filters. Links from before go on as they were, now with whole lists in place of ten rows.
+- **A link can be changed**, also one that has ended, and keeps its address. A link without a password brings a picture along when somebody posts it in a chat.
+- **Widgets** for your own website can show two figures below each other, such as visitors and revenue, the last 7, 30 or 90 days or 12 months, and the name of the site.
 - **All sites** shows what your sites have together: visitors, people there now, and revenue as one sum for each currency.
 - **Live** says how many visits somebody has made, and `get_live` too. Its new setting `log` chooses which events it lists.
 - A service can show everybody a demo without an account, at `/demo`: every report of a made-up company, up to this minute. `DEMO=on` opens it, and the front page leads there.

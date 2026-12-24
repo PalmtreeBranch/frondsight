@@ -9,6 +9,7 @@ import { useRemembered } from "@/components/app/use-remembered";
 import { LiveMap, standing, type LiveShape } from "@/components/map/live-map";
 import { count, money } from "@/lib/format.ts";
 import type { LiveNow, LiveToday } from "@/lib/query/live.ts";
+import type { SharedNow } from "@/lib/share/overview.ts";
 import styles from "./live.module.css";
 import { Rolling } from "./number";
 import { doing, since, tell } from "./words.ts";
@@ -35,10 +36,10 @@ function useAwake() {
 }
 
 /** Now, for a screen on the wall: large, without anything about a single person, and without amounts until somebody switches them on. */
-export function LiveWall({ address, name, signup, shape, credit, onClose }: { address: string; name: string; signup: string; shape: LiveShape; credit?: ReactNode; onClose: () => void }) {
+export function LiveWall({ address, name, signup = "", shape, credit, every = 5_000, onClose }: { address: string; name: string; /** The event that a signup is called. Without it only sums are known, as on a page that somebody shared. */ signup?: string; shape: LiveShape; credit?: ReactNode; every?: number; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), sound = useRef<AudioContext>(null), known = useRef<Set<string>>(null), [resting, setResting] = useState(false);
   const [rings, setRings] = useRemembered("wall-sound", "off", SWITCH), [amounts, setAmounts] = useRemembered("wall-amounts", "off", SWITCH);
-  const { data, failed } = usePolling<LiveNow>(`${address}?log=events`, 5_000), { data: today } = usePolling<LiveToday>(`${address}?today=1`, 60_000);
+  const { data, failed } = usePolling<LiveNow | SharedNow>(`${address}?log=events`, every), { data: today } = usePolling<LiveToday>(`${address}?today=1`, 60_000);
   useAwake();
 
   useEffect(() => {
@@ -70,7 +71,7 @@ export function LiveWall({ address, name, signup, shape, credit, onClose }: { ad
   const results = today?.results.filter(result => result.unit === "count" || amounts === "on") ?? [];
   return <dialog ref={dialog} className={styles.whole} aria-label={`${name}, live`} onClose={onClose}><div ref={stage} className={styles.wall} data-resting={resting ? "" : undefined}>
     <header className={styles.wallHead}><h2>{name}</h2>
-      <div className={styles.wallTools}><Switch label="Sound" checked={rings === "on"} onCheckedChange={on => { setRings(on ? "on" : "off"); if (on) { try { const context = (sound.current ??= new AudioContext()); context.resume().then(() => ring(context, "signup"), () => {}); } catch { /* No sound on this device. */ } } }} /><Switch label="Amounts" checked={amounts === "on"} onCheckedChange={on => setAmounts(on ? "on" : "off")} /><Button variant="secondary" iconOnly aria-label="Leave full screen" onClick={() => dialog.current?.close()}><Icon icon={Cancel01Icon} /></Button></div>
+      <div className={styles.wallTools}>{signup && <Switch label="Sound" checked={rings === "on"} onCheckedChange={on => { setRings(on ? "on" : "off"); if (on) { try { const context = (sound.current ??= new AudioContext()); context.resume().then(() => ring(context, "signup"), () => {}); } catch { /* No sound on this device. */ } } }} />}{(signup || today?.results.some(({ unit }) => unit === "money")) && <Switch label="Amounts" checked={amounts === "on"} onCheckedChange={on => setAmounts(on ? "on" : "off")} />}<Button variant="secondary" iconOnly aria-label="Leave full screen" onClick={() => dialog.current?.close()}><Icon icon={Cancel01Icon} /></Button></div>
     </header>
     <div className={styles.wallWorld} data-shape={shape}>{data && <LiveMap places={data.places} people={people ?? undefined} at={data.at} shape={shape} tools={false} />}{data && credit && <small className={styles.wallCredit}>{credit}</small>}</div>
     <div className={styles.wallSide}>

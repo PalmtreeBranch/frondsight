@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BreakdownCard, BreakdownGrid, type BreakdownTab } from "@/components/arc-pro/analytics/breakdown-card";
+import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
 import { GoalPicker, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
@@ -11,6 +11,7 @@ import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
 import { can } from "@/lib/auth/roles.ts";
+import { cardsOf } from "@/lib/cards.ts";
 import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money } from "@/lib/format.ts";
@@ -41,17 +42,6 @@ import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
 export const metadata: Metadata = { title: "Overview" };
 
-/** The cards with their tabs. The list of the open tab comes with the page: the first one, or what somebody had open the last time. The others are asked for when somebody opens them. */
-const CARDS = [
-  { name: "where", title: "Where from", empty: "No visits in this period.", tabs: [{ key: "channel", label: "Channel" }, { key: "service", label: "Service" }, { key: "utm_campaign", label: "Campaign" }] },
-  { name: "pages", title: "Pages", empty: "No page views in this period.", tabs: [{ key: "page", label: "Viewed" }, { key: "entry", label: "First" }, { key: "exit", label: "Last" }] },
-  { name: "places", title: "Countries", empty: "No visits in this period.", tabs: [{ key: "country", label: "Country" }], map: true },
-  { name: "devices", title: "Devices", empty: "No visits in this period.", tabs: [{ key: "device", label: "Type" }, { key: "browser", label: "Browser" }, { key: "os", label: "System" }] },
-  { name: "did", title: "Events", empty: "No events in this period.", tabs: [{ key: "event", label: "Event" }] },
-] satisfies { name: string; title: string; empty: string; tabs: BreakdownTab[]; map?: boolean }[];
-/** Only where a file for places is there. */
-const PLACES: BreakdownTab[] = [{ key: "region", label: "Region" }, { key: "city", label: "City" }];
-
 const together = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
@@ -63,7 +53,8 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = results.find(({ key }) => key === view.aim)?.key ?? mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
   // The visits and what they brought follow everything. How the accounts stand follows only what an account keeps, so with anything else it is left out.
   const [{ filters, bar, viewer, any: only }, own] = await Promise.all([narrowed(site, member, query, "money"), narrowed(site, member, query, "accounts")]), stands = any.account && !own.left.length, silent = only && stands ? await silentAccounts(site, own.filters) : null, unsaid = allSilent(silent);
-  const cards = CARDS.map(card => { const tabs: BreakdownTab[] = card.name === "places" && credit ? [...card.tabs, ...PLACES] : card.tabs; return { ...card, title: card.name === "places" && credit ? "Places" : card.title, tabs, open: (tabs.find(({ key }) => key === view.tabs?.[card.name]) ?? tabs[0]).key }; }), open = cards.map(card => card.open);
+  // The list of the open tab comes with the page: the first one, or what somebody had open the last time. The others are asked for when somebody opens them.
+  const cards = cardsOf(!!credit).map(card => ({ ...card, open: (card.tabs.find(({ key }) => key === view.tabs?.[card.name]) ?? card.tabs[0]).key })), open = cards.map(card => card.open);
   const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? broughtBy(site, range, { by: seen ? open : [], filters, goal }) : null;
   const figures = Promise.all([
     webOverview(site, range, filters), brought?.figures ?? null, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,

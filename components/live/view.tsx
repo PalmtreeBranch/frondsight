@@ -24,10 +24,9 @@ import { KINDS, Log } from "./log";
 import { Rolling } from "./number";
 import { Gone, People, Person } from "./people";
 import { Minutes, Rewind } from "./rewind";
+import { SHAPES } from "./shapes.ts";
 import { LiveWall } from "./wall";
 import { doing } from "./words.ts";
-
-export const SHAPES: { value: LiveShape; label: string }[] = [{ value: "map", label: "Map" }, { value: "globe", label: "Globe" }];
 
 /** What the page is narrowed to stands in the address, so a view can be shared and gone back from. Nothing of it needs a page from the server, except which filters a segment has. */
 function useNarrow(accounts: boolean) {

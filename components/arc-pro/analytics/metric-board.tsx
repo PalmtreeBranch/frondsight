@@ -63,7 +63,7 @@ function Tiles({ name, items, chosen, columns, totals, previous, tone, currency,
 }
 
 /** How many of the visitors, or how much for each. Null without visitors. Of those from another tool nobody knows what they did, so they are left out. */
-export const rateOf = (result: Pick<Result, "unit"> & { key: string }, values: Record<string, number>) => { const visitors = (values.visitors ?? 0) - (values.imported ?? 0); return visitors > 0 ? (values[result.key] ?? 0) / visitors : null; };
+export const rateOf = (result: Pick<Result, "unit"> & { key: string }, values: Record<string, number>) => { const visitors = (values.visitors ?? 0) - (values.imported ?? 0); return visitors > 0 && values[result.key] !== undefined ? values[result.key] / visitors : null; };
 /** "SEK 12.40 per visitor" and "2.1% of visitors". */
 export const rateText = (result: Result, values: Record<string, number>, currency: string) => { const rate = rateOf(result, values); return rate === null || rate < 0 || (result.unit === "count" && rate > 1) ? null : result.unit === "money" ? `${money(Math.round(rate * 100) / 100, currency)} per visitor` : `${percent(rate, 1)} of visitors`; };
 
@@ -88,7 +88,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
   const metric = useMemo<Metric>(() => ({ ...base, ...write(base.unit, currency) }), [base, currency]);
   const line = useMemo(() => {
     const of = (values: Record<string, number>) => (base.key === "rate" && result ? Math.max(0, rateOf(result, values) ?? 0) : values[base.key]);
-    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, previous: Object.keys(point.previous).length ? of(point.previous) : undefined }));
+    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, previous: (base.key === "rate" && result ? result.key : base.key) in point.previous ? of(point.previous) : undefined }));
   }, [points, base.key, result]);
   const bars = useMemo<ChartBars | undefined>(() => result && {
     label: result.label, unit: result.unit, ...write(result.unit, currency), parts: result.parts?.map(part => part.label) ?? [result.label],

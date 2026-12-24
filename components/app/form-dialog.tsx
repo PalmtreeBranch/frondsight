@@ -22,8 +22,8 @@ export const Foot = ({ submit, danger, busy, error }: { submit: string; danger?:
  */
 export function FormDialog<T extends object>({ title, text, submit, danger, action, then, trigger, leaves = false, open, onOpenChange, children }: { title: string; text?: string; submit: string; danger?: boolean; action: (form: FormData) => Promise<Result<T>>; then?: (result: T) => void; trigger?: ReactNode; leaves?: boolean; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   const { busy, error, setError, act } = useAct(), { gone, way } = useWayBack(), form = useRef<HTMLFormElement>(null);
-  // The cursor begins with what there is to choose, to type or to press first, and not with the cross that closes it.
-  const begin = (event: Event) => { way.onOpenAutoFocus(); const first = form.current?.querySelector<HTMLElement>("input:checked") ?? form.current?.querySelector<HTMLElement>("input:not([readonly]), button[data-first]"); if (first) { event.preventDefault(); first.focus(); } };
+  // The cursor begins with what there is to choose, to type or to press first, and not with the cross that closes it. A box to tick has a second, hidden input beside it.
+  const begin = (event: Event) => { way.onOpenAutoFocus(); const first = form.current?.querySelector<HTMLElement>("input:checked:not([aria-hidden])") ?? form.current?.querySelector<HTMLElement>("input:not([readonly], [aria-hidden]), button[data-first]"); if (first) { event.preventDefault(); first.focus(); } };
   return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}>
     {trigger}
     <DialogContent title={title} description={text} {...way} onOpenAutoFocus={begin}>
