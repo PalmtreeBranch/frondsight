@@ -70,9 +70,7 @@ Payments and refunds that were read stay. Subscriptions leave, because nobody wo
 
 ## Several currencies
 
-Reports count in one currency, that of the site. Amounts in another one are left out of the sums and listed apart, because adding dollars to euros gives a number that means nothing.
-
-Under **Settings → Site**, switch on **Count other currencies as well** to have them converted:
+Reports count in one currency, that of the site, and amounts in another one are converted into it. **Count other currencies as well** under **Settings → Site** says whether they are. It is on for a new site. A site from before that was so keeps what it had, and where money is missing from a sum, the page says how much and has the button to convert it.
 
 - Each payment counts by the last rate that the European Central Bank had published before its day. The one of the day itself comes in the afternoon, and sums would change after that.
 - A refund takes the rate of the payment that it gives back, so both together are nothing.
@@ -80,4 +78,8 @@ Under **Settings → Site**, switch on **Count other currencies as well** to hav
 - What each amount was stays beside it. So you can switch it off again, or change the currency of the site, and everything is worked out anew from there.
 - The bank has rates for about thirty currencies, from 1999 on. Amounts in any other one stay apart.
 
-The rates are fetched once a day for the whole install. On your own install that begins when the first site switches it on.
+With the switch off, amounts in another currency stand apart and are in no sum, because adding dollars to euros gives a number that means nothing.
+
+You can change the currency of a site whenever you like. A question before it says how much is counted anew. A large site takes a few minutes, and until then its pages say how far it is. When nearly all of your payments are in another currency than that of the site, **Revenue** asks whether you want to see the site in that one.
+
+The rates are fetched once a day for the whole install. On your own install that begins with the first amount in another currency than that of its site, so an install that sells in one never asks the bank.

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { QueryTabs } from "@/components/app/controls";
 import { Frame } from "@/components/app/frame";
 import { SiteTile } from "@/components/app/site-tile";
+import { amountsText } from "@/components/app/money-apart";
 import { cx, Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { sitesFor, type SiteEntry } from "@/lib/auth/rights.ts";
 import { requireMember } from "@/lib/auth/session.ts";
@@ -56,6 +57,7 @@ function Card({ site, range, figures, closed }: { site: SiteEntry; range: CardRa
       : !figures.started ? <p className={ui.hint}>Nothing has arrived here yet.</p> : <>
         <Stats><Stat label="Visitors" value={count(figures.visitors)} delta={<Delta range={versus} value={figures.visitors} previous={figures.before} before={before} />} />
           {figures.revenue && <Stat label="Revenue" value={money(Math.round(figures.revenue.value), figures.currency)} delta={<Delta range={versus} value={figures.revenue.value} previous={figures.revenue.before} before={before} format={value => money(Math.round(value), figures.currency)} />} />}</Stats>
+        {figures.missing && <p className={ui.hint}>{amountsText(figures.missing.amounts)} more {figures.missing.why === "later" ? "waits for a rate" : "is not converted"}.</p>}
         <div className={ui.bars} role="img" aria-label={`Visitors by ${range === "24h" ? "hour" : "day"}, at most ${count(most)}`}>{figures.bars.map((bar, i) => <i key={i} title={`${bar.label}: ${count(bar.visitors)}`} style={{ height: `${(bar.visitors / most) * 100}%` }} />)}</div>
       </>}
   </article>;

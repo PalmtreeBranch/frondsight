@@ -12,6 +12,7 @@ import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkActions, LinkBuilder } from "@/components/app/link-builder";
 import { LinkButton } from "@/components/app/link-button";
 import { LineTicks, NoLines } from "@/components/app/line-ticks";
+import { MoneyApart } from "@/components/app/money-apart";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { RuleEditor, type Unsorted } from "@/components/app/rule-editor";
 import { SeenBefore, UnknownVisit } from "@/components/app/seen-before";
@@ -68,14 +69,14 @@ export default async function Sources({ params, searchParams }: { params: Promis
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {counts && view !== "search" && <FilterBar {...bar} />}
-    {view === "sources" ? <Report site={site} range={range} query={query} filters={filters} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} filters={filters} bar={bar} /> : view === "links" ? <Links site={site} range={range} query={query} filters={filters} editable={editable} /> : view === "spend" ? <Spend site={site} member={member} query={query} editable={can(member.role, "spend")} connects={can(member.role, "share")} joins={editable} /> : <Rules site={site} editable={editable} />}
+    {view === "sources" ? <Report site={site} member={member} range={range} query={query} filters={filters} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} filters={filters} bar={bar} /> : view === "links" ? <Links site={site} range={range} query={query} filters={filters} editable={editable} /> : view === "spend" ? <Spend site={site} member={member} query={query} editable={can(member.role, "spend")} connects={can(member.role, "share")} joins={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
 
 /** What is drawn when the table is sorted by a column. Of a share it is the number that the share is made of. */
 const DRAWN: Record<string, Followed> = { visitors: "visitors", leads: "leads", goals: "goals", signups: "signups", rate: "signups", customers: "customers", paid: "customers", perNew: "customers", payments: "payments", revenue: "revenue", each: "revenue", cost: "revenue", return: "revenue", recurring: "recurring" };
 
-async function Report({ site, range, query, filters }: { site: Site; range: Range; query: Query; filters: Filters }) {
+async function Report({ site, member, range, query, filters }: { site: Site; member: Insider; range: Range; query: Query; filters: Filters }) {
   const by = isSourceBy(query.by) ? query.by : "channel", model = isModel(query.credit) ? query.credit : "first", goal = goalIn(text(query.goal), null), path = `/${site.id}/sources`;
   const called = await titles(site.id), [has, names, links] = await Promise.all([
     askOne(site.id, "select exists (select 1 from frondsight.sessions where site_id = $1) as visits, exists (select 1 from frondsight.accounts where site_id = $1 and created_at is not null) as accounts, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as money, exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring, exists (select 1 from frondsight.leads where site_id = $1) as leads", [site.id]),
@@ -121,6 +122,7 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
       {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta range={range} value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
     </Stats>}
+    {has!.money && <MoneyApart site={site} range={range} member={member} filtered={Object.keys(filters).length > 0} />}
     <Section title="From visit to customer" hint={has!.accounts || paying || goal ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "sources", view: null })} />}>
       <div className={ui.picks}>
         <QuerySelect name="by" label="Split by" fallback="channel" value={by} options={BY} keep={{ tabs: "sources" }} />

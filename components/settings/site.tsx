@@ -1,7 +1,9 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { deleteSite, saveSite } from "@/app/actions/site";
+import type { Result } from "@/app/actions/run";
+import { countedAnew, deleteSite, saveSite } from "@/app/actions/site";
 import { useAct } from "@/components/app/act";
+import { anewText, type Anew } from "@/components/app/count-in";
 import { useTitles } from "@/components/app/event-titles";
 import { useService } from "@/components/app/providers";
 import { TimeZone } from "@/components/app/time-zone";
@@ -25,7 +27,18 @@ const KEEP = [[0, "For good"], [3, "3 months"], [6, "6 months"], [12, "1 year"],
 export function SiteForm({ site, nouns, events, most, counting, ask }: { /** Whom to ask, for somebody who may not say how long visits are kept. */ ask: ReactNode; site: SiteValues; nouns: string; events: string[]; most?: number; /** How far counting again has come, while it is at it. */ counting: { waits: true } | { waits: false; done: number; all: number } | null }) {
   const titles = useTitles(), own = [...new Set([...events, ...(aimEvent(site.aim) ? [aimEvent(site.aim)!] : [])])];
   const keep = most ? KEEP.filter(([months]) => months === (site.retention_months ?? 0) || (months > 0 && months <= most)) : KEEP;
-  return <SaveForm action={form => saveSite(site.id, form)} done="Site saved">
+  const [anew, setAnew] = useState<{ code: string; off: boolean; amounts: Anew; answer: (yes: boolean) => void }>(), answer = (yes: boolean) => { anew?.answer(yes); setAnew(undefined); };
+  // What a change of the currency means is said before it is saved, and only when there is something to count anew.
+  const save = async (form: FormData): Promise<Result> => {
+    const code = String(form.get("currency")).trim().toUpperCase(), off = form.get("convert") !== "on";
+    if (code !== site.currency || off === site.convert) {
+      const found = await countedAnew(site.id);
+      if (!found.ok) return found;
+      if (Object.values(found.amounts).some(Boolean) && !(await new Promise<boolean>(answer => setAnew({ code, off, amounts: found.amounts, answer })))) return { ok: false, error: "Nothing was saved. Choose Save changes again when you are ready." };
+    }
+    return saveSite(site.id, form);
+  };
+  return <><SaveForm action={save} done="Site saved">
     <div className={ui.fields}>
       <Input label="Name" name="name" defaultValue={site.name} maxLength={60} required /><Input label="Domains" name="hostnames" defaultValue={site.hostnames.join(", ")} description="Separate several with a comma. Subdomains are included. Visits from other domains are ignored, and an empty field accepts any." autoCapitalize="none" />
       <TimeZone value={site.timezone} /><Input label="Currency" name="currency" defaultValue={site.currency} maxLength={3} required />
@@ -43,7 +56,11 @@ export function SiteForm({ site, nouns, events, most, counting, ask }: { /** Who
     <datalist id="events">{events.map(name => <option key={name} value={name} />)}</datalist>
     {!most && !ask && <><Switch name="privacy_guard" label="Drop values that look personal" defaultChecked={site.privacy_guard} />
     <p className={ui.hint}>Email addresses, phone numbers and long free text are removed before anything is stored. Keep this on unless you have a reason not to.</p></>}
-  </SaveForm>;
+  </SaveForm>
+  <Dialog open={!!anew} onOpenChange={open => { if (!open) answer(false); }}>{anew && <DialogContent title={anew.code !== site.currency ? `Show this site in ${anew.code}?` : anew.off ? "Stop converting other currencies?" : "Convert other currencies?"} description={anewText(anew.amounts)}><div className={ui.form}>
+    {anew.off && <p>Other currencies are not converted then, so payments in anything but {anew.code} stand apart and are in no sum.</p>}
+    <div className={ui.row}><Button onClick={() => answer(true)}>{anew.code !== site.currency ? `Show in ${anew.code}` : anew.off ? "Stop converting" : "Convert them"}</Button><Button variant="secondary" onClick={() => answer(false)}>Cancel</Button></div>
+  </div></DialogContent>}</Dialog></>;
 }
 
 /** `left` says what stays behind at the domain of its owner. */

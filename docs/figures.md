@@ -107,7 +107,7 @@ Green is better and red is worse. A bounce rate that falls is green.
 
 **More visitors than people you know of.** Whoever [signed in](tracking.md#say-who-is-signed-in) is one visitor. Everybody else is two when they come on a phone and a computer. Without consent they are also two on two days. With it they are two when they go from one of your domains to another, until you [name both](tracking.md#one-visitor-on-several-domains).
 
-**Revenue differs from Stripe.** Payments count with their tax and on the day they came in, and refunds are taken off on the day they were made. Stripe's own reports often take off fees as well. Accounts that you leave out of reports are not in the sum. Neither are payments in another currency, unless you [have them converted](payments.md#several-currencies). **Revenue** lists those below its table.
+**Revenue differs from Stripe.** Payments count with their tax and on the day they came in, and refunds are taken off on the day they were made. Stripe's own reports often take off fees as well. Accounts that you leave out of reports are not in the sum. Neither are payments in another currency that is not [converted](payments.md#several-currencies). The page says so below its sums.
 
 **Revenue is too high.** The same payment may arrive in two ways, for example from Stripe and from an event that your server sends with an amount. Leave the amount out of the event.
 

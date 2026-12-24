@@ -22,6 +22,7 @@ import { DomainSettings } from "@/components/settings/domain";
 import { settledNames, tagOrigin } from "@/lib/domain/names.ts";
 import { leftOf } from "@/lib/domain/say.ts";
 import { LinkButton } from "@/components/app/link-button";
+import { MoneyApart } from "@/components/app/money-apart";
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { BotsSettings } from "@/components/settings/bots";
 import { DatabaseSettings } from "@/components/settings/database";
@@ -92,7 +93,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span>{!can(member.role, "delete") && <span className={ui.hint}><AskAdmin workspace={site.workspace_id} gone /></span>}</div>{can(member.role, "delete") && <DeleteSite siteId={site.id} name={site.name} left={leftOf((await settledNames([site.id])).map(row => row.name))} />}</div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} makes={can(member.role, "keys")} workspace={site.workspace_id} joined={site.joined} own={site.hostnames} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
-    {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
+    {tab === "stripe" && <><MoneyApart site={site} member={member} asks /><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
     {tab === "domain" && <DomainSettings site={site} member={member} origin={origin} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}

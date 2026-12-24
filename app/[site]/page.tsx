@@ -4,6 +4,7 @@ import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/bre
 import { GoalPicker, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
+import { MoneyApart } from "@/components/app/money-apart";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
@@ -92,6 +93,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
         <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} remembers />
         {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
+        {any.paid && <MoneyApart site={site} range={range} member={member} filtered={only} />}
       </Section>
       <BreakdownGrid>
         {cards.map(({ open, ...card }, i) => <BreakdownCard key={card.name} {...shared} {...card} by={open} first={lists[i]} posts={card.name === "where" ? posts : undefined} />)}
@@ -100,7 +102,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       <PlacesCredit />
       {came?.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
     </> : <>
-      {results.length > 0 && <Section title="What happened"><NotedBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} /></Section>}
+      {results.length > 0 && <Section title="What happened"><NotedBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} />{any.paid && <MoneyApart site={site} range={range} member={member} filtered={only} />}</Section>}
       <p className={ui.hint}>Website visits show up here once <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "install" })}>the script is on your site</Link>. Events from your servers and database already count.</p>
     </>}
   </Page>;

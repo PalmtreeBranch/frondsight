@@ -136,5 +136,5 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 - After a yes, a browser keeps the id for each host by itself. Where the website and the app have hosts of their own, [name both](tracking.md#one-visitor-on-several-domains), or the ad that brought somebody to the one gets no credit for the signup on the other.
 - What was done by people without a recorded visit stands in a row of its own, "No known visit". That is normal for customers from before the script was there. The question mark beside it says what else can be behind it.
 - Payments that name no account count as later payments, and the page says how much that is.
-- Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).
+- Payments in another currency are [converted](payments.md#several-currencies). Where they are not, the page says how much is missing.
 - Accounts that you leave out of reports, such as demos, are left out here as well.

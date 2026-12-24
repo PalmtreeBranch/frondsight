@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { QuerySelect } from "@/components/app/controls";
+import { MoneyApart } from "@/components/app/money-apart";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { SourceName } from "@/components/app/source-name";
+import type { Role } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
@@ -27,7 +29,7 @@ import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
 const days = (value: number | null) => (value === null ? "Unknown" : value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
 
 /** What was paid, and the visits that led to it. */
-export async function Payments({ site, range, query, filters }: { site: Site; range: Range; query: Query; filters: Filters }) {
+export async function Payments({ site, range, query, filters, member }: { site: Site; range: Range; query: Query; filters: Filters; member: { id: string; role: Role } }) {
   const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`;
   const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:");
@@ -54,6 +56,7 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
       <Stat label="Refunds" value={write(Math.abs(totals.refunds))} delta={<Delta range={range} value={-totals.refunds} previous={-previous.refunds} lowerIsBetter format={write} />} />
       {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(report.ads.earned)} from ${write(report.ads.spent)}`} />}
     </Stats></>}
+    <MoneyApart site={site} range={range} member={member} filtered={Object.keys(filters).length > 0} asks />
     <Section title="Where the money comes from" hint={owned ? `By what each ${noun} has as its ${by.slice(5)} now.` : MODELS[model].hint} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "revenue" })} />}>
       <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} keep={{ tabs: "revenue" }} />{!owned && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={names.map(value => ({ value, label: MODELS[value].label }))} />}</div>
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No payments in this period." /> : <Table label="Revenue by source" head={head} names>
@@ -63,7 +66,6 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "install" })}>let the page say who is signed in</Link>.</p>}
       {report.untold >= .5 && <p className={ui.hint}>{write(report.untold)} more came without a recorded visit. Nobody knows whether that fits your filters, so it is left out.</p>}
       {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "stripe" })}>Tie payments to {nouns}</Link>.</p>}
-      {report.otherCurrencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {report.otherCurrencies.map(row => money(row.revenue, row.currency)).join(", ")}.{asksVisit(filters) && " That is counted without your filters."}</p>}
       {!report.ads && !owned && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/sources`, query, { view: "spend" })}>Add what you spend on ads</Link> to see what a new {noun} costs and what you get back.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow. Choose a shorter one for exact numbers.</p>}
     </Section>

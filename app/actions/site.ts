@@ -11,6 +11,7 @@ import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
 import { ADDS, mayAddSite, openSite, openWorkspace, outOfLists, refusedText, sitesFor, workspacesFor } from "@/lib/auth/access.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
+import { keepPref } from "@/lib/auth/prefs.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { sql, tx, type Queryable } from "@/lib/core/db.ts";
@@ -21,7 +22,7 @@ import { NO_WEBSITE, readable, websiteOf } from "@/lib/core/website.ts";
 import { carry } from "@/lib/href.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { joinDomains } from "@/lib/ingest/joined.ts";
-import { countAgain, moneyChanged } from "@/lib/money/counted.ts";
+import { amountsOf, countAgain, moneyChanged } from "@/lib/money/counted.ts";
 import * as funnels from "@/lib/funnels.ts";
 import { endSearch } from "@/lib/search/connection.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
@@ -85,7 +86,7 @@ export async function createSite(_: unknown, form: FormData): Promise<Result<{ t
     const values = [id, workspace.id, name, hosts, await timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", hosted() ? HISTORY_MONTHS : null];
     await tx(async db => {
       await roomFor("sites", workspace.id, db);
-      await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months) values ($1, $2, $3, $4, $5, $6, $7, $8)", values);
+      await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months, convert) values ($1, $2, $3, $4, $5, $6, $7, $8, true)", values);
     });
     await runSoon(ICON, id);
   });
@@ -135,9 +136,30 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   forgetSite(site.id);
   if ((values[2] as string[])[0] !== site.hostnames[0]) await runSoon(ICON, site.id);
   // A small site is right at once. The rest of a large one follows in the background.
-  if (counts) { if (convert) await runSoon("rates", null); await countAgain(site.id, { forMs: 3_000 }); await runSoon("money", site.id); forgetKept(site.id); }
+  if (counts) await recounted(site.id, convert);
   refresh();
 });
+/** After a change of the currency or of the switch. */
+async function recounted(siteId: string, convert: boolean) { if (convert) await runSoon("rates", null); await countAgain(siteId, { forMs: 3_000 }); await runSoon("money", siteId); forgetKept(siteId); }
+
+/** How much a change of the currency would count anew, for the question that stands before it. */
+export const countedAnew = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "manage"); return { amounts: await amountsOf(site.id) }; });
+
+/** Shows a site in another currency, or in its own with the others converted, from the sentence that says what is missing. */
+export const countIn = async (siteId: string, code: string) => run(async () => {
+  const { site } = await openSite(siteId, "manage"), unit = currency(code);
+  const counts = await tx(async db => {
+    const { rows: [was] } = await db.query("select currency, convert from frondsight.sites where id = $1 for update", [site.id]);
+    if (was.currency === unit && was.convert) return false;
+    await db.query("update frondsight.sites set currency = $2, convert = true where id = $1", [site.id, unit]);
+    await moneyChanged(db, site.id, was.currency, unit); return true;
+  });
+  forgetSite(site.id);
+  if (counts) await recounted(site.id, true);
+  refresh();
+});
+/** Somebody was asked whether the site should show what it sells in, and wants it to stay. They are not asked again. */
+export const keepCurrency = async (siteId: string) => run(async () => { const { site, member } = await openSite(siteId, "manage"); await keepPref(member.id, `currency:${site.id}`, site.currency); refresh(); });
 
 /** Subscriptions that ended within so many days are a mistake or a test, and not a customer who left. */
 export const leaveOutShort = async (id: string, days: number) => run(async () => {

@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { form, signedIn } from "./signed-in.ts";
-import { saveSite } from "../app/actions/site.ts";
+import { countedAnew, countIn, createSite, saveSite } from "../app/actions/site.ts";
 import { runChores } from "../lib/chores/run.ts";
 import { money } from "../lib/chores/rates.ts";
 import { tx } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { insertEvent, type StoredEvent } from "../lib/ingest/event.ts";
 import { saveSubscription, type Subscription } from "../lib/ingest/subscriptions.ts";
-import { countAgain, moneyChanged } from "../lib/money/counted.ts";
+import { countAgain, missingIn, moneyChanged } from "../lib/money/counted.ts";
 import { bankDayBefore, FIRST, forgetRates, isBankDay, keepRates, plusDays } from "../lib/money/rates.ts";
 import { save } from "../lib/payments/keep.ts";
 import type { Bill, Payment, Refund, Subscribed, Told } from "../lib/payments/types.ts";
@@ -147,5 +147,30 @@ describe("the switch", () => {
     for (let turn = 0; turn < 3; turn++) await round(); expect(await place()).toEqual(done);
     // A site that no longer wants it is put back, and then there is nothing left to remember.
     await tx(async db => { await db.query("update frondsight.sites set convert = false"); await moneyChanged(db, "s1", "EUR", "EUR"); }); for (let turn = 0; turn < 4; turn++) { vi.setSystemTime(new Date(Date.now() + 2 * 60_000)); await round(); } expect(await place()).toBeUndefined(); expect((await sql("select revenue::float8 as revenue, currency from frondsight.events"))[0]).toEqual({ revenue: 49, currency: "USD" });
+  });
+});
+
+describe("money that is in no sum", () => {
+  const paid = (site: string, revenue: number, currency: string, more = {}) => tx(db => insertEvent(db, { siteId: site, ts: at("2026-06-02"), name: "paid", source: "server", revenue, currency, ...more })), june = { from: at("2026-06-01"), to: at("2026-07-01") };
+  const missing = async (site: string) => missingIn((await siteById(site, true))!, june);
+  it("does not happen on a new site, which converts from the start", async () => {
+    const ann = await signedIn(await makeMember("ann@example.com")); await ann.run(() => createSite(null, form({ website: "acme.com", timezone: "UTC", currency: "EUR" }))).catch(() => {});
+    const [{ id }] = await sql("select id from frondsight.sites"); await paid(id, 12.5, "USD");
+    expect(await missing(id)).toBeNull(); expect(await sql("select revenue::float8 as revenue, currency from frondsight.events")).toEqual([{ revenue: euros(12.5, "2026-06-02"), currency: "EUR" }]);
+  });
+  it("is named with the reason, and only where it is missing", async () => {
+    await makeSite("s1", { currency: "EUR" }); await paid("s1", 100, "EUR"); expect(await missing("s1")).toBeNull();
+    await paid("s1", 12.5, "USD"); await paid("s1", 7.5, "USD"); await paid("s1", 5, "SEK"); await paid("s1", 9, "USD", { ts: at("2026-08-02") });
+    expect(await missing("s1")).toEqual({ why: "off", amounts: [{ currency: "USD", payments: 2, amount: 20 }, { currency: "SEK", payments: 1, amount: 5 }] });
+    await sql("update frondsight.sites set convert = true"); expect((await missing("s1"))!.why).toBe("later");
+    await sql("update frondsight.events set currency = 'NGN' where currency = 'SEK'"); expect((await missing("s1"))!.why).toBe("none");
+    await sql("truncate frondsight.rates"); expect((await missing("s1"))!.why).toBe("later");
+  });
+  it("is counted with one press, in the currency of the site or in the one that it sells in", async () => {
+    await makeSite("s1", { currency: "EUR" }); const ann = await signedIn(await makeMember("ann@example.com")), sums = () => sql("select currency, sum(revenue)::float8 as sum from frondsight.events group by 1 order by 1"); await paid("s1", 12.5, "USD"); const before = await sums();
+    expect(await ann.run(() => countedAnew("s1"))).toEqual({ ok: true, amounts: { payments: 1, subscriptions: 0, costs: 0 } });
+    expect(await ann.run(() => countIn("s1", "EUR"))).toEqual({ ok: true }); expect(await sums()).toEqual([{ currency: "EUR", sum: euros(12.5, "2026-06-02") }]);
+    expect(await ann.run(() => countIn("s1", "USD"))).toEqual({ ok: true }); expect(await sums()).toEqual(before); expect(await missing("s1")).toBeNull();
+    expect(await ann.run(() => countIn("s1", "$1"))).toMatchObject({ ok: false });
   });
 });
