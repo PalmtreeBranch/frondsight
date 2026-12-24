@@ -51,9 +51,10 @@ export function choiceWords({ products, nameless, all, crowded }: Choice): strin
 }
 /** Somebody has chosen anew, and what is here from before still goes by the choice before. */
 export const dueWords = (due: Date, timezone: string, now: number): string => `The new choice counts from now on. What was here before is put right ${due.getTime() > now ? `after ${clock(due, timezone)}, because everything is read again once an hour at most` : "in a moment"}.`;
-/** What came to an account since somebody chose. Three are named. */
+const short = (name: string) => ([...name].length > 60 ? `${[...name].slice(0, 59).join("").trimEnd()}…` : name);
+/** What came to an account since somebody chose. Three are named, and the list has their whole names. */
 export const freshWords = (name: string, fresh: readonly string[]): { title: string; text: string } => ({
-  title: `New at ${name}: ${and.format(fresh.length > 4 ? [...fresh.slice(0, 3), `${count(fresh.length - 3)} more`] : fresh)}`,
+  title: `New at ${name}: ${and.format((fresh.length > 4 ? [...fresh.slice(0, 3), `${count(fresh.length - 3)} more`] : fresh).map(short))}`,
   text: fresh.length === 1 ? "It does not count here yet. Tick it, or save the list without it." : "They do not count here yet. Tick them, or save the list without them.",
 });
 /** What stands for payments that name no product, for whoever has to decide about them. */

@@ -22,8 +22,8 @@ export function idOf(value: unknown): string | null {
 export const currencyOf = (value: unknown): string | null => (typeof value === "string" && /^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : null);
 /** The name of a product, as the shop wrote it. */
 export const textOf = (value: unknown): string | null => (typeof value === "string" ? cleanText(value.trim(), 200).trim() || null : null);
-/** What it is called here, as far as that says nothing about a person. It is looked at as a plan: under the word "name" nothing would be let through. */
-export const nameFor = (name: unknown, guard: boolean): string | null => { const { plan } = cleanProps({ plan: name }, guard).props; return typeof plan === "string" ? plan : null; };
+/** What it is called here, as far as that says nothing about a person. It is looked at as a plan: under the word "name" nothing would be let through. A long one is cut, because a number of the provider would tell nobody what it is. */
+export const nameFor = (name: unknown, guard: boolean): string | null => { const { plan } = cleanProps({ plan: textOf(name) }, guard).props; return typeof plan === "string" ? plan : null; };
 export const productOf = (id: unknown, name: unknown): Brand[] => { const known = idOf(id); return known ? [{ id: known, name: textOf(name) }] : []; };
 
 /** Far more than anybody pays at once, and less than a column can hold. */

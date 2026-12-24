@@ -4,11 +4,12 @@ import { siteById } from "../lib/core/sites.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { chooseProducts, readAgain } from "../lib/payments/again.ts";
 import { providerBy } from "../lib/payments/all.ts";
-import { keyOf } from "../lib/payments/common.ts";
+import { keyOf, nameFor } from "../lib/payments/common.ts";
 import { connection, connectProvider, linkOf, providerStates } from "../lib/payments/connect.ts";
 import { hear, readProviders } from "../lib/payments/read.ts";
 import { choiceOf, chosenFrom, MOST, newlySold, undecided, type Chosen } from "../lib/payments/sold.ts";
 import type { Other } from "../lib/payments/types.ts";
+import { freshWords } from "../lib/payments/words.ts";
 import { FAKES, FakePolar, type FakeProvider } from "./fake-providers.ts";
 import { from, hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
@@ -171,6 +172,11 @@ describe("what somebody ticked", () => {
     const many = Object.fromEntries(Array.from({ length: MOST - 1 }, (_, index) => [`p${index}`, `Product ${index}`])); expect(newlySold(many, [{ id: "x", name: "X" }, { id: "y", name: "Y" }])).toEqual({ x: "X" }); expect(newlySold({ ...many, x: "X" }, [{ id: "y", name: "Y" }])).toBeNull();
     // An id that is a word of the language itself is a name like any other.
     expect(newlySold({}, [{ id: "constructor", name: "C" }])).toEqual({ constructor: "C" });
+  });
+  it("is a name that somebody knows again, however long it is", () => {
+    const long = `Annual subscription ${"to everything ".repeat(40)}`;
+    expect(nameFor(long, true)).toBe(long.slice(0, 200).trim()); expect(nameFor("  Pro\u202e ", true)).toBe("Pro"); expect(nameFor("Course of jane.doe@example.com", true)).toBeNull();
+    expect(freshWords("Stripe", ["Pro", long]).title).toBe("New at Stripe: Pro and Annual subscription to everything to everything to everythi…"); expect(freshWords("Polar", ["A", "B", "C", "D", "E"]).title).toBe("New at Polar: A, B, C, and 2 more");
   });
   it("is offered only where there is something to choose between", () => {
     const none: Chosen | null = null, row = (sold: Record<string, string | null>, chosen: Chosen | null = none) => ({ sold, chosen, again_at: null, counts: {} });
