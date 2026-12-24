@@ -14,7 +14,7 @@ import { tx } from "../lib/core/db.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
 import { takeList } from "../lib/ingest/batch.ts";
 import { visitorBehind } from "../lib/ingest/client.ts";
-import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
+import { eraseAccount, eraseUser, eraseVisitor, mark } from "../lib/ingest/erase.ts";
 import { attributeAccounts, dropOldSalts } from "../lib/ingest/identity.ts";
 import { apart, hostsSeen, joinDomains } from "../lib/ingest/joined.ts";
 import { recordLeads, removeLead, tieLead } from "../lib/ingest/leads.ts";
@@ -446,6 +446,9 @@ describe("who somebody is", () => {
     // The account and its user are one, so the other way does the same.
     await laptop("13:00", "$identify", { uid: "u2" }); await eraseAccount("s1", "u2"); await laptop("14:00", "$pageview", { uid: "u2" });
     expect(await accounts()).toEqual([]); expect((await visits()).flat().filter(Boolean)).toEqual([]);
+    // Whoever was erased as an account, before users were accounts, is the same person under a user id.
+    await insert("erased", { site_id: "s1", kind: "account", hash: mark("s1", "account", "u3") });
+    expect(await recordServerEvents(site, [{ event: "x", userId: "u3" }], LATER)).toMatchObject({ accepted: 0, erased: 1 }); expect(await sql("select 1 from frondsight.events where user_id = 'u3'")).toEqual([]);
   });
 
   it("is as old as the user, who was here long before users were accounts", async () => {
@@ -474,7 +477,7 @@ describe("who somebody is", () => {
       await recordLeads(old, [{ id: "demo", kind: "Demo request", userId: "u1", timestamp: "2026-12-01T12:00:00Z" }], LATER);
       // One who was here and never signed up, one whose signup only the server told, and one whom somebody erased as an account.
       await phone("10:00", "$pageview", { uid: "2" }); await recordServerEvents(old, [{ event: SIGNUP, userId: "u3", timestamp: "2026-12-02T08:00:00Z" }], LATER); await phone("15:00", "$pageview", { uid: "u4" });
-      await insert("erased", { site_id: "s1", kind: "account", hash: (await import("../lib/ingest/erase.ts")).mark("s1", "account", "u4") });
+      await insert("erased", { site_id: "s1", kind: "account", hash: mark("s1", "account", "u4") });
       expect(await accounts()).toEqual([]);
       const site = await now(old);
       expect(await work(site)).toEqual({ state: { id: "" }, again: 1_440 });
