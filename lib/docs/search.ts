@@ -11,7 +11,7 @@ export type Piece = [text: string, hit: boolean];
 export interface Found { /** Its address. */ to: string; page: string; /** The part of the page, when it is not the beginning. */ heading?: string; line: Piece[] }
 
 /** `first` is what stands in its title or heading, which says more about it than any line. */
-interface Place { sheet: Sheet; id?: string; heading?: string; first: string; lines: string[]; code: string[]; /** All of its words in their order, to look for some that belong together. */ said: string }
+interface Place { sheet: Sheet; id?: string; heading?: string; first: string; lines: string[]; code: string[]; /** All of its words in their order, to look for some that belong together. */ said: string; /** What stands above it, alone. */ called: string }
 interface Index { places: Place[]; /** Every word with the places that have it, and how much it counts there. */ words: Map<string, Map<number, number>>; /** The same words in the order of their letters. */ vocabulary: string[] }
 
 /** So many letters and words of a question are read. */
@@ -43,7 +43,7 @@ function build(): Index {
     const guide = sheet.above === "install", worth = sheet.above === "api" ? .45 : guide ? .6 : sheet.group === OWN ? .6 : 1, parts: { heading?: Extract<Block, { kind: "heading" }>; blocks: Block[] }[] = [{ blocks: [] }];
     for (const block of sheet.blocks) if (block.kind === "heading") parts.push({ heading: block, blocks: [] }); else parts.at(-1)!.blocks.push(block);
     for (const { heading, blocks } of guide ? parts.slice(0, 1) : parts) {
-      const said = heading && plain(heading.words), names = `${sheet.name} ${sheet.path.split("/").at(-1)}`, lines = linesOf(blocks), code = linesOf(blocks, true), first = said ?? `${sheet.title} ${names} ${sheet.about}`, at = places.push({ sheet, id: heading?.id, heading: said, first, lines, code, said: together([first, ...lines, ...code]) }) - 1;
+      const said = heading && plain(heading.words), names = `${sheet.name} ${sheet.path.split("/").at(-1)}`, lines = linesOf(blocks), code = linesOf(blocks, true), first = said ?? `${sheet.title} ${names} ${sheet.about}`, at = places.push({ sheet, id: heading?.id, heading: said, first, lines, code, said: together([first, ...lines, ...code]), called: together([said ?? sheet.title]) }) - 1;
       count(sheet.title, at, (said ? 2 : TITLE) * worth); count(names, at, (said ? 1.5 : NAME) * worth); if (said) count(said, at, HEADING * worth); else count(sheet.about, at, 2 * worth);
       // The more words it has, the less it is about one of them.
       for (const term of termsOf(blocks)) count(term, at, (sheet.above === "api" ? TERM / 2 : TERM) * worth / Math.max(1, namesIn(term).length / 2), true);
@@ -79,6 +79,8 @@ type Meant = Map<string, number>;
 function meant(word: string, sure: number, { vocabulary, words }: Index, exactly = false, guess = true, longer = 99): Meant {
   const found: Meant = new Map(), add = (name: string, worth: number) => { if (worth * sure > (found.get(name) ?? 0)) found.set(name, worth * sure); };
   if (words.has(word)) add(word, 1);
+  // 2 has nothing to do with 200 and 2026.
+  if (/^\d+$/.test(word)) return found;
   // "refunds" and "refunded" are about a refund as well, and "country" about countries.
   const stems = [word]; if (word.length > 3 && /[^s]s$/.test(word)) stems.push(word.slice(0, -1)); if (word.length > 3 && /[^aeiou]y$/.test(word)) stems.push(`${word.slice(0, -1)}ies`); if (word.length > 5) { if (word.endsWith("ies")) stems.push(`${word.slice(0, -3)}y`); const end = /(?:ing|ed|es)$/.exec(word); if (end) stems.push(word.slice(0, end.index)); }
   if (exactly) { for (const stem of stems) if (words.has(stem)) add(stem, .7); return found; }
@@ -97,9 +99,11 @@ const telling = (words: readonly string[]) => { const told = words.filter(word =
 /** Words side by side. One alone is no phrase. "Ad blocker" stands there as well where it says "ad blockers". */
 const phraseOf = (words: readonly string[]) => (words.length > 1 ? ` ${words.join(" ")} ` : "");
 const beside = (said: string, phrase: string) => said.includes(phrase) || (phrase.length > 4 && said.includes(phrase.endsWith("s ") ? `${phrase.slice(0, -2)} ` : `${phrase.slice(0, -1)}s `));
-const SAYS = WORDS.flatMap(([says, means]) => says.split(", ").map(say => [namesIn(say), namesIn(means)] as const)).sort(([a], [b]) => b.length - a.length);
+const SAYS = WORDS.flatMap(([says, means]) => says.split(", ").map(namesIn).map(say => ({ say, parts: say.flatMap(partsOf), means: namesIn(means) }))).sort((a, b) => b.parts.length - a.parts.length);
+/** How many words say this from here on, or 0. "Single-page app" says the same as "single page app". */
+function saidAt(words: readonly string[], at: number, parts: readonly string[]): number { let said = 0, to = at; while (said < parts.length && to < words.length) for (const part of partsOf(words[to++])) if (part !== parts[said++]) return 0; return said === parts.length ? to - at : 0; }
 
-/** One way to say something: every word of it has to be there, and a place that has them side by side counts double. `whole` is a name, which means something else when its words are apart. */
+/** One way to say something: every word of it has to be there. A place that has them side by side counts double, and one that is called exactly that three times. `whole` is a name, which means something else when its words are apart. */
 interface Way { words: Meant[]; phrase: string; whole?: boolean }
 /** What a question asks for. Each thing can be said in several ways, and one of them is enough. */
 function thingsIn(question: string, all: Index): Way[][] {
@@ -108,16 +112,16 @@ function thingsIn(question: string, all: Index): Way[][] {
   // "do not track" has nothing but small words, and "delete a user" one too many. So what belongs together is looked for with them, and then without.
   // What needs a small word is a way of speaking, and counts for what it means alone. What it means are words of ours, so nobody is still typing them: "app" there is no beginning of "application".
   for (const whole of [true, false]) { if (!whole) { const told = left.filter(word => !small(word)); if (told.length || things.length) left = told; }
-    for (const [say, means] of SAYS) for (let at = 0; at + say.length <= left.length; at++) if (say.every((word, i) => word === left[at + i])) { left.splice(at, say.length); const ways = [...(say.some(small) ? [] : [{ ...way(say, 1, false, false), whole: say.length > 1 }]), way(means, .9, false, false, 3)].filter(known); if (ways.length) things.push(ways); break; } }
+    for (const { say, parts, means } of SAYS) for (let at = 0; at < left.length; at++) { const long = saidAt(left, at, parts); if (!long) continue; left.splice(at, long); const ways = [...(say.some(small) ? [] : [{ ...way(say, 1, false, false), whole: say.length > 1 }]), way(means, .9, false, false, 3)].filter(known); if (ways.length) things.push(ways); break; } }
   for (const word of left) { const one = way([word]), parts = partsOf(word); things.push([known(one) || parts.length === 1 ? one : way(parts, 1, true)]); }
   return things;
 }
 
-/** "Do you support Paddle?" is a question about Paddle, and not a call for help. */
-const ABLE = /\b(?:(?:do|does|will|can) (?:you|it|this|they|frondsight)(?: also)? support|support for|supported)\b/gi;
+/** "Do you support Paddle?" is a question about Paddle, and not a call for help. So is "Does it work with Paddle?", and not one about how things work. */
+const ABLE = /\b(?:(?:do|does|will|can) (?:you|it|this|they|frondsight)(?: also)? (?:support|(?:work|integrate) (?:with|on|for|in))|support for|supported|(?:works?|compatible|integrates?) with)\b/gi;
 
 export function search(asks: string, limit = 10): Found[] {
-  const typed = asks.slice(0, LONGEST), about = typed.replace(ABLE, " "), question = namesIn(about).some(word => !small(word)) ? about : typed;
+  const typed = asks.slice(0, LONGEST).replace(/\be-mail/gi, "email"), about = typed.replace(ABLE, " "), question = namesIn(about).some(word => !small(word)) ? about : typed;
   const all = index(), things = thingsIn(question, all), worth = new Map<number, { score: number; things: number }>(); if (normal(question).replace(/[^\p{L}\p{N}]/gu, "").length < 2) return [];
   for (const ways of things) {
     const best = new Map<number, number>();
@@ -127,7 +131,7 @@ export function search(asks: string, limit = 10): Found[] {
         const here = new Map<number, number>(); for (const [name, sure] of word) for (const [at, weight] of all.words.get(name)!) here.set(at, Math.max(here.get(at) ?? 0, weight * sure));
         const before = together; together = before ? new Map([...here].flatMap(([at, score]) => (before.has(at) ? [[at, before.get(at)! + score] as const] : []))) : here;
       }
-      for (const [at, score] of together ?? []) { const side = phrase && beside(all.places[at].said, phrase); if (side || !whole) best.set(at, Math.max(best.get(at) ?? 0, score / words.length * (side ? 2 : 1))); }
+      for (const [at, score] of together ?? []) { const side = phrase && beside(all.places[at].said, phrase); if (side || !whole) best.set(at, Math.max(best.get(at) ?? 0, score / words.length * (!side ? 1 : all.places[at].called === phrase ? 3 : 2))); }
     }
     for (const [at, score] of best) { const now = worth.get(at) ?? { score: 0, things: 0 }; worth.set(at, { score: now.score + score, things: now.things + 1 }); }
   }
