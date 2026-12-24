@@ -22,7 +22,7 @@ import { DIMENSIONS, type Filters, type Subject } from "@/lib/query/filters.ts";
 import { getFunnel, peopleAt, seeFunnel, type AtStep } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
 import { placesNamed } from "@/lib/places/credit.ts";
-import { withRenewals } from "@/lib/query/money.ts";
+import { REVENUE_PARTS, withRenewals } from "@/lib/query/money.ts";
 import { choiceRows, listRows, outcomes } from "@/lib/query/outcomes.ts";
 import { newcomers, newIn, newRows } from "@/lib/query/newcomers.ts";
 import { periodOf } from "@/lib/query/period.ts";
@@ -99,7 +99,7 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   },
   async revenue(site, range, query, filters) {
     const by = isMoneyBy(query.by) ? query.by : "channel", [report, links] = await Promise.all([moneyReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", filters, renewals: withRenewals(query) }), linkNames(site.id)]);
-    return toCsv([...await called(by, by.startsWith("prop:") ? by.slice(5) : SOURCE_BY[by as keyof typeof SOURCE_BY].label), `Revenue ${site.currency}`, "New paying", `Ad spend ${site.currency}`, ...names.map(name => `Revenue, ${MODELS[name].label.toLowerCase()}`)], report.rows.map(row => [...nameOf(by, row.value, links), row.revenue, row.customers, row.cost, ...names.map(name => row.models[name])]));
+    return toCsv([...await called(by, by.startsWith("prop:") ? by.slice(5) : SOURCE_BY[by as keyof typeof SOURCE_BY].label), `Revenue ${site.currency}`, "New paying", `Ad spend ${site.currency}`, ...names.map(name => `Revenue, ${MODELS[name].label.toLowerCase()}`), ...REVENUE_PARTS.map(({ label }) => `${label} ${site.currency}`)], report.rows.map(row => [...nameOf(by, row.value, links), cents(row.revenue), row.customers, row.cost, ...names.map(name => cents(row.models[name])), ...REVENUE_PARTS.map(({ key }) => cents(row[key]))]));
   },
   async recurring(site, range, query, filters) {
     const by = isRecurringBy(query.split) ? query.split : "plan", [{ rows }, links] = await Promise.all([recurringReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", limit: 0, filters }), linkNames(site.id)]);

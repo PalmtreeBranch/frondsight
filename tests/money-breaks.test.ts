@@ -1,5 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { signedIn } from "./signed-in.ts";
+import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { GET as file } from "../app/api/app/[site]/export/route.ts";
+import { GET as list } from "../app/api/app/[site]/breakdown/route.ts";
 import { moneyTotals } from "../lib/query/attribution.ts";
 import { outcomes, ratedOf } from "../lib/query/outcomes.ts";
 import { resolveRange, slotsOf, type Bucket } from "../lib/query/range.ts";
@@ -78,9 +81,9 @@ describe("get_payments", () => {
   });
 });
 
-it("says the same amount in every place, whatever is asked", async () => {
-  const site = await makeSite(), now = Date.now(), run = (name: string, args: object) => reportByName(name)!.run(site, args) as Promise<any>;
-  const channels = ["Email", "Direct", "Organic search"];
+/** Twelve customers over three channels, with every kind of payment, refunds, and money of nobody. */
+async function shop() {
+  const site = await makeSite(), now = Date.now(), channels = ["Email", "Direct", "Organic search"];
   for (let i = 0; i < 12; i++) {
     const id = `a${i}`, at = new Date(now - (25 - i) * DAY); await insert("accounts", { site_id: "s1", id, created_at: at, channel: channels[i % 3] });
     for (let n = 0; n < 1 + i % 3; n++) await insert("sessions", { id: `00000000-0000-4000-8000-${String(i * 10 + n).padStart(12, "0")}`, site_id: "s1", visitor_id: `v${i}`, account_id: id, started_at: new Date(+at + n * DAY / 4), last_at: new Date(+at + n * DAY / 4), pageviews: 2, channel: channels[(i + n) % 3] });
@@ -88,6 +91,10 @@ it("says the same amount in every place, whatever is asked", async () => {
     if (i % 4 === 0) await pay(id, new Date(+at + 6 * DAY), -5, { payment: `${id}/0` });
   }
   await pay(null, new Date(now - 3 * DAY), 77);
+  return site;
+}
+it("says the same amount in every place, whatever is asked", async () => {
+  const site = await shop(), run = (name: string, args: object) => reportByName(name)!.run(site, args) as Promise<any>;
   for (const renewals of [true, false]) for (const filters of [{}, { channel: "Email" }, { "channel.not": "Email" }, { country: "SE" }]) for (const credit of ["first", "linear"] as const) {
     const args = { range: "30d", renewals, credit, ...(Object.keys(filters).length ? { filters } : {}) }, told = async (name: string, more: object, of: (answer: any) => number) => cents(of(await run(name, { ...args, ...more })));
     const sums = { overview: await told("get_overview", {}, a => a.results.revenue), revenue: await told("get_revenue", {}, a => a.totals.revenue), rows: await told("get_revenue", {}, a => a.rows.reduce((sum: number, row: any) => sum + row.revenue, 0)), sources: await told("get_sources", {}, a => a.rows.reduce((sum: number, row: any) => sum + row.revenue, 0)), breakdown: await told("get_breakdown", { by: "channel" }, a => a.rows.reduce((sum: number, row: any) => sum + (row.revenue ?? 0), 0)) };
@@ -95,4 +102,19 @@ it("says the same amount in every place, whatever is asked", async () => {
     // Each point is rounded to the cent on its own.
     expect(Math.abs(await told("get_revenue", {}, a => a.series.reduce((sum: number, row: any) => sum + row.revenue, 0)) - sums.revenue)).toBeLessThan(.2);
   }
+});
+
+it("says it in files and lists as well, and takes nothing for an answer that is none", async () => {
+  await shop(); const viewer = await signedIn(await makeMember("vic@example.com", "viewer"));
+  const table = async (query: string) => { const response = await viewer.ask(file, `/api/app/s1/export?${query}`, { site: "s1" }), [head, ...rows] = (await response.text()).replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((line: string) => line.split(/,(?! )/)); return { status: response.status, sum: (name: string) => { const at = head.indexOf(name); expect(at, name).toBeGreaterThan(-1); return cents(rows.reduce((all: number, row: string[]) => all + Number(row[at]), 0)); } }; };
+  for (const more of ["", "&renewals=without", "&renewals=without&channel=Email", "&credit=linear", "&renewals=0", "&renewals=__proto__"]) {
+    const [revenue, sources, breakdown] = await Promise.all(["report=revenue", "report=sources", "report=breakdown&by=channel"].map(name => table(`${name}${more}`))), parts = ["New SEK", "Renewals SEK", "Upgrades SEK", "Other payments SEK", "Refunds SEK"].map(revenue.sum), all = revenue.sum("Revenue SEK");
+    expect(cents(parts.reduce((sum, part) => sum + part, 0)), more).toBeCloseTo(all, 1); expect([sources, breakdown].map(({ sum }) => sum("Revenue SEK")), more).toEqual([all, all]);
+    if (more.includes("without")) expect(parts.slice(1, 4)).toEqual([0, 0, 0]); else for (const part of parts) expect(part).not.toBe(0);
+  }
+  const shown = async (more: string) => (await (await viewer.ask(list, `/api/app/s1/breakdown?by=channel&results=1${more}`, { site: "s1" })).json()).reduce((sum: number, row: any) => sum + row.brought.revenue, 0);
+  expect(cents(await shown("&renewals=without"))).toBe((await table("report=revenue&renewals=without")).sum("Revenue SEK")); expect(cents(await shown(""))).toBe((await table("report=revenue")).sum("Revenue SEK"));
+  // Somebody of another workspace learns as little as about a site that is not there.
+  await makeSite("s2"); const other = await signedIn(await makeMember("eve@example.com", "viewer", undefined, ["s2"]));
+  for (const site of ["s1", "nothing"]) for (const [route, path] of [[file, "export?report=revenue"], [list, "breakdown?by=channel"]] as const) expect((await other.ask(route, `/api/app/${site}/${path}`, { site })).status, `${site} ${path}`).toBe(404);
 });

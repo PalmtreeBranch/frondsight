@@ -105,6 +105,9 @@ export const moneySql = (site: Site, { only, split = false }: { only?: string; s
 export async function wonBefore(site: Site, to: Date): Promise<Map<string, number>> {
   return new Map((await ask<{ who: string; at: number }>(site.id, `with ${moneySql(site)} select who, ${epoch("at")} as at from won where at >= $2`, [site.id, new Date(0), to, site.currency])).map(row => [row.who, row.at]));
 }
+/** Revenue and its parts, each of which can be shared out. */
+const AMOUNTS = ["revenue", ...REVENUE_PARTS.map(({ key }) => key)] as const, noMoney = () => ({ revenue: 0, fresh: 0, renewed: 0, changed: 0, other: 0, refunds: 0 });
+type Amount = (typeof AMOUNTS)[number];
 /** Revenue in its parts, for rows that have a `kind`. */
 const partsSql = REVENUE_PARTS.map(({ key, kind }) => `coalesce(sum(m.revenue) filter (where m.kind = '${kind}'), 0) as ${key}`).join(", ");
 /** What the subscriptions of a customer are worth a month at the end of the range. */
@@ -397,10 +400,10 @@ export async function moneyTotals(site: Site, range: Range, filters: Filters = {
      from (select m.who, m.ts, m.kind, m.revenue as whole, ${moneyOf(renewals, "m")} as revenue from money m) m where m.ts >= $2${and(paid)}`, params.values))[0];
 }
 function creditedTotals({ people, payments, customers }: Loaded, model: Model, narrowed: boolean): MoneyTotals {
-  const totals: MoneyTotals = { revenue: 0, fresh: 0, renewed: 0, changed: 0, other: 0, repeat: 0, refunds: 0, payments: 0, unlinked: 0, aside: asideOf(payments, narrowed), payers: 0, customers: 0 }, payers = new Map<string, number>();
+  const totals: MoneyTotals = { ...noMoney(), repeat: 0, payments: 0, unlinked: 0, aside: asideOf(payments, narrowed), payers: 0, customers: 0 }, payers = new Map<string, number>();
   for (const payment of payments) {
     const part = partOf(wonBy(people, payment), model, narrowed), { who, gross, fresh, paid } = payment;
-    for (const key of ["revenue", "fresh", "renewed", "changed", "other", "refunds"] as const) totals[key] += payment[key] * part;
+    for (const key of AMOUNTS) totals[key] += payment[key] * part;
     totals.repeat += (gross - fresh) * part; totals.payments += payment.count * part;
     if (!who) totals.unlinked += payment.revenue * part; else if (paid) payers.set(who, part);
   }
@@ -416,8 +419,8 @@ export interface MoneyReport {
   /** Money of the same kind that filters about the visit leave out, because nobody knows whether it fits. It is in none of the other numbers. */
   untold: number;
   /** Revenue per value under every model, so it shows how much the answer depends on the choice. */
-  rows: { value: string; revenue: number; customers: number; cost: number | null; models: Record<Model, number> }[];
-  series: ({ at: string } & Pick<MoneyTotals, "revenue" | "fresh" | "renewed" | "changed" | "other" | "refunds" | "repeat" | "payments">)[];
+  rows: ({ value: string; customers: number; cost: number | null; models: Record<Model, number> } & Pick<MoneyTotals, Amount>)[];
+  series: ({ at: string } & Pick<MoneyTotals, Amount | "repeat" | "payments">)[];
   paths: { steps: string[]; customers: number; revenue: number; days: number | null }[];
   timing: { days: number | null; visits: number | null; known: number; byVisits: { label: string; customers: number }[]; byDays: { label: string; customers: number }[] };
   /** What was paid in currencies that nobody can count into that of the site. Filters about the visit are not asked of it. */
@@ -475,8 +478,8 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
   ]), { people, payments, customers, truncated } = loaded;
   const recent = await listed(site, range, { filters, renewals, only: options.only, limit: options.latest ?? 25, inside: visits ? payments.filter(payment => partOf(wonBy(people, payment), model, narrowed) > 0) : null });
   const names = Object.keys(MODELS) as Model[], rows = new Map<string, MoneyReport["rows"][number]>(), byPath = new Map<string, { steps: string[]; customers: number; revenue: number; days: number[] }>();
-  const series = loaded.slots.map(({ at }) => ({ at, revenue: 0, fresh: 0, renewed: 0, changed: 0, other: 0, refunds: 0, repeat: 0, payments: 0 }));
-  const row = (value: string) => rows.get(value) ?? rows.set(value, { value, revenue: 0, customers: 0, cost: cost ? 0 : null, models: Object.fromEntries(names.map(name => [name, 0])) as Record<Model, number> }).get(value)!;
+  const series = loaded.slots.map(({ at }) => ({ at, ...noMoney(), repeat: 0, payments: 0 }));
+  const row = (value: string) => rows.get(value) ?? rows.set(value, { value, ...noMoney(), customers: 0, cost: cost ? 0 : null, models: Object.fromEntries(names.map(name => [name, 0])) as Record<Model, number> }).get(value)!;
   for (const [value, amount] of cost ?? []) row(value).cost = amount;
   const took: number[] = [], needed: number[] = [];
   const route = (path: Step[]) => { const steps = collapse(path.map(step => step.channel)), key = steps.join("\n"); return byPath.get(key) ?? byPath.set(key, { steps, customers: 0, revenue: 0, days: [] }).get(key)!; };
@@ -488,11 +491,11 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
   let unknown = 0, untold = 0, earned = 0;
   for (const payment of payments) {
     const person = payment.who ? people.get(payment.who) : undefined, path = wonBy(people, payment), part = partOf(path, model, narrowed);
-    const point = series[payment.slot]; for (const key of ["revenue", "fresh", "renewed", "changed", "other", "refunds"] as const) point[key] += payment[key] * part;
+    const point = series[payment.slot]; for (const key of AMOUNTS) point[key] += payment[key] * part;
     point.repeat += (payment.gross - payment.fresh) * part; point.payments += payment.count * part;
     if (!path.length) { if (part) unknown += payment.revenue; else untold += payment.revenue; }
     earned += payment.revenue * paidPart(path, model, paid);
-    for (const name of names) share(person, path, name, narrowed, (value, part) => { row(value).models[name] += payment.revenue * part; if (name === model) row(value).revenue += payment.revenue * part; });
+    for (const name of names) share(person, path, name, narrowed, (value, part) => { const own = row(value); own.models[name] += payment.revenue * part; if (name === model) for (const key of AMOUNTS) own[key] += payment[key] * part; });
     if (path.length && part) route(path).revenue += payment.revenue * part;
   }
   return {
