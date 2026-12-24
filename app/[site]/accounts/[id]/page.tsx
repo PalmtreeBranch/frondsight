@@ -1,4 +1,4 @@
-import { AskAdmin } from "@/components/app/ask-admin";
+import { AskAdmin, takesOut } from "@/components/app/ask-admin";
 import { LikelyStep } from "@/components/app/likely";
 import { can } from "@/lib/auth/roles.ts";
 import { likelyOf, ratingOf } from "@/lib/insights/shown.ts";
@@ -74,7 +74,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
     </HalfYear>
     {(user || only) && <p className={ui.row} role="status">Only {[user && shortId(user), only && date(`${only}T12:00:00Z`, "UTC")].filter(Boolean).join(" on ")}. {user && <Link className={ui.link} scroll={false} href={narrow({ user: null })}>Show everybody</Link>}{only && <Link className={ui.link} scroll={false} href={narrow({ day: null })}>Show every day</Link>}</p>}
     <div className={ui.split}>
-      <Timeline key={[hide, oldest, user, only].join()} siteId={site.id} timezone={site.timezone} singles={singles} funnels={can(member.role, "manage")} takes={can(member.role, "manage") ? { ask: can(member.role, "delete") ? undefined : <AskAdmin workspace={site.workspace_id} gone /> } : undefined} asked={{ account: id, user, day: only, oldest, hide }} first={first} />
+      <Timeline key={[hide, oldest, user, only].join()} siteId={site.id} timezone={site.timezone} singles={singles} funnels={can(member.role, "manage")} takes={takesOut(site, member.role)} asked={{ account: id, user, day: only, oldest, hide }} first={first} />
       {/* On a phone the timeline stands first as well: a press on a day or a user changes it, and that has to be seen. */}
       <div className={cx(ui.stack, ui.aside)} style={{ order: 0 }}>
         {likely && <section className={cx(ui.card, ui.stack)} aria-label="Likely to pay"><h2 className={ui.cardTitle}>Likely to pay</h2><LikelyStep score={likely.score} />

@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import { ownerOf } from "@/lib/auth/rights.ts";
-import { onlyFor, type Right } from "@/lib/auth/roles.ts";
+import { can, onlyFor, type Right, type Role } from "@/lib/auth/roles.ts";
 import { demoOpen } from "@/lib/demo/open.ts";
 import { LinkButton } from "./link-button";
 import { Mailto } from "./mailto";
@@ -20,3 +21,5 @@ export async function AskAdmin({ workspace, right, gone }: { workspace: string; 
 export const NotAllowed = ({ site, right, title, back = { to: "", label: "Go to the overview" } }: { site: { id: string; workspace_id: string }; right: Right; title: string; /** Where it leads, below the address of the site. */ back?: { to: string; label: string } }) => <Page narrow title={title}>
   <div className={ui.stack}><p><AskAdmin workspace={site.workspace_id} right={right} /></p><div><LinkButton href={`/${site.id}${back.to}`} variant="secondary">{back.label}</LinkButton></div></div>
 </Page>;
+/** For a menu beside a payment: whether whoever looks can take it out, or whom to ask. Whoever only reads sees nothing of it. */
+export const takesOut = (site: { workspace_id: string }, role: Role): { ask?: ReactNode } | undefined => (can(role, "manage") ? { ask: can(role, "delete") ? undefined : <AskAdmin workspace={site.workspace_id} gone /> } : undefined);
