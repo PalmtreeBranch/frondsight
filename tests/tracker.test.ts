@@ -3,8 +3,9 @@ import { brotliCompressSync } from "node:zlib";
 import { buildSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 import { AGAIN, CLICK_IDS, FIELDS } from "../lib/ingest/names.ts";
-import { checkoutNumber } from "../lib/payments/checkouts.ts";
+import { scrubPath } from "../lib/ingest/privacy.ts";
 import { LEAD_TAGS, leadTrail } from "../lib/lead-tags.ts";
+import { checkoutNumber } from "../lib/payments/checkouts.ts";
 import { QUEUE } from "../lib/snippet.ts";
 import config from "../next.config.ts";
 import { ROOM, SCRIPTS } from "../tracker/files.ts";
@@ -92,6 +93,11 @@ describe("the script on a website", () => {
     expect(JSON.stringify(page.sent)).not.toMatch(/secret|abc123|anna|3f2b8c1e/);
     expect(page.storage.size).toBe(0);
     for (const address of ["anna@example.com", "anna%40example.com"]) expect(open(`https://shop.example/people/${address}/orders`).sent[0].u).toBe("https://shop.example/people/:redacted/orders");
+  });
+  it("keeps the year in the address of a post, like the server, and no longer number", () => {
+    for (const [path, stands] of [["/2026/12/24/care-for-ropes", "/2026/12/24/care-for-ropes"], ["/archive/1999", "/archive/1999"], ["/orders/20261224", "/orders/:id"], ["/orders/2126", "/orders/:id"], ["/orders/12026", "/orders/:id"], ["/activate/3f2b8c1e0123456789abcdef01234567-1735040000", "/activate/:id"]]) {
+      expect(open(`https://shop.example${path}`).sent[0].u).toBe(`https://shop.example${stands}`); expect(scrubPath(path)).toBe(stands);
+    }
   });
   it("names the mark of an ad, never its value, and the number of the campaign", () => {
     const sent = (query: string) => { const [{ ci, ui, uc }] = open(`https://shop.example/?${query}`).sent; return [ci, ui, uc]; };

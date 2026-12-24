@@ -2,11 +2,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { signIn } from "@/app/actions/auth";
 import { AuthForm, EmailField, HttpsNotice, Password } from "@/components/app/auth-form";
+import { ForOperator } from "@/components/app/for-operator";
 import { Mailto } from "@/components/app/mailto";
 import { ui } from "@/components/app/ui";
 import { ownPath } from "@/lib/auth/rules.ts";
 import { currentMember, needsSetup } from "@/lib/auth/session.ts";
 import { hosted, publicUrl } from "@/lib/core/env.ts";
+import { isEmpty } from "@/lib/launch/own.ts";
 import { signupOpen, supportEmail } from "@/lib/operator.ts";
 import { text, type Search } from "@/lib/page.ts";
 
@@ -27,11 +29,12 @@ export default async function Login({ searchParams }: { searchParams: Search }) 
 }
 
 /** Where to go without a password, without an account, and with any other trouble. */
-function Service() {
+async function Service() {
   const support = supportEmail();
   return <div className={ui.stack}>
     <Link className={ui.link} href="/forgot">Lost your password?</Link>
     {signupOpen() && <p className={ui.hint}>No account yet? <Link className={ui.link} href="/signup">Create one</Link></p>}
     {support && <p className={ui.hint}>Something else? Write to <Mailto address={support} />.</p>}
+    {(await isEmpty()) && <ForOperator account />}
   </div>;
 }

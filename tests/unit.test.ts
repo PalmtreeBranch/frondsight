@@ -28,6 +28,14 @@ describe("privacy", () => {
     expect(scrubPath("/")).toBe("/");
     expect(scrubPath("/r/sk_live4f8a9b2c1d")).toBe("/r/:id");
   });
+  it("cuts out a code with a time tied to it, and leaves the words beside a code", () => {
+    const code = "9b1deb4d3b7d4bad9bdd2b0d7b3dcb6d";
+    // Django's link for a new password, with and without its page, and Shopify's link to a new account.
+    for (const path of [`/reset/MQ/c5f3ab-${code}`, `/accounts/password/reset/key/1a-c5f3ab-${code}/`]) expect(scrubPath(path), path).toMatch(/^\/(reset\/MQ|accounts\/password\/reset\/key)\/:id$/);
+    expect(scrubPath(`/account/activate/7601314889798/${code}-1735040000`)).toBe("/account/activate/:id/:id"); expect(scrubPath(`/verify/${code}_${code}`)).toBe("/verify/:id");
+    expect(scrubPath("/product/blue-rope-507f1f77bcf86cd799439011")).toBe("/product/blue-rope-:id"); expect(scrubPath(`/f/report.${code}.${code}.pdf`)).toBe("/f/report.:id.:id.pdf"); expect(scrubPath(`/blogg/över-en-${code}`)).toBe("/blogg/över-en-:id");
+    for (const path of ["/colour/facade-decade-effaced", "/blog/2026-12-24-news", "/v/1.2.3", "/a/deadbeef-cafe"]) expect(scrubPath(path)).toBe(path);
+  });
   it("tells phone numbers from dates, prices and counts", () => {
     for (const value of ["+46701234567", "070-123 45 67", "0701234567", "19850101-1234"]) expect(looksLikePhone(value), value).toBe(true);
     for (const value of ["2026-12-22", "2026-12-22 10:00:00", "12345", "1499.00", "3", "pro"]) expect(looksLikePhone(value), value).toBe(false);

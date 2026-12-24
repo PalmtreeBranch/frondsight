@@ -24,7 +24,7 @@ const RIGHTS: Record<string, [path: string, params?: Params]> = {
 };
 /** Only the setup changes these. The key that the service runs with can do without. */
 const FOR_SETUP = ["Products", "Prices", "Webhook Endpoints"];
-async function checkKey(repairs: boolean): Promise<void> {
+export async function checkKey(repairs: boolean): Promise<void> {
   const lacks = await Promise.all(Object.entries(RIGHTS).map(async ([name, [path, params]]) => {
     const read = !repairs && FOR_SETUP.includes(name);
     try { await (read ? stripe.get(path) : stripe.post(path, params)); }

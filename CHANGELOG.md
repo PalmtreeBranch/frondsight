@@ -16,6 +16,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **Links with `?via=anna` are links of partners.** Without a medium, their visits stand in the channel Partner from now on. `?source=` names a source as well, after `utm_source`, `ref` and `via`.
 - **A tagged link inside your own site begins no new visit**, also where your site keeps its referrer to itself. Until now such a banner took the credit from the ad that brought the visitor.
 - **Assistants that open a page for somebody are no visitors.** Some name themselves in a way that was not recognised, among them Perplexity-User, Claude-User and Google-InspectionTool. They count under Bots only, as the others do. Apps on Android, which were taken for bots, count now.
+- **A year in an address stays.** The script wrote `/2026/12/24/care-for-ropes` as `/:id/12/24/care-for-ropes`, as if the year were the number of an order. From now on the page stands under its own address, as in the visits of bots.
+- **Links with a code in them stand without it.** The link for a new password that many sites send, such as `/reset/c5f3ab-9b1deb4d…`, is kept as `/reset/:id` from now on, so nobody who reads the pages of a site can open it. Until now a code was cut out only when it stood alone between two slashes. Words beside a code stay: `/product/blue-rope-507f1f77…` becomes `/product/blue-rope-:id`.
 - **The first page of an app with addresses such as `/app#/orders` counts once.** Its router adds `#/` to `/app` by itself, and until now that counted as a second view.
 - FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.
 - Filters can leave out, look for a part of a word, and take several values. The chips above a report say so and can be changed.
@@ -81,6 +83,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Whoever was erased stays away with their payments too. Those of a buyer without a number at the provider could come back without a name when it was read again.
 - A table of yours can name its subscriptions and customers by their ids at any payment provider, and not only at Stripe. A subscription at Paddle, Dodo Payments or Creem that also stood in your table counted twice, and is put right after the update.
 - Events says which payment provider an event came from, also when that is not Stripe, and splits payments by product before the number of the customer.
+- A server for running FrondSight as a service gets ready by itself from one file, and `./service.sh setup` asks for the rest and tries each answer at once. Until you let strangers in, the public pages say that the service is being set up. `./service.sh ready` says what is still missing. [Running it as a service](docs/service.md#the-first-start) has the steps.
 
 ## 0.2.0
 

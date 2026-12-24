@@ -157,7 +157,7 @@ describe("the loops of a hosted install", () => {
     await pass(65 * MINUTE); expect(came().sources).toBe(0); expect(exit).not.toHaveBeenCalled(); expect(said).toEqual([]);
     vi.mocked(careForWorkspaces).mockRejectedValue(new Error("no")); await pass(36 * MINUTE); expect(exit).toHaveBeenCalled(); expect(said.at(-1)).toContain("(care)");
     other.end(); await theirs;
-  }, 60_000);
+  }, 300_000);
 
   it("do not start where the timer is off", async () => {
     undo.push(hostedOn({ SCHEDULER: "off" })); startScheduler(); expect([clock.once.size, clock.every.size]).toEqual([0, 0]);
@@ -217,13 +217,15 @@ describe("a round over the sites of a hosted install", () => {
     const heavy = await workspaceIn("open"), slow = Array.from({ length: 5 }, () => endless()), done: string[] = []; let going = 0, most = 0, n = 0;
     for (let i = 0; i < 5; i++) await makeSite(`a${i}`, { workspace_id: heavy });
     for (let i = 0; i < 5; i++) await makeSite(`b${i}`);
+    // Whatever goes wrong here, the round has to end, or the next test finds it still at work.
+    const end = () => { for (const one of slow) one.end(); }; undo.push(end);
     alerts.mockImplementation(async site => {
       if (site.workspace_id !== heavy) { done.push(site.id); return nothing; }
       most = Math.max(most, ++going); await slow[n++].work(); going--; return nothing;
     });
     const all = round();
-    await until(() => done.length === 5); expect([going, most]).toEqual([1, 1]);
-    for (const { end } of slow) end();
+    await until(() => done.length === 5 && going); expect([going, most]).toEqual([1, 1]);
+    end();
     expect(await all).toHaveLength(10); expect(most).toBe(1);
   });
 

@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CHORES } from "../lib/chores/list.ts";
 import { hostedProblems } from "../lib/operator.ts";
 import { config } from "../proxy.ts";
 import { HELP } from "../scripts/operator.ts";
@@ -51,6 +52,10 @@ describe("the runbook", () => {
     expect([...own, ...app].filter(name => !named.includes(name) && !short.includes(name))).toEqual([]);
   });
 
+  it("knows all small work in the background, and none that is gone", () => {
+    expect(all(guide.split("\n### Small work in the background\n")[1].split("\n### ")[0], /^\| `([a-z-]+)` \|/gm)).toEqual(CHORES.map(({ id }) => id).sort());
+  });
+
   it("says how much memory each part gets, as it is set", () => {
     const rows = guide.split("\n").filter(line => /`[A-Z]+_MEMORY`|^\| \d+ GB \|/.test(line)).map(line => line.split("|").slice(2, -1).map(cell => cell.trim().replaceAll("`", "")));
     for (const [at, name] of rows[0].entries()) { expect(compose).toContain(`\${${name}:-${rows[1][at]}}`); expect(example).toContain(`#${name}=${rows[1][at]}\n`); }
@@ -58,8 +63,13 @@ describe("the runbook", () => {
 });
 
 it("has scripts that can be read", () => {
-  for (const name of ["service.sh", "postgres/init.sh", "postgres/backup.sh"]) execFileSync("bash", ["-n", join(root, "deploy/hosted", name)]);
+  for (const name of ["service.sh", "setup.sh", "ready.sh", "server.sh", "postgres/init.sh", "postgres/backup.sh"]) execFileSync("bash", ["-n", join(root, "deploy/hosted", name)]);
   execFileSync(process.execPath, ["--check", join(root, "deploy/hosted/views.mjs")]);
+});
+// It reads "at= b=" as a slip, and here it is meant.
+it.skipIf(spawnSync("shellcheck", ["--version"]).status !== 0)("has scripts in which shellcheck finds nothing to warn about", () => {
+  const { stdout } = spawnSync("shellcheck", ["-x", "-a", "-S", "warning", "-e", "SC1007", "-f", "gcc", "service.sh", "server.sh", "postgres/init.sh", "postgres/backup.sh"], { cwd: join(root, "deploy/hosted"), encoding: "utf8" });
+  expect(stdout).toBe("");
 });
 
 it("asks about the names of customers where the app answers, and lets nobody else ask", () => {
