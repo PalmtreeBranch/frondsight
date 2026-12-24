@@ -1,6 +1,5 @@
 import { after } from "next/server";
-import { json, noKey, parse, readBody } from "../api/http.ts";
-import { siteForKey } from "../auth/keys.ts";
+import { forKey, json, parse, readBody } from "../api/http.ts";
 import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { inLine } from "../ingest/lines.ts";
@@ -11,8 +10,8 @@ import type { PaymentInput, PaymentsResult } from "./server.ts";
 
 /** What the addresses for payments and for subscriptions have in common: a key, one thing or a list of them, and how the answer looks. */
 export async function takeList(request: Request, name: "payments" | "subscriptions", record: (site: Site, items: PaymentInput[]) => Promise<PaymentsResult>): Promise<Response> {
-  const site = await siteForKey(request.headers, "write");
-  if (!site) return noKey("write", request);
+  const door = await forKey(request, "send"); if (door instanceof Response) return door;
+  const { site } = door;
   if (!limits.events.allow(limitKey(site))) return json({ error: `Too many requests. Send ${name} in batches of up to 100.` }, 429, { "retry-after": "5" });
   const text = await readBody(request, 1_000_000);
   if (text === null) return json({ error: "The body is larger than 1 MB." }, 413);

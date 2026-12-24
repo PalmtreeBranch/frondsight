@@ -122,7 +122,7 @@ describe("whom a filter lets through", () => {
     const key = await createKey(site.id, "Test", "read"), over = async (path: string) => (await GET(new Request(`http://localhost/api/v1/reports/get_breakdown?by=country&from=2026-12-01&to=2026-12-21${path}`, { headers: { authorization: `Bearer ${key}` } }), { params: Promise.resolve({ name: "get_breakdown" }) })).json();
     expect((await over("&filter.country=SE&filter.country=NO")).rows.map((row: any) => row.value)).toEqual(["SE", "NO"]);
     expect((await over("&filter.country.not=SE&filter.page.has=blog")).rows.map((row: any) => row.value).sort()).toEqual(["(none)", "DE", "NO"]);
-    expect(await over("&filter.contry=SE")).toEqual({ error: expect.stringContaining('There is no filter called "contry"') });
+    expect(await over("&filter.contry=SE")).toMatchObject({ error: expect.stringContaining('There is no filter called "contry". Did you mean "country"?'), code: "unknown_argument", field: "filter.contry", known: expect.arrayContaining(["country"]) });
     for (const wrong of [{ contry: "SE" }, { "country.is": "SE" }, { "country.nope": "SE" }]) await expect(ask("get_overview", { filters: wrong })).rejects.toThrow("There is no filter called");
     for (const wrong of [["SE"], "SE"]) await expect(ask("get_overview", { filters: wrong })).rejects.toThrow("must be an object");
   });

@@ -14,7 +14,7 @@ import { BUSY, TooMuch } from "./busy.ts";
  *
  * Pages and the API each have a copy of this file. Two gates would let twice as many through, so they stand outside.
  */
-const holder = globalThis as unknown as { __frondsightAsk?: Gate; __frondsightFunnel?: Gate; __frondsightSteps?: Gate; __frondsightPatient?: AsyncLocalStorage<number> };
+const holder = globalThis as unknown as { __frondsightAsk?: Gate; __frondsightFunnel?: Gate; __frondsightSteps?: Gate; __frondsightPatient?: AsyncLocalStorage<number>; __frondsightClock?: AsyncLocalStorage<{ ms: number }> };
 const questions = () => (holder.__frondsightAsk ??= new Gate({ each: 3, all: Math.max(1, Math.floor(poolSize() * .7)), line: 1_000, patience: 30_000 }));
 /** The page with all funnels of a site works them out one after the other, so the last one has to wait for longer. */
 const funnels = () => (holder.__frondsightFunnel ??= new Gate({ each: 1, all: 2, line: 1_000, patience: 120_000 }));
@@ -40,7 +40,13 @@ async function turn<T>(gate: Gate, siteId: string, work: () => Promise<T>, until
 }
 
 /** What takes too long is given up, by the database or, behind a pooler, by us. Nothing is broken then, and whoever asked can do something about it. */
-const read = <T>(text: string, values: unknown[]) => sql<T>(text, values, waiting()).catch(error => { throw error?.code === "57014" || error?.message === "Query read timeout" ? new TooMuch(error) : error; });
+const read = <T>(text: string, values: unknown[]) => {
+  const clock = clocks().getStore(), began = clock ? performance.now() : 0;
+  return sql<T>(text, values, waiting()).catch(error => { throw error?.code === "57014" || error?.message === "Query read timeout" ? new TooMuch(error) : error; }).finally(() => { if (clock) clock.ms += performance.now() - began; });
+};
+const clocks = () => (holder.__frondsightClock ??= new AsyncLocalStorage());
+/** Does something and tells `after` how long its questions kept the database busy, in seconds, however it ended. Waiting in line does not count. */
+export async function timed<T>(work: () => Promise<T>, after: (seconds: number) => void): Promise<T> { const clock = { ms: 0 }; try { return await clocks().run(clock, work); } finally { after(clock.ms / 1_000); } }
 /** A question of a report about one site: three at once for a workspace, and seven tenths of the pool in all. When nobody waits for the answer any more, it ends. */
 export function ask<T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T[]> {
   if (!hosted()) return read<T>(text, values);

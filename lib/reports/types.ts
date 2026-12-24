@@ -1,3 +1,4 @@
+import type { Opened } from "../auth/keys.ts";
 import type { Right } from "../auth/roles.ts";
 import type { Site } from "../core/sites.ts";
 import type { Viewer } from "../share/view.ts";
@@ -17,18 +18,18 @@ export interface Report extends Told {
   run(site: Site, args: Record<string, unknown>, viewer: Viewer): Promise<unknown>;
 }
 /** About all sites of a workspace that the asker may see. */
-export interface WorkspaceReport extends Omit<Report, "scope" | "run"> { scope: "workspace"; run(place: Place, args: Record<string, unknown>, viewer: Viewer): Promise<unknown> }
+export interface WorkspaceReport extends Omit<Report, "scope" | "run" | "right" | "output"> { right: Right | null; scope: "workspace"; run(place: Place, args: Record<string, unknown>, viewer: Viewer): Promise<unknown> }
 
 /** With `dry` a change says what would happen, and does nothing. `may` says what whoever asks can do beside the right of the change, for the few things that need more, such as to delete for good. Where nobody passes it on, they cannot. */
 export interface How { dry: boolean; may?: (right: Right) => boolean }
 /** Who makes a change, for the list of changes. */
-export interface By { kind: "member" | "key" | "app"; id: string; name: string }
+export interface By { kind: "member" | "key" | "app"; id: string; name: string; /** Whose key or app it is. */ person?: string | null; /** Whether it opens every site, so that it may hear of another one. */ all?: boolean }
 export interface Change extends Told {
   right: Right;
-  /** Something is gone afterwards, so an assistant asks first. */ destroys?: true;
+  /** Something is gone afterwards, so an assistant asks first. */ destroys?: true; /** Also where the reports are locked, because nobody has to pay to leave. */ evenLocked?: true;
   scope?: undefined;
   run(site: Site, args: Record<string, unknown>, by: By, how: How): Promise<unknown>;
 }
 export interface WorkspaceChange extends Omit<Change, "scope" | "run"> { scope: "workspace"; run(place: Place, args: Record<string, unknown>, by: By, how: How): Promise<unknown> }
-/** A workspace, as far as somebody may see it: `sites` are the ids that they may open. */
-export interface Place { workspaceId: string; sites: string[] }
+/** A workspace, as far as a key or an app may see it: `sites` are those that it opens. */
+export interface Place { opened: Opened; sites: Site[] }

@@ -3,12 +3,12 @@ import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { before, odd, paths, STEPS } from "./docs-fits.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
-import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { insert, keyTo, makeSite, reset, sql, stop } from "./helpers.ts";
 import { OLD_KEYS } from "../lib/auth/roles.ts";
-import { createKey } from "../lib/auth/keys.ts";
 import { CHANGES } from "../lib/docs/changing.ts";
 import { TAKES } from "../lib/docs/sending.ts";
 import { changes } from "../lib/reports/changes.ts";
+import { siteChanges } from "../lib/reports/sites.ts";
 import type { Fields } from "../lib/docs/answers.ts";
 
 vi.mock("next/server", () => ({ after: () => {} }));
@@ -19,7 +19,7 @@ async function send(name: string, body: unknown, query = "") {
   return { status: answer.status, answer: await answer.json() };
 }
 beforeAll(async () => {
-  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await createKey("s1", "Server", "write"); await sql("update frondsight.api_keys set rights = $1 where kind = 'write'", [[...OLD_KEYS.write, "manage", "delete"]]);
+  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await keyTo("s1", ...OLD_KEYS.write, "manage", "delete");
   for (const id of [VISIT, OTHER]) {
     await insert("sessions", { id, site_id: "s1", visitor_id: id, started_at: new Date(Date.now() - 60_000), last_at: new Date(), pageviews: 1, entry_path: "/pricing", exit_path: "/pricing", channel: id === VISIT ? "Email" : "Paid search", hostname: "example.com" });
     // The script gives each page view its name, and `frondsight.visit` is that name.
@@ -29,7 +29,7 @@ beforeAll(async () => {
 afterAll(stop);
 
 it("has every address that takes data, and no other", () => {
-  expect(names.toSorted()).toEqual(readdirSync(new URL("../app/api/v1", import.meta.url)).filter(name => !["reports", "changes", "openapi.json"].includes(name)).toSorted()); expect(Object.keys(CHANGES).toSorted()).toEqual(changes.map(({ name }) => name).toSorted());
+  expect(names.toSorted()).toEqual(readdirSync(new URL("../app/api/v1", import.meta.url)).filter(name => !["reports", "changes", "sites", "export", "openapi.json", "[...rest]"].includes(name)).toSorted()); expect(Object.keys(CHANGES).toSorted()).toEqual(changes.map(({ name }) => name).toSorted());
   for (const { about, says } of Object.values(TAKES)) { expect(about).toMatch(/^[A-Z].{10,108}[.]$/); expect(says).not.toMatch(/\]\(/); }
   for (const { about } of Object.values(CHANGES)) expect(about).toMatch(/^[A-Z].{10,108}[.]$/);
 });
@@ -57,15 +57,16 @@ describe("the address", () => {
 
 it("makes every change as the reference says, and nothing at all with dry", async () => {
   const make = async (name: string, body: object) => { const answer = await change(new Request(`https://analytics.example.com/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return { status: answer.status, answer: await answer.json() }; };
-  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (key === "id" || key === "open" ? "" : one)));
-  for (const { name } of changes) {
+  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (["id", "open", "day", "at"].includes(key) ? "" : one)));
+  // tests/api-sites.test.ts does the same for sites, which need another key.
+  for (const { name } of changes.filter(change => !siteChanges.includes(change))) {
     const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>();
     const ready = () => before(name, "s1", make);
     await ready(); const first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
-    await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true);
+    await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true); // Only what an assistant deletes is hidden, and this is a key.
     // Not every example has a step with everything in it.
     const whole = name === "save_funnel" ? { ...send, steps: STEPS } : name === "switch_funnel" ? { id: (CHANGES.order_funnels.send.ids as string[])[0], on: false } : null; if (whole) { await ready(); expect(odd((await make(name, whole)).answer, fields, name, seen)).toEqual([]); }
-    expect(paths(fields, name).filter(path => !seen.has(path)), "a sentence without a field").toEqual([]);
+    expect(paths(fields, name).filter(path => !seen.has(path) && path !== "delete_note.hidden"), "a sentence without a field").toEqual([]);
   }
   await sql("delete from frondsight.sessions where visitor_id = 'fake'");
 });

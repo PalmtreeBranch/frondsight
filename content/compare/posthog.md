@@ -28,7 +28,7 @@ Stay if you have engineers and want one tool for analytics, feature flags, exper
 | When a browser blocks the script | {names} | A proxy on a name of your own, which they run for you | https://posthog.com/docs/advanced/proxy | 2026-12-24 |
 | How long visits and events stay | {history}. Accounts and payments stay as long as you do. | 1 year on the free plan, 2 years on the paid one, up to 7 with a larger package | https://posthog.com/pricing | 2026-12-24 |
 | What you can take along | Every visit, event, payment and account, as files, on any day | Every event, sent in batches to storage or a database of yours | https://posthog.com/docs/cdp/batch-exports | 2026-12-24 |
-| API and assistants | [An API](/docs/api) for every report, and [Claude, ChatGPT or Cursor](/docs/claude), in every plan | An API, and assistants over MCP | https://posthog.com/docs/model-context-protocol | 2026-12-24 |
+| API and assistants | [An API](/docs/api) for every report, and [assistants over MCP](/docs/claude), in every plan | An API, and assistants over MCP | https://posthog.com/docs/model-context-protocol | 2026-12-24 |
 | Source code, and a server of your own | Open source. [On your own server](/docs/hosting) it is free and has every report. | Open source. On your own server without support, and "we don't offer any sort of guarantees" | https://posthog.com/docs/self-host | 2026-12-24 |
 | Where the data lies | {region} | Frankfurt or Virginia, as you choose | https://posthog.com/pricing | 2026-12-24 |
 

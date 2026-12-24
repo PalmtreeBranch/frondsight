@@ -106,9 +106,9 @@ describe("the reports for programs", () => {
   it("take one by its name or its id, and say which it was", async () => {
     await reset(); site = await threeVisitors(); const { id } = await add("North", { country: "SE" }), alone = await ask("get_overview", { range: "30d", filters: { country: "SE" } }), plain = await ask("get_overview", { range: "30d" });
     for (const segment of ["north", id]) { const told = await ask("get_overview", { range: "30d", segment }); expect(told.segment).toBe("North"); expect([told.web, told.results, told.product]).toEqual([alone.web, alone.results, alone.product]); }
-    expect(alone.web.visitors).toBeLessThan(plain.web.visitors); expect((await ask("get_overview", { range: "30d", segment: "" })).web).toEqual(plain.web);
+    expect(alone.web.visitors).toBeLessThan(plain.web.visitors); await expect(ask("get_overview", { range: "30d", segment: "" })).rejects.toThrow("segment is empty.");
     const nobody = await ask("get_overview", { range: "30d", segment: "North", filters: { country: "NO" } }); expect(nobody.web.visitors).toBe(0); expect(nobody.nothingFits).toMatch(/^Without (country|the segment) it is \d+ visitors in this period\./);
-    for (const segment of ["South", GONE, {}, 7]) await expect(ask("get_overview", { segment })).rejects.toThrow("There is no segment called"); await expect(ask("get_data_status", { segment: "North" })).rejects.toThrow("get_data_status knows no filters.");
+    for (const segment of ["South", GONE, 7]) await expect(ask("get_overview", { segment })).rejects.toThrow("There is no segment called"); await expect(ask("get_overview", { segment: {} })).rejects.toThrow("segment must be a text."); await expect(ask("get_data_status", { segment: "North" })).rejects.toThrow("get_data_status knows no filters.");
   });
   it("refuse what they cannot follow, and say that it is in the segment", async () => {
     await add("Stockholm", { city: "SE:Stockholm:Stockholm" }); await expect(ask("list_accounts", { segment: "Stockholm" })).rejects.toThrow("This report cannot follow city of the segment.");
@@ -128,8 +128,8 @@ describe("the reports for programs", () => {
   });
   it("take the call that stands in the guide, with a key that writes and no other", async () => {
     const guide = readFileSync(new URL("../docs/filters.md", import.meta.url), "utf8"), [, name, body] = guide.match(/v1\/changes\/(\w+) \\[^]*?-d '([^']+)'/)!, call = async (name: string, kind: "read" | "write", body: string) => { const answer = await POST(new Request(`http://localhost/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${await createKey("s1", "Server", kind)}` }, body }), { params: Promise.resolve({ name }) }); return { status: answer.status, body: await answer.json() as any }; };
-    expect((await call(name, "read", body)).status).toBe(401); expect(await call(name, "write", body)).toEqual({ status: 200, body: { segment: { id: expect.any(String), name: "Nordics", filters: { country: ["SE", "NO"] } } } }); expect(await names()).toEqual(["Nordics"]);
-    expect(await call(name, "write", body)).toEqual({ status: 400, body: { error: expect.stringContaining("There is a segment called “Nordics” already") } }); expect((await call("delete_segment", "write", JSON.stringify({ segment: "Nordics", dry: true }))).status).toBe(200); expect(await names()).toEqual(["Nordics"]);
+    expect((await call(name, "read", body)).status).toBe(403); expect(await call(name, "write", body)).toEqual({ status: 200, body: { segment: { id: expect.any(String), name: "Nordics", filters: { country: ["SE", "NO"] } } } }); expect(await names()).toEqual(["Nordics"]);
+    expect(await call(name, "write", body)).toEqual({ status: 409, body: { error: expect.stringContaining("There is a segment called “Nordics” already"), code: "taken", field: "name" } }); expect((await call("delete_segment", "write", JSON.stringify({ segment: "Nordics", dry: true }))).status).toBe(200); expect(await names()).toEqual(["Nordics"]);
     expect((await call("delete_segment", "write", JSON.stringify({ segment: "Nordics" }))).body).toMatchObject({ deleted: { name: "Nordics" } }); expect(await names()).toEqual([]);
   });
 });

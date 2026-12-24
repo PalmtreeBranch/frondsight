@@ -2,11 +2,12 @@ import { areAboutCustomers } from "../query/filters.ts";
 import { addSegment, changeSegment, deleteSegment, segmentNamed, segmentsOf, type Segment } from "../segments.ts";
 import { narrowBy, object } from "./args.ts";
 import type { Change, Report } from "./types.ts";
+import { quoted, Wrong } from "./wrong.ts";
 
 const { filters } = narrowBy("money");
 async function named(siteId: string, given: unknown): Promise<Segment> {
   const asked = String(given ?? ""), found = await segmentNamed(siteId, asked);
-  if (!found) throw new Error(`There is no segment called ${JSON.stringify(asked.slice(0, 80))}. list_segments gives those there are.`);
+  if (!found) throw new Wrong("not_found", `There is no segment called ${quoted(asked)}. list_segments gives those there are.`, { field: "segment" });
   return found;
 }
 

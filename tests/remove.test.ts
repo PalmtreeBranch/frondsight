@@ -1,9 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
-import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { hostedOn, insert, keyTo, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { countEvents, countVisits, deleteEvents, removeVisits, stopRemoving, switchShield } from "../app/actions/exclusions.ts";
 import { POST } from "../app/api/v1/changes/[name]/route.ts";
-import { createKey } from "../lib/auth/keys.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { changeLeftOut } from "../lib/ingest/left-out.ts";
 import { clockText, howMany, periodOf, removalOf, removeSome, startRemoval, stopRemoval, wantEvents, wantVisits, type Want } from "../lib/ingest/remove.ts";
@@ -96,18 +95,18 @@ describe("for programs", () => {
     expect(await change("leave_out", { kind: "addresses", add: ["203.0.113.7"] })).toEqual({ kind: "addresses", holds: 1, entries: null }); expect((await site()).left_out).toEqual({ paths: ["/admin/*", "/thanks"], addresses: ["203.0.113.7"] });
     await expect(change("leave_out", { kind: "pages", remove: ["/never"] })).rejects.toThrow("not on the list"); await expect(change("leave_out", { kind: "pages", add: "x" })).rejects.toThrow("list of texts"); await expect(change("leave_out", { kind: "toString", add: ["x"] })).rejects.toThrow("one of");
     await expect(changeLeftOut("s1", "paths", Array.from({ length: 199 }, (_, i) => `/p${i}`), [])).rejects.toThrow("200 entries");
-    const told = JSON.stringify(await reportByName("get_exclusions")!.run(await site(), {})); expect(told).toContain('"addresses":1'); expect(told).not.toContain("203.0.113"); expect(JSON.parse(told)).toMatchObject({ pages: ["/admin/*", "/thanks"], spamProtection: { mode: "auto", on: false }, removal: null });
+    const told = JSON.stringify(await reportByName("list_exclusions")!.run(await site(), {})); expect(told).toContain('"addresses":1'); expect(told).not.toContain("203.0.113"); expect(JSON.parse(told)).toMatchObject({ pages: ["/admin/*", "/thanks"], spamProtection: { mode: "auto", on: false }, removal: null });
   });
   it("needs a key with the right for it, and one for sending has none of them", async () => {
-    const key = await createKey("s1", "Server", "write"), send = async (name: string, body: object) => { const answer = await POST(new Request(`http://localhost/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return [answer.status, (await answer.json() as { error?: string }).error]; };
+    const key = await keyTo("s1", "send"), send = async (name: string, body: object) => { const answer = await POST(new Request(`http://localhost/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return [answer.status, (await answer.json() as { error?: string }).error]; };
     await visits(1, 2); const asked = [["leave_out", { kind: "pages", add: ["/*"], dry: true }], ["remove_visits", { ...DAY, dry: true }], ["delete_events", { ...DAY, event: "tested", dry: true }]] as const;
-    for (const [name, body] of asked) expect(await send(name, body), name).toEqual([403, expect.stringMatching(/^This key may not do that\. It needs the right “.+”\.$/)]);
+    for (const [name, body] of asked) expect(await send(name, body), name).toEqual([403, expect.stringMatching(/^This key was not made for this\. Tick ".+" for it under Settings, API and assistants\.$/)]);
     await sql("update frondsight.api_keys set rights = '{send,delete}'"); expect(await send("remove_visits", asked[1][1])).toEqual([200, undefined]); expect((await send("leave_out", asked[0][1]))[0]).toBe(403);
   });
   it("a removal is counted with dry, wants the name, and is followed in the report", async () => {
     await visits(1, 2); await event({}); const ask = { ...DAY, filters: { service: "spam.example" } }, { name } = await site();
     expect(await change("remove_visits", { ...ask, dry: true })).toMatchObject({ found: "2 visits with 2 events", removing: false }); await expect(change("remove_visits", ask)).rejects.toThrow("as confirm"); expect(await change("delete_events", { ...DAY, event: "tested", dry: true })).toMatchObject({ found: "1 event", removing: false });
-    expect(await change("remove_visits", { ...ask, confirm: name })).toMatchObject({ found: "2 visits with 2 events", removing: true }); await all(); expect(await many("sessions")).toBe(0); expect(await reportByName("get_exclusions")!.run(await site(), {})).toMatchObject({ removal: { gone: 2, of: 2, over: expect.any(String) } });
+    expect(await change("remove_visits", { ...ask, confirm: name })).toMatchObject({ found: "2 visits with 2 events", removing: true }); await all(); expect(await many("sessions")).toBe(0); expect(await reportByName("list_exclusions")!.run(await site(), {})).toMatchObject({ removal: { gone: 2, of: 2, over: expect.any(String) } });
     for (const name of ["remove_visits", "delete_events"]) expect(changeByName(name)).toMatchObject({ right: "delete", destroys: true });
   });
 });

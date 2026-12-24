@@ -1,12 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { from, insert, makeSite, reset, sql, stop, UA } from "./helpers.ts";
+import { from, insert, keyTo, makeSite, reset, sql, stop, UA } from "./helpers.ts";
 import { Browser } from "./signed-in.ts";
 import { charge, customer, event, FakeStripe, refund, session } from "./fake-stripe.ts";
 import { DELETE, POST } from "../app/api/v1/payments/route.ts";
 import { DELETE as dropSub, POST as sendSubs } from "../app/api/v1/subscriptions/route.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { POST as sendEvents } from "../app/api/v1/events/route.ts";
-import { createKey } from "../lib/auth/keys.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { eraseAccount } from "../lib/ingest/erase.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
@@ -23,7 +22,7 @@ import { resolveRange } from "../lib/query/range.ts";
 /* Payments and subscriptions from somebody's own server, in our words and in those of DataFast, and taking payments out again. */
 afterAll(stop);
 let key = "", browser: Browser;
-beforeEach(async () => { await reset(); await makeSite("s1", { currency: "USD" }); browser = new Browser(); key = (await createKey("s1", "server", "write")); await sql("update frondsight.api_keys set rights = '{send,delete}'"); });
+beforeEach(async () => { await reset(); await makeSite("s1", { currency: "USD" }); browser = new Browser(); key = await keyTo("s1", "send", "delete"); });
 
 const ask = async (route: (request: Request, more?: any) => Promise<Response>, method: string, body?: unknown, query = "", more?: unknown) => {
   const answer = await browser.run(() => route(new Request(`http://localhost/api${query}`, { method, headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }), more));
@@ -64,7 +63,7 @@ describe("a payment", () => {
     for (const [body, field] of [[{ amount: 1 }, "id"], [{ id: "a" }, "amount"], [{ id: "a", amount: 1, timestamp: "1999-05-01" }, "timestamp"], [{ id: "a", amount: 1, timestamp: "2099-05-01" }, "timestamp"], [{ id: "a", amount: 1, refunded: "maybe" }, "refunded"], [{ id: "a", amount: 1, of: "b" }, "of"], [{ id: "x".repeat(201), amount: 1 }, "id"], [{ id: "a", amount: 1e12 }, "amount"], [null, ""], [{ id: "a", amount: 1, props: [1] }, "props"]] as const)
       expect(await pay([body]), JSON.stringify(body)).toMatchObject({ status: 400, errors: [{ index: 0, field }], error: expect.any(String) });
     expect(await pay([...many, {}])).toMatchObject({ status: 400 }); expect(await pay("{")).toMatchObject({ status: 400 }); expect(await pay([])).toMatchObject({ status: 400 }); expect(await pay(`{"id":"a","amount":1,"props":{"x":"${"y".repeat(1_000_000)}"}}`)).toMatchObject({ status: 413 });
-    await sql("update frondsight.api_keys set rights = '{erase}'"); expect((await pay({ id: "z", amount: 1 })).status).toBe(401);
+    await sql("update frondsight.api_keys set rights = '{erase}'"); expect((await pay({ id: "z", amount: 1 })).status).toBe(403);
   });
   it("counts once when two calls arrive together, and shares its id with an event", async () => {
     const both = await Promise.all([pay({ id: "t", amount: 5, customer: "c" }), pay({ id: "t", amount: 5, customer: "c" })]);
@@ -151,7 +150,7 @@ describe("taking payments out", () => {
     expect(await total()).toBe(31);
     expect(await drop("startAt=2026-05-01T00:00:00Z&endAt=2026-05-02T00:00:00Z")).toMatchObject({ status: 200, deleted: 1, amounts: { USD: 1 } }); expect(await total()).toBe(30);
     expect(await drop(`visit=${id}`)).toMatchObject({ deleted: 1 }); expect(await drop("account=acme")).toMatchObject({ deleted: 1 }); expect(await total()).toBe(18); expect(await drop("account=acme")).toMatchObject({ status: 200, deleted: 0 });
-    await sql("update frondsight.api_keys set rights = '{send}'"); expect((await drop("account=globex")).status).toBe(401); expect(await total()).toBe(18);
+    await sql("update frondsight.api_keys set rights = '{send}'"); expect((await drop("account=globex")).status).toBe(403); expect(await total()).toBe(18);
   });
   it("stops counting what a provider tells of, also when all is read again, and brings it back to the cent", async () => {
     const refunds = [{ id: "r1", payment: "o1", at: new Date("2026-05-05T10:00:00Z"), amount: 5, currency: "USD", state: "done", customer: null, test: false }] as unknown as Told["refunds"], read = () => polar([told("o1", 30), told("o2", 7)], refunds);

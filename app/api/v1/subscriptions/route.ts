@@ -1,5 +1,4 @@
-import { json, noKey } from "@/lib/api/http.ts";
-import { siteForKey } from "@/lib/auth/keys.ts";
+import { forKey, json } from "@/lib/api/http.ts";
 import { inLine } from "@/lib/ingest/lines.ts";
 import { limitKey, limits } from "@/lib/ingest/ratelimit.ts";
 import { takeList } from "@/lib/payments/list.ts";
@@ -10,8 +9,8 @@ export const POST = (request: Request) => takeList(request, "subscriptions", rec
 
 /** Takes one out with everything that it told. */
 export async function DELETE(request: Request) {
-  const site = await siteForKey(request.headers, "write", "delete");
-  if (!site) return noKey("write", request);
+  const door = await forKey(request, "delete"); if (door instanceof Response) return door;
+  const { site } = door;
   if (!limits.erase.allow(limitKey(site))) return json({ error: "Too many requests. Up to 60 a minute are handled." }, 429, { "retry-after": "10" });
   const id = new URL(request.url).searchParams.get("id")?.trim() ?? "";
   if (!id || id.length > 200) return json({ error: "Say which subscription, as ?id=." }, 400);

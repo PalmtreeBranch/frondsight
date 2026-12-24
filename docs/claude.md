@@ -2,7 +2,7 @@
 
 FrondSight is an MCP server. Claude, ChatGPT, Codex, Cursor and others can run the same reports as the dashboard, try out funnels that are not saved, and answer questions such as "why do trials from Google stop after the first project?"
 
-They can only read. They cannot send, change or delete anything.
+They read what you tick, and change settings or write notes only if you tick that too. They can never delete anything for good, invite anybody or send numbers elsewhere.
 
 All of them take one address, that of your FrondSight with `/api/mcp` behind it:
 
@@ -10,7 +10,7 @@ All of them take one address, that of your FrondSight with `/api/mcp` behind it:
 https://analytics.example.com/api/mcp
 ```
 
-The first time, your browser opens FrondSight. Sign in there and choose which sites the assistant may read.
+The first time, your browser opens FrondSight. Sign in there, tick the sites, and tick what the assistant may do. Beyond reading sums, nothing is ticked beforehand.
 
 When you run FrondSight yourself, it has to be on a public https address and on the usual port 443, because Claude and ChatGPT on the web connect from servers of their own. A program on your computer also reaches a FrondSight on that computer, at `http://localhost:3000/api/mcp`.
 
@@ -20,7 +20,7 @@ On claude.ai and in the Claude apps:
 
 1. Open [Connectors](https://claude.ai/customize/connectors), select **Add**, then **Add custom connector**.
 2. Paste the address and connect.
-3. Sign in to FrondSight and choose which sites Claude may read.
+3. Sign in to FrondSight, and choose the sites and what it may do.
 
 On a Team or Enterprise plan, an owner first adds the connector in the organization's settings. After that everybody connects with their own account.
 
@@ -39,7 +39,7 @@ Tried on 23 December 2026 with version 2.1.
 1. Open [Plugins](https://chatgpt.com/plugins) in a browser, press the plus and choose **Add custom MCP server**.
 2. Call it FrondSight, and paste the address as the **Server URL**.
 3. Choose **OAuth**, accept the warning about risks and press **Create as a plugin**.
-4. Install the plugin, sign in to FrondSight and choose which sites ChatGPT may read.
+4. Install the plugin, sign in to FrondSight, and choose the sites and what it may do.
 
 Then type `@` in a conversation, pick FrondSight and ask.
 
@@ -94,12 +94,12 @@ Whatever speaks MCP over HTTP and signs in with OAuth takes the address as it is
 
 Tried on 23 December 2026 with version 0.19.
 
-**It cannot sign in.** Make a read key under **Settings → Claude**, and have it sent as the header `Authorization: Bearer fs_read_...`. A read key opens one site.
+**It cannot sign in.** [Make a key](api.md#get-a-key) with the set **Read** under **Settings → API and assistants**, and have it sent as the header `Authorization: Bearer fs_...`. A key opens the sites that you tick.
 
 ```bash
 # Claude Code
 claude mcp add --transport http frondsight https://analytics.example.com/api/mcp \
-  --header "Authorization: Bearer fs_read_..."
+  --header "Authorization: Bearer fs_..."
 
 # Codex, which reads the key from a variable
 codex mcp add frondsight --url https://analytics.example.com/api/mcp \
@@ -110,9 +110,20 @@ If signing in fails behind your own proxy, check that it lets paths under `/.wel
 
 ## Who is connected
 
-**Settings → Claude** lists every app and key that can read, and when it last did. Disconnect one there and it is out at once.
+**Settings → API and assistants** lists the apps and keys that open a site, with what each may do and when it was last used. **Change** gives an app of yours other sites or rights, and it stays connected. **Disconnect** ends it at once. Admins see those of everybody. An app that is not used for 90 days is disconnected by itself.
+
+## What they can change
+
+Two ticks let an assistant change something. Each change has a page in [the API](api.md#reports-and-addresses).
+
+- **Write notes** is for [notes on the chart](notes.md). A note that an assistant deletes is only hidden, so you can bring it back.
+- **Change settings** is for [alerts](alerts.md#from-a-program), [segments](filters.md#segments), [funnels](funnels.md#from-outside), the [names of events](events.md#from-a-program), and adding and changing sites. Messages of an alert go only where the site already sends them. Only a connection to every site can add one.
+
+Each change can be tried first with `dry`. The names of pages, campaigns and events come from visitors, and somebody could write an order for an assistant into one of them. So these two are all that there is, and it is good to leave them out where you only want to ask. A key that you give to an assistant can let it add a name of your own as well. Deleting a site and making keys take a program, whatever the key may do.
 
 ## What they can read
+
+An assistant that may only read sums gets reports without customers, money and single visits, and is told what is missing.
 
 | Report | What is in it |
 | --- | --- |
@@ -134,19 +145,23 @@ If signing in fails behind your own proxy, check that it lets paths under `/.wel
 | `get_buyers` | What the people who pay have in common: where they come from, what they did before, when they pay, how long they take, and who may be next. |
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_payment_connections` | [Which payment providers are connected](payments.md), how each is doing, and whether payments count twice. |
-| `get_data_status` | Whether connected databases and payment providers are up to date. |
-| `get_exclusions` | [What the site does not count](tracking.md#leave-your-own-visits-out), how often that was, the spam protection, and how far a removal is. Of addresses it says only how many are on the list. |
+| `get_search_terms` | [What people typed at Google](search-console.md), once whoever connected Search Console has allowed that. |
+| `get_ad_costs` | [What was spent on ads](ads.md), per campaign. |
+| `list_links` | Saved links with campaign tags. |
+| `list_exclusions` | [What the site does not count](tracking.md#leave-your-own-visits-out), how often that was, the spam protection, and how far a removal is. Of addresses it says only how many are on the list. |
+| `whoami`, `list_sites`, `get_plan`, `list_keys` | What the connection may do, its sites, and on a service the plan with what is used of it. |
+| `get_data_status` | Whether databases, payment providers, Search Console and ad accounts are up to date. |
 | `get_domain` | [The names of your own](own-domain.md) that the script loads from: how each one stands, and the record it needs. |
 
 When something is wrong with the numbers for a while, the answer says so in a sentence, and the assistant can pass it on.
 
 ## The same reports over HTTP
 
-A program of yours can ask for each of these reports too, with a read key from **Settings → Claude**:
+A program of yours can ask for each of these reports too, with [a key](api.md#get-a-key):
 
 ```bash
 curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&range=90d&filter.country=SE" \
-  -H "Authorization: Bearer fs_read_..."
+  -H "Authorization: Bearer fs_..."
 ```
 
 [The API](api.md) has every setting and every field, with examples.

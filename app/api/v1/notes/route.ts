@@ -1,5 +1,4 @@
-import { json, noKey, parse, readBody } from "@/lib/api/http.ts";
-import { siteForKey } from "@/lib/auth/keys.ts";
+import { forKey, json, parse, readBody } from "@/lib/api/http.ts";
 import { isBusy } from "@/lib/core/gate.ts";
 import { inLine, isLost } from "@/lib/ingest/lines.ts";
 import { limitKey, limits } from "@/lib/ingest/ratelimit.ts";
@@ -12,8 +11,8 @@ const isPlain = (error: unknown): error is Error => error instanceof Error && er
 
 /** Notes from a build, a script or an assistant. One, or a list of up to 100. The same key again changes nothing. */
 export async function POST(request: Request) {
-  const site = await siteForKey(request.headers, "write", "notes");
-  if (!site) return noKey("write", request);
+  const door = await forKey(request, "notes"); if (door instanceof Response) return door;
+  const { site, opened } = door;
   if (!limits.spend.allow(limitKey(site))) return json({ error: "Too many requests. Send several notes in one list." }, 429, { "retry-after": "10" });
   const text = await readBody(request, 1_000_000);
   if (text === null) return json({ error: "The body is larger than 1 MB." }, 413);
@@ -27,7 +26,7 @@ export async function POST(request: Request) {
     const notes: { id: number | null; added: boolean }[] = [];
     for (const [index, one] of given.entries()) {
       // Whoever sends the list again after a mistake does no harm: what is there already is not written twice.
-      try { const { note, added } = await addNote(site, (one && typeof one === "object" ? one : {}) as NoteInput, { kind: "key", id: "", name: "" }); notes.push({ id: note?.id ?? null, added }); }
+      try { const { note, added } = await addNote(site, (one && typeof one === "object" ? one : {}) as NoteInput, { kind: "key", id: opened.id, name: opened.name }); notes.push({ id: note?.id ?? null, added }); }
       catch (error) { if (!isPlain(error)) throw error; return json({ error: error.message, ...(given.length > 1 ? { index } : {}), notes }, 400); }
     }
     return json({ notes });

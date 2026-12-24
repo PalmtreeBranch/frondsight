@@ -14,9 +14,9 @@ export const RIGHTS = {
   spend: { label: "Send ad costs", hint: "What campaigns cost, day by day." },
   export: { label: "Take raw rows", hint: "Visits, payments, accounts and leads, one row for each." },
   erase: { label: "Erase one person", hint: "One account or one user, with everything about them." },
-  delete: { label: "Delete for good", hint: "Visits, events, payments and whole sites." },
+  delete: { label: "Delete for good", hint: "Visits, events and payments that should not count, and whole sites with everything in them." },
   people: { label: "Manage people", hint: "Invite and remove viewers and editors." },
-  keys: { label: "Manage keys", hint: "Make, renew and end keys that open no more than this one." },
+  keys: { label: "Manage keys", hint: "Make and renew keys of its own that open no more than this one, and end any such key." },
   plan: { label: "Plan and data", hint: "The bill, how long data is kept, and closing the workspace." },
 } as const;
 export type Right = keyof typeof RIGHTS;
@@ -60,3 +60,16 @@ export const KEY_SETS = {
 } as const satisfies Record<string, { label: string; hint: string; rights: readonly Right[] }>;
 /** What a key of a site may do that names no rights: all that its kind can. */
 export const OLD_KEYS: Record<"read" | "write", readonly Right[]> = { read: ["read", "visits", "money"], write: ["send", "bots", "spend", "notes", "erase"] };
+/** Rights that nothing outside the app asks for yet. They are not offered for a key, because a tick that does nothing is a promise. Whoever builds the way takes the right out of here. */
+export const NO_WAY_YET: readonly Right[] = ["people"];
+/** What somebody can tick for a key today. None has the right to the bill and to closing the workspace. */
+export const forKeys = (rights: readonly Right[]): Right[] => rights.filter(right => right !== "plan" && !NO_WAY_YET.includes(right));
+/** Rights over the workspace. For a key that opens some sites these would reach further than its list. */
+export const FOR_ALL: readonly Right[] = ["people", "keys"];
+const WITH: Partial<Record<Right, readonly Right[]>> = { visits: ["read"], money: ["read"], share: ["read", "money"], export: ["read", "visits", "money"] };
+/** These rights, with those that they are nothing without. */
+export const withOthers = (rights: readonly Right[]): Right[] => (Object.keys(RIGHTS) as Right[]).filter(right => rights.includes(right) || rights.some(one => WITH[one]?.includes(right)));
+/** The ready set that these rights are. */
+export const setOf = (rights: readonly Right[]): keyof typeof KEY_SETS | undefined => (Object.keys(KEY_SETS) as (keyof typeof KEY_SETS)[]).find(key => { const own = forKeys(KEY_SETS[key].rights); return own.length === rights.length && own.every(right => rights.includes(right)); });
+/** What the rights of a key are called together: the name of a ready set, the one right, or how many there are. */
+export const calledRights = (rights: readonly Right[]): string => { const set = setOf(rights); return set ? KEY_SETS[set].label : rights.length === 1 ? RIGHTS[rights[0]].label : `${rights.length} rights`; };

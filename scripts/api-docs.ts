@@ -74,7 +74,8 @@ export async function ids(): Promise<Record<string, string>> {
 /** The answers to what the examples ask, whole. */
 export async function answers(): Promise<Record<string, { ask: Record<string, string>; answer: unknown }>> {
   const known = await ids(), all: Record<string, { ask: Record<string, string>; answer: unknown }> = {};
-  for (const [name, { ask: asked }] of Object.entries(ANSWERS)) {
+  for (const [name, { ask: asked, given }] of Object.entries(ANSWERS)) {
+    if (given) { all[name] = { ask: asked, answer: given }; continue; }
     const settings = Object.fromEntries(Object.entries(asked).map(([key, value]) => [key, value.startsWith(":") ? known[value.slice(1)] : value]));
     all[name] = { ask: settings, answer: JSON.parse(JSON.stringify(await ask(name, settings))) };
   }

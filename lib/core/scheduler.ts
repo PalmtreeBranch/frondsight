@@ -1,5 +1,6 @@
 import { evaluateAlerts } from "../alerts/rules.ts";
 import { sendWeeklyIfDue } from "../alerts/weekly.ts";
+import { dropOldKeys } from "../auth/making.ts";
 import { dropOldLinks } from "../accounts/links.ts";
 import { dropOldApps } from "../auth/oauth.ts";
 import { runChores } from "../chores/run.ts";
@@ -127,6 +128,7 @@ async function work(): Promise<TickReport> {
   await dropOldSalts();
   await dropOldSignals();
   await dropOldApps();
+  await dropOldKeys();
   await dropOldLinks();
   for (const site of sites) {
     const entry = entryOf(site);
@@ -156,7 +158,7 @@ let sorting: Promise<unknown> | undefined;
 /** One round over the sites of a hosted install. The one that waited longest comes first, and what is left when the time is up comes first in the next round. */
 async function careForSites(): Promise<Entry[]> {
   const began = performance.now(), entries: Entry[] = [], errors: string[] = [], taken = new Set<string>();
-  for (const tidy of [dropOldSalts, dropOldSignals, dropOldApps]) await attempt(errors, () => tidy());
+  for (const tidy of [dropOldSalts, dropOldSignals, dropOldApps, dropOldKeys, dropOldLinks]) await attempt(errors, () => tidy());
   tell("tidying", errors);
   const sites = await listSites(), known = new Map(turns);
   turns.clear();

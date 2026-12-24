@@ -1,4 +1,5 @@
-import { changeLeftOut, leftOutLately, type LeftKind } from "../ingest/left-out.ts";
+import { publicUrl } from "../core/env.ts";
+import { changeLeftOut, WHY, type LeftKind } from "../ingest/left-out.ts";
 import { howMany, removalOf, startRemoval, wantEvents, wantVisits, type Want } from "../ingest/remove.ts";
 import { RUSH, shieldNow, shieldOn } from "../ingest/shield.ts";
 import { skippedOf } from "../ingest/skipped.ts";
@@ -16,22 +17,17 @@ const texts = (value: unknown, name: string): string[] => {
 /** Addresses can lead to people, so they are read on the page of the settings and nowhere else. */
 const shown = (kind: keyof typeof LISTS, entries: string[]) => ({ kind, holds: entries.length, entries: kind === "addresses" ? null : entries });
 
-export const getExclusions: Report & { everybody: string } = {
-  name: "get_exclusions", title: "Exclusions", right: "read", input: object({}), everybody: "It is about what is not counted, so there are no visits that it could narrow.",
-  description: "What this site does not count, and why: its lists of pages, hosts, countries and addresses, how much each of them left out in the last seven days, the protection from fake visits that arrive in a rush, and how far a removal of visits or events is. Of addresses it only says how many are on the list.",
-  output: {
-    pages: { type: "array", description: "Pages, as the reports show them. /admin/* is /admin with everything below it." }, hosts: { type: "array", description: "Hosts, and *.example.com for all below one." }, countries: { type: "array", description: "Countries, with two letters." }, addresses: { type: "integer", description: "How many addresses and ranges are on the list." },
-    leftOut: { type: "object", description: "How often something was left out in the last seven days, by page, host, address and country, and as rush what the spam protection held back." },
-    spamProtection: { type: "object", description: "mode is auto, on or off, and on says whether it holds anything back now. since and until are there when it is on or was on in the last day." },
-    removal: { type: ["object", "null"], description: "Visits or events that are being removed, or were in the last day: what, how many of how many are gone, and over when that is done. of is null for more than 200,000." }, open: { type: "string", description: "The page in FrondSight." },
-  },
-  async run(site) {
-    const lists = site.left_out ?? {}, [lately, rows, shield, removal] = await Promise.all([leftOutLately(site.id), skippedOf(site.id), shieldNow(site), removalOf(site.id)]);
+export const listExclusions: Report = {
+  name: "list_exclusions", title: "What is not counted", right: "read", input: object({}), everybody: "It is about what is not counted, so there are no visits that it could narrow.", output: {},
+  description: "What this site does not count, and why: its lists of pages, hosts and countries, how often each of them left something out in the last 30 days, the protection from fake visits that arrive in a rush, and how far a removal of visits, events or payments is. Network addresses are left out too, and only their number is said, because an address can be a person.",
+  async run(site, _args, viewer) {
+    const { paths = [], hosts = [], countries = [], addresses = [] } = site.left_out ?? {}, [rows, shield, removal] = await Promise.all([skippedOf(site.id, 30), shieldNow(site), removalOf(site.id)]);
     return {
-      pages: lists.paths ?? [], hosts: lists.hosts ?? [], countries: lists.countries ?? [], addresses: lists.addresses?.length ?? 0,
-      leftOut: Object.fromEntries([...(["page", "host", "address", "country"] as const).map(why => [why, lately[why] ?? 0]), [RUSH, Math.max(0, rows.find(row => row.why === RUSH)?.hits ?? 0)]]),
+      pages: paths, hosts, countries, addresses: addresses.length, leftOut: rows.filter(({ why, hits }) => hits > 0 && [...Object.values<string>(WHY), RUSH].includes(why)),
       spamProtection: { mode: site.shield, on: shieldOn(site), ...(shield && { since: shield.since, until: shield.until }) },
-      removal: removal && { what: removal.what, gone: removal.done, of: removal.of, at: removal.at, over: removal.over ?? null, ...(removal.stopped && { stopped: true }) },
+      // Whose payments went is for those who may see customers.
+      removal: removal && { what: removal.want.kind === "payments" && !viewer.money ? "Payments" : removal.what, gone: removal.done, of: removal.of, at: removal.at, over: removal.over ?? null, ...(removal.stopped && { stopped: true }) },
+      open: `${publicUrl()}/${site.id}/settings?tab=exclusions`,
     };
   },
 };
@@ -63,7 +59,7 @@ export const exclusionChanges: Change[] = [
   {
     name: "remove_visits", title: "Remove visits", right: "delete", destroys: true,
     input: object({ ...period, ...narrowBy("visits"), short: { type: "boolean", description: "Only visits of one page that lasted less than a second. Default false." }, confirm: { type: "string", description: "The name of the site, written out. Not needed with dry." } }, ["from", "to"]),
-    description: `Removes visits that should never have been counted, such as fake ones, with their page views and events, for good. Payments, leads and what a server sent stay, without the visit, and accounts keep where they came from. The month of a plan does not get the events back. get_exclusions says how far it is. ${dryly}`,
+    description: `Removes visits that should never have been counted, such as fake ones, with their page views and events, for good. Payments, leads and what a server sent stay, without the visit, and accounts keep where they came from. The month of a plan does not get the events back. list_exclusions says how far it is. ${dryly}`,
     async run(site, args, _by, { dry }) {
       const { filters } = await narrowedBy(site, args, "visits", keyView(["read", "visits"]));
       return take(site, wantVisits(site, { from: args.from, to: args.to, filters, short: args.short }), { confirm: args.confirm, name: site.name, dry });
@@ -72,7 +68,7 @@ export const exclusionChanges: Change[] = [
   {
     name: "delete_events", title: "Delete an event", right: "delete", destroys: true,
     input: object({ ...period, event: { type: "string", description: "The name of the event as it is sent, from list_events." }, visitor: { type: "string", description: "Only those of one visitor, by the id that the script keeps in the browser of somebody who agreed, as frondsight_id." }, confirm: { type: "string", description: "The name of the event, written out. Not needed with dry." } }, ["from", "to", "event"]),
-    description: `Deletes one event between two days, such as a test, for good. Not for payments, subscriptions, leads and page views, and not for what a connected database or payment company would bring back. Visits and accounts stay. get_exclusions says how far it is. ${dryly}`,
+    description: `Deletes one event between two days, such as a test, for good. Not for payments, subscriptions, leads and page views, and not for what a connected database or payment company would bring back. Visits and accounts stay. list_exclusions says how far it is. ${dryly}`,
     async run(site, { from, to, event, visitor, confirm }, _by, { dry }) {
       const wanted = wantEvents(site, { from, to, name: event, visitor });
       return take(site, wanted, { confirm, name: wanted.want.name, dry });

@@ -202,7 +202,7 @@ frondsight("ignored"); // true or false, once the script is there
 
 Pages count as the reports show them. `/orders/:id` is every page of an order, and one with a number in it, such as `/orders/1234`, is not taken, because the reports do not keep the number.
 
-A program changes the lists with `/api/v1/changes/leave_out`, and the report `get_exclusions` says what is on them. [The API](api.md#reports-and-addresses) has both.
+A program changes the lists with `/api/v1/changes/leave_out`, and the report `list_exclusions` says what is on them. [The API](api.md#reports-and-addresses) has both.
 
 ## Fake visits in a rush
 

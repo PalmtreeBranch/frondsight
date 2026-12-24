@@ -28,7 +28,7 @@ Stay if you have one website with up to 100,000 events a month, because there it
 | When a browser blocks the script | {names} | A proxy that you set up yourself, or a copy of the script on your own site | https://docs.umami.is/docs/bypass-ad-blockers | 2026-12-24 |
 | How long visits and events stay | {history}. Accounts and payments stay as long as you do. | 6 months on the free plan, 2 years with Pro, 5 years with Business | https://umami.is/pricing | 2026-12-24 |
 | What you can take along | Every visit, event, payment and account, as files, on any day | "Export your analytics via the API or the dashboard" | https://umami.is/pricing | 2026-12-24 |
-| API and assistants | [An API](/docs/api) for every report, and [Claude, ChatGPT or Cursor](/docs/claude), in every plan | Both from Pro on | https://umami.is/pricing | 2026-12-24 |
+| API and assistants | [An API](/docs/api) for every report, and [assistants over MCP](/docs/claude), in every plan | Both from Pro on | https://umami.is/pricing | 2026-12-24 |
 | Source code, and a server of your own | Open source. [On your own server](/docs/hosting) it is free and has every report. | Open source, and free on your own server | https://umami.is/pricing | 2026-12-24 |
 | Where the data lies | {region} | The EU or the US, as you choose. Logs and routing can lie elsewhere. | https://umami.is/subprocessors | 2026-12-24 |
 
