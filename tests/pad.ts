@@ -27,7 +27,7 @@ export interface Pad {
 
 const hosted = join(import.meta.dirname, "../deploy/hosted"), OUTSIDE = ["awk", "cat", "chown", "cut", "date", "df", "fold", "grep", "head", "id", "ln", "mv", "od", "paste", "readlink", "rm", "sed", "sha256sum", "sort", "stat", "stty", "tail", "tr", "wc", "xargs", "flock"];
 /** A server as deploy/hosted/server.sh leaves it. */
-const SERVER: Record<string, string> = { sshd: "port 22\npasswordauthentication no\nkbdinteractiveauthentication no", "apt-config": 'APT::Periodic::Unattended-Upgrade "1";', free: "Mem: 8000000000 1 1\nSwap: 4294967296 0 4294967296", ufw: "Status: active", ss: "" };
+const SERVER: Record<string, string> = { sshd: "port 22\npasswordauthentication no\nkbdinteractiveauthentication no", "apt-config": 'APT::Periodic::Unattended-Upgrade "1";', free: "Mem: 8000000000 1 1\nSwap: 4294967296 0 4294967296", ufw: "Status: active\nDefault: deny (incoming), allow (outgoing), deny (routed)", ss: "" };
 /** The program "docker". It asks the test what to say, because a program of its own for each of the hundred questions would take most of the time. */
 const DOCKER = `exec 7<>"/dev/tcp/127.0.0.1/$PAD_DOCKER"
 { printf '%s\\0' "$#" "$@" "$PWD"; for name in $PAD_NAMED; do [ -z "\${!name:-}" ] || printf '%s\\0' "$name=\${!name}"; done; printf '\\0'; } >&7

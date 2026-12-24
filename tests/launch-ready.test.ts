@@ -58,7 +58,9 @@ describe("ready", () => {
     pad.says("sshd", "port 22\npasswordauthentication yes\nkbdinteractiveauthentication no"); pad.says("apt-config", ""); pad.says("free", "Mem: 1 1 1\nSwap: 0 0 0");
     writeFileSync(join(pad.folder, "confirmed"), `rehearse ${before(100).toISOString().slice(0, 10)} ${await sum(["BACKUP_S3_ENDPOINT", "BACKUP_S3_REGION", "BACKUP_S3_BUCKET", "BACKUP_S3_KEY", "BACKUP_S3_SECRET", "BACKUP_S3_FOLDER", "BACKUP_KEY"])}\n`);
     const { said } = await pad.run(["ready", "--check"]);
-    expect(said).toContain("[ ] The server is not as it should be. A program listens to everybody on port 6379, and no firewall of this server keeps people out. People can sign in with a password, and programs try passwords all day. Security updates do not install themselves. There is no swap,"); expect(said).not.toMatch(/port (80|443|3100)\b,? and no firewall/);
+    expect(said).toContain("[ ] The server is not as it should be. People can sign in with a password, and programs try passwords all day. Security updates do not install themselves. There is no swap,"); expect(said).not.toMatch(/port (80|443|3100)\b/);
+    // The firewall and server.sh do nothing about what Docker opens.
+    expect(said).toContain("[ ] A container publishes port 6379 to everybody, and no firewall of this server keeps people out. Publish it on 127.0.0.1 only, or take it away.\n");
     expect(said).toMatch(/\[ \] The last backup is from \d{4}-\d\d-\d\d \d\d:\d\d UTC, and there should be one every night\./);
     // A storage that cannot be asked is not an empty one.
     pad.rig.deaf = true; const { said: deaf } = await pad.run(["ready", "--check"]); pad.rig.deaf = false;
@@ -66,6 +68,19 @@ describe("ready", () => {
     // Whoever is not root cannot see all of it, and is asked for it in place of a guess.
     pad.says("sshd", undefined); pad.says("apt-config", 'APT::Periodic::Unattended-Upgrade "1";'); pad.says("free", "Swap: 1 0 1"); pad.rig.published = "";
     const { said: asked } = await pad.run(["ready", "--check"]); expect(asked).toContain("[ ] The server lets in only ports 22, 80 and 443, takes keys and no passwords, and installs security updates by itself."); expect(asked).not.toContain("The server is not as it should be");
+  });
+  it("knows which programs others can reach, with a firewall and without one, also before the service has ever run", async () => {
+    const LISTEN = ["0.0.0.0:22", "[::]:22", "127.0.0.1:5432", "[::1]:5432", "0.0.0.0:9100", "*:9200", "0.0.0.0:6005"].map(at => `LISTEN 0 128 ${at} 0.0.0.0:*`).join("\n"), RULES = "22/tcp                     ALLOW IN    Anywhere\n80/tcp                     ALLOW IN    Anywhere\n443/tcp                    ALLOW IN    Anywhere";
+    const wall = (rules: string, first = "deny") => pad.says("ufw", `Status: active\nLogging: on (low)\nDefault: ${first} (incoming), allow (outgoing), deny (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n${RULES}\n${rules}`);
+    const named = async () => (await pad.run(["ready", "--check"])).said.match(/(?<=A program listens to everybody on port )\d+, and (no|the) firewall/g)?.join("; ") ?? "", FREE = "6005, and no firewall; 9100, and no firewall; 9200, and no firewall", FINE = "[x] The server lets in only what it has to, takes keys and no passwords";
+    pad.says("ss", LISTEN); wall(""); expect(await named()).toBe(""); expect((await pad.run(["ready", "--check"])).said).toContain(FINE);
+    for (const text of ["Status: inactive", undefined]) { pad.says("ufw", text); expect(await named()).toBe(FREE); } wall("", "allow"); expect(await named()).toBe(FREE);
+    // As ufw writes down what somebody has added to it. A rule for one address, for UDP or for what goes out lets nobody in here.
+    wall("9100/tcp                   ALLOW IN    203.0.113.9\n9200/udp                   ALLOW IN    Anywhere\n9100                       ALLOW OUT   Anywhere\n9200/tcp                   DENY IN     Anywhere"); expect(await named()).toBe("");
+    wall("6000:6010/tcp              ALLOW IN    Anywhere\n203.0.113.7 9100/tcp       LIMIT IN    Anywhere"); expect(await named()).toBe("6005, and the firewall; 9100, and the firewall");
+    wall("8000,9200/tcp (Acme) on eth0 ALLOW IN    Anywhere"); expect(await named()).toBe("9200, and the firewall"); wall("Anywhere                   ALLOW IN    Anywhere"); expect(await named()).toBe(FREE.replaceAll("no firewall", "the firewall"));
+    // What closes it is not the same for each of them, and server.sh takes no rule away that somebody has made.
+    const { said } = await pad.run(["ready", "--check"]); expect(said).toContain('[ ] A program listens to everybody on port 9200, and the firewall has a rule that lets everybody in. This shows its number, and "ufw delete" with that number takes it away: ufw status numbered\n'); expect(said).not.toContain("./server.sh");
   });
   it("speaks of the copy of a rehearsal until it is gone, and so does status, because it holds what customers have deleted since", async () => {
     const LEFT = 'The copy from "rehearse" is still on this server. It holds what customers have deleted since, so take it away on the same day: ./service.sh rehearse stop\n';

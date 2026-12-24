@@ -109,7 +109,12 @@ ready() {
   elif hear names "${OWN[@]}"; then good "${SAID[*]}"; else due "Names of customers would not work. This says why: ./service.sh setup names"; fi
   if runs && answers; then if how=$(app account 2>/dev/null); then good "$how"; else due "$OUTSIDE"; fi; fi
 
-  while read -r port; do wrong+=("A program listens to everybody on port $port, and no firewall of this server keeps people out."); done < <(strangers)
+  # server.sh puts a firewall in front of the others. These two nobody can close but whoever wanted them open.
+  while read -r port how; do case "$how" in
+    container) due "A container publishes port $port to everybody, and no firewall of this server keeps people out. Publish it on 127.0.0.1 only, or take it away." ;;
+    allowed) due "A program listens to everybody on port $port, and the firewall has a rule that lets everybody in. This shows its number, and \"ufw delete\" with that number takes it away: ufw status numbered" ;;
+    *) wrong+=("A program listens to everybody on port $port, and no firewall of this server keeps people out.") ;;
+  esac; done < <(strangers)
   # Only root can ask how people sign in.
   if ! how=$(sshd -T 2>/dev/null); then unsure=1; elif grep -qiE '^(passwordauthentication|kbdinteractiveauthentication) yes' <<<"$how"; then wrong+=("People can sign in with a password, and programs try passwords all day."); fi
   if ! how=$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null); then unsure=1; elif ! grep -q '"[1-9]' <<<"$how"; then wrong+=("Security updates do not install themselves."); fi
@@ -155,13 +160,26 @@ ready() {
   elif yes "Strangers cannot sign up yet. Let them in now?" no; then signup on
   else tell "" "Later: ./service.sh signup on"; fi
 }
-# Ports on which others can talk to a program of this server, besides those that belong to the service and to signing in. What Docker
-# opens is open whatever the firewall says. Of everything else only root can tell whether there is a firewall in front of it.
+# Ports on which others can talk to a program of this server, besides those that belong to the service and to signing in, and what opens
+# them. What a container publishes is open whatever the firewall says. Of everything else only root can tell what stands in front of it.
 strangers() {
-  local port mine; mine=$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}') || mine=''
-  { docker ps --format '{{.Ports}}' | tr ',' '\n' | grep -vE '^ *(127\.|\[::1\])' | sed -nE 's/^.*:([0-9]+(-[0-9]+)?)->.*$/\1/p'
-    [ "$(id -u)" != 0 ] || grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)" || ss -Hltn 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)' | sed 's/.*://'
-  } | sort -nu | while read -r port; do case " 22 80 443 ${mine//$'\n'/ } " in *" $port "*) ;; *) printf '%s\n' "$port" ;; esac; done
+  local port wall mine; mine=$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}') || mine=''
+  { docker ps --format '{{.Ports}}' | tr ',' '\n' | sed -nE '/^ *(127\.|\[::1\])/d; s/^.*:([0-9]+(-[0-9]+)?)->.*$/\1 container/p'
+    if [ "$(id -u)" = 0 ]; then
+      wall=$(ufw status verbose 2>/dev/null) || wall=''
+      ss -Hltn 2>/dev/null | awk '{print $4}' | sed -nE '/^(127\.|\[::1\]|\[::ffff:127\.)/d; s/^.*:([0-9]+)$/\1/p' | while read -r port; do
+        if [[ "$wall" != "Status: active"*"Default: "[dr]e*" (incoming)"* ]]; then say "$port open"; elif lets_in "$wall" "$port"; then say "$port allowed"; fi
+      done
+    fi
+  } | sort -nu | while read -r port wall; do case " 22 80 443 ${mine//$'\n'/ } " in *" $port "*) ;; *) say "$port $wall" ;; esac; done
+}
+# Whether a rule of the firewall, which describes itself as $1, lets everybody in at the port $2. Rules for UDP and for single addresses do not.
+lets_in() {
+  awk -v port="$2" '/ (ALLOW|LIMIT)( IN)? +Anywhere/ && !/\/udp/ {
+      sub(/ +(ALLOW|LIMIT) .*/, ""); if ($1 == "Anywhere") open = 1
+      count = split($0, parts, /[ ,\/]+/)
+      for (i = 1; i <= count; i++) if (parts[i] ~ /^[0-9]+(:[0-9]+)?$/) {split(parts[i] ":" parts[i], ends, ":"); if (port + 0 >= ends[1] + 0 && port + 0 <= ends[2] + 0) open = 1}
+    } END {exit !open}' <<<"$1"
 }
 asked() {
   local changed at mail companies item name on text day
