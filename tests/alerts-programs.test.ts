@@ -11,6 +11,7 @@ import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById, type Site } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
+import { everyChange } from "../lib/reports/all.ts";
 import { changes } from "../lib/reports/changes.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
@@ -90,7 +91,7 @@ describe("an alert that an assistant writes", () => {
   });
   it("says what is wrong with it", async () => {
     const why = async (args: Record<string, string>) => { const { status, body } = await read("draft_alert", args); expect(status).toBe(400); return body.error; };
-    expect(await why({})).toMatch(/^kind is missing\. It is one of event, .*payment/); expect(await why({ kind: "shield" })).toBe("Nothing on this site could notice that yet."); expect(await why({ kind: "event" })).toBe("Choose an event or a page.");
+    expect(await why({})).toMatch(/^kind is missing\. It is one of event, .*payment/); expect(await why({ kind: "shield" })).toMatch(/^kind must be one of event, .*payment/); expect(await why({ kind: "event" })).toBe("Choose an event or a page.");
     for (const conditions of ["{", "[]", '"x"', "7"]) expect(await why({ kind: "event", conditions })).toMatch(/^conditions must be an object/); expect(await why({ kind: "payment", text: "{{nme}}" })).toMatch(/\{\{nme\}\}/);
   });
   it("leaves out words that no address could hold, and says so", async () => {
@@ -134,7 +135,7 @@ describe("changing alerts from a program", () => {
   it("says what is wrong, and changes nothing then", async () => {
     expect((await send("save_alert", { name: "x", kind: "payment", hooks: ["https://example.com"] })).body.error).toBe('There is no field called "hooks". The fields are id, name, kind, conditions, subject, text, where, enabled and dry.'); expect((await send("save_alert", { name: "x", kind: "payment", dry: "yes" })).body.error).toBe("dry must be true or false.");
     for (const [body, status] of [["{", 400], ["[]", 400], ["7", 400], ["null", 400], [JSON.stringify({ name: "x".repeat(70_000) }), 413]] as const) expect((await send("save_alert", body)).status).toBe(status);
-    expect(await send("explode", {})).toEqual({ status: 404, body: { error: "There is no such change.", code: "unknown_name", known: changes.map(({ name }) => name), changes: changes.map(change => expect.objectContaining({ name: change.name })) } }); expect((await send("constructor", {})).status).toBe(404); expect(await names()).toEqual([]);
+    expect(await send("explode", {})).toEqual({ status: 404, body: { error: "There is no such change.", code: "unknown_name", known: everyChange().map(({ name }) => name), changes: everyChange().map(change => expect.objectContaining({ name: change.name })) } }); expect((await send("constructor", {})).status).toBe(404); expect(await names()).toEqual([]);
   });
   it("refuses a slip in the conditions, because the alert would say more than somebody asked for", async () => {
     const save = async (kind: string, conditions: unknown) => (await send("save_alert", { name: "x", kind, conditions })).body.error as string, event = { event: "signup" };
@@ -169,6 +170,6 @@ describe("changing alerts from a program", () => {
 describe("what programs are told about alerts", () => {
   it("has a sentence for every field", () => {
     for (const one of [...changes, ...reports.filter(report => /alert|sent/.test(report.name))]) { expect(one.description, one.name).toMatch(/\.$/); for (const [name, field] of Object.entries(one.input.properties)) expect((field as { description?: string }).description, `${one.name} ${name}`).toMatch(/[.)]$/); }
-    expect(changes.filter(change => change.destroys).map(change => change.name)).toEqual(["delete_alert", "delete_segment", "delete_funnel", "delete_note"]); expect(changes.filter(change => reports.some(report => report.name === change.name))).toEqual([]);
+    expect(changes.filter(change => change.destroys).map(change => change.name)).toEqual(["delete_alert", "delete_segment", "delete_funnel", "delete_note", "delete_site", "remove_name"]); expect(changes.filter(change => reports.some(report => report.name === change.name))).toEqual([]);
   });
 });

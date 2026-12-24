@@ -44,6 +44,8 @@ describe("raw rows by key", () => {
     const [small, large] = (await take("visits")).rows; expect(small).toMatchObject({ country: "SE", city: null, visitor_id: "v1" }); expect(large).toMatchObject({ city: "Stockholm", region: "Stockholm" });
     for (const [name, { columns }] of Object.entries(ROWS)) { expect(columns.split(" "), name).not.toEqual(expect.arrayContaining(["lat"])); expect(columns, name).not.toMatch(/\b(lat|lon|click_ids?|trusted_keys|told)\b/); await sql(`select ${columns.split(" ").join(", ")} from frondsight.${ROWS[name].from ?? name} limit 0`); }
     expect(JSON.stringify(small)).not.toContain("secret-click");
+    // What a customer keeps about an account can go by the same names.
+    await insert("accounts", { site_id: "s1", id: "a1", props: { region: "North", note: 'a "region":"x"' }, created_at: new Date(), country: "SE", region: "Gotland" }); const [account] = (await take("accounts")).rows; expect(account).toMatchObject({ props: { region: "North", note: 'a "region":"x"' }, country: "SE", region: null });
   });
   it("come page by page, each row once, also when two came in the same moment", async () => {
     await sql(`insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at) select gen_random_uuid(), 's1', 'v' || i, '2026-12-01T12:00:00Z'::timestamptz + (i / 10) * interval '1 microsecond', now() from generate_series(1, 5200) i`);

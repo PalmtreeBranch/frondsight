@@ -12,6 +12,7 @@ import type { Viewer } from "../share/view.ts";
 import { isLasting, visitorLook, visitorName, type Look } from "../visitor.ts";
 import { ask, askOne } from "./ask.ts";
 import { DIMENSIONS, filterSql, NONE, notExcluded, placeIn, testsOf, type FilterKey, type Filters } from "./filters.ts";
+import { noMoney } from "./meaning.ts";
 import { outcomes } from "./outcomes.ts";
 import { visitorsSql } from "./people.ts";
 import { periodOf } from "./period.ts";
@@ -132,7 +133,7 @@ export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promi
   const site2 = times.add(site.id), minutes = `select floor(extract(epoch from now() - e.ts) / 60)::int as ago, count(distinct e.visitor_id)::int as n from frondsight.events e
     ${narrow ? `join frondsight.sessions s on s.id = e.session_id and ${passed(times, site, only)}` : ""}
     where e.site_id = ${site2} and e.ts > now() - interval '30 minutes' and e.ts <= now() and e.source = 'browser' and e.visitor_id is not null and ${notExcluded("e")} group by 1`;
-  const site3 = log.add(site.id), name3 = log.add(label), columns = `e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.session_id, e.visitor_id, e.account_id, e.props, e.revenue, e.currency, a.props ->> ${name3} as label`, late = `e.ts <= now() + interval '1 minute' and ${notExcluded("e")} order by e.ts desc, e.id desc limit ${EVENTS}`, account = "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id";
+  const site3 = log.add(site.id), name3 = log.add(label), columns = `e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.session_id, e.visitor_id, e.account_id, e.props, e.revenue, e.currency, a.props ->> ${name3} as label`, late = `e.ts <= now() + interval '1 minute' and ${notExcluded("e")}${viewer.accounts ? "" : ` and ${noMoney("e")}`} order by e.ts desc, e.id desc limit ${EVENTS}`, account = "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id";
   // The latest events of some visits stand in the latest of these visits, since each of them ends with one. How far back it looks has an end, or a filter that hardly anybody matches goes through a whole day.
   const events = narrow ? `with near as (select s.* from frondsight.sessions s where s.site_id = ${site3} and s.last_at > now() - interval '24 hours' order by s.last_at desc limit ${LOOKED}),
       v as materialized (select s.id from near s where ${passed(log, site, only)} order by s.last_at desc limit ${EVENTS})

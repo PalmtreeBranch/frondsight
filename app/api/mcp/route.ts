@@ -1,5 +1,6 @@
 import { spent, takeTurn } from "@/lib/api/allowance.ts";
-import { json, noKey, open, parse, preflight, readBody } from "@/lib/api/http.ts";
+import { json, noKey, noRight, open, parse, preflight, readBody } from "@/lib/api/http.ts";
+import { openKey } from "@/lib/auth/keys.ts";
 import { challenge, readerFor } from "@/lib/auth/oauth.ts";
 import { whileWaited } from "@/lib/core/waits.ts";
 import { requestOrigin } from "@/lib/origin.ts";
@@ -9,7 +10,12 @@ import { answerMcp } from "@/lib/reports/mcp.ts";
 /** Where Claude and other MCP clients ask. Every message brings a key or a token of its own and no cookie is read, so any origin may call. */
 export async function POST(request: Request) {
   const reader = await readerFor(request.headers);
-  if (!reader) return open(noKey(request, challenge(await requestOrigin(), request.headers.has("authorization"))));
+  if (!reader) {
+    // A program that is told to sign in would do so with a key that is good, only for something else.
+    const opened = await openKey(request.headers);
+    if (opened && !opened.rights.includes("read")) return open(json({ error: noRight(opened, "read"), code: "no_right" }, 403));
+    return open(noKey(request, challenge(await requestOrigin(), request.headers.has("authorization"))));
+  }
   const text = await readBody(request, 200_000), body = text === null ? undefined : parse(text), items = Array.isArray(body) ? body.slice(0, 20) : [body];
   // Each question in a batch counts, or twenty reports would cost as much as one.
   const { headers, refused } = takeTurn(reader.turn, Math.max(1, items.length));

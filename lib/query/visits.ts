@@ -12,6 +12,7 @@ import { ask, askOne } from "./ask.ts";
 import { eventTitle, type Titles } from "./conditions.ts";
 import { filterSql, LATE, meanwhile, notExcluded, testsOf, type Filters } from "./filters.ts";
 import { mayFollow, namesAll, person, toEvent, toPerson, type LivePerson, type PersonRow } from "./live.ts";
+import { noMoney } from "./meaning.ts";
 
 export const PER_PAGE = 50;
 /** One question looks at no more visits than this. A filter that hardly anybody matches would go through all of them. */
@@ -34,10 +35,10 @@ const toVisit = (site: Site, viewer: Viewer, row: VisitRow, called: Titles): Vis
 };
 /**
  * Everything that happened in visit `s`: what the page sent, and what a server, a database or a payment company told of the account
- * in the meantime. The filter "Event in the visit" goes by the same rule.
+ * in the meantime. The filter "Event in the visit" goes by the same rule. Whoever may see no customers hears of no payment.
  */
 const happened = (viewer: Viewer, columns: string) => `(select ${columns} from frondsight.events e where e.session_id = s.id and e.site_id = s.site_id${viewer.accounts ? `
-  union all select ${columns} from frondsight.events e where ${meanwhile("e", "s")}` : ""})`;
+  union all select ${columns} from frondsight.events e where ${meanwhile("e", "s")}` : ` and ${noMoney("e")}`})`;
 /** What stands beside a visit in a list: what was done in it, and what its account has paid. */
 const beside = (site: Site, viewer: Viewer, params: Params) => `s.entry_path, s.user_id, s.utm_campaign as campaign,
   (select coalesce(json_agg(name order by first, name), '[]'::json) from (select e.name, min(e.ts) as first from ${happened(viewer, "e.name, e.ts")} e where e.name <> '$pageview' group by 1) d) as names,
