@@ -129,6 +129,12 @@ describe("the way to something", () => {
     expect(nodes.map(({ label, column }) => `${column} ${label}`).sort()).toEqual(["0 /", "0 Began", "1 /blog", "1 Began", "2 /pricing"]);
     for (const { source, target } of links) expect(named(target).column).toBe(named(source).column + 1);
   });
+  it("offers an end with as many accounts as it then shows, also those that only paid", async () => {
+    const site = await makeSite();
+    // Bo has not been seen since autumn, and still pays by the month.
+    for (const [id, seen] of [["ann", "2026-12-05T10:00Z"], ["bo", "2026-10-01T10:00Z"]]) { await insert("accounts", { site_id: site.id, id, created_at: at("2026-09-01T10:00Z"), first_seen_at: at("2026-09-01T10:00Z"), last_seen_at: at(seen) }); await insert("events", { site_id: site.id, ts: at("2026-12-05T10:00Z"), name: "invoice_paid", source: "stripe", account_id: id, revenue: 5, currency: site.currency }); }
+    const { total, starts } = await journeys(site, december, { unit: "account", show: "both", end: "invoice_paid", depth: 3 }); expect(total).toBe(2); expect(starts).toMatchObject([{ value: "invoice_paid", label: "Invoice paid", count: 2 }]);
+  });
   it("shows pages and events when the end is an event, and says why no visit holds it", async () => {
     const site = await makeSite(); await visit(site, "ann", "2026-12-04T10:00Z", "/", { aid: "a", uid: "ann" }); await visit(site, "ann", "2026-12-04T10:01Z", "/pricing", { aid: "a", uid: "ann" }); await pays(site, "a", "2026-12-04T11:00Z", 100);
     const ask = (args: object): Promise<any> => reports.find(({ name }) => name === "get_journeys")!.run(site, { from: "2026-12-01", to: "2026-12-19", end: "invoice_paid", ...args });

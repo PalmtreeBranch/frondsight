@@ -24,7 +24,7 @@ export default async function Journeys({ params, searchParams }: { params: Promi
   const unit = text(query.unit) === "account" ? "account" : "session", end = text(query.end), start = end ? undefined : text(query.start), anchor = end ?? start, chosen = (["events", "both"] as const).find(value => value === text(query.show)) ?? "pages", show = showWith(chosen, anchor), depth = Math.min(6, Math.max(3, Number(text(query.depth)) || 4));
   const { filters, bar, any } = await narrowed(site, member, query, unit === "session" ? "visits" : "accounts"), [result, silent] = await Promise.all([journeys(site, range, { unit, show, start, end, depth }, filters), unit === "account" ? silentAccounts(site, filters) : null]), people = unit === "session" ? "visits" : nouns;
   const starts = result.starts.map(row => ({ value: row.value, label: `${row.label} (${count(row.count)})` }));
-  if (anchor && !starts.some(option => option.value === anchor)) starts.unshift({ value: anchor, label: anchor });
+  if (anchor && !starts.some(option => option.value === anchor)) starts.unshift({ value: anchor, label: anchor.startsWith("/") ? anchor : humanEvent(anchor) });
   const outside = !result.total && unit === "session" && anchor && !anchor.startsWith("/") ? await neverSeen(site.id, [anchor]) : null, path = `/${site.id}/journeys`;
   return <Page title="Journeys" lead={end ? "What people did before, step by step." : "What people do next, step by step."} actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <FilterBar {...bar} />
