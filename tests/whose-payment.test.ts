@@ -119,6 +119,11 @@ describe("an id that the shop left at its checkout", () => {
     await recordServerEvents(site, [{ event: "opened", accountId: id }]); await save(site, "polar", told({ payments: [paid("two", 1, { ...who, id: "two" })] }), {});
     expect(await links()).toEqual({ "polar:cust_1": id }); expect(await owners()).toEqual([id, id]); expect((await accounts()).map(row => row.id)).toEqual([id]);
   });
+  it("counts under any other name as long as one account alone can be meant", async () => {
+    const { whoseOf } = await import("../lib/payments/common.ts"), [one, two, none] = ["a", "b", "c"].map(letter => `${letter.repeat(8)}-0000-4000-8000-000000000001`); await recordServerEvents(site, [one, two].map(accountId => ({ event: "opened", accountId })));
+    for (const [index, data] of [{ ref: one, batch: none }, { ref: one, copied_from: two }, { ref: two, again: two }].entries()) await save(site, "polar", told({ payments: [paid(`p${index}`, 3 - index, { ...whoseOf(`cust_${index}`, [data]), id: `p${index}` })] }), {});
+    expect(await links()).toEqual({ "polar:cust_0": one, "polar:cust_1": "polar:cust_1", "polar:cust_2": two });
+  });
 });
 
 describe("when the real account becomes known", () => {
