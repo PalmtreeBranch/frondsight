@@ -21,8 +21,8 @@ const TITLE = 9, NAME = 6, HEADING = 5, TERM = 3, normal = (text: string) => tex
 const NAMES = /[\p{L}\p{N}]+(?:[-_./:][\p{L}\p{N}]+)*/gu, namesIn = (text: string) => normal(text).match(NAMES) ?? [], partsOf = (name: string) => name.split(/[-_./:]/);
 /** The words of these lines, with something between them that is no word. */
 const together = (lines: string[]) => lines.map(line => ` ${namesIn(line).join(" ")} `).join("|");
-/** What stands before a colon belongs to the sentence after it, when it is only a name. */
-const sentences = (text: string) => text.split(/(?<=[.?:]) (?=[\p{Lu}`"])/u).reduce<string[]>((lines, part) => { const last = lines.at(-1); if (last && last.length < 70 && last.endsWith(":")) lines[lines.length - 1] = `${last} ${part}`; else lines.push(part); return lines; }, []);
+/** What stands before a colon belongs to the sentence after it, when it is only a name, and so does a single word such as "Limits." */
+const sentences = (text: string) => text.split(/(?<=[.?:]) (?=[\p{Lu}`"])/u).reduce<string[]>((lines, part) => { const last = lines.at(-1); if (last && last.length < 70 && (last.endsWith(":") || !last.includes(" "))) lines[lines.length - 1] = `${last} ${part}`; else lines.push(part); return lines; }, []);
 /** A row of a table as a sentence: what it is about, and what is said about it. */
 const rowOf = (row: string[]) => row.filter(Boolean).reduce((said, cell, i) => (i ? said + (/[.?!:]$/.test(said) ? " " : i > 1 ? ", " : ": ") : "") + cell, "");
 /** Every line somebody could read: a sentence, a row of a table, a line of code. What stands above a table says least, so it comes last there. Code is asked for on its own. */
@@ -116,7 +116,8 @@ function thingsIn(question: string, all: Index): Way[][] {
   // What needs a small word is a way of speaking, and counts for what it means alone. What it means are words of ours, so nobody is still typing them: "app" there is no beginning of "application".
   for (const whole of [true, false]) { if (!whole) { const told = left.filter(word => !small(word)); if (told.length || things.length) left = told; }
     for (const { say, parts, means } of SAYS) for (let at = 0; at < left.length; at++) { const long = saidAt(left, at, parts); if (!long) continue; left.splice(at, long); const ways = [...(say.some(small) ? [] : [{ ...way(say, 1, false, false), whole: say.length > 1 }]), way(means, .9, false, false, 3)].filter(known); if (ways.length) things.push(ways); break; } }
-  for (const word of left) { const one = way([word]), parts = partsOf(word); things.push([known(one) || parts.length === 1 ? one : way(parts, 1, true)]); }
+  // A word that stands there twice is asked for once.
+  for (const word of new Set(left)) { const one = way([word]), parts = partsOf(word); things.push([known(one) || parts.length === 1 ? one : way(parts, 1, true)]); }
   return things;
 }
 
@@ -144,7 +145,7 @@ export function search(asks: string, limit = 10): Found[] {
   // When no place has everything, those that have most of it are better than none. Less than half of a question is another question.
   const whole = Math.max(0, ...[...worth.values()].map(one => one.things)), many = new Map<Sheet, number>(); if (whole * 2 < things.length) return [];
   // For the line, what was typed counts beside what it means: "cancel my plan" is about the plan, and one line there is about cancelling.
-  const asked = new Set(namesIn(question)), hits = [...things, ...telling(label).map((word): Way[] => [{ words: [meant(word, 1, all)], phrase: "" }])].map(ways => ways.map(({ words }) => words.map(word => new Map([...word].filter(([name]) => !small(name) || asked.has(name)))).filter(word => word.size)).filter(words => words.length));
+  const asked = new Set(namesIn(question)), hits = [...things, ...[...new Set(telling(label))].map((word): Way[] => [{ words: [meant(word, 1, all)], phrase: "" }])].map(ways => ways.map(({ words }) => words.map(word => new Map([...word].filter(([name]) => !small(name) || asked.has(name)))).filter(word => word.size)).filter(words => words.length));
   return [...worth].filter(([, one]) => one.things === whole).sort(([a, one], [b, two]) => two.score - one.score || a - b).flatMap(([at]) => {
     const place = all.places[at], times = many.get(place.sheet) ?? 0; if (times === 3) return [];
     many.set(place.sheet, times + 1);

@@ -39,6 +39,7 @@ describe("looking something up", () => {
       ["/docs/settings#site", "add a second site", "multiple sites"], ["/docs/settings#your-account", "dark mode"], ["/docs/reports#periods", "last 24 hours", "hourly"], ["/docs/install", "page speed", "does the script slow down my site"], ["/docs/figures#visits", "unique visitors"],
       ["/docs/server#stripe", "stripe", "how do I connect Stripe?", "Stripe API key"], ["/docs/server#a-webhook-to-know-at-once", "Stripe webhook"], ["/docs/selling#another-provider-or-invoices-of-your-own", "does it work with PayPal?", "Lemon Squeezy"], ["/docs/selling#see-whether-it-works", "test mode"], ["/docs/hosting", "is FrondSight open source?", "license"], ["/docs/hosting", "system requirements", "how much memory does it need"], ["/docs/privacy", "where is my data stored?", "where are your servers", "data processing agreement"], ["/docs/history#google-analytics", "Google Analytics"], ["/docs/people#all-sites-or-some-of-them", "for my clients"],
       ["/docs/settings#plan-and-invoices", "how much does it cost?", "is there a free plan", "what happens when I reach my limit"], ["/docs/tracking#leave-your-own-visits-out", "opt out", "opt-out"], ["/docs/attribution#channels", "why is direct traffic so high?"], ["/docs/figures#when-a-number-looks-wrong", "how accurate is it?"], ["/docs/figures#visits", "how long is a visit"], ["/docs/reports#downloads", "export everything"],
+      ["/docs/settings#site", "timezone", "change the timezone"], ["/docs/tracking#returning-visitors", "cookieless", "cookie-free", "no cookies"], ["/docs/attribution#channels", "AI traffic", "visitors from AI"], ["/docs/api#when-something-goes-wrong", "limits", "rate limits", "API limits"], ["/docs/settings#plan-and-invoices", "how many events do I have left"], ["/docs/server#what-counts", "coupons", "discount codes"],
       // The names of others for our figures, and our own as they stand in the app.
       ["/docs/figures#subscriptions", "ltv", "churn", "value of a customer", "Late payments", "In a year, as it is now"], ["/docs/figures#leads", "cost per lead", "From lead to customer"], ["/docs/figures#accounts-and-money", "refunds"],
     ]) for (const question of questions) expect(first(question), question).toBe(to);
@@ -75,7 +76,7 @@ describe("looking something up", () => {
     for (const [question, line] of [["arr", "In a year, as it is now: "], ["rename my site", "Name: "], ["cancel my plan", "An admin chooses, changes or cancels the plan there."], ["delete my account", "Deleting the account "]]) expect(lineOf(question), question).toContain(line);
   });
   it("reads a row of a table as a sentence, and shows code only where no sentence has the word", () => {
-    expect(lineOf("refunds")).toMatch(/^Refunds: What /);
+    expect(lineOf("refunds")).toMatch(/^Refunds: What /); expect(search("limits").map((_, i) => lineOf("limits", i))).not.toContain("Limits.");
     const at = (question: string, place: string) => search(question, 20).find(({ to }) => to === place)?.line.map(([text]) => text).join("");
     expect(at("revenue", "/docs/database#write-the-mapping-yourself")).toMatch(/^revenue: The column /); expect(at("delete a user", "/docs/privacy#delete-someone")).not.toMatch(/delete from/); expect(at("/api/v1/events", "/docs/api#send-data")).toMatch(/^curl /);
   });
@@ -87,6 +88,8 @@ describe("looking something up", () => {
     search("warm"); const asked = ["how do I leave out my own visits when I am signed in", "atribution of revenu", "x".repeat(200), Array(24).fill("revenue").join(" "), "why is my revenue wrong"], from = process.cpuUsage(); for (let i = 0; i < 5; i++) for (const question of asked) search(question);
     // How long it works, and not how much time passes: the machine may be busy with something else.
     const { user, system } = process.cpuUsage(from); expect((user + system) / 25_000, "2 to 5 ms for each question").toBeLessThan(100);
+    const cost = (question: string) => { const from = process.cpuUsage(); for (let i = 0; i < 10; i++) search(question); const { user, system } = process.cpuUsage(from); return user + system; };
+    expect(cost(Array(24).fill("visits").join(" ")), "a word that stands there twice is asked for once").toBeLessThan(cost("visits") * 4); expect(places("visits visits visits")).toEqual(places("visits"));
   });
   it("knows how far one word is from another", () => {
     expect(near("atribution", "attribution", 1)).toBe(true); expect(near("webhok", "webhooks", 1)).toBe(true); expect(near("trakcing", "tracking", 1)).toBe(true); expect(near("funnel", "tunnel", 1)).toBe(true); expect(near("script", "stripe", 1)).toBe(false); expect(near("identfy", "identify", 1)).toBe(true); expect(near("revenue", "rev", 1)).toBe(false);
