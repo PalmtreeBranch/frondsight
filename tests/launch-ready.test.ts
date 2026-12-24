@@ -186,7 +186,7 @@ describe("the copy of .env", () => {
     write({ OUTGOING_IP: "198.51.100.1" }); expect(await way(["copy"], {})).toBe(`scp ${who}@203.0.113.7`);
     expect(await way(["copy"], { SSH_CONNECTION: "192.0.2.9 50000 203.0.113.8 22" })).toBe(`scp ${who}@203.0.113.8`); expect(await way(["copy"], { SSH_CONNECTION: "192.0.2.9 50000 203.0.113.8 2222", SUDO_USER: "debian" })).toBe('sftp -s "sudo /usr/lib/openssh/sftp-server" -P 2222 debian@203.0.113.8');
     // As a file, whoever it is: what Windows writes down from a program with ">" is in other letters, and its last line still has the right sign.
-    for (const shell of [{}, { SUDO_USER: "debian" }]) { pad.rig.shell = shell; expect((await pad.run(["copy"])).said).toMatch(/^ {2}(scp|sftp -s "sudo \S+") \w+@203\.0\.113\.7:\S+\/\.env frondsight-settings\.txt$/m); }
+    for (const shell of [{}, { SUDO_USER: "debian" }] as Record<string, string>[]) { pad.rig.shell = shell; expect((await pad.run(["copy"])).said).toMatch(/^ {2}(scp|sftp -s "sudo \S+") \w+@203\.0\.113\.7:\S+\/\.env frondsight-settings\.txt$/m); }
     expect(await way(["copy"], { SSH_CONNECTION: "2001:db8::9 50000 2001:db8::7 22", SUDO_USER: "debian" })).toBe('sftp -s "sudo /usr/lib/openssh/sftp-server" debian@[2001:db8::7]');
     pad.rig.database = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; expect(await way(["rehearse"], { SSH_CONNECTION: "192.0.2.9 50000 203.0.113.8 2222", SUDO_USER: "debian" })).toBe("ssh -p 2222 -L 3100:localhost:3100 debian@203.0.113.8");
     // The address that such a server sees on itself is of use only to whoever is in the same network.
