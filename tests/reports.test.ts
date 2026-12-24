@@ -7,7 +7,7 @@ import { journeys } from "../lib/query/journeys.ts";
 import { accountDetail, listAccounts } from "../lib/query/accounts.ts";
 import { moneyReport } from "../lib/query/attribution.ts";
 import { breakdown, webOverview } from "../lib/query/web.ts";
-import { resolveRange } from "../lib/query/range.ts";
+import { isoDate, resolveRange } from "../lib/query/range.ts";
 import { sendDue } from "../lib/alerts/due.ts";
 import { evaluateAlerts, matches } from "../lib/alerts/rules.ts";
 import { sendWeeklyIfDue, weeklyMessage } from "../lib/alerts/weekly.ts";
@@ -243,8 +243,8 @@ it("lets the API choose the period, what it is compared with, and how long a poi
   expect([stretch.period.from, stretch.period.to, stretch.period.comparedWith.from, stretch.per, stretch.series.length, stretch.totals.count]).toEqual([minute(3), minute(1), minute(5), "minute", 120, 0]); expect([hours.per, hours.totals.count]).toEqual(["hour", 1]);
   await expect(run("get_overview", { from: "2026-12-01T09:00:00", to: "2026-12-01T10:00:00" })).rejects.toThrow("Write the time with its zone"); await expect(run("get_overview", { from: "2026-12-01T10:00:00Z", to: "2026-12-01T09:00:00Z" })).rejects.toThrow("with from first");
   await expect(run("get_overview", { from: "2026-12-01T10:00:00Z" })).rejects.toThrow("Give both from and to"); await expect(run("get_overview", { from: "last week", to: "today" })).rejects.toThrow("must be days written as YYYY-MM-DD, or moments such as");
-  for (const [range, months] of [["3m", 3], ["6m", 6]] as const) { // Midnight in Stockholm is the evening before in Greenwich.
-    const { period } = await run("get_event", { ...event, range }), from = new Date(Date.parse(period.from) + 3 * 3_600_000); expect([from.getUTCDate(), (new Date().getUTCFullYear() - from.getUTCFullYear()) * 12 + new Date().getUTCMonth() - from.getUTCMonth()], range).toEqual([1, months - 1]); }
+  for (const [range, months] of [["3m", 3], ["6m", 6]] as const) { // By the calendar of the site: in Stockholm a month begins while Greenwich is still in the one before.
+    const { period } = await run("get_event", { ...event, range }), [from, now] = [new Date(period.from), new Date()].map(at => isoDate(at, site.timezone).split("-").map(Number)); expect([from[2], (now[0] - from[0]) * 12 + now[1] - from[1]], range).toEqual([1, months - 1]); }
   // One that shows no chart and compares nothing does not know these words, so nobody thinks they did something.
   const asked = (name: string) => Object.keys((reports.find(report => report.name === name)!.input as { properties: object }).properties);
   expect([asked("get_overview"), asked("get_event")].map(names => ["per", "versus"].every(name => names.includes(name)))).toEqual([true, true]);
