@@ -4,6 +4,7 @@ import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { moneyReport, sourceReport } from "../lib/query/attribution.ts";
 import { boughtIn, doneBefore, onlyDates, originsOf, peakOf, takenOf } from "../lib/query/buyers.ts";
+import { together } from "../lib/insights/about.ts";
 import { chanceOf, chancesOf, learnVisits, type VisitsLearned } from "../lib/insights/chances.ts";
 import { journeys } from "../lib/query/journeys.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -184,6 +185,12 @@ describe("how likely a visitor without an account is to pay", () => {
     await visit(site, "bo", "2026-11-03T10:00Z"); await visit(site, "cy", "2026-12-10T10:00Z");
     await sql("update frondsight.accounts set created_at = '2026-11-02T10:00Z', first_seen_at = '2026-11-02T10:00Z'");
     expect(await learnVisits(site, "2026-12-20", NOW)).toMatchObject({ visits: 3, won: 2, customers: 1 });
+  });
+  it("adds up what people could bring once for each account", () => {
+    const one = (id: string, account: string | null, couldBring: number | null = null) => ({ id, account: account === null ? null : { id: account }, chance: { couldBring } });
+    // Two of one account, a visit with the id of an account, and two of whom nobody can say anything.
+    expect(together([one("1", "acme", 120), one("2", "acme", 120), one("3", "bolt", 40), one("4", null, 5), one("5", null, 5), one("acme", null, 1), one("6", null), { id: "7", account: { id: "paid" } }])).toEqual({ people: 6, worth: 170 });
+    expect(together([])).toEqual({ people: 0, worth: 0 });
   });
   it("is told to nobody who may not see accounts and money, and nowhere it is switched off", async () => {
     const site = await makeSite("s1", { score: true }), people = [{ id: "v", channel: "Email", pages: 5, account: null }];

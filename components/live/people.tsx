@@ -7,7 +7,7 @@ import { Face } from "@/components/app/face";
 import { ui, cx } from "@/components/app/ui";
 import { clock, count, dateTime, flag, money, several } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
-import { about } from "@/lib/insights/about.ts";
+import { together } from "@/lib/insights/about.ts";
 import type { LivePerson } from "@/lib/query/live.ts";
 import styles from "./live.module.css";
 import { nobody, since } from "./words.ts";
@@ -18,10 +18,10 @@ const cameFrom = ({ source, channel }: LivePerson) => (source ? `From ${source}`
 
 /** Everybody who is here. Who has signed in goes by the name of the account, and all others by a made-up one. */
 export function People({ people, visitors, at, narrowed, currency, onPick }: { people: LivePerson[]; currency: string; visitors: number; at: string; narrowed: boolean; onPick: (visit: string) => void }) {
-  const [all, setAll] = useState(false), shown = all ? people : people.slice(0, FIRST), known = people.flatMap(person => (person.chance?.couldBring ? [person.chance.couldBring] : []));
+  const [all, setAll] = useState(false), shown = all ? people : people.slice(0, FIRST), could = together(people);
   return <section className={cx(ui.card, ui.stack)} aria-label="Who is here">
     <h2 className={ui.cardTitle}>Who is here</h2>
-    {known.length > 0 && <p className={ui.hint}>{known.length === 1 ? "One of them" : `${count(known.length)} of them`} could bring about {money(about(known.reduce((sum, one) => sum + one, 0)), currency)} in a year, by what others like them did. The rest have paid already, or nothing can be said of them.</p>}
+    {could.people > 0 && <p className={ui.hint}>{could.people === 1 ? "One of them" : `${count(could.people)} of them`} could bring about {money(could.worth, currency)} in a year, by what others like them did.{could.people < people.length && " The rest have paid already, or nothing can be said of them."}</p>}
     {!people.length ? <p className={ui.hint}>{nobody(narrowed)}</p> : <ul className={styles.people}>{shown.map(person => <li key={person.id}><button type="button" className={styles.person} onClick={() => onPick(person.id)}>
       <Face look={person.look} size={32} />
       <span><b>{person.account?.name ?? person.name}</b><span>{person.country && flag(person.country)} {person.place}{person.chance && `, ${person.chance.score === 3 ? "may pay" : `${person.chance.name.toLowerCase()} to pay`}`}</span></span>
