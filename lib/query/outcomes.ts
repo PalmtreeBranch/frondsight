@@ -1,4 +1,5 @@
 import type { Site } from "../core/sites.ts";
+import { hiddenEvents } from "../event-names.ts";
 import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
@@ -87,12 +88,12 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
   return { made: { totals, points, by: lists, ...(payers ? { payers, paying: paying.size } : {}), truncated }, whole };
 }
 
-export interface ListRow extends BreakdownRow { brought?: Outcome }
+export interface ListRow extends BreakdownRow { brought?: Outcome; /** What the row is called, for somebody who is not told what the other events of the site are called. */ called?: string }
 /**
  * The rows that a list needs, whichever of its columns it is sorted by: those with the most visitors, those that brought the
  * most of anything, and last what came without a known visit. `viewer` is who asks, see `breakdown`.
  */
-export async function listRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome>; viewer?: Pick<Viewer, "kind" | "accounts">; /** Values that must not be missing. */ also?: string[] } = {}): Promise<ListRow[]> {
+async function allRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome>; viewer?: Pick<Viewer, "kind" | "accounts">; /** Values that must not be missing. */ also?: string[]; /** Events that somebody took out of lists. */ hidden?: Set<string> } = {}): Promise<ListRow[]> {
   const { filters = {}, limit = 100, brought, viewer, also = [] } = options;
   if (!brought) return breakdown(site, range, key, filters, limit, also, viewer);
   const known = [...brought].filter(([value]) => value !== UNKNOWN && !(value === NONE && isOptional(key)));
@@ -104,6 +105,12 @@ export async function listRows(site: Site, range: Range, key: BreakdownKey, opti
   if (rest && FIGURES.some(figure => rest[figure])) rows.push({ value: UNKNOWN, visitors: 0, share: 0, brought: rest });
   return rows;
 }
+/** A hidden event is counted all the same, so it only leaves the list, and one that was asked for by name stays. */
+export async function listRows(...[site, range, key, options = {}]: Parameters<typeof allRows>): Promise<ListRow[]> {
+  const { hidden, limit = 100, also = [] } = options;
+  if (key !== "event" || !hidden?.size) return allRows(site, range, key, options);
+  return (await allRows(site, range, key, { ...options, limit: limit + hidden.size })).filter(row => !hidden.has(row.value) || also.includes(row.value)).slice(0, options.brought ? undefined : limit);
+}
 
 /**
  * The rows of a list to choose from, such as a card of the overview. What is chosen already is among them, and so is what else
@@ -111,5 +118,5 @@ export async function listRows(site: Site, range: Range, key: BreakdownKey, opti
  */
 export async function choiceRows(site: Site, range: Range, key: BreakdownKey, options: { filters: Filters; limit: number; results: boolean; goal?: string | null; brought?: Promise<Outcomes> | null; viewer: Pick<Viewer, "kind" | "accounts"> }): Promise<ListRow[]> {
   const { filters: given, limit, results, goal, viewer } = options, filters = key === "whole_link" ? given : besides(given, key), made = !results ? null : options.brought && filters === given ? options.brought : outcomes(site, range, { by: [key], filters, goal });
-  return listRows(site, range, key, { filters, limit, brought: (await made)?.by.get(key), viewer, also: key === "whole_link" ? [] : namedIn(given, key) });
+  return listRows(site, range, key, { filters, limit, brought: (await made)?.by.get(key), viewer, also: key === "whole_link" ? [] : namedIn(given, key), hidden: key === "event" ? await hiddenEvents(site.id) : undefined });
 }

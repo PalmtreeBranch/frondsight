@@ -1,11 +1,11 @@
 import { scoreOn, scoreSql } from "../insights/score.ts";
 import { Params } from "../core/db.ts";
 import { plural, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { count } from "../format.ts";
 import { ask, askOne } from "./ask.ts";
-import { conditionLabel } from "./conditions.ts";
 import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, silentTests, type FilterKey, type Filters } from "./filters.ts";
-import { listFunnels } from "./funnels.ts";
+import { gapsOf, isWaiting, listFunnels, stepLabel } from "./funnels.ts";
 import { accountDays, type ActiveDay } from "./timeline.ts";
 
 export interface AccountRow {
@@ -126,19 +126,20 @@ export async function accountDetail(site: Site, accountId: string, user?: string
 
 /** Where this account stands in every saved account funnel, over its whole life. */
 async function accountFunnels(site: Site, accountId: string): Promise<AccountDetail["funnels"]> {
-  const funnels = (await listFunnels(site.id)).filter(funnel => funnel.entity === "account");
+  const funnels = (await listFunnels(site.id)).filter(funnel => funnel.entity === "account" && !funnel.off_at), now = new Date();
   const { walk } = await import("./funnel-math.ts");
   const { conditionSql } = await import("./conditions.ts");
+  const called = await titles(site.id);
   return (await Promise.all(funnels.map(async funnel => {
     const params = new Params(), tests = funnel.steps.map(step => conditionSql(step, params));
     const rows = await ask(site.id, `select 'x' as entity, (extract(epoch from e.ts) * 1000)::float8 as at, (${tests.map((test, i) => `(case when ${test} then ${1 << i} else 0 end)`).join(" + ")})::int as mask
       from frondsight.events e where e.site_id = ${params.add(site.id)} and e.account_id = ${params.add(accountId)} and (${tests.join(" or ")}) order by e.ts, 3`, params.values);
     const lowest = (mask: number) => mask & -mask;
     rows.sort((a, b) => a.at - b.at || lowest(a.mask) - lowest(b.mask));
-    const [progress] = walk(rows as any, funnel.steps.length, funnel.window_hours * 3_600_000, { from: -Infinity, to: Infinity }, funnel.ordering);
+    const [progress] = walk(rows as any, funnel.steps.length, funnel.window_hours * 3_600_000, { from: -Infinity, to: Infinity }, funnel.ordering, undefined, gapsOf(funnel, now));
     return {
-      id: funnel.id, name: funnel.name, steps: funnel.steps.map(step => step.label || conditionLabel(step)), reached: progress?.reached ?? 0,
-      since: progress ? new Date(progress.times[progress.times.length - 1]).toISOString() : "", waiting: progress ? progress.entered + funnel.window_hours * 3_600_000 > Date.now() : false,
+      id: funnel.id, name: funnel.name, steps: funnel.steps.map(step => stepLabel(step, called)), reached: progress?.reached ?? 0,
+      since: progress ? new Date(progress.times[progress.times.length - 1]).toISOString() : "", waiting: progress ? isWaiting(progress, funnel.window_hours * 3_600_000, now) : false,
     };
   }))).filter(funnel => funnel.reached > 0);
 }

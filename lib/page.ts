@@ -72,7 +72,7 @@ export async function openPage(params: Promise<{ site: string }>, searchParams?:
   const [{ site: id }, query, head] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), headers()]), address = head.get("x-path") ?? "";
   if (isOpenDemo(id)) {
     const site = (forGuests(address) && (await openDemo(head))) || notFound(), own = { ...query };
-    await inGuestLine(cacheSignal());
+    await inGuestLine(head, cacheSignal());
     return { address, member: GUEST, site, query: own, range: { ...(await periodOf(site, timeOf(own), sameNow())), added: {} }, view: {} };
   }
   const member = await requireMember(), render = cacheSignal();

@@ -1,6 +1,7 @@
 import { runSoon } from "../chores/soon.ts";
 import { isUuid, one, Params, sql, tx } from "../core/db.ts";
 import { plural, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { cleanText } from "../ingest/privacy.ts";
 import { ask } from "../query/ask.ts";
 import { conditionLabel, conditionSql, parseCondition, textIn, type Condition } from "../query/conditions.ts";
@@ -28,7 +29,7 @@ export const getRule = (siteId: string, id: unknown) => isUuid(id) ? one<Rule>("
 /** An alert that says when this event happens, whatever else has to hold. One that is on goes first. */
 export const ruleFor = (siteId: string, event: string) => one<Pick<Rule, "id" | "enabled">>("select id, enabled from frondsight.alert_rules where site_id = $1 and kind = 'event' and config -> 'event' ->> 'event' = $2 order by enabled desc, created_at limit 1", [siteId, event]);
 /** What a customer calls their events. */
-export const titlesOf = async (siteId: string): Promise<Record<string, string>> => Object.fromEntries((await sql("select name, title from frondsight.event_names where site_id = $1 and title is not null", [siteId])).map(row => [row.name, row.title]));
+export const titlesOf = titles;
 
 /** A name as it is kept. */
 export const nameIn = (value: unknown): string => cleanText(textIn(value, 1_000).replace(/\s+/g, " "), 100).trim();

@@ -1,5 +1,6 @@
 import { sha256 } from "../core/secret.ts";
 import { tx, type Queryable } from "../core/db.ts";
+import { forgetKept } from "../core/kept.ts";
 import { forgetMessages, tellErased } from "../alerts/forget.ts";
 
 export type Kind = "account" | "user" | "customer" | "lead" | "visitor";
@@ -27,6 +28,9 @@ async function dropLeads(db: Queryable, siteId: string, where: string, values: u
   await forget(db, siteId, "lead", rows.filter(lead => lead.source !== "browser").map(lead => lead.id));
 }
 
+/** Answers that are kept for some minutes, such as who reached a step of a funnel, still name whoever was in them. */
+const erasing = async <T>(siteId: string, work: (db: Queryable) => Promise<T>): Promise<T> => { const done = await tx(work, { slow: true }); forgetKept(siteId); return done; };
+
 export interface Erased { /** False when nothing was stored under this id. Then nothing is blocked either, so a typo does no harm. */ found: boolean; events: number }
 const NOTHING: Erased = { found: false, events: 0 };
 const holds = async (db: Queryable, siteId: string, table: "accounts" | "users", column: "account_id" | "user_id", id: string) =>
@@ -52,15 +56,15 @@ async function dropAccount(db: Queryable, siteId: string, accountId: string, peo
 
 /** Everything known about one account and the people in it, removed for good. */
 export async function eraseAccount(siteId: string, accountId: string): Promise<Erased> {
-  return tx(async db => {
+  return erasing(siteId, async db => {
     if (!(await holds(db, siteId, "accounts", "account_id", accountId))) return NOTHING;
     const people = (await db.query("select id from frondsight.users where site_id = $1 and account_id = $2 union select id from frondsight.accounts where site_id = $1 and id = $2 and is_user", [siteId, accountId])).rows.map(row => row.id as string);
     return { found: true, events: await dropAccount(db, siteId, accountId, people) };
-  }, { slow: true });
+  });
 }
 
 export async function eraseUser(siteId: string, userId: string): Promise<Erased> {
-  return tx(async db => {
+  return erasing(siteId, async db => {
     // Who is an account by themself goes with all that is under it, such as payments.
     const alone = !!(await db.query("select 1 from frondsight.accounts where site_id = $1 and id = $2 and is_user", [siteId, userId])).rowCount;
     if (!alone && !(await holds(db, siteId, "users", "user_id", userId))) return NOTHING;
@@ -72,7 +76,7 @@ export async function eraseUser(siteId: string, userId: string): Promise<Erased>
     await forgetMessages(db, siteId, [], [userId]);
     await db.query("delete from frondsight.users where site_id = $1 and id = $2", [siteId, userId]);
     return { found: true, events: paid + (events.rowCount ?? 0) };
-  }, { slow: true });
+  });
 }
 
 /** The id of a day, which our reports write like this. The one that stays has the letter p in front. */
@@ -93,7 +97,7 @@ export const SEEN_EVENTS = `${SEEN} and not (dedupe_key is not null and starts_w
  * user stays with these, and leads to no visit any more.
  */
 export async function eraseVisitor(siteId: string, given: string): Promise<Erased & { visits: number }> {
-  return tx(async db => {
+  return erasing(siteId, async db => {
     const ids = [`p${given}`, `a${given}`, ...(/^[pa]/.test(given) ? [given] : [])], own = "from frondsight.$ where site_id = $1 and visitor_id = any($2)";
     const found: string[] = (await db.query(`${["sessions", "events", "leads"].map(table => `select visitor_id ${own.replace("$", table)}`).join(" union ")} order by 1`, [siteId, ids])).rows.map(row => row.visitor_id);
     if (!found.length) return { ...NOTHING, visits: 0 };
@@ -107,5 +111,5 @@ export async function eraseVisitor(siteId: string, given: string): Promise<Erase
     await forgetMessages(db, siteId, [], [], found);
     const visits = await db.query(`delete ${own.replace("$", "sessions")}`, [siteId, found]);
     return { found: true, events: events.rowCount ?? 0, visits: visits.rowCount ?? 0 };
-  }, { slow: true });
+  });
 }

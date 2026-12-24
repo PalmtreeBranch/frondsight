@@ -1,4 +1,5 @@
 "use client";
+import { useTitles } from "@/components/app/event-titles";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
@@ -51,7 +52,7 @@ export function LiveView({ siteName, timezone, currency, signup, credit, wallCre
   const others = !!data && data.log !== kind, old = waits && !others, log = { siteId, timezone, kind, old: others, onKind: (value: LogOf) => set({ log: value === "all" ? null : value }) };
   // The same list for the same filter, so that the globe draws only when something has changed.
   const chosen = namedIn(filters, "country").join(), picked = useMemo(() => (chosen ? chosen.split(",") : []), [chosen]);
-  const people = useMemo(() => data?.people && standing(data.people, person => doing(person, data.events, signup)), [data, signup]);
+  const titles = useTitles(), people = useMemo(() => data?.people && standing(data.people, person => doing(person, signup, titles)), [data, signup, titles]);
   // Somebody deleted the segment meanwhile. The page knows what to say then, and goes on with everybody.
   useEffect(() => { if (gone) router.refresh(); }, [gone, router]);
   // A step goes out of the eight hours while somebody looks at it, so then the oldest one is shown.

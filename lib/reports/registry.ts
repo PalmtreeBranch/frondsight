@@ -15,7 +15,7 @@ import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
-import { entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
+import { beyondText, beyondVisitors, entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, revenueOf, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
 import { placesNamed } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
 import { alsoFor, DIMENSIONS, isFilterName } from "../query/filters.ts";
@@ -24,7 +24,8 @@ import { listNotes } from "../notes/store.ts";
 import { KINDS as NOTE_KINDS } from "../notes/types.ts";
 import { unusual } from "../query/unusual.ts";
 import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
-import { eventAccounts, eventReport, isEventBy, latestEvents, silentEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
+import { eventAccounts, eventList, eventProps, eventReport, everybody, shareOf, isEventBy, latestEvents, silentEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
+import { NO_EVENT, nameOfEvent, titles } from "../event-names.ts";
 import { eventNames, known, knownProps } from "../query/known.ts";
 import { blank, listRows, outcomes, type Outcome, type OutcomePoint } from "../query/outcomes.ts";
 import { nobody, visitorsBy } from "../query/returning.ts";
@@ -43,16 +44,18 @@ import { suggestFunnels } from "../query/suggest.ts";
 import { isBreakdownKey, webOverview } from "../query/web.ts";
 import { whom } from "../query/whom.ts";
 import { listSources } from "../sync/status.ts";
-import { humanEvent, parseCondition } from "../query/conditions.ts";
+import { eventTitle, parseCondition } from "../query/conditions.ts";
 import { neverSeen } from "../query/nothing.ts";
 import { keyView } from "../share/view.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { alertReports } from "./alerts.ts";
+import { plainFunnel, STEP } from "./funnels.ts";
 import { BUYER_PARTS, buyersAnswer } from "./buyers.ts";
 import { BUYERS_BY } from "../query/buyers.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unknownIn } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
+import { calledIn } from "./events.ts";
 import { listSegments } from "./segments.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
@@ -128,7 +131,7 @@ const FUNNEL = {
   funnel_id: { type: "string", description: "A saved funnel, from list_funnels. Leave it out and give steps to try a funnel that is not saved." },
   steps: {
     type: "array", minItems: 2, maxItems: MAX_STEPS, description: 'The steps of a funnel that is not saved, first to last. Take event names from list_events. Example: [{"page":"/pricing"},{"event":"signup_completed"}].',
-    items: { type: "object", properties: { event: { type: "string" }, page: { type: "string", description: 'A path such as "/pricing". "/blog/*" is every page under it, and "/*" is any page.' }, label: { type: "string" }, filters: { type: "array", maxItems: 5, items: { type: "object", properties: { key: { type: "string" }, op: { type: "string", enum: ["is", "is_not", "contains", "gt", "lt", "exists", "not_exists"] }, value: { type: "string" } }, required: ["key", "op"], additionalProperties: false } } }, additionalProperties: false },
+    items: STEP,
   },
   counts: { type: "string", enum: ["account", "user", "visitor", "mixed"], description: "For steps: what is counted. mixed follows a visitor into the account they create, so use it when a page view leads to an event of an account. Default account." },
   window_hours: { type: "integer", minimum: 1, maximum: 8760, description: "For steps: the time to finish, from the first step. Default 720, which is 30 days." },
@@ -163,7 +166,7 @@ const estimatedFor = async (by: string) => (by === "region" || by === "city" ? {
 const seenFigures = (counts: Record<"visit" | "direct" | "told" | "never", number>) => ({ total: counts.visit + counts.direct + counts.told + counts.never, visitKnown: counts.visit + counts.direct, onlyDirectVisits: counts.direct, toldWithoutVisit: counts.told, neverSeen: counts.never });
 
 /** A saved funnel by its id, or one written into the question. Over HTTP the steps arrive as text. */
-async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDraft & { open: string }> {
+async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDraft & { open: string; off_at?: Date | null }> {
   if (args.funnel_id) {
     const funnel = await getFunnel(site.id, uuid(args.funnel_id));
     if (!funnel) throw new Error("No funnel has that id.");
@@ -224,29 +227,39 @@ const every: Report[] = [
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },
   {
-    name: "list_events", title: "Event names", description: "Every event name that has been recorded, with how often it came in the last 90 days and when it last happened. Use it before building a question around an event.", input: object({}), everybody: "It lists the names that there are.",
-    run: site => eventNames(site.id),
+    name: "list_events", title: "Events", input: object({ hidden: { type: "boolean", description: "Also those that somebody hid. Default false." }, ...COMPARED, ...narrowBy("events") }),
+    description: "Every event with its name and the title that people here gave it. Without any setting it is a plain list of all names, with count, how often each came in the last 90 days, and last. With a period, filters or hidden it says for each how often it came (times, and before in the period before), how many accounts and visitors did it, shareOfVisitors of everybody who came, shareOfActive of the accounts that did anything, and the revenue that these events carry. A share is null where there are fewer than 30 to compare with. Use it before building a question around an event.",
+    async run(site, args) {
+      const called = await calledIn(site.id), open = <T extends { hidden?: true }>(rows: T[]) => rows.filter(row => args.hidden === true || !row.hidden);
+      if (!Object.keys(args).length) return open((await eventNames(site.id)).map(({ name, ...row }) => ({ ...called(name), ...row })));
+      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "events", FULL), [{ rows }, all, silent] = await Promise.all([eventList(site, range, filters), everybody(site, range, filters), silentEvents(site, range, filters)]);
+      return {
+        currency: site.currency, period: said(range), ...note, ...unknownIn(silent, "event"), ...await nothingFits(site, range, filters, "events", !rows.length), visitors: all.visitors, activeAccounts: all.accounts,
+        events: open(rows.map(row => ({ ...called(row.name), times: row.count, ...held(range, { before: row.previous }), accounts: row.accounts, visitors: row.visitors, shareOfVisitors: row.visitors ? shareOf(row.visitors, all.visitors) : null, shareOfActive: row.accounts && row.activity ? shareOf(row.accounts, all.accounts) : null, revenue: row.revenue, last: row.last, sentFrom: row.origins.map(origin => ORIGINS[origin]) }))),
+      };
+    },
   },
   { ...listSegments, run: (site, args) => listSegments.run(site, args, FULL) },
   {
-    name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CHARTED, ...narrowBy("events") }, ["event"]),
-    description: "One event in a period: how often, by how many accounts and visitors, over time, what it came with, who did it most, and the latest five as they came in. numbers sums up a property that is a number. properties lists what else it can be split by.",
+    name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 1_000, description: "How many values of the split to list. Default 25." }, ...CHARTED, ...narrowBy("events") }, ["event"]),
+    description: "One event in a period: how often, by how many accounts and visitors, over time, what it came with, who did it most, and the latest five as they came in. shareOfVisitors and shareOfActive hold those who did it against everybody who came and against the accounts that did anything. cameWith has every property of its latest 20,000 at once, each with its five most common values. rows splits it by one thing, with up to 1,000 values, and numbers sums up a property that is a number. properties lists what else it can be split by. Use range=all for everything that is kept.",
     async run(site, args) {
       const name = String(args.event ?? ""), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "events", FULL), hidden = notSingly(filters), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
-      if (!report) throw new Error("No event has that name. list_events gives the names there are.");
+      if (!report) throw new Error(NO_EVENT);
       if (args.by && !isEventBy(args.by)) throw new Error("by must be channel, page, country, device or origin, or prop: or account: and the name of a property.");
       const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins: report.origins, noun: site.account_noun }), by = args.by || splits[0].value;
-      const [split, accounts, latest, silent] = await Promise.all([splitEvent(site, range, name, by, who, limitOf(args.limit, 25, 200), filters), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 5, filters), silentEvents(site, range, filters, name)]);
+      const [called, all, everything, split, accounts, latest, silent] = await Promise.all([nameOfEvent(site.id, name), everybody(site, range, filters), eventProps(site, range, name, who, filters), splitEvent(site, range, name, by, who, limitOf(args.limit, 25, 1_000), filters), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 5, filters), silentEvents(site, range, filters, name)]);
       return {
-        event: name, sentFrom: report.origins.map(origin => ORIGINS[origin]), first: report.first, last: report.last, period: said(range), ...note, ...unknownIn(silent, "event"), ...await nothingFits(site, range, filters, "events", !report.totals.count, name), totals: report.totals, ...held(range, { before: report.previous }), per: range.bucket, series: report.points,
+        event: name, title: eventTitle(name, await titles(site.id)), ...(called.note ? { note: called.note } : {}), ...(called.hidden ? { hidden: true } : {}), sentFrom: report.origins.map(origin => ORIGINS[origin]), first: report.first, last: report.last, period: said(range), ...note, ...unknownIn(silent, "event"), ...await nothingFits(site, range, filters, "events", !report.totals.count, name), totals: report.totals, shareOfVisitors: report.totals.visitors ? shareOf(report.totals.visitors, all.visitors) : null, shareOfActive: report.totals.accounts && report.activity ? shareOf(report.totals.accounts, all.accounts) : null, ...held(range, { before: report.previous }), per: range.bucket, series: report.points,
+        cameWith: everything.props.map(({ key, given, values, top }) => ({ property: key, times: given, values, top: top.map(({ value, count, people }) => ({ value, times: count, [who === "account" ? "accounts" : "visitors"]: people })) })), ...(everything.more ? { cameWithReadFrom: `the latest ${everything.read} events` } : {}),
         by, ...(split.numbers ? { numbers: split.numbers } : {}), values: split.values, rows: split.rows.map(row => ({ value: splitLabel(by, row.value), times: row.count, [who === "account" ? "accounts" : "visitors"]: row.people })), properties: splits.map(item => item.value),
         ...notListed(hidden), most: single(hidden, accounts.map(({ id, count, last }) => ({ account: id, times: count, last }))), latest: single(hidden, latest.map(({ ts, source, path, account_id, props, revenue, currency }) => ({ ts, from: source, ...(account_id ? { account: account_id } : {}), ...(path ? { path } : {}), ...(revenue === null ? {} : { revenue, currency }), props }))), open: linkTo(site, `/events/${encodeURIComponent(name)}`),
       };
     },
   },
   {
-    name: "list_funnels", title: "Funnels", description: "Saved funnels with their steps and ids.", input: object({}), everybody: "Give the filters to run_funnel.",
-    async run(site) { return (await listFunnels(site.id)).map(({ id, name, entity, ordering, window_hours, steps }) => ({ id, name, counts: entity, ordering, window_hours, steps })); },
+    name: "list_funnels", title: "Funnels", description: "Saved funnels with their steps and ids, in the order that people here gave them. main is true for the first one that is on, and off for one that somebody switched off: it is still there and can be run.", input: object({}), everybody: "Give the filters to run_funnel.",
+    async run(site) { const all = await listFunnels(site.id), main = all.find(funnel => !funnel.off_at); return all.map(funnel => ({ ...plainFunnel(funnel), main: funnel === main })); },
   },
   {
     name: "suggest_funnels", title: "Suggested funnels", input: object({}), everybody: "Give the filters to run_funnel, with the steps of a suggestion.",
@@ -258,11 +271,12 @@ const every: Report[] = [
   },
   {
     name: "run_funnel", title: "Run a funnel", input: object({ ...FUNNEL, by: { type: "string", description: `Split by one of ${SPLITS.join(", ")}, or an account property such as "prop:plan".` }, ...COMPARED, ...narrowBy("funnels") }),
-    description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. Filters about a visit go by the visit in which the first step happened. before holds the counts of the period before, seen after the same time. When small is true, quote the counts and not the percentages. open is a page where a person can see it, and save it when it is new.",
+    description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. Filters about a visit go by the visit in which the first step happened. before holds the counts of the period before, seen after the same time. revenue at a step is what those who reached it paid from then on until their time was over, with refunds taken off, and revenuePerStart is that of the first step for each who began. Both are null when nobody paid in that time. A step with absent true counts those who did not do it. off is true for a funnel that is switched off. beyond names steps that a funnel of visitors can never reach. When small is true, quote the counts and not the percentages. open is a page where a person can see it, and save it when it is new.",
     async run(site, args) {
       if (args.by && !isSplit(args.by)) throw new Error(`by must be one of ${SPLITS.join(", ")}, or prop: and the name of a property.`);
-      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), [{ progress: _, silent, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now, filters), runBefore(site, funnel, range, now, filters)]);
-      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...(args.by === "region" || args.by === "city" ? await placesNamed() : {}), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !result.entered), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
+      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), [{ progress, silent, now: seen, ...result }, past, beyond] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now, filters), runBefore(site, funnel, range, now, filters), beyondVisitors(site, funnel)]), revenue = await revenueOf(site, funnel, range, { progress, now: seen });
+      return { name: funnel.name, ...(funnel.off_at ? { off: true } : {}), counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...(args.by === "region" || args.by === "city" ? await placesNamed() : {}), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !result.entered), ...(beyond.length ? { beyond: beyond.map(({ step, money }) => ({ step: step + 1, why: `${beyondText(money)} Count mixed instead, which follows visitors into the account they create.` })) } : {}),
+        ...result, currency: site.currency, revenuePerStart: revenue && result.entered ? Math.round((revenue[0] / result.entered) * 100) / 100 : null, steps: result.steps.map((step, i) => ({ ...step, revenue: revenue && revenue[i], fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
     },
   },
   {
@@ -272,7 +286,7 @@ const every: Report[] = [
       const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), { progress, steps, entered, completed, silent } = await runFunnel(site, funnel, range, undefined, now, filters);
       const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), step = args.step === undefined ? lost.indexOf(Math.max(...lost)) : Number(args.step) - 1;
       if (!(Number.isInteger(step) && step >= 0 && step < lost.length)) throw new Error(`step must be between 1 and ${lost.length}.`);
-      const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true), 10)]);
+      const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true, funnel.steps), 10)]);
       const write = (list: typeof up) => list.map(({ kind, name, value, people, finished, others, othersFinished }) => ({ [kind]: name, ...(value === undefined ? {} : { value }), people, finished, others, othersFinished }));
       return { name: funnel.name, period: said(range), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), entered, completed, watchedHours: Math.ceil(hours), thin, finishMoreOften: write(up), finishLessOften: write(down), stoppedAfter: { step: step + 1, label: steps[step].label, count: lost[step], didInstead: instead.map(({ label, count }) => ({ label, count })) }, open: funnel.open };
     },
@@ -284,7 +298,7 @@ const every: Report[] = [
       const funnel = await funnelOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), hidden = notSingly(filters), step = Number(args.step), now = new Date();
       if (!(Number.isInteger(step) && step >= 1 && step < funnel.steps.length)) throw new Error(`step must be between 1 and ${funnel.steps.length - 1}.`);
       const range = await rangeOf(site, args), { progress, entered, silent } = await runFunnel(site, funnel, range, undefined, now, filters), stopped = progress.filter(entry => entry.reached === step);
-      return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
+      return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : (await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200))).map(({ wentOn: _, visit, out, ...row }) => ({ ...row, visit: row.accountId ? null : visit?.id ?? null, ...(out ? { out } : {}) })) };
     },
   },
   ...alertReports.map((report): Report => ({ ...report, run: (site, args) => report.run(site, args, FULL) })),
@@ -382,7 +396,7 @@ const every: Report[] = [
     async run(site, args) {
       const range = await rangeOf(site, args), unit = args.unit === "account" ? "account" : "session"; if (args.start && args.end) throw new Error("Give start or end, not both.");
       const { filters, note } = await narrowedBy(site, args, unit === "account" ? "accounts" : "visits", FULL), anchor = args.end || args.start, result = await journeys(site, range, { unit, show: ["pages", "events", "both"].includes(args.show) ? args.show : "pages", start: args.start && String(args.start), end: args.end ? String(args.end) : undefined, depth: limitOf(args.depth, 4, 6) }, filters), outside = !result.total && unit === "session" && anchor && !String(anchor).startsWith("/") ? await neverSeen(site.id, [String(anchor)]) : null;
-      return { period: said(range), ...note, ...(unit === "account" ? await notKnown(site, filters) : {}), ...await nothingFits(site, range, filters, unit === "account" ? "accounts" : "visitors", !result.total), ...(outside ? { why: `${humanEvent(String(anchor))} comes from ${outside}, so it belongs to no visit. Ask with unit account.` } : {}), total: result.total, paths: result.paths, links: result.links.slice(0, 40).map(({ source, target, value }) => ({ from: result.nodes.find(node => node.id === source)?.label, to: result.nodes.find(node => node.id === target)?.label, value })) };
+      return { period: said(range), ...note, ...(unit === "account" ? await notKnown(site, filters) : {}), ...await nothingFits(site, range, filters, unit === "account" ? "accounts" : "visitors", !result.total), ...(outside ? { why: `${eventTitle(String(anchor), await titles(site.id))} comes from ${outside}, so it belongs to no visit. Ask with unit account.` } : {}), total: result.total, paths: result.paths, links: result.links.slice(0, 40).map(({ source, target, value }) => ({ from: result.nodes.find(node => node.id === source)?.label, to: result.nodes.find(node => node.id === target)?.label, value })) };
     },
   },
   {
@@ -451,7 +465,9 @@ export const reports = every.map((report): Report => ({ ...report, run: async (s
   if (!report.input.properties.filters && (stray || asksFilters(args))) refuse(report);
   if (stray) throw new Error(`${stray} is a filter. Write it as {"filters":{"${stray}":"…"}}, or over HTTP as filter.${stray}=…`);
   if (!report.input.properties.range) return report.run(site, args);
-  const answer = await report.run(site, args) as object; return { ...await gapOf(site, await rangeOf(site, args)), ...answer };
+  const answer = await report.run(site, args) as object;
+  // A plain list has no place for a word about its days.
+  return Array.isArray(answer) ? answer : { ...await gapOf(site, await rangeOf(site, args)), ...answer };
 } }));
 
 export const reportByName = (name: string) => reports.find(report => report.name === name);

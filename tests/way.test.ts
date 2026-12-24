@@ -139,7 +139,8 @@ describe("who pays, and who somebody is", () => {
   it("leads from a funnel to the visit in which somebody without an account stopped, and downloads who pays", async () => {
     await visit(1, 600, { account: null, visitor: "pzoe", pages: ["/start"] }); await visit(2, 60, { account: null, visitor: "pzoe", pages: ["/later"] }); await event("invoice_paid", 60, { revenue: 5, currency: "EUR" }); await insert("accounts", { site_id: "s1", id: "free" });
     const s1 = await site(), funnel = parseFunnel({ name: "F", entity: "visitor", ordering: "sequential", window_hours: 720, steps: [{ page: "/start" }, { event: "asked" }] }), { progress } = await runFunnel(s1, funnel, range);
-    expect(await stoppedAt(s1, funnel, progress, 0)).toMatchObject([{ accountId: null, visit: id(1) }]);
+    expect(await stoppedAt(s1, funnel, progress, 0)).toMatchObject([{ accountId: null, visit: { id: id(1) } }]);
+    expect((await reportByName("get_stuck_accounts")!.run(s1, { steps: funnel.steps, counts: "visitor", step: 1 }) as any).accounts).toMatchObject([{ accountId: null, visit: id(1) }]);
     const ann = await signedIn(await makeMember("ann@example.com")), csv = await (await ann.ask(Export, "/api/app/s1/export?report=accounts&pays=customers", { site: "s1" })).text(); expect(csv).toContain("Paid first"); expect(csv).toContain("acme"); expect(csv).not.toContain("free");
   });
   it("tells the same to a program", async () => {

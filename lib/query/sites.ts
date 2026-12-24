@@ -7,7 +7,7 @@ import { setupState } from "../setup.ts";
 import { liveBrief } from "./live.ts";
 import { outcomes } from "./outcomes.ts";
 import { periodOf } from "./period.ts";
-import { before } from "./range.ts";
+import { before, isoDate } from "./range.ts";
 import { webOverview } from "./web.ts";
 
 /** The periods that the page with all sites can show. */
@@ -20,7 +20,7 @@ export interface SiteFigures {
 }
 
 /** The same figures as on the overview of the site, in short. They are at most a minute old. */
-export const figuresOf = (site: Site, key: CardRange, money: boolean): Promise<SiteFigures> => kept(site.id, `card ${key}${money ? " with money" : ""}`, 60, async () => {
+export const figuresOf = (site: Site, key: CardRange, money: boolean): Promise<SiteFigures> => kept(site.id, `card ${key} ${isoDate(new Date(), site.timezone)}${money ? " with money" : ""}`, 60, async () => {
   const [range, has] = await Promise.all([periodOf(site, { range: key }), setupState(site)]), paid = money && has.paid;
   const [web, live, came, past] = await Promise.all([webOverview(site, range), liveBrief(site), paid ? outcomes(site, range) : null, paid ? outcomes(site, before(range)) : null]);
   return {

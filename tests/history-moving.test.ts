@@ -3,7 +3,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Queryable } from "../lib/core/db.ts";
 import type { Site } from "../lib/core/sites.ts";
 import type { Came } from "../lib/history/origins.ts";
-import type { FunnelDraft } from "../lib/query/funnels.ts";
 import { makeSite, reset, sql, stop } from "./helpers.ts";
 import { datafastWorld, dayAfter, sumsBy, visitsFor, world, type Asked, type Buyer, type DatafastWorld, type Said } from "./history-services.ts";
 
@@ -282,29 +281,24 @@ describe("the set-up at DataFast", () => {
 });
 
 describe("a funnel of DataFast", () => {
-  /** What saves a funnel once a step can say more, as the package for goals describes it. */
-  const later = (input: unknown): FunnelDraft => { const { steps } = input as FunnelDraft; return { ...parseFunnel(input), steps: steps.map(step => ({ ...step })) }; };
   const page = (url: string, urlMatchType?: string, more: object = {}) => ({ name: "Second", type: "pageview", url, urlMatchType, ...more }), signup = { name: "Signup", type: "goal", goalName: "signup" };
-  const funnel = async (steps: object[], parse?: typeof later) => {
+  const funnel = async (steps: object[]) => {
     await opened({ admin: { [`/websites/${WEBSITE}/funnels`]: { data: [{ name: "Try", steps }] } } });
-    const { found } = (await setUpOf(site, given, { now: NOW, parse })).funnels;
+    const { found } = (await setUpOf(site, given, { now: NOW })).funnels;
     await end!(); end = undefined;
     return found![0];
   };
-  it("compares pages in each way that can be said, today and later", async () => {
-    // How a step would look here, and why it cannot be taken over as long as a step knows only pages and events.
-    const ways: [object, object, string | null][] = [
-      [page("/pricing"), { page: "/pricing" }, null], [page("/pricing/", "equals"), { page: "/pricing" }, null], [page("/docs", "starts_with"), { page: "/docs*" }, null], [page("/docs/", "starts_with"), { page: "/docs/*" }, null], [page("/", "starts_with"), { page: "/*" }, null],
-      [page("/blog/*", "wildcard"), { page: "/blog/*" }, null], [page("/blog*", "wildcard"), { page: "/blog*" }, null], [page("*", "wildcard"), { page: "/*" }, null], [page("/pricing", "wildcard"), { page: "/pricing" }, null], [page("/blog/*"), { page: "/blog/*" }, null],
-      [page("price", "contains"), { page: "price", match: "has" }, 'is about pages that contain "price"'], [page("*price*", "wildcard"), { page: "price", match: "has" }, 'is about pages that contain "price"'], [page("/thanks", "ends_with"), { page: "/thanks", match: "ends" }, 'is about pages that end with "/thanks"'], [page("*/thanks", "wildcard"), { page: "/thanks", match: "ends" }, 'is about pages that end with "/thanks"'],
-      [page("/pricing", "not_equals"), { page: "/pricing", match: "not" }, 'is about pages that are not "/pricing"'], [page("/pricing", "equals", { hostname: "App.example.com" }), { page: "/pricing", host: "app.example.com" }, "is about app.example.com alone"],
-      [{ ...signup, name: "Second", goalCompletionType: "not_completed" }, { event: "signup", absent: true }, "is about something that did not happen"],
+  it("compares pages in each way that can be said, and on one host", async () => {
+    const ways: [object, object][] = [
+      [page("/pricing"), { page: "/pricing" }], [page("/pricing/", "equals"), { page: "/pricing" }], [page("/docs", "starts_with"), { page: "/docs*" }], [page("/docs/", "starts_with"), { page: "/docs/*" }], [page("/", "starts_with"), { page: "/*" }],
+      [page("/blog/*", "wildcard"), { page: "/blog/*" }], [page("/blog*", "wildcard"), { page: "/blog*" }], [page("*", "wildcard"), { page: "/*" }], [page("/pricing", "wildcard"), { page: "/pricing" }], [page("/blog/*"), { page: "/blog/*" }],
+      [page("price", "contains"), { page: "price", match: "has" }], [page("*price*", "wildcard"), { page: "price", match: "has" }], [page("/thanks", "ends_with"), { page: "/thanks", match: "ends" }], [page("*/thanks", "wildcard"), { page: "/thanks", match: "ends" }],
+      [page("/pricing", "not_equals"), { page: "/pricing", match: "not" }], [page("/pricing", "equals", { hostname: "App.example.com" }), { page: "/pricing", host: "app.example.com" }],
+      [{ ...signup, name: "Second", goalCompletionType: "not_completed" }, { event: "signup", absent: true }],
     ];
-    for (const [theirs, ours, why] of ways) {
-      const whole = { ...await funnel([page("/"), theirs], later) }, now = await funnel([page("/"), theirs]);
-      expect([theirs, whole.why, whole.draft?.steps[1]]).toEqual([theirs, null, { ...ours, label: "Second" }]);
-      expect([theirs, now.why]).toEqual([theirs, why && `"Second" ${why}, and a step here cannot say that.`]);
-      expect(now.draft === null).toBe(why !== null);
+    for (const [theirs, ours] of ways) {
+      const { why, draft } = await funnel([page("/"), theirs]);
+      expect([theirs, why, draft?.steps[1]]).toEqual([theirs, null, { ...ours, label: "Second" }]);
     }
   });
   it("is left out with a reason when something in it cannot be said", async () => {
@@ -313,6 +307,6 @@ describe("a funnel of DataFast", () => {
       [[{ ...signup, goalCompletionType: "not_completed" }, page("/")], "It begins with something that did not happen, and a funnel here begins with something that did."], [[page("/"), { name: "Call jo@example.com", type: "goal" }], '"Step 2" names no goal.'], [[page("/"), page("")], '"Second" names no page.'],
       [[page("/"), page("jo@example.com", "contains")], '"Second" names somebody.'], [[page("/"), page("/a", "equals", { hostname: "not a host" })], '"Second" is about a host that cannot be read.'], [[page("/")], "A funnel needs at least two steps."], [Array.from({ length: 13 }, () => page("/")), "A funnel can have up to 12 steps."],
     ];
-    for (const [steps, why] of cases) expect([await funnel(steps, later), steps.length]).toEqual([{ name: "Try", draft: null, why }, steps.length]);
+    for (const [steps, why] of cases) expect([await funnel(steps), steps.length]).toEqual([{ name: "Try", draft: null, why }, steps.length]);
   });
 });

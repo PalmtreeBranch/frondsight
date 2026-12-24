@@ -5,7 +5,7 @@ export const SHOWS = {
   live: { label: "Live", short: "Live", hint: "How many people are there now, and where on a map. Nothing about any one of them." },
   money: { label: "Amounts of money and paying customers", short: "amounts", hint: "Revenue and new customers, in all and for each source, page and country." },
   buyers: { label: "What buyers have in common", short: "what buyers have in common", hint: "Where they came from, what they did before they paid, when they pay and how long they take. Only together with amounts." },
-  filter: { label: "They may filter", short: "filters", hint: "By everything that stands in the lists. Whoever does that sees nothing where fewer than 10 visitors a day are left." },
+  filter: { label: "They may filter", short: "filters", hint: "By everything that stands in the lists. Whoever does that sees no amounts, and nothing at all where fewer than 10 visitors a day are left." },
 } as const;
 export type Shows = keyof typeof SHOWS;
 /** What says nothing without something else. */

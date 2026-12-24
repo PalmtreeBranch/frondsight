@@ -10,9 +10,11 @@ import { Icon } from "@/components/arc/lib/icons";
 import { Popover, PopoverTrigger } from "@/components/arc/popover/popover";
 import { Skeleton } from "@/components/arc/skeleton/skeleton";
 import { filterWords } from "@/lib/labels.ts";
+import type { Titles } from "@/lib/query/conditions.ts";
 import { SEGMENT_NAME, testsOf, type Filters, type FilterTest } from "@/lib/query/filters.ts";
 import type { Segment } from "@/lib/segments.ts";
 import { useAct } from "./act";
+import { useTitles } from "./event-titles";
 import type { Bar } from "./filter-editor";
 import { Panel, pop } from "./panel";
 import { useToast } from "./providers";
@@ -20,23 +22,23 @@ import styles from "./segments.module.css";
 import { ui } from "./ui";
 
 /** Filters in words, one after the other. */
-export const inWords = (filters: Filters, bar: Pick<Bar, "noun" | "called">, whole = false): string => testsOf(filters).map(test => { const { name, value } = filterWords(test, bar.noun, bar.called?.[test.key], whole); return `${name} ${value}`; }).join(", ");
+export const inWords = (filters: Filters, bar: Pick<Bar, "noun" | "called">, whole = false, titles?: Titles): string => testsOf(filters).map(test => { const { name, value } = filterWords(test, bar.noun, bar.called?.[test.key], whole, titles); return `${name} ${value}`; }).join(", ");
 /** The filters of an address, as they are kept. */
 export const filtersIn = (tests: FilterTest[]): Record<string, string[]> => Object.fromEntries(tests.map(({ name, values }) => [name, values]));
 
 /** What a new one could be called, so that whoever is in a hurry only presses Enter. */
-function suggested(tests: FilterTest[], on: string | undefined): string {
-  const words = [...(on ? [on] : []), ...tests.map(test => { const { name, value } = filterWords(test); return test.test === "is" ? value : `${name} ${value}`; })].join(", "), signs = [...words];
+function suggested(tests: FilterTest[], on: string | undefined, titles: Titles): string {
+  const words = [...(on ? [on] : []), ...tests.map(test => { const { name, value } = filterWords(test, undefined, undefined, false, titles); return test.test === "is" ? value : `${name} ${value}`; })].join(", "), signs = [...words];
   return signs.length > SEGMENT_NAME ? `${signs.slice(0, SEGMENT_NAME - 1).join("").trimEnd()}…` : words;
 }
 /** Gives the filters of the page a name. `on` is the segment that they stand on. */
 export function SaveSegment({ bar, tests, on, label = "Save as segment", onSaved }: { bar: Bar; tests: FilterTest[]; on?: Pick<Segment, "id" | "name">; label?: string; onSaved: (id: string, name: string) => void }) {
-  const [open, setOpen] = useState(false), { busy, error, setError, act } = useAct(), toast = useToast();
+  const [open, setOpen] = useState(false), titles = useTitles(), { busy, error, setError, act } = useAct(), toast = useToast();
   return <Popover open={open} onOpenChange={next => { setOpen(next); setError(undefined); }}>
     <PopoverTrigger asChild><Button variant="ghost" size="sm">{label}</Button></PopoverTrigger>
     <Panel align="start" aria-label={label} onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector("input")?.select(); }}>
       <form className={pop} onSubmit={event => { event.preventDefault(); const name = String(new FormData(event.currentTarget).get("name") ?? ""); act(() => saveSegment(bar.siteId, { name, filters: filtersIn(tests), on: on?.id }), ({ id }) => { setOpen(false); toast("Segment saved"); onSaved(id, name.trim()); }); }}>
-        <Input label="Name of the segment" name="name" defaultValue={suggested(tests, on?.name)} maxLength={SEGMENT_NAME} required autoComplete="off" description="Everybody who can open this site can then choose it, on every page." />
+        <Input label="Name of the segment" name="name" defaultValue={suggested(tests, on?.name, titles)} maxLength={SEGMENT_NAME} required autoComplete="off" description="Everybody who can open this site can then choose it, on every page." />
         {error && <Alert tone="danger" title={error} />}
         <div><Button type="submit" size="sm" loading={busy}>Save</Button></div>
       </form>
@@ -57,7 +59,7 @@ export function ChangeSegment({ bar, tests, segment, onDone }: { bar: Bar; tests
 type Kept = Segment & { /** What else goes by it, each in a sentence. */ uses: string[] };
 /** Every segment of the site: another name, another place in the menu, other filters, or away with it. */
 export function SegmentsDialog({ bar, onClose, onChange, focus }: { bar: Bar; onClose: () => void; /** Leaves for the page, where its filters are changed. */ onChange: (segment: Segment) => void; /** What gets the focus afterwards. */ focus: string }) {
-  const [rows, setRows] = useState<Kept[] | null>(null), [failed, setFailed] = useState(false), [open, setOpen] = useState<{ id: string; what: "name" | "delete" } | null>(null), { busy, error, setError, act } = useAct(), list = useRef<HTMLUListElement>(null), [next, setNext] = useState<string | null>(null), toast = useToast();
+  const titles = useTitles(), [rows, setRows] = useState<Kept[] | null>(null), [failed, setFailed] = useState(false), [open, setOpen] = useState<{ id: string; what: "name" | "delete" } | null>(null), { busy, error, setError, act } = useAct(), list = useRef<HTMLUListElement>(null), [next, setNext] = useState<string | null>(null), toast = useToast();
   const load = useCallback(async () => {
     try { const answer = await fetch(`/api/app/${bar.siteId}/segments`, { cache: "no-store" }); if (!answer.ok) throw new Error(); setRows((await answer.json()).segments); setFailed(false); } catch { setFailed(true); }
   }, [bar.siteId]);
@@ -84,7 +86,7 @@ export function SegmentsDialog({ bar, onClose, onChange, focus }: { bar: Bar; on
             {error && <Alert tone="danger" title={error} />}
             <div className={ui.row}><Button variant="danger" size="sm" loading={busy} onClick={() => act(() => removeSegment(bar.siteId, item.id), async () => { await load(); close((all[at + 1] ?? all[at - 1])?.id ?? "", "name"); toast("Segment deleted"); })}>Delete segment</Button><Button variant="secondary" size="sm" autoFocus disabled={busy} onClick={() => close(item.id, "delete")}>Keep it</Button></div>
           </div> : <>
-            <div className={ui.itemText}><strong>{item.name}</strong><span className={styles.words} title={inWords(item.filters, bar, true)}>{inWords(item.filters, bar) || "Without filters. It fits everybody."}</span></div>
+            <div className={ui.itemText}><strong>{item.name}</strong><span className={styles.words} title={inWords(item.filters, bar, true, titles)}>{inWords(item.filters, bar, false, titles) || "Without filters. It fits everybody."}</span></div>
             <div className={styles.tools}>
               <Button data-at={`${item.id} name`} variant="ghost" size="sm" aria-label={`Rename ${item.name}`} disabled={busy} onClick={() => { setError(undefined); setOpen({ id: item.id, what: "name" }); }}>Rename</Button>
               <Button variant="ghost" size="sm" aria-label={`Change the filters of ${item.name}`} disabled={busy} onClick={() => onChange(item)}>Change</Button>

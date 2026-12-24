@@ -145,7 +145,7 @@ function namedIn(row: any, guard: boolean): NamedEvent[] {
   return event && (own || note || color || hidden) ? [{ event, title: own, note, color, hidden }] : [];
 }
 
-/** What a step can say once `lib/query/conditions.ts` knows it: how a page is compared, on which host, and that something did not happen. */
+/** What a step can say: how a page is compared, on which host, and that something did not happen. */
 interface Wanted extends Step { match?: "not" | "has" | "ends"; host?: string; absent?: true }
 const below = (text: string): string | null => { const page = pageIn(text || "/"); return page && (page === "/" ? "/*" : text.endsWith("/") ? `${page}/*` : `${page}*`); };
 const NO_PAGE = "is about one page with an id, and ids of pages are not kept here", SOMEBODY = "names somebody";

@@ -303,7 +303,7 @@ export type Followed = "visitors" | "leads" | "goals" | "signups" | "customers" 
 export const LINES = 5;
 /** What a few rows brought at each point of the chart, in the order in which they were asked for. */
 export interface Lines { of: Followed; values: string[]; points: { at: string; values: number[] }[] }
-export interface SourceReport { by: SourceBy; model: Model; goal: string | null; lines: Lines | null; rows: (SourceFigures & { value: string })[]; totals: Omit<SourceFigures, "cost">; ads: Ads | null; direct: number; truncated: boolean; /** How many of the new accounts and customers had a visit that is known. Null when nobody asked, or when the filters are about visits: then it is known of everybody who is left. */ known: Record<"signups" | "customers", Record<Seen, number>> | null }
+export interface SourceReport { by: SourceBy; model: Model; goal: string | null; lines: Lines | null; rows: (SourceFigures & { value: string })[]; totals: Omit<SourceFigures, "cost">; ads: Ads | null; direct: number; truncated: boolean; /** How many of the new accounts and customers had a visit that is known. Null when nobody asked, or when the filters are about visits: then it is known of everybody who is left. */ known: Record<"signups" | "customers", Record<Seen, number>> | null; /** Who paid, in all and for each row. Only for whoever asks for `payers`: it names accounts. */ payers?: { all: Set<string>; by: Map<string, Set<string>> } }
 
 /** The visitors of a few rows at each point. Whoever comes back on another day counts on each of them. */
 async function visitorsAt(site: Site, range: Range, by: SourceBy, filters: Filters, values: string[]): Promise<{ slot: number; value: string; visitors: number }[]> {
@@ -315,7 +315,7 @@ async function visitorsAt(site: Site, range: Range, by: SourceBy, filters: Filte
 }
 
 /** `lines` asks for a few of the rows over time as well: the same people with the same credit, so what is drawn adds up to the row. */
-export async function sourceReport(site: Site, range: Range, options: { by?: SourceBy; model?: Model; goal?: string | null; filters?: Filters; known?: boolean; lines?: { of: Followed; values: string[] } | null } = {}): Promise<SourceReport> {
+export async function sourceReport(site: Site, range: Range, options: { by?: SourceBy; model?: Model; goal?: string | null; filters?: Filters; known?: boolean; lines?: { of: Followed; values: string[] } | null; payers?: boolean } = {}): Promise<SourceReport> {
   const { by = "channel", model = "first", goal = null, filters = {} } = options, wanted = options.lines?.values.length ? options.lines : null, params = new Params(), narrowed = wantsVisit(filters), known = options.known && !narrowed ? { signups: nobody(), customers: nobody() } : null;
   const where = sessionWhere(params, site.id, range.from, range.to, filters);
   const [loaded, visits, cost, paid, came] = await Promise.all([
@@ -339,15 +339,17 @@ export async function sourceReport(site: Site, range: Range, options: { by?: Sou
   for (const lead of leads) share(lead.who ? people.get(lead.who) : undefined, wayTo(lead, people), model, narrowed, add("leads", 1, when(lead.at)));
   for (const [who, at] of goals) { const person = people.get(who); if (person) share(person, pathOf(person, at), model, narrowed, add("goals", 1, when(at))); }
   for (const { who, at, monthly } of customers) { const person = people.get(who), path = person ? pathOf(person, at) : []; share(person, path, model, narrowed, add("customers", 1, when(at))); if (monthly) share(person, path, model, narrowed, add("recurring", monthly, when(at))); if (known) known.customers[seenOf(person, path)]++; }
+  const payers = options.payers ? { all: new Set<string>(), by: new Map<string, Set<string>>() } : undefined;
   let earned = 0;
   for (const payment of payments) {
     const person = payment.who ? people.get(payment.who) : undefined, path = person && payment.won !== null ? pathOf(person, payment.won) : [];
     share(person, path, model, narrowed, add("revenue", payment.revenue, payment.slot)); if (payment.count) share(person, path, model, narrowed, add("payments", payment.count, payment.slot));
+    if (payers) share(person, path, model, narrowed, value => { const who = payment.who ?? ""; payers.all.add(who); (payers.by.get(value) ?? payers.by.set(value, new Set()).get(value)!).add(who); });
     earned += payment.revenue * paidPart(path, model, paid);
   }
   const last = (value: string) => (value === UNKNOWN ? 2 : value === NONE ? 1 : 0);
   return {
-    by, model, goal, totals, lines, ads: adsOf(paid, earned), truncated, direct: visits[0]?.direct ?? 0, known,
+    by, model, goal, totals, lines, ads: adsOf(paid, earned), truncated, direct: visits[0]?.direct ?? 0, known, ...(payers ? { payers } : {}),
     rows: [...rows.values()].sort((a, b) => last(a.value) - last(b.value) || b.revenue - a.revenue || b.customers - a.customers || b.signups - a.signups || b.leads - a.leads || b.visitors - a.visitors || (a.value < b.value ? -1 : 1)),
   };
 }

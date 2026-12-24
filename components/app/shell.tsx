@@ -19,6 +19,7 @@ export function AppShell({ sites, siteId, email, password, mail, role, adds, nou
   const after = [
     ...(sites.length > 1 ? [{ id: "all", label: "All sites", icon: icons.sites, href: "/sites" }] : []),
     ...(adds && !place?.locked ? [{ id: "add", label: "Add a site", icon: icons.add, href: place ? `/new?workspace=${place.id}` : "/new" }] : []),
+    ...(guest?.member ? [{ id: "own", label: "Your sites", icon: icons.sites, href: "/" }] : guest?.start ? [{ id: "own", label: guest.start, icon: icons.add, href: "/signup" }] : []),
   ];
   return <MemberShell skip="Skip to the report" activeId={active} busy={pending}
     workspace={{ name: site?.name ?? "FrondSight", mark: <SiteTile id={siteId} name={site?.name ?? "FrondSight"} icon={site?.icon} />, panel: close => <SiteSwitcher sites={sites} siteId={siteId} to={id => carry(`/${id}`, search, {}, id === siteId ? "all" : "time")} after={after} onClose={close} /> }}

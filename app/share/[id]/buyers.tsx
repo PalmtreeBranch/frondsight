@@ -26,11 +26,11 @@ export function Buyers({ site, shown, by, splits }: { site: Site; shown: SharedB
     <Section title="Where they come from" hint="Of the visitors in this period, who paid for the first time. The credit goes to the first visit.">
       <div className={ui.tableScroll}><QueryTabs name="by" label="Split by" fallback="channel" value={by} options={splits.map(value => ({ value, label: SOURCE_BY[value].label }))} /></div>
       {rows.length ? <>
-        {(most || best) && <Says>{most && `Most money came from ${called(most.value)}.`}{best && usual !== null && ` The largest share paid among visitors from ${called(best.value)}: ${percent(best.paid!, 1)}, against ${percent(usual, 1)} of all.`}</Says>}
+        {(most || best) && <Says>{most && `Most money came from ${called(most)}.`}{best && usual !== null && ` The largest share paid among visitors from ${called(best.value)}: ${percent(best.paid!, 1)}, against ${percent(usual, 1)} of all.`}</Says>}
         <Table label="Where buyers come from" names head={[{ label: SOURCE_BY[by].label }, { label: "Visitors", num: true }, { label: "Customers", num: true }, { label: "Paid", num: true }, { label: "Revenue", num: true }, { label: "Share of revenue", num: true }]}>
-          {rows.slice(0, 10).map(row => <tr key={row.value}><td><SourceName by={by} value={row.value} /></td><td className={ui.num}>{count(row.visitors)}</td><td className={ui.num}>{part(row.customers)}</td><td className={ui.num}>{row.paid === null ? "" : percent(row.paid, 1)}</td><td className={ui.num}>{write(Math.round(row.revenue))}</td><td className={ui.num}>{row.share === null ? "" : percent(row.share)}</td></tr>)}
+          {rows.slice(0, 10).map(row => <tr key={row.value}><td><SourceName by={by} value={row.value} /></td><td className={ui.num}>{count(row.visitors)}</td><td className={ui.num}>{part(row.customers)}</td><td className={ui.num}>{row.paid === null ? "" : percent(row.paid, 1)}</td><td className={ui.num}>{row.revenue === null ? "" : write(Math.round(row.revenue))}</td><td className={ui.num}>{row.share === null ? "" : percent(row.share)}</td></tr>)}
         </Table>
-        <p className={ui.hint}>What brought fewer than 30 visitors or {FEWEST} customers is left out.</p><PlacesCredit by={by} />
+        <p className={ui.hint}>What brought fewer than 30 visitors or {FEWEST} customers is left out.{rows.some(({ revenue }) => revenue === null) && " An amount is missing where it would tell, together with the total, what one or two customers paid."}</p><PlacesCredit by={by} />
       </> : <Nothing>{`Nothing here brought 30 visitors and ${FEWEST} customers in this period.`}</Nothing>}
     </Section>
     <Section title="What they did before" hint="In the 90 days before their first payment.">

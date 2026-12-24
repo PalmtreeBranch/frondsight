@@ -15,13 +15,14 @@ import { Timeline } from "@/components/app/timeline";
 import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
 import { joinedTo } from "@/lib/alerts/joined.ts";
 import { plural } from "@/lib/core/sites.ts";
+import { titles } from "@/lib/event-names.ts";
 import { ago, country, count, date, flag, money, several } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { accountName, shortId, STATUS } from "@/lib/names.ts";
 import { fromAddress, openPage, text, type Search } from "@/lib/page.ts";
 import { accountDetail } from "@/lib/query/accounts.ts";
 import { accountPath } from "@/lib/query/attribution.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import { accountLeads } from "@/lib/query/leads.ts";
 import { accountSubscriptions, type OwnSubscription } from "@/lib/query/recurring.ts";
 import { accountVisits, accountWay, type Until } from "@/lib/query/timeline.ts";
@@ -45,7 +46,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", oldest = text(query.order) === "oldest", user = text(query.user) || null, only = dayIn(text(query.day)), now = Date.now();
   const [detail, first, path, subscriptions, leads] = await Promise.all([accountDetail(site, id, user), accountWay(site, id, { hidePages: hide, oldest, user, day: only }), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id)]), day = (at: Date) => date(at, site.timezone);
   if (!detail) { const real = await joinedTo(site.id, id); if (real) redirect(`/${site.id}/accounts/${encodeURIComponent(real)}`); notFound(); }
-  const rating = await ratingOf(site), [likely, visits] = await Promise.all([likelyOf(site, rating, detail.account), accountVisits(site, id, path)]);
+  const rating = await ratingOf(site), [likely, visits, called] = await Promise.all([likelyOf(site, rating, detail.account), accountVisits(site, id, path), titles(site.id)]);
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), narrow = (change: Parameters<typeof withQuery>[2]) => withQuery(`/${site.id}/accounts/${encodeURIComponent(id)}`, query, change), singles = site.single_visits && !account.excluded, goal = aimEvent(site.aim);
   const mark = standing(subscriptions, !!path.firstPaid, now, day), until = (one: Until | null) => one && `${one.days ? several(one.days, "day") : "The same day"}, ${several(one.visits, "visit")}`, from = placeOf(account), brought: [string, string | null][] = [["Place", from.country && `${flag(from.country)} ${[from.region, country(from.country)].filter(Boolean).join(", ")}`], ["Device", [account.device, account.browser, account.os].filter(Boolean).join(", ") || null], ["Host", account.hostname]];
   type Mark = { at: Date; title: string; detail?: string };
@@ -62,7 +63,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
       <Stat label="Last seen" value={ago(account.last_seen_at, now)} /><Stat label="Created" value={account.created_at ? date(account.created_at, site.timezone) : "Unknown"} />
       <Stat label="Active days, 30 days" value={count(account.activeDays)} /><Stat label="Paid" value={money(account.revenue, site.currency)} />
     </Stats>
-    <HalfYear days={days} day={only} currency={site.currency} goal={goal && goal !== site.signup_event ? `signup or ${humanEvent(goal).toLowerCase()}` : "signup"}>
+    <HalfYear days={days} day={only} currency={site.currency} goal={goal && goal !== site.signup_event ? `signup or ${eventTitle(goal, called).toLowerCase()}` : "signup"}>
       <dl className={ui.facts}>{([["Visits", count(visits.visits)], ["Page views", count(visits.pageviews)], ["First visit", visits.first ? day(visits.first) : "Not known"], ["First visit to signup", path.born && (until(visits.toSignup) ?? "The first visit is not known")], ["First visit to first payment", path.firstPaid && (until(visits.toPayment) ?? "The first visit is not known")]] as const).map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     </HalfYear>
     {(user || only) && <p className={ui.row} role="status">Only {[user && shortId(user), only && date(`${only}T12:00:00Z`, "UTC")].filter(Boolean).join(" on ")}. {user && <Link className={ui.link} scroll={false} href={narrow({ user: null })}>Show everybody</Link>}{only && <Link className={ui.link} scroll={false} href={narrow({ day: null })}>Show every day</Link>}</p>}
@@ -83,7 +84,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         {Object.keys(account.props).length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Properties"><h2 className={ui.cardTitle}>Properties</h2><dl className={ui.facts}>{Object.entries(account.props).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl></section>}
         <section className={cx(ui.card, ui.stack)} aria-label="The way here"><div className={cx(ui.row, ui.between)}><h2 className={ui.cardTitle}>The way here</h2>{singles && <Link className={ui.link} href={carry(`/${site.id}/visits`, query, { account: id, range: "365d", from: null, to: null }, "time")}>Every visit</Link>}</div>{way.length ? <ol className={ui.way}>{way.map((mark, i) => <li key={i} data-mark={mark.detail === undefined ? "" : undefined}><span className={ui.itemText}><span>{mark.title}</span>{mark.detail && <span className={ui.cellSub}>{mark.detail}</span>}</span><time className={ui.muted} dateTime={mark.at.toISOString()}>{date(mark.at, site.timezone)}</time></li>)}</ol> : null}{path.more > 0 && <p className={ui.hint}>And {count(path.more)} more visits.</p>}<p className={ui.hint}>{creditWords(account.attributed_by, { first: visits.first ?? path.steps[0]?.at ?? null, seen: account.first_seen_at, timezone: site.timezone })}</p>
           {brought.some(([, value]) => value) && <dl className={ui.facts}>{brought.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}</section>
-        {topEvents.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Most used"><h2 className={ui.cardTitle}>Most used</h2><ul className={ui.list}>{topEvents.map(event => <li key={event.name}><Link className={ui.rowLink} href={carry(`/${site.id}/events/${encodeURIComponent(event.name)}`, query)}>{humanEvent(event.name)}</Link><span>{count(event.count)}</span></li>)}</ul></section>}
+        {topEvents.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Most used"><h2 className={ui.cardTitle}>Most used</h2><ul className={ui.list}>{topEvents.map(event => <li key={event.name}><Link className={ui.rowLink} href={carry(`/${site.id}/events/${encodeURIComponent(event.name)}`, query)}>{eventTitle(event.name, called)}</Link><span>{count(event.count)}</span></li>)}</ul></section>}
         {users.length > 0 && !(users.length === 1 && users[0].id === id && !Object.keys(users[0].props).length) && <section className={cx(ui.card, ui.stack)} aria-label="Users"><h2 className={ui.cardTitle}>Users</h2><ul className={ui.list}>{users.map(one => <li key={one.id} aria-current={one.id === user || undefined}>
           <span className={ui.itemText}><Link className={cx(ui.rowLink, ui.breakAll)} title={one.id} scroll={false} href={narrow({ user: one.id === user ? null : one.id, day: null })}>{shortId(one.id)}</Link>{Object.keys(one.props).length > 0 && <span className={ui.props}>{Object.entries(one.props).map(([key, value]) => <span key={key}>{key} <b>{String(value)}</b></span>)}</span>}</span>
           <span className={ui.itemText} style={{ flex: "none", textAlign: "right" }}><span>{several(one.events, "event")}</span><span className={ui.cellSub}>{ago(one.last_seen_at, now)}</span></span></li>)}</ul>

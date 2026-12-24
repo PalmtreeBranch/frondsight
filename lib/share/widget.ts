@@ -4,6 +4,7 @@ import { stillMay } from "../auth/rights.ts";
 import { one, sql, tx } from "../core/db.ts";
 import { randomId } from "../core/secret.ts";
 import { plural, siteById, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { count, money } from "../format.ts";
 import { askOne } from "../query/ask.ts";
 import { notExcluded } from "../query/filters.ts";
@@ -32,7 +33,7 @@ const STEP: Record<Period, Bucket> = { "7d": "day", "30d": "day", "90d": "week",
 
 /** What a site has to show: visits, and what came of them. */
 export async function choicesOf(site: Site): Promise<Choice[]> {
-  const results = resultsOf(await setupState(site), plural(site.account_noun), aimEvent(site.aim));
+  const results = resultsOf(await setupState(site), plural(site.account_noun), aimEvent(site.aim), await titles(site.id));
   return [{ key: "visitors", label: "Visitors", money: false }, { key: "pageviews", label: "Page views", money: false }, ...results.map(({ key, label, unit }) => ({ key, label, money: unit === "money" || key === "customers" }))];
 }
 
@@ -68,11 +69,11 @@ async function inside(site: Site, wish: Wish): Promise<string> {
   const kept = choices.filter(({ key }) => wish.figures.includes(key)), shown = kept.length ? kept : choices.slice(0, 1), results = shown.some(({ key }) => key !== "visitors" && key !== "pageviews");
   const [web, came] = await Promise.all([webOverview(site, range, {}), results ? outcomes(site, range, { goal: aimEvent(site.aim) }) : null]), board = boardOf(range, web, came, null);
   const written = (key: string, value = 0) => escapeHtml(key === "revenue" || key === "recurring" ? money(value, site.currency) : count(value));
-  const when = periodIn(wish), named = wish.named ? `<b>${escapeHtml(site.name)}</b> <span class="soft">${when.toLowerCase()}</span>` : "";
-  if (wish.look === "week") return `<p${named ? "" : ' class="soft"'}>${named || when}</p><dl>${shown.map(({ key, label }) => `<div><dt>${escapeHtml(label)}</dt><dd>${written(key, board.totals[key])}</dd></div>`).join("")}</dl>`;
+  const when = periodIn(wish), named = wish.named ? `<p class="named"><b>${escapeHtml(site.name)}</b> <span class="soft">${when.toLowerCase()}</span></p>` : "";
+  if (wish.look === "week") return `${named || `<p class="soft">${when}</p>`}<dl>${shown.map(({ key, label }) => `<div><dt>${escapeHtml(label)}</dt><dd>${written(key, board.totals[key])}</dd></div>`).join("")}</dl>`;
   // In the order that somebody chose. Two figures have a chart each, one below the other, because no scale fits both.
   const drawnOnes = shown.sort((a, b) => wish.figures.indexOf(a.key) - wish.figures.indexOf(b.key)), two = drawnOnes.length > 1;
-  return `${named && `<p>${named}</p>`}${drawnOnes.map(({ key, label }, i) => {
+  return `${named}${drawnOnes.map(({ key, label }, i) => {
     const plain = (value: number) => (key === "revenue" || key === "recurring" ? money(value, site.currency) : count(value));
     return `<p>${two ? `<i class="dot${i ? " two" : ""}"></i>` : ""}<b>${written(key, board.totals[key])}</b> <span class="soft">${escapeHtml(label)}${named || i ? "" : `, ${when.toLowerCase()}`}</span></p>${bars(`${label} by ${STEP[period]}`, board.points.map((point, at) => ({ value: Number(point.values[key] ?? 0), title: `${point.label}: ${plain(Number(point.values[key] ?? 0))}${at === board.points.length - 1 ? " so far" : ""}` })), i ? " two" : "")}`;
   }).join("")}`;
@@ -86,6 +87,7 @@ function page(title: string, wish: Wish, body: string): string {
 ${wish.theme === "dark" ? night : day}${wish.theme === "auto" ? `@media(prefers-color-scheme:dark){${night}}` : ""}
 main{height:100vh;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:.6em;padding:${wish.look === "live" ? "0 1em" : ".9em 1em"};color:var(--ink);background:var(--back);border:1px solid var(--line);border-radius:${wish.round ? ".75em" : "0"}}
 p{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}b{font-weight:600;font-variant-numeric:tabular-nums}.soft,dt{color:var(--soft)}
+.named{display:flex;gap:.4em}.named b{overflow:hidden;text-overflow:ellipsis}.named .soft{flex:none}
 .live{display:flex;align-items:center;gap:.6em}.live span{overflow:hidden;text-overflow:ellipsis}.live i{flex:none;width:.6em;height:.6em;border-radius:50%;background:var(--mark)}.live i.off{background:var(--soft)}
 dl div{display:flex;justify-content:space-between;gap:1em;line-height:1.7}dt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}dd{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bars{flex:1;min-height:0;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid var(--line)}.bars i{flex:1;background:var(--mark);border-radius:2px 2px 0 0}.bars i:hover{opacity:.7}.dot{display:inline-block;width:.6em;height:.6em;margin-right:.5em;border-radius:50%;background:var(--mark)}.dot.two,.bars.two i{background:var(--two)}
@@ -93,25 +95,31 @@ dl div{display:flex;justify-content:space-between;gap:1em;line-height:1.7}dt{ove
 </style></head><body><main>${body}</main></body></html>`;
 }
 
-async function draw(id: string): Promise<{ html: string; seconds: number } | null> {
+/** What a widget stands on: itself, its site, and a workspace that may see its reports. */
+async function ground(id: string): Promise<{ site: Site; wish: Wish } | null> {
   const row = await one<{ site_id: string; settings: Wish }>("select site_id, settings from frondsight.shares where id = $1 and kind = 'widget' and (expires_at is null or expires_at > now())", [id]), site = row && (await siteById(row.site_id));
-  if (!row || !site || !(await standing(site.workspace_id)).reports) return null;
-  return { html: page(site.name, row.settings, await inside(site, row.settings)), seconds: secondsOf(row.settings) };
+  return row && site && (await standing(site.workspace_id)).reports ? { site, wish: row.settings } : null;
+}
+async function draw(id: string): Promise<{ html: string; seconds: number } | null> {
+  const on = await ground(id);
+  return on && { html: page(on.site.name, on.wish, await inside(on.site, on.wish)), seconds: secondsOf(on.wish) };
 }
 
-interface Drawn { html?: string | null; until: number; work?: Promise<string | null>; /** When it was last noted that somebody saw it. */ noted: number }
+interface Drawn { html?: string | null; until: number; /** When it was last looked whether it still has anything to stand on. */ looked: number; work?: Promise<string | null>; /** When it was last noted that somebody saw it. */ noted: number }
 const holder = globalThis as unknown as { __frondsightWidgets?: Map<string, Drawn> };
 const drawn = () => (holder.__frondsightWidgets ??= new Map());
 export const forgetWidget = (id: string) => { drawn().delete(id); };
 
+/** The numbers of a long period hold for an hour. A site that was deleted must not stand on somebody's website for that long. */
+const LOOK = 60_000;
 /** The page of a widget, or null when there is none. While it is worked out anew, others get the last one, and when that fails, everybody does. */
 export async function widgetPage(id: string, now = Date.now()): Promise<string | null> {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(id)) return null;
   const all = drawn(), there = all.get(id);
-  if (there && (there.work || now < there.until)) return there.html === undefined ? there.work! : there.html;
-  const mine: Drawn = { html: there?.html, until: 0, noted: there?.noted ?? 0 };
-  mine.work = draw(id).then(found => { Object.assign(mine, { html: found?.html ?? null, until: now + (found?.seconds ?? 30) * 1_000, work: undefined }); return mine.html!; }, error => {
-    mine.work = undefined; mine.until = now + 10_000;
+  if (there && (there.work || now < Math.min(there.until, there.looked + LOOK))) return there.html === undefined ? there.work! : there.html;
+  const mine: Drawn = { html: there?.html, until: there?.until ?? 0, looked: now, noted: there?.noted ?? 0 }, holds = !!mine.html && now < mine.until;
+  mine.work = (holds ? ground(id).then(on => on && { html: mine.html!, seconds: (mine.until - now) / 1_000 }) : draw(id)).then(found => { Object.assign(mine, { html: found?.html ?? null, until: now + (found?.seconds ?? 30) * 1_000, work: undefined }); return mine.html!; }, error => {
+    mine.work = undefined; if (!holds) mine.until = now + 10_000;
     if (mine.html === undefined) { all.delete(id); throw error; }
     return mine.html;
   });

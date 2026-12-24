@@ -2,11 +2,15 @@
  * What a program can change over HTTP: an example, and a sentence for every field of the answer. The fields that go in come from
  * the list of changes itself. The pages of the API and its description for programs are made from this, and a test sends each example.
  */
-import { free, group, maybe, sometimes, text, yes, type Fields } from "./answers.ts";
+import { free, FUNNEL, group, list, maybe, sometimes, STEP, text, yes, type Fields } from "./answers.ts";
 
 export interface Changing { /** For the list of all addresses. */ about: string; /** What else to read, as Markdown. */ more: string; send: Record<string, unknown>; answer: Fields; given: Record<string, unknown> }
 
 const DRY = sometimes(yes("True when it was only tried, with `dry`.")), GUIDE = "[Alerts and summaries](../alerts.md#from-a-program)", ID = "6f22e18d-5ecb-4574-b065-12a7159ee084", SEGMENTS = "[Segments](../filters.md#segments)", NORDICS = { country: ["SE", "NO", "DK", "FI"] };
+const EVENTS = "[Events](../events.md#name-note-and-colour)", FUNNELS = "[Funnels](../funnels.md#from-outside)", OTHER = "0d5a4c1b-93f7-4a86-8a52-6f0c2e7b91d4", STEPS = [{ page: "/pricing" }, { event: "signup_completed" }, { event: "paid" }];
+const EVENT: Fields = { event: group("As it is shown now, or as it would be with `dry`.", { name: text("The name that it is sent with. It never changes."), title: maybe(text("What people read. Null while nobody gave it a name.")), note: maybe(text("What people here wrote about it.")), color: maybe(text("The colour of its line in charts. Null leaves the choice to FrondSight.")), hidden: yes("Whether it is out of lists and menus.") }) };
+const SAVED: Fields = { funnel: group("As it is kept, or as it would be with `dry`.", { id: sometimes(text("Its id. A new one that was only tried has none.")), name: text("Its name."), ...FUNNEL, ordering: text("`sequential` when the order of the steps matters, and `any` when it does not."), steps: list("The steps, first to last.", STEP), off: yes("Whether it is switched off.") }) };
+const PRICING = { id: ID, name: "Pricing to payment", counts: "mixed", ordering: "sequential", window_hours: 720, steps: STEPS, off: false };
 export const CHANGES: Record<string, Changing> = {
   save_alert: {
     about: "Adds an alert or changes one, so that a script can run again.", more: `${GUIDE} has the other changes.`,
@@ -37,5 +41,29 @@ export const CHANGES: Record<string, Changing> = {
   delete_segment: {
     about: "Deletes a segment, for everybody who can open the site.", more: `${SEGMENTS} says what one is for.`, send: { segment: "Nordics" },
     answer: { deleted: group("Which one it was, or would be with `dry`.", { id: text("Its id."), name: text("Its name.") }) }, given: { deleted: { id: ID, name: "Nordics" } },
+  },
+  name_event: {
+    about: "Gives an event a name for people to read, a note and a colour.", more: `${EVENTS} says where it shows.`, send: { event: "demo_booked", title: "Booked a demo", note: "Sent when the form on /demo is saved", color: "teal" },
+    answer: EVENT, given: { event: { name: "demo_booked", title: "Booked a demo", note: "Sent when the form on /demo is saved", color: "teal", hidden: false } },
+  },
+  hide_event: {
+    about: "Takes an event out of lists and menus, or brings it back.", more: "[Events](../events.md#hide-one) says what goes on with a hidden one.", send: { event: "demo_booked" },
+    answer: EVENT, given: { event: { name: "demo_booked", title: "Booked a demo", note: "Sent when the form on /demo is saved", color: "teal", hidden: true } },
+  },
+  save_funnel: {
+    about: "Saves a funnel, or changes one that is there.", more: `${FUNNELS} says what a step can hold.`, send: { name: "Pricing to payment", counts: "mixed", steps: STEPS },
+    answer: SAVED, given: { funnel: PRICING },
+  },
+  switch_funnel: {
+    about: "Switches a funnel off without losing it, or on again.", more: "[Funnels](../funnels.md#order-and-switching-off) says what that changes.", send: { id: ID, on: false },
+    answer: SAVED, given: { funnel: { ...PRICING, off: true } },
+  },
+  order_funnels: {
+    about: "Puts the funnels in an order. The first one that is on is the main one.", more: "[Funnels](../funnels.md#order-and-switching-off) says what the main funnel is for.", send: { ids: [OTHER, ID] },
+    answer: { ids: list("Every funnel of the site in its new order, or in the one it would have with `dry`.", "text") }, given: { ids: [OTHER, ID] },
+  },
+  delete_funnel: {
+    about: "Deletes a funnel. The events behind it stay.", more: `${FUNNELS} has the other changes.`, send: { id: ID },
+    answer: { deleted: group("Which one it was, or would be with `dry`.", { id: text("Its id."), name: text("Its name.") }) }, given: { deleted: { id: ID, name: "Pricing to payment" } },
   },
 };
