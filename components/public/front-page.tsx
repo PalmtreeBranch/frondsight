@@ -5,6 +5,7 @@ import { plans } from "@/lib/billing/plans.ts";
 import { publicUrl } from "@/lib/core/env.ts";
 import { count } from "@/lib/format.ts";
 import { facts, NO_BACKUPS, word } from "@/lib/legal/facts.ts";
+import { isOpenDemo } from "@/lib/demo/open.ts";
 import { billingReady, exampleLink, makersLetter, operator } from "@/lib/operator.ts";
 import { MODELS } from "@/lib/query/attribution-math.ts";
 import { PublicFrame } from "./frame";
@@ -42,7 +43,7 @@ export function FrontPage() {
     <div className={page.page} data-arc-density="comfortable">
       <section className={page.field} aria-labelledby="title"><div className={cx(page.inside, styles.hero)}>
         <h1 id="title">{TITLE}</h1>
-        <div className={styles.what}><p>{WHAT}</p><Start field />{example && <a className={styles.example} href={example}>See a live example</a>}</div>
+        <div className={styles.what}><p>{WHAT}</p><Start field />{example && <a className={styles.example} href={example}>{isOpenDemo(example.slice(1)) ? "Look around in the demo, without an account" : "See a live example"}</a>}</div>
         <figure className={styles.way}>
           <ol>{way.map((mark, i) => <li key={i} data-mark={i < way.length - 2 ? undefined : ""}><span>Day {mark.day}</span><p><strong>{mark.title}</strong>{mark.detail}</p></li>)}</ol>
           <figcaption>One customer of our demo, a made-up answering service for restaurants. A visitor is recognised on another day only if they agreed.</figcaption>

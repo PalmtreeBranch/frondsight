@@ -48,7 +48,7 @@ const making = setInterval(() => { for (const name of new Set(names.asked.splice
 const caddy = await MadeUpCaddy.open(name => fetch(`http://127.0.0.1:${PORT}/internal/ask?domain=${name}`).then(answer => answer.ok, () => false));
 /** Every setting of a service. The app gets these and none of yours. */
 const SETTINGS: Record<string, string> = {
-  HOSTED: "on", PUBLIC_URL: APP, OWN_DOMAIN_TARGET: TARGET, PORT: String(PORT), HOSTNAME: "127.0.0.1", DATABASE_URL: DATABASE.href, APP_SECRET: "made-up-and-the-same-every-time-on-every-machine",
+  HOSTED: "on", DEMO: "on", PUBLIC_URL: APP, OWN_DOMAIN_TARGET: TARGET, PORT: String(PORT), HOSTNAME: "127.0.0.1", DATABASE_URL: DATABASE.href, APP_SECRET: "made-up-and-the-same-every-time-on-every-machine",
   SMTP_URL: mailbox.url, MAIL_FROM: "FrondSight <stats@example.com>", SUPPORT_EMAIL: "support@example.com",
   OPERATOR_NAME: "Acme AB", OPERATOR_ADDRESS: "Example Street 1, 111 22 Stockholm, Sweden", OPERATOR_NUMBER: "556000-0000, Swedish Companies Registration Office", OPERATOR_VAT: "SE556000000001", OPERATOR_LAW: "Sweden",
   DATA_REGION: "Germany", SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers and backups; Example Mail Inc. | United States | Sending email | EU-US Data Privacy Framework", BACKUP_DAYS: "35", OUTGOING_IP: "203.0.113.10",

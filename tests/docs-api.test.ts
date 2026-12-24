@@ -34,10 +34,13 @@ const NARROWED: Record<string, unknown>[] = [...[{ channel: "Email" }, { country
 const splits = (name: string): string[] => { const { enum: all, description = "" } = reportByName(name)!.input.properties.by ?? {}; return all ?? /one of ([\w, ]+), or /i.exec(description)?.[1].split(", ") ?? []; };
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
+  "get_live.eventsSince": "only with filters on a site with more than 5,000 visits a day",
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool", "get_event.cameWithReadFrom": "for an event that came more than 20,000 times",
   "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "draft_alert.traffic.usual": "after some weeks", "get_account.likely.couldBring": "once customers are a year old", "get_buyers.likely.accounts.couldBring": "the same", "get_buyers.where.largestSharePaid": "when one source did better than chance explains", "list_accounts.accounts.couldBring": "the same", "*.visits.chance.couldBring": "the same", "get_visit.chance.couldBring": "the same", "get_live.people.chance.couldBring": "the same", "get_account.account.is_user": "in a version that comes",
   "get_domain.names.warning": "while something is in the way of a name",
   ...Object.fromEntries(["first", "all"].flatMap(which => ["payments", "revenue"].map(what => [`get_buyers.when.${which}Payments.${what}`, "where most payments come with a date and no time"]))),
+  // On which hours the first payments fall in the made-up site changes from day to day, and often two have as many.
+  ...Object.fromEntries(["", ".weekday", ".hours"].map(what => [`get_buyers.when.peakOfFirstPayments${what}`, "when one time has more first payments than every other"])),
   "list_segments.leftOut": "for somebody who may not see customers",
   ...Object.fromEntries(["", ".weekday", ".hours"].map(part => [`get_buyers.when.peakOfFirstPayments${part}`, "when enough first payments fell on the same hours, which hangs on the hour that the example is drawn at"])),
 };

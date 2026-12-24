@@ -16,6 +16,8 @@ const opens = ({ method, headers }: NextRequest) => method === "GET" && (headers
  * this is the second lock on the door should one of them ever reach the page as markup.
  */
 export function proxy(request: NextRequest) {
+  // A widget has rules of its own, and here its address is only looked at when something odd is in it. What is left of one is an empty page.
+  if (request.nextUrl.pathname.startsWith("/widget/")) return readable(request.nextUrl.pathname) ? NextResponse.next() : new NextResponse(null, { status: 404 });
   const nonce = btoa(crypto.randomUUID());
   const policy = [
     "default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'",
@@ -44,4 +46,4 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/((?!api/|p/|internal/|widget/|\\.well-known/|_next/static/|_next/image/|sdk/|(?:f|f-more|f-moved|sw)\\.js$|manifest\\.webmanifest$|(?:apple-icon|badge|icon)[\\w-]*\\.(?:png|svg)$|favicon\\.ico$).*)"] };
+export const config = { matcher: ["/((?!api/|p/|internal/|widget/[^%]*$|\\.well-known/|_next/static/|_next/image/|sdk/|(?:f|f-more|f-moved|sw)\\.js$|manifest\\.webmanifest$|(?:apple-icon|badge|icon)[\\w-]*\\.(?:png|svg)$|favicon\\.ico$).*)"] };

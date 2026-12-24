@@ -53,7 +53,7 @@ Your code goes on sending `demo_booked`, and nothing that uses the event has to 
 
 ## Hide one
 
-**Actions → Hide** takes an event out of lists, menus, charts and suggestions. It is still counted, and funnels, alerts and filters that use it go on. **Show hidden** below the list brings it back.
+**Actions → Hide** takes an event out of lists, menus, charts and suggestions, out of the latest events on [Live](live.md) and out of what you [share](sharing.md). It is still counted, and funnels, alerts and filters that use it go on. **Show hidden** below the list brings it back.
 
 ## Which ones are worth sending
 

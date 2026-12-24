@@ -64,9 +64,10 @@ export async function pictureOf(host: string, signal: AbortSignal): Promise<Pict
 /**
  * Whose picture is wanted: nobody asked for it yet, or the first domain is another one now. After that it is asked for again
  * once in a while, more often where there was none. A new site is often not online yet, or not finished, so it is asked every day.
+ * Names that end with .example are made up, such as that of the demo.
  */
 const WANTED = `select s.id from frondsight.sites s join frondsight.workspaces w on w.id = s.workspace_id left join frondsight.site_icons i on i.site_id = s.id
-  where cardinality(s.hostnames) > 0 and s.closed_at is null and w.closed_at is null and w.suspended_at is null and (i.site_id is null or i.host <> s.hostnames[1]
+  where cardinality(s.hostnames) > 0 and s.hostnames[1] not like '%.example' and s.closed_at is null and w.closed_at is null and w.suspended_at is null and (i.site_id is null or i.host <> s.hostnames[1]
     or i.asked_at < now() - case when i.type is not null then interval '90 days' when s.created_at > now() - interval '30 days' then interval '1 day' else interval '30 days' end)`;
 export const icons: Chore = {
   id: ICON, everyMinutes: 60, outside: true, sites: WANTED,

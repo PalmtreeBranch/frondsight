@@ -4,6 +4,7 @@ import { hashPassword, hmac, randomId, safeEqual, verifyPassword } from "../core
 import { siteById, type Site } from "../core/sites.ts";
 import { roomFor } from "../workspace/caps.ts";
 import { standing } from "../workspace/standing.ts";
+import { knownShows, type Shows } from "./shows.ts";
 import { shareView, type Viewer } from "./view.ts";
 import { forgetWidget } from "./widget.ts";
 
@@ -15,20 +16,32 @@ export const SHARE_COOKIE = "frondsight_share", SHARE_DAYS = 30;
 /** How long a link can work. */
 export const ENDS = { "7": "One week", "30": "30 days", "90": "90 days", "365": "One year", never: "Until I end it" } as const;
 
-export interface Share { id: string; name: string; money: boolean; password: boolean; ends: string | null; ended: boolean; views: number; seen: string | null; created: string }
+export interface Share { id: string; name: string; shows: Shows[]; password: boolean; ends: string | null; ended: boolean; views: number; seen: string | null; created: string }
 export async function listShares(siteId: string): Promise<Share[]> {
   const rows = await sql("select id, name, shows, password_hash is not null as password, expires_at, coalesce(expires_at <= now(), false) as ended, views, seen_at, created_at from frondsight.shares where site_id = $1 and kind = 'page' order by created_at desc, id", [siteId]);
-  return rows.map(row => ({ id: row.id, name: row.name, money: row.shows.includes("money"), password: row.password, ends: row.expires_at?.toISOString() ?? null, ended: row.ended, views: Number(row.views), seen: row.seen_at?.toISOString() ?? null, created: row.created_at.toISOString() }));
+  return rows.map(row => ({ id: row.id, name: row.name, shows: knownShows(row.shows), password: row.password, ends: row.expires_at?.toISOString() ?? null, ended: row.ended, views: Number(row.views), seen: row.seen_at?.toISOString() ?? null, created: row.created_at.toISOString() }));
 }
 
-export async function makeShare(siteId: string, by: string, wanted: { name: string; money: boolean; password: string; ends: string }): Promise<string> {
-  const id = randomId(22), hash = wanted.password ? await hashPassword(wanted.password) : null, days = wanted.ends === "never" ? null : Number(wanted.ends);
+/** From now on, or null for as long as nobody ends it. */
+const daysOf = (ends: string) => (ends === "never" ? null : Number(ends));
+export async function makeShare(siteId: string, by: string, wanted: { name: string; shows: Shows[]; password: string; ends: string }): Promise<string> {
+  const id = randomId(22), hash = wanted.password ? await hashPassword(wanted.password) : null;
   await tx(async db => {
     await stillMay(db, siteId, by, "share");
     await roomFor("shares", siteId, db);
-    await db.query("insert into frondsight.shares (id, site_id, name, shows, password_hash, expires_at, created_by) values ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', $7)", [id, siteId, wanted.name, ["web", ...(wanted.money ? ["money"] : [])], hash, days, by]);
+    await db.query("insert into frondsight.shares (id, site_id, name, shows, password_hash, expires_at, created_by) values ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', $7)", [id, siteId, wanted.name, wanted.shows, hash, daysOf(wanted.ends), by]);
   });
   return id;
+}
+/** Changes a link, which keeps its address. `password` and `ends` stay as they are when they are null, and an empty password takes the old one away. */
+export async function changeShare(siteId: string, by: string, id: string, wanted: { name: string; shows: Shows[]; password: string | null; ends: string | null }): Promise<void> {
+  const hash = wanted.password ? await hashPassword(wanted.password) : null;
+  await tx(async db => {
+    await stillMay(db, siteId, by, "share");
+    const { rowCount } = await db.query(`update frondsight.shares set name = $3, shows = $4, password_hash = case when $5 then $6 else password_hash end, expires_at = case when $7 then now() + $8::int * interval '1 day' else expires_at end
+      where site_id = $1 and id = $2 and kind = 'page'`, [siteId, id, wanted.name, wanted.shows, wanted.password !== null, hash, wanted.ends !== null, wanted.ends === null ? null : daysOf(wanted.ends)]);
+    if (!rowCount) throw new Error("This link is not there any more.");
+  });
 }
 /** Ends a link or a widget. */
 export const endShare = async (siteId: string, id: string) => { await sql("delete from frondsight.shares where site_id = $1 and id = $2", [siteId, id]); forgetWidget(id); };
@@ -43,12 +56,14 @@ async function working(id: string): Promise<{ row: Row; site: Site } | undefined
 /** What a browser keeps once it gave the password. A new password makes it worthless. */
 const proofOf = (row: Row) => hmac(`${row.id} ${row.password_hash}`, "share");
 
+/** A link that is open for whoever asks. */
+export interface Opened { open: true; id: string; site: Site; viewer: Viewer; shows: Shows[]; /** Whether it has a password. */ secret: boolean }
 /** What stands behind an address: the page, the question for its password, or nothing. Nothing says why. */
-export async function openShare(id: string, proof?: string): Promise<{ open: true; id: string; site: Site; viewer: Viewer } | { open: false } | undefined> {
+export async function openShare(id: string, proof?: string): Promise<Opened | { open: false } | undefined> {
   const found = await working(id);
   if (!found) return;
   if (found.row.password_hash && !(proof && safeEqual(proof, proofOf(found.row)))) return { open: false };
-  return { open: true, id, site: found.site, viewer: shareView(found.row.shows) };
+  return { open: true, id, site: found.site, viewer: shareView(found.row.shows), shows: knownShows(found.row.shows), secret: found.row.password_hash !== null };
 }
 /** The proof for the right password. */
 export async function giveProof(id: string, password: string): Promise<string | undefined> {

@@ -201,6 +201,8 @@ describe("the prices", () => {
 it("leads to a live example when the operator shares one, and never away from here", async () => {
   service(); expect(await show("/")).not.toContain("live example");
   for (const link of ["https://analytics.example.com/share/abcDEF123456_-", " /share/abcDEF123456_-?range=30d "]) { service({ EXAMPLE_LINK: link }); expect(await show("/")).toContain('href="/share/abcDEF123456_-">See a live example</a>'); }
+  // Without a page of their own there is the open demo, and a page of their own comes first.
+  service({ DEMO: "on" }); expect(await show("/")).toContain('href="/demo">Look around in the demo, without an account</a>'); service({ DEMO: "on", EXAMPLE_LINK: "/share/abcDEF123456_-" }); expect(await show("/")).not.toContain("/demo"); expect(exampleLink()).toBe("/share/abcDEF123456_-");
   for (const link of ["", "https://elsewhere.example/", "/share/", "/share/abc", "javascript:alert(1)//share/abcDEF123456/x"]) { service({ EXAMPLE_LINK: link }); expect(await show("/"), link).not.toContain("live example"); }
 });
 it("says before anybody signs up where the data is, and that there are no backups when there are none", async () => {

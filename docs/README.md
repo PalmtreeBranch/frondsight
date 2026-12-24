@@ -37,7 +37,7 @@ Every install has these pages at `/docs`, with a search and its own address in t
 - [Notes](notes.md): What happened on which day, on the chart.
 - [Messages](messages.md): Alerts and summaries in Slack, Discord, Teams, by mail, on a phone or in a program of yours.
 - [Visits of bots](bots.md): Which assistants and search engines read your pages.
-- [Share the numbers](sharing.md): A page for people without an account, and figures for your own website.
+- [Share the numbers](sharing.md): The overview or Live for people without an account, and figures for your own website.
 
 ## Customers and money
 

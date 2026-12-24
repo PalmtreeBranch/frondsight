@@ -11,4 +11,4 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   if (visit !== null) return asText(await visitText(site, memberView(member.role, member.all), visit));
   if (query.get("text")) return asText(await accountText(site, account, asked));
   return accountWay(site, account, { ...asked, after: Number.isSafeInteger(after) && after > 0 ? after : undefined, oldest: query.get("order") === "oldest", hidePages: query.get("pages") === "hide" });
-}, { reader: request });
+}, { reader: request, guests: true });

@@ -2,6 +2,7 @@ import { isUuid, sql, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { decrypt } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
+import { isOpenDemo } from "../demo/open.ts";
 import { listHooks } from "../hooks/hooks.ts";
 import { KIND_NAMES } from "../hooks/kinds.ts";
 import { mailReady } from "../mail.ts";
@@ -31,6 +32,8 @@ const people = (site: Pick<Site, "id" | "workspace_id">) => sql<Person>(`select 
 const markOf = (address: string) => MARK + stopOf("", "alerts", address).hash;
 
 export async function waysOf(site: Site, kind: StopKind = "alerts"): Promise<Way[]> {
+  // A channel that is as made up as the demo itself. What goes there stays here.
+  if (isOpenDemo(site.id)) return [{ place: "slack", kind: "slack", name: "Slack", on: true }];
   const [all, hooks] = await Promise.all([people(site), listHooks(site.id)]), chosen = new Set(site.alert_emails.map(address => address.toLowerCase())), known = new Set(all.map(person => person.email.toLowerCase()));
   // With many customers nobody but the people of the workspace can get mails, or a site could write to strangers in our name.
   const others = hosted() ? [] : site.alert_emails.filter(address => !known.has(address.toLowerCase())), still = new Set(await stillWant(site.id, kind, [...all.map(person => person.email), ...others]));

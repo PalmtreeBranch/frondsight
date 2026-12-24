@@ -37,7 +37,7 @@ export function People({ people, visitors, at, narrowed, currency, onPick }: { p
 export function Person({ siteId, person, at, timezone, noun, currency, onBack }: { siteId: string; currency: string; person: LivePerson; at: string; timezone: string; noun: string; onBack: () => void }) {
   const search = useSearchParams(), here = Date.parse(at) - Date.parse(person.last) < 5 * 60_000, facts: [string, string][] = [
     [here ? "On" : "Left from", person.page ?? "No page"], ["Came", `${clock(person.since, timezone)}, ${cameFrom(person).toLowerCase()}`], ["Is in", person.place], ["Uses", [uses(person), person.os].filter(Boolean).join(", ")],
-    ["Pages", count(person.pages)], ["Events", count(person.events)], ...(here ? [] : [["Last seen", dateTime(person.last, timezone)] as [string, string]]),
+    ...(person.visits ? [["Visits", person.visits < 1_000 ? count(person.visits) : `${count(person.visits)} or more`] as [string, string]] : []), ["Pages", count(person.pages)], ["Events", count(person.events)], ...(here ? [] : [["Last seen", dateTime(person.last, timezone)] as [string, string]]),
     ...(person.chance ? [["To pay", `${person.chance.name}${person.chance.couldBring === null ? "" : `, could bring about ${money(person.chance.couldBring, currency)}`}`] as [string, string]] : []),
   ];
   return <section className={cx(ui.card, ui.stack, ui.aside)} aria-label="Visitor">

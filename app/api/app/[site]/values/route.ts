@@ -13,4 +13,4 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   if (prop !== null && !viewer.accounts) return json({ error: NO_RIGHT }, 403);
   const [values, places] = await Promise.all([valuesOf(site, viewer, by as FilterKey), placesTold([by])]);
   return places ? { ...values, places } : values;
-}, { reader: request });
+}, { reader: request, guests: true });

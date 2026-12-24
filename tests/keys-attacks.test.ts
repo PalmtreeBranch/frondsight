@@ -58,10 +58,12 @@ describe("a key for sums", () => {
 describe("a key for single visits", () => {
   it("hears of no payment and no customer in one", async () => {
     const key = await make(["visits"]), whole = await make(["visits", "money"]);
-    for (const [name, settings] of [["get_visit", { visit_id: visit, text: "true" }], ["get_visits", { range: "7d" }], ["get_live", {}], ["get_live_history", {}]] as const) {
+    for (const [name, settings] of [["get_visit", { visit_id: visit, text: "true" }], ["get_visits", { range: "7d" }], ["get_live", {}], ["get_live", { log: "events" }], ["get_live", { log: "payments" }], ["get_live", { log: "events", filters: JSON.stringify({ page: "/pricing" }) }], ["get_live_history", {}]] as const) {
       const { status, body } = await ask(key, name, settings), text = JSON.stringify(body); expect(status, name).toBe(200); expect(text, name).not.toMatch(MONEY); expect(text, name).not.toMatch(/secret-/);
       if (name !== "get_live_history") { expect(text, name).toMatch(/order_placed|Order placed/); expect(JSON.stringify((await ask(whole, name, settings)).body), name).toMatch(/secret-/); }
     }
+    // Asked for payments, it gets what else happened and is told so.
+    expect((await ask(key, "get_live", { log: "payments" })).body.log).toBe("events"); expect((await ask(whole, "get_live", { log: "payments" })).body).toMatchObject({ log: "payments", events: [{ name: expect.stringMatching(/paid/) }] });
     expect((await ask(whole, "get_visit", { visit_id: visit })).body.entries.map((one: any) => one.name)).toEqual(["$pageview", "order_placed", "invoice_paid"]);
   });
 });

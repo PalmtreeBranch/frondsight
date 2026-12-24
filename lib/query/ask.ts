@@ -4,6 +4,8 @@ import { hosted } from "../core/env.ts";
 import { Busy, Gate, isBusy } from "../core/gate.ts";
 import { siteById } from "../core/sites.ts";
 import { waiting, whileWaited } from "../core/waits.ts";
+import { asCrowd } from "../demo/crowd.ts";
+import { isOpenDemo } from "../demo/open.ts";
 import { BUSY, TooMuch } from "./busy.ts";
 
 /**
@@ -46,7 +48,11 @@ const clocks = () => (holder.__frondsightClock ??= new AsyncLocalStorage());
 /** Does something and tells `after` how long its questions kept the database busy, in seconds, however it ended. Waiting in line does not count. */
 export async function timed<T>(work: () => Promise<T>, after: (seconds: number) => void): Promise<T> { const clock = { ms: 0 }; try { return await clocks().run(clock, work); } finally { after(clock.ms / 1_000); } }
 /** A question of a report about one site: three at once for a workspace, and seven tenths of the pool in all. When nobody waits for the answer any more, it ends. */
-export const ask = <T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T[]> => (hosted() ? turn(questions(), siteId, () => read<T>(text, values)) : read<T>(text, values));
+export function ask<T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T[]> {
+  if (!hosted()) return read<T>(text, values);
+  const work = () => turn(questions(), siteId, () => read<T>(text, values));
+  return isOpenDemo(siteId) && waiting() ? asCrowd(text, values, work) : work();
+}
 export const askOne = async <T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T | undefined> => (await ask<T>(siteId, text, values))[0];
 
 /** A funnel holds up to a million rows in memory, so one at a time is worked out for a workspace, and two in all. Its questions still go through `ask`. */

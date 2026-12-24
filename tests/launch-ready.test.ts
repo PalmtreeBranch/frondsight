@@ -60,7 +60,7 @@ describe("ready", () => {
     expect(await heard()).not.toContain(about);
     write({ EXAMPLE_LINK: "https://stats.example.com/share/abcDEF123456", STATUS_URL: "https://status.example.net", OPERATOR_LETTER: "I'm Jo.\\n\\nIt costs \\$5." }); expect(await heard()).not.toContain(about);
     write({ EXAMPLE_LINK: "https://stats.example.com/share/abcDEF123456", STATUS_URL: "https://stats.example.com/status" });
-    const wrong = await heard(); expect(wrong).toContain(`${about}STATUS_URL is left out. `); expect(wrong).not.toContain("EXAMPLE_LINK"); expect(wrong).toContain("[x] Every setting is there.\n");
+    const wrong = await heard(); expect(wrong).toContain(`${about}STATUS_URL is left out. `); write({ DEMO: "maybe" }); expect(await heard()).toContain(`${about}DEMO is left out. It has to be on or off.`); write({ DEMO: "on" }); expect(await heard()).not.toContain(about); expect(wrong).not.toContain("EXAMPLE_LINK"); expect(wrong).toContain("[x] Every setting is there.\n");
   });
 
   it("sees a server that is open, and backups that have stopped", async () => {

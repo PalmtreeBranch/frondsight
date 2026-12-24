@@ -1,12 +1,21 @@
 import { duration, inWords, money } from "@/lib/format.ts";
 import { eventTitle, type Titles } from "@/lib/query/conditions.ts";
-import type { LiveNow } from "@/lib/query/live.ts";
+import type { LiveNow, LivePerson } from "@/lib/query/live.ts";
 
 /** How long somebody has been here. `at` is the moment of the answer, so the clock of the device does not matter. */
 export const since = (from: string, at: string) => { const seconds = Math.max(0, (Date.parse(at) - Date.parse(from)) / 1000); return seconds < 60 ? "Just came" : seconds < 3600 ? `${Math.floor(seconds / 60)} min` : duration(seconds); };
 
 /** Under a filter there may well be somebody, only nobody who fits. */
 export const nobody = (narrowed: boolean) => (narrowed ? "Nobody who fits your filters is here right now." : "Nobody right now.");
+
+/**
+ * What somebody did last, for the label below their face: the page they are on, or what they did there. A screen that everybody
+ * in the room can read says no page, and of a payment no amount.
+ */
+export function doing({ lastEvent: did, last, page }: LivePerson, signup: string, titles: Titles, aloud = false): string | undefined {
+  if (did && Date.parse(did.ts) >= Date.parse(last) - (aloud ? 120_000 : 1_000)) return did.name === signup ? "Signed up" : did.amount && did.amount > 0 ? (aloud ? "Paid" : `Paid ${money(did.amount, did.currency!)}`) : eventTitle(did.name, titles);
+  return aloud ? undefined : page ?? undefined;
+}
 
 export interface Told { key: string; at: string; text: string; amount?: string; /** What a sound is made for. */ rings?: "signup" | "payment" }
 const DOES: Record<string, string> = { trial_started: "started a trial", subscription_started: "subscribed", subscription_upgraded: "moved to a larger plan", subscription_resumed: "came back" };

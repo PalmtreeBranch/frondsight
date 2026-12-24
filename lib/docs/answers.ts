@@ -251,8 +251,13 @@ export const ANSWERS: Record<string, Answered> = {
       pages: list("The eight pages with the most of them.", NAMED("path", "The page.")), sources: list("The eight largest sites and campaigns that they came from.", NAMED("source", "The site or the campaign source.")), channels: list("The eight largest channels.", NAMED("channel", "The channel.")),
       countries: list("The eight largest countries.", NAMED("country", "Two letters, such as `SE`.")), devices: list("The kinds of device.", NAMED("device", "`Desktop`, `Mobile` or `Tablet`.")), browsers: list("The eight largest browsers.", NAMED("browser", "The browser.")),
       places: list("Up to 50 places, the largest first.", { country: maybe(text("Two letters, such as `SE`.")), name: text("The place in words."), lat: sometimes(number("Where it is on a map. Missing when only the country is known.")), lon: sometimes(number("Goes with `lat`.")), visitors: VISITORS }), places_from: PLACES_FROM,
-      people: maybe(list("Up to a hundred of them one by one, the latest first. Null where single visits are switched off, and when `notListed` is there.", { ...PERSON, chance: CHANCE })),
-      events: maybe(list("The latest 40 events of the last 24 hours, whoever sent them. Null in the same cases.", {
+      people: maybe(list("Up to a hundred of them one by one, the latest first. Null where single visits are switched off, and when `notListed` is there.", {
+        ...PERSON, chance: CHANCE, visits: number("How many visits they have made by now, with this one and up to 1,000, as far as they were recognised."),
+        lastEvent: sometimes(group("The last thing they did in this visit besides opening pages, also when a server or a payment company told of it.", { name: text("The name of the event."), ts: moment("When it happened."), amount: sometimes(number("What was paid, when it was a payment.")), currency: sometimes(text("The currency of `amount`.")) })),
+      })),
+      log: text("Which events are listed: what `log` asked for, or `events` where it asked for payments and the key may not see money."),
+      eventsSince: sometimes(moment("With filters, on a site where a lot happens, `events` goes back until here and not 24 hours.")),
+      events: maybe(list("The latest 40 events of the last 24 hours, whoever sent them, of the kind asked for with `log`, without those that the team hid. Null in the same cases.", {
         id: number("The event."), ts: moment("When it happened."), name: text("The name of the event. A page view is `$pageview`."), source: text("Who told of it: `browser`, `server`, `sync` for a database, or the company that takes your payments."),
         path: maybe(text("The page it happened on.")), country: maybe(text("Two letters, such as `SE`.")), device: maybe(text("`Desktop`, `Mobile` or `Tablet`.")), props: free("What the event came with."),
         amount: sometimes(maybe(number("What was paid, when it was a payment."))), currency: sometimes(maybe(text("The currency of `amount`."))), renewal: sometimes(yes("True for a payment that came by itself.")),

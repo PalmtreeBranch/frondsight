@@ -36,7 +36,7 @@ import { rateOf } from "./metric-board";
 import styles from "./analytics.module.css";
 
 const EXTRA = { page: "Views", event: "Times" } as Record<string, string>;
-const nameOf = (by: BreakdownKey, value: string, titles: Titles) => (by === "event" && value !== UNKNOWN ? eventTitle(value, titles) : valueLabel(by, value));
+const nameOf = (by: BreakdownKey, { value, called }: ListRow, titles: Titles) => called ?? (by === "event" && value !== UNKNOWN ? eventTitle(value, titles) : valueLabel(by, value));
 /** What stands before a name: the flag of a place, or the letter of a service. */
 const markOf = (by: BreakdownKey, value: string) => { const flag = flagOf(by, value); return flag ? <span className={styles.flag} aria-hidden="true">{flag}</span> : by === "service" && value !== NONE && value !== UNKNOWN ? <ServiceMark look={serviceLook(value)} size={16} /> : null; };
 /** What a row says about a result. */
@@ -64,10 +64,10 @@ export function BreakdownCard({ first, ...card }: CardProps & { first: Coming<Li
 function Waiting({ address, ...card }: CardProps & { address: string }) { usePart(true, address); return <Card {...card} />; }
 function Listed({ first, ...card }: CardProps & { first: Coming<ListRow[]> }) { const [came, coming] = useComing(first); return <Card {...card} came={came} coming={coming} page={first.come} />; }
 
-interface CardProps { siteId: string; /** What its tab and its order are kept under. */ name: string; title: string; tabs: BreakdownTab[]; /** The tab whose list the page brings. */ by: BreakdownKey; empty: string; results?: Result[]; aim?: string | null; currency?: string; map?: boolean; /** Where the link for the next post is made, for each place where somebody writes one. */ posts?: Record<string, string>; /** What the page filled in for its address. */ added?: Added }
+interface CardProps { siteId?: string; /** Where its lists are asked for, when that is not the site of a member: on a page that somebody shared. Nothing can be downloaded there, and only one row of a list can be chosen at a time. */ address?: string; /** Its rows lead nowhere. */ still?: boolean; /** What its tab and its order are kept under. */ name: string; title: string; tabs: BreakdownTab[]; /** The tab whose list the page brings. */ by: BreakdownKey; empty: string; results?: Result[]; aim?: string | null; currency?: string; map?: boolean; /** Where the link for the next post is made, for each place where somebody writes one. */ posts?: Record<string, string>; /** What the page filled in for its address. */ added?: Added }
 /** The card without a list, with the one that came, or while the next is `coming` with the one from before. */
-function Card({ siteId, name, title, tabs, by: brings, came, coming = !came, empty, results = [], aim = null, currency = "EUR", map = false, posts, added = {}, page }: CardProps & { came?: Came<ListRow[]>; coming?: boolean; /** Another one with every answer of the server, also when it was asked for the same once more. */ page?: unknown }) {
-  const search = useSearchParams(), { pending } = useQuery(), [kept, keepTab] = useViewOf("tabs", name), [order, setOrder] = useViewOf("sorts", name), chosen = kept === null ? tabs[0].key : tabs.find(({ key }) => key === kept)?.key ?? brings, [look, setLook] = useRemembered("countries", "list", LOOKS), mapped = map && look === "map", tab = mapped ? "country" : chosen, [open, setOpen] = useState(false), [result] = useAim(results, aim), byResult = order?.replace(UP, "") === RESULT;
+function Card({ siteId, address = `/api/app/${siteId}/breakdown`, still = false, name, title, tabs, by: brings, came, coming = !came, empty, results = [], aim = null, currency = "EUR", map = false, posts, added = {}, page }: CardProps & { came?: Came<ListRow[]>; coming?: boolean; /** Another one with every answer of the server, also when it was asked for the same once more. */ page?: unknown }) {
+  const search = useSearchParams(), { pending } = useQuery(), [kept, keepTab] = useViewOf("tabs", name), [order, setOrder] = useViewOf("sorts", name), chosen = kept === null ? tabs[0].key : tabs.find(({ key }) => key === kept)?.key ?? brings, [look, setLook] = useRemembered("countries", "list", LOOKS), mapped = map && look === "map", tab = mapped ? "country" : chosen, [open, setOpen] = useState(false), one = siteId === undefined, [result] = useAim(results, aim), byResult = order?.replace(UP, "") === RESULT;
   const [loaded, setLoaded] = useState<List>({ id: "" }), [all, setAll] = useState<List>({ id: "" });
   // Which result is shown changes nothing about the numbers, so it asks for nothing.
   const asked = completed(search, added); asked.delete("aim"); asked.set("by", tab); asked.set("choose", "1"); if (results.length) asked.set("results", "1");
@@ -75,7 +75,7 @@ function Card({ siteId, name, title, tabs, by: brings, came, coming = !came, emp
   asked.sort();
   // A list that was left before it was there is asked for again when somebody comes back to its page.
   const id = asked.toString(), own = mapped || tab !== brings || (!!came?.left && !coming && !pending), need = mapped ? 300 : 6;
-  const read = async (limit: number, signal?: AbortSignal) => { const response = await fetch(`/api/app/${siteId}/breakdown?${id}&limit=${limit}`, { signal }); if (!response.ok) throw new Error(); return response.json() as Promise<ListRow[]>; };
+  const read = async (limit: number, signal?: AbortSignal) => { const response = await fetch(`${address}?${id}&limit=${limit}`, { signal }); if (!response.ok) throw new Error(); return response.json() as Promise<ListRow[]>; };
   useEffect(() => {
     if (!own) return;
     const waits = new AbortController(), { signal } = waits;
@@ -102,27 +102,27 @@ function Card({ siteId, name, title, tabs, by: brings, came, coming = !came, emp
     <div className={styles.insightCols}><span>{mapped ? "Shaded by" : label}</span>
       {result ? [{ label: "Visitors", on: !sorted, set: () => setOrder(null) }, { label: result.label, on: !!sorted, set: () => setOrder(RESULT) }].map(column => <button key={column.label} type="button" className={styles.colSort} aria-pressed={column.on} title={`${mapped ? "Shade" : "Sort"} by ${column.label.toLowerCase()}`} onClick={column.set}><span>{column.label}</span></button>) : <><span>Visitors</span><span>{EXTRA[tab] ?? "Share"}</span></>}
     </div>
-    {mapped && !state.failed && !state.said ? <WorldView rows={rows ?? []} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} loading={!rows} title={title} result={result} sorted={!!sorted} currency={currency} />
-    : <Rows rows={seen} failed={state.failed} said={state.said} by={tab} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} result={result} sorted={!!sorted} currency={currency} />}
+    {mapped && !state.failed && !state.said ? <WorldView rows={rows ?? []} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} loading={!rows} title={title} result={result} sorted={!!sorted} currency={currency} still={still} one={one} />
+    : <Rows rows={seen} still={still} one={one} failed={state.failed} said={state.said} by={tab} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} result={result} sorted={!!sorted} currency={currency} />}
     {(whole || next) && <div className={styles.cardFeet}>{whole && <Button variant="ghost" size="sm" type="button" className={styles.cardFoot} aria-label={`Show all: ${title.toLowerCase()}`} onClick={showAll}>Show all</Button>}{next && <Link className={styles.cardNext} href={posts![next.place]}>Link for your next post on {next.name}</Link>}</div>}
-    <Dialog open={open} onOpenChange={setOpen}><DialogContent title={title} description="Choose a row to filter the whole page by it. Another one is added to it." className={styles.wideDialog}>
-      <div className={styles.screen}><FullList list={all.id === id ? all : { id }} by={tab} label={label} empty={empty} results={results} result={result} order={order} onOrder={setOrder} currency={currency} href={`/api/app/${siteId}/export?${id}&report=breakdown`} onPick={() => setOpen(false)} /></div>
+    <Dialog open={open} onOpenChange={setOpen}><DialogContent title={title} description={still ? undefined : `Choose a row to filter the whole page by it. Another one ${one ? "takes its place" : "is added to it"}.`} className={styles.wideDialog}>
+      <div className={styles.screen}><FullList list={all.id === id ? all : { id }} by={tab} label={label} empty={empty} results={results} result={result} order={order} onOrder={setOrder} currency={currency} href={siteId && `/api/app/${siteId}/export?${id}&report=breakdown`} still={still} one={one} onPick={() => setOpen(false)} /></div>
     </DialogContent></Dialog>
   </section>;
 }
 
-/** A click on a row narrows the page to it, one on another row adds that to the filter, and a second click takes a row out again. */
-function usePick(by: BreakdownKey, onPick?: () => void) {
+/** A click on a row narrows the page to it, one on another row adds that to the filter, or takes its place when only `one` can be chosen, and a second click takes a row out again. */
+function usePick(by: BreakdownKey, one: boolean, onPick?: () => void) {
   const { search, set } = useQuery(), chosen = search.getAll(by);
-  return (value: string) => { const on = chosen.includes(value); return { on, /** Others are chosen, so this one does not count. */ out: !on && chosen.length > 0 && isDimension(by), does: on ? (chosen.length > 1 ? "Take this out of the filter" : "Remove this filter") : chosen.length ? "Add this to the filter" : "Filter by this", pick: () => { onPick?.(); set({ [by]: on ? chosen.filter(item => item !== value) : [...chosen, value].slice(-MOST_VALUES) }); } }; };
+  return (value: string) => { const on = chosen.includes(value); return { on, /** Others are chosen, so this one does not count. */ out: !on && chosen.length > 0 && isDimension(by), does: on ? (chosen.length > 1 ? "Take this out of the filter" : "Remove this filter") : chosen.length && !one ? "Add this to the filter" : "Filter by this", pick: () => { onPick?.(); set({ [by]: on ? chosen.filter(item => item !== value) : one ? [value] : [...chosen, value].slice(-MOST_VALUES) }); } }; };
 }
 
-function Rows({ rows, failed, said, by, empty, result, sorted, currency }: { rows?: ListRow[]; failed?: boolean; said?: string; by: BreakdownKey; empty: string; result?: Result; sorted: boolean; currency: string }) {
-  const titles = useTitles(), pick = usePick(by), size = (row: ListRow) => (sorted && result ? brought(row, result) : row.visitors), most = Math.max(...(rows ?? []).map(size), 0) || 1;
+function Rows({ rows, still, one, failed, said, by, empty, result, sorted, currency }: { rows?: ListRow[]; still: boolean; one: boolean; failed?: boolean; said?: string; by: BreakdownKey; empty: string; result?: Result; sorted: boolean; currency: string }) {
+  const titles = useTitles(), pick = usePick(by, one), size = (row: ListRow) => (sorted && result ? brought(row, result) : row.visitors), most = Math.max(...(rows ?? []).map(size), 0) || 1;
   if (failed || said) return <p className={styles.empty} role="alert">{said ?? "This list could not be read. Reload the page to try again."}</p>;
   return <ul className={styles.list} aria-busy={!rows}>
     {!rows ? [46, 38, 42, 30, 34].map((width, i) => <li key={i}><div className={styles.listRow} data-still=""><span className={styles.ghost} style={{ width: `${width}%` }} />{!i && <span className={ui.unseen}>Loading…</span>}</div></li>) : !rows.length ? <li className={styles.empty}>{empty}</li> : rows.map(row => {
-      const { on, out, does, pick: choose } = pick(row.value), label = nameOf(by, row.value, titles), of = result && brought(row, result), whole = of !== undefined && (result!.unit === "money" ? money(Math.round(of), currency) : count(of));
+      const { on, out, does, pick: choose } = pick(row.value), label = nameOf(by, row, titles), of = result && brought(row, result), whole = of !== undefined && (result!.unit === "money" ? money(Math.round(of), currency) : count(of));
       const inside = <>
         <span className={styles.bar} data-tone={sorted ? "bars" : undefined} style={{ transform: `scaleX(${Math.max(0, size(row) / most).toFixed(4)})` }} aria-hidden="true" />
         {markOf(by, row.value)}
@@ -131,26 +131,26 @@ function Rows({ rows, failed, said, by, empty, result, sorted, currency }: { row
         {of !== undefined ? <span className={styles.rowValue} data-result="" title={whole || undefined}>{!of ? <i>–</i> : result!.unit === "money" ? short(Math.abs(of) < 10 ? of : Math.round(of)) : whole}</span> : <span className={styles.delta}>{row.extra !== undefined ? count(row.extra) : percent(row.share)}</span>}
       </>;
       // Nobody can go into what came without a visit.
-      return <li key={row.value}>{row.value === UNKNOWN ? <div className={styles.listRow} data-still="">{inside}</div>
+      return <li key={row.value}>{still || row.value === UNKNOWN ? <div className={styles.listRow} data-still="">{inside}</div>
         : <button type="button" className={styles.listRow} data-out={out ? "" : undefined} aria-current={on ? "true" : undefined} aria-label={`${label}: ${several(row.visitors, "visitor")}${whole ? `, ${result!.label.toLowerCase()} ${whole}` : ""}. ${does}`} onClick={choose}>{inside}</button>}</li>;
     })}
   </ul>;
 }
 
 /** The same list as a map. What came without a country has no place on it. */
-function WorldView({ rows, empty, loading, title, result, sorted, currency }: { rows: ListRow[]; empty: string; loading: boolean; title: string; result?: Result; sorted: boolean; currency: string }) {
-  const pick = usePick("country"), { search } = useQuery(), known = rows.filter(row => /^[A-Z]{2}$/.test(row.value));
+function WorldView({ rows, empty, loading, title, result, sorted, currency, still, one }: { still: boolean; one: boolean; rows: ListRow[]; empty: string; loading: boolean; title: string; result?: Result; sorted: boolean; currency: string }) {
+  const pick = usePick("country", one), { search } = useQuery(), known = rows.filter(row => /^[A-Z]{2}$/.test(row.value));
   if (!known.length) return <p className={styles.empty} aria-busy={loading}>{loading ? "Loading…" : empty}</p>;
   const amount = (row: ListRow) => (result!.unit === "money" ? money(Math.round(brought(row, result!)), currency) : count(brought(row, result!)));
-  return <div className={styles.world}><CountryMap label={sorted ? `${title} by ${result!.label.toLowerCase()}` : title} picked={search.getAll("country")} onPick={code => pick(code).pick()} unit={sorted ? result!.label.toLowerCase() : "visitors"} write={sorted && result!.unit === "money" ? value => money(Math.round(value), currency) : undefined}
+  return <div className={styles.world}><CountryMap label={sorted ? `${title} by ${result!.label.toLowerCase()}` : title} picked={search.getAll("country")} onPick={still ? undefined : code => pick(code).pick()} unit={sorted ? result!.label.toLowerCase() : "visitors"} write={sorted && result!.unit === "money" ? value => money(Math.round(value), currency) : undefined}
     rows={known.map(row => ({ country: row.value, value: sorted ? brought(row, result!) : row.visitors, said: [`${several(row.visitors, "visitor")}, ${percent(row.share)}`, ...(result && brought(row, result) ? [`${result.label}: ${amount(row)}`] : [])].join(" · ") }))} /></div>;
 }
 
 interface Column { key: string; label: string; hint?: string; value: (row: ListRow) => number | null; write: (value: number) => string }
 
 /** Everything there is about one question, to search, to sort and to take along. */
-function FullList({ list, by, label, empty, results, result, order: kept, onOrder, currency, href, onPick }: { list: List; by: BreakdownKey; label: string; empty: string; results: Result[]; result?: Result; order?: string | null; onOrder: (order: string | null) => void; currency: string; href: string; onPick: () => void }) {
-  const titles = useTitles(), [text, setText] = useState(""), pick = usePick(by, onPick);
+function FullList({ list, by, label, empty, results, result, order: kept, onOrder, currency, href, still: quiet, one, onPick }: { list: List; by: BreakdownKey; label: string; empty: string; results: Result[]; result?: Result; order?: string | null; onOrder: (order: string | null) => void; currency: string; href?: string; still: boolean; one: boolean; onPick: () => void }) {
+  const titles = useTitles(), [text, setText] = useState(""), pick = usePick(by, one, onPick);
   const amount = (value: number) => money(Math.round(value), currency);
   const figure = (item: Result): Column => ({ key: item.key, label: item.label, hint: item.hint, value: row => brought(row, item) || null, write: item.unit === "money" ? amount : count });
   // What the chart shows stands first, so it is in sight on a phone as well.
@@ -162,20 +162,20 @@ function FullList({ list, by, label, empty, results, result, order: kept, onOrde
   ];
   if (list.failed) return <p className={styles.empty} role="alert">This list could not be read. Close it and try again.</p>;
   if (!list.rows) return <p className={styles.empty} aria-busy="true">Loading…</p>;
-  const wanted = text.trim().toLowerCase(), found = list.rows.filter(row => !wanted || nameOf(by, row.value, titles).toLowerCase().includes(wanted) || row.value.toLowerCase().includes(wanted));
+  const wanted = text.trim().toLowerCase(), found = list.rows.filter(row => !wanted || nameOf(by, row, titles).toLowerCase().includes(wanted) || row.value.toLowerCase().includes(wanted));
   // What the chart draws is kept as that, so the list follows when it draws something else.
   const wished = kept?.replace(UP, "") ?? "visitors", wish = wished === RESULT ? result?.key : wished, by1 = wish === "name" ? undefined : columns.find(column => column.key === wish) ?? columns[0], sort = { key: by1?.key ?? "name", up: !!kept?.endsWith(UP) && (!by1 || by1.key === wish) }, way = sort.up ? 1 : -1;
   const setSort = ({ key, up }: { key: string; up: boolean }) => onOrder(key === "visitors" && !up ? null : `${key === result?.key ? RESULT : key}${up ? UP : ""}`);
   // Rows without a number stand last, whichever way the list goes.
-  const rows = [...found].sort((a, b) => { if (!by1) return way * nameOf(by, a.value, titles).localeCompare(nameOf(by, b.value, titles), "en"); const x = by1.value(a), y = by1.value(b); return x === y ? b.visitors - a.visitors : x === null ? 1 : y === null ? -1 : way * (x - y); });
+  const rows = [...found].sort((a, b) => { if (!by1) return way * nameOf(by, a, titles).localeCompare(nameOf(by, b, titles), "en"); const x = by1.value(a), y = by1.value(b); return x === y ? b.visitors - a.visitors : x === null ? 1 : y === null ? -1 : way * (x - y); });
   const head = (key: string, name: string, hint?: string) => { const on = sort.key === key; return <button type="button" className={styles.sortButton} data-on={on ? "" : undefined} title={hint} onClick={() => setSort({ key, up: on ? !sort.up : key === "name" })}><span className={styles.thText}>{name}</span><span className={styles.sortIcon} aria-hidden="true"><Icon icon={on && sort.up ? ArrowUp02Icon : ArrowDown02Icon} size={14} /></span></button>; };
   const order = (key: string) => (sort.key === key ? (sort.up ? "ascending" : "descending") : undefined);
   return <div className={styles.fullList}>
-    <div className={styles.tableTools}><SearchField label={`Find in ${label.toLowerCase()}`} value={text} onValueChange={setText} /><span className={styles.tableCount}>{wanted ? `${count(rows.length)} of ${count(list.rows.length)}` : list.rows.length >= 500 ? "The 500 with the most visitors, and those that brought the most" : several(rows.length, "row")}</span><div className={styles.tableGet}><Download href={href} /></div></div>
+    <div className={styles.tableTools}><SearchField label={`Find in ${label.toLowerCase()}`} value={text} onValueChange={setText} /><span className={styles.tableCount}>{wanted ? `${count(rows.length)} of ${count(list.rows.length)}` : list.rows.length >= 500 ? "The 500 with the most visitors, and those that brought the most" : several(rows.length, "row")}</span>{href && <div className={styles.tableGet}><Download href={href} /></div>}</div>
     {!rows.length ? <p className={styles.empty}>{wanted ? "Nothing here is called that." : empty}</p> : <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={label}><table className={styles.table}>
       <thead><tr><th scope="col" className={styles.colName} aria-sort={order("name")}>{head("name", label)}</th>{columns.map(column => <th key={column.key} scope="col" aria-sort={order(column.key)}>{head(column.key, column.label, column.hint)}</th>)}</tr></thead>
       <tbody>{rows.map(row => {
-        const { on, does, pick: choose } = pick(row.value), name = nameOf(by, row.value, titles), said = <>{markOf(by, row.value)}<span className={styles.rowName} title={name}>{name}</span></>, still = row.value === UNKNOWN;
+        const { on, does, pick: choose } = pick(row.value), name = nameOf(by, row, titles), said = <>{markOf(by, row.value)}<span className={styles.rowName} title={name}>{name}</span></>, still = quiet || row.value === UNKNOWN;
         return <tr key={row.value} className={still ? undefined : styles.tr} aria-current={on ? "true" : undefined} onClick={still ? undefined : choose}>
           <td className={styles.colName}>{still ? <span className={styles.cellButton} data-still="">{said}</span> : <button type="button" className={styles.cellButton} aria-label={`${name}. ${does}`} onClick={event => { event.stopPropagation(); choose(); }}>{said}</button>}</td>
           {columns.map(column => { const value = column.value(row); return <td key={column.key}>{value === null ? <span className={styles.cellMuted}>–</span> : column.write(value)}</td>; })}

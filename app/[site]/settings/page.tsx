@@ -34,7 +34,9 @@ import { OtherPayments } from "@/components/settings/payments";
 import { OneVisitor } from "@/components/settings/one-visitor";
 import { Sharing } from "@/components/settings/sharing";
 import { Widgets } from "@/components/settings/widgets";
-import { LOOKS } from "@/lib/share/looks.ts";
+import { LOOKS, periodIn } from "@/lib/share/looks.ts";
+import { SHOWS } from "@/lib/share/shows.ts";
+import { listed } from "@/lib/sync/words.ts";
 import { choicesOf, listWidgets } from "@/lib/share/widget.ts";
 import { StripeSettings } from "@/components/settings/stripe";
 import { TeamSettings } from "@/components/settings/team";
@@ -55,7 +57,7 @@ import { refusal } from "@/lib/usage/meter.ts";
 
 export const metadata: Metadata = { title: "Settings" };
 const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "domain", label: "Custom domain" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "api", label: "API and assistants" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
-const sentence = ({ views, seen, ends, ended, password }: Share, timezone: string, now: number) => `${password ? "With a password. " : ""}${views ? `Opened ${several(views, "time")}, last ${ago(seen, now)}` : "Nobody has opened it yet"}. ${ends ? `${ended ? "Ended" : "Works until"} ${date(ends, timezone)}` : "Works until you end it"}.`;
+const sentence = ({ shows, views, seen, ends, ended, password }: Share, timezone: string, now: number) => `Shows ${listed(shows.map(key => SHOWS[key].short), "and")}${password ? ", with a password" : ""}. ${views ? `Opened ${several(views, "time")}, last ${ago(seen, now)}` : "Nobody has opened it yet"}. ${ends ? `${ended ? "Ended" : "Works until"} ${date(ends, timezone)}` : "Works until you end it"}.`;
 /** What a tab was called before, for links that are out there. */
 const WAS: Record<string, string> = { claude: "api" };
 /** What somebody who can only read has any use for. */
@@ -72,7 +74,7 @@ const lately = async (siteId: string) => { const hits = await leftOutLately(site
 /** What was made for the site's own website, with what each one shows. */
 async function WidgetSettings({ site, origin, now }: { site: Site; origin: string; now: number }) {
   const [choices, widgets] = await Promise.all([choicesOf(site), listWidgets(site.id)]), label = (key: string) => choices.find(choice => choice.key === key)?.label;
-  return <Widgets siteId={site.id} site={site.name} origin={origin} choices={choices} widgets={widgets.map(({ id, name, wish, seen }) => ({ id, name, wish, text: `${[LOOKS[wish.look].label, wish.figures.map(label).filter(Boolean).join(", ")].filter(Boolean).join(": ")}. ${seen ? `Last seen ${ago(seen, now).toLowerCase()}, give or take an hour.` : "Nobody has seen it yet."}` }))} />;
+  return <Widgets siteId={site.id} site={site.name} origin={origin} choices={choices} widgets={widgets.map(({ id, name, wish, seen }) => ({ id, name, wish, text: `${[LOOKS[wish.look].label, [wish.figures.map(label).filter(Boolean).join(", "), periodIn(wish).toLowerCase()].filter(Boolean).join(", ")].filter(Boolean).join(": ")}. ${seen ? `Last seen ${ago(seen, now).toLowerCase()}, give or take an hour.` : "Nobody has seen it yet."}` }))} />;
 }
 
 export default async function Settings({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
@@ -94,7 +96,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
     {tab === "domain" && <DomainSettings site={site} member={member} origin={origin} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
     {tab === "sharing" && <>{hosted() && can(member.role, "people") && <Section title="Share with an account"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Invite somebody to this site</strong><span className={ui.hint}>For a colleague or a client. They sign in with an account of their own, and see this site and no other, unless you choose more.</span></div><LinkButton href={`/workspace/${site.workspace_id}?tab=people&invite=${encodeURIComponent(site.id)}`} variant="secondary">Invite</LinkButton></div></div></Section>}
-      <Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />
+      <Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, shows: share.shows, password: share.password, ended: share.ended, text: sentence(share, site.timezone, now) }))} />
       <WidgetSettings site={site} origin={origin} now={now} /></>}
     {tab === "api" && <ApiSettings site={site} member={member} origin={origin} every={text(query.of) === "all"} />}
     {tab === "notifications" && <NotificationSettings site={site} member={member} />}

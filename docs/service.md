@@ -223,11 +223,13 @@ The sender is the company that sends your mails. `@` is the domain itself. Some 
 
 ### The public pages
 
-Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs`, what is new under `/news` and the list of bots under `/bots`, and these are all that search engines may list, once strangers can sign up. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The public pages then lead to it as a live example.
+Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs`, what is new under `/news` and the list of bots under `/bots`, and these are all that search engines may list, once strangers can sign up. There they are led to a demo, and need no account for it.
+
+The demo stands at `/demo`: every report of a made-up company, up to this minute. It is made anew every night, nothing in it can be changed, it takes no room from anybody, and its alerts go nowhere. It is there with `DEMO=on`, which the file `.env.example` has, and goes a few minutes after you write `DEMO=off`. If you would rather show real numbers, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads there.
 
 `OPERATOR_LETTER` puts a few words of yours on the front page, under "Who makes this": who you are, why you do this, and that you answer yourself. People who find no reviews look for that. Write it in one line between double quotes, with `\n` where a new line begins and `\n\n` for a new paragraph. It is shown as it is, up to 2,000 letters. A third setting, `STATUS_URL`, is for a [page that says whether the service works](#watching-it).
 
-All three can stay empty. When there is a mistake in one of them it does nothing, and `./service.sh ready` says so.
+`EXAMPLE_LINK`, `OPERATOR_LETTER` and `STATUS_URL` can stay empty. When there is a mistake in one of them, or in `DEMO`, it does nothing, and `./service.sh ready` says so.
 
 FrondSight can count the visits to these pages itself. `setup` asks for that, and `./service.sh own-site` does it later: it makes a site in your own workspace, and prints the line that goes into `.env`. The privacy notice then says so by itself.
 
@@ -500,6 +502,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `ads-quiet` | Notices once a day that a script which sent costs every night has stopped. | Nobody hears of it. |
 | `search` | Deletes search terms from Google that are older than a day, and sign-ins that nobody finished. | They stay longer than you promise. |
 | `usage` | Counts once an hour what filled the month of each workspace: every day that is over by site, by kind and by the name of the event, for the tab "Plan" and the mails about usage. | The parts of the last days are missing there. What a plan has used is counted elsewhere, and stays right. |
+| `demo` | Makes the demo at `/demo` anew every night, with everything that will happen in it until the next one, and takes it away when `DEMO` is off. | It stands still after a day and a half, and nobody new is at work there. |
 | `rates` | Fetches the rates of the European Central Bank, once on each of its working days. It is a public list, and nothing about anybody goes there. | Payments in other currencies wait, and are counted once the rates are here. |
 | `money` | Counts the amounts of a site again after its currency or the switch for other currencies was changed, and those that waited for a rate. | Sums stay in what was counted before. |
 | `scores` | Learns at night from the accounts of each site that has it switched on who is likely to pay, and rates the others. | The steps of the accounts stay as they were. |
