@@ -324,7 +324,7 @@ const every: Report[] = [
       return tidy({
         by, credit: report.model, currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...await nothingFits(site, range, filters, "visitors", !report.rows.length), totals: figures(report.totals), ...held(range, { before: figures(report.previous) }), kinds: kinds.map(({ label, count }) => ({ kind: label, everRecorded: count })), details,
         rows: report.rows.slice(0, 100).map(({ value, ...row }) => ({ ...named(by, value, names), ...row })), ads: report.ads,
-        ...notListed(hidden), latest: single(hidden, (await leadRows(site.id, hidden ? [] : report.listed.slice(0, limitOf(args.limit, 20, 200)))).map(lead => { const became = report.became.get(lead.id); return { ...leadOf(lead), customer: became === "already" ? "before this lead" : became ? `after ${Math.round(became.days)} days` : null }; })),
+        ...notListed(hidden), latest: single(hidden, (await leadRows(site.id, hidden ? [] : report.listed.slice(0, limitOf(args.limit, 20, 200)))).map(lead => { const became = report.became.get(lead.id); return { ...leadOf(lead), customer: became === "already" ? "before this lead" : became ? (became.days < 1 ? "on the same day" : `after ${Math.round(became.days)} ${Math.round(became.days) === 1 ? "day" : "days"}`) : null }; })),
         truncated: report.truncated, open: linkTo(site, "/leads"),
       });
     },
