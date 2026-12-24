@@ -444,6 +444,15 @@ describe("A name that was ready", () => {
     const site = await customer("a"); await customer("b"); await ready(site); noteName("stats.acme.com", '{"s":"b"}'); noteName("stats.acme.com", '{"s":"nobody"}'); await sql("select pg_sleep(.2)"); expect((await view(site))!.says).toContain("is ready. Replace the tag on your site");
     noteName("stats.acme.com", '{"s":"a"}'); await vi.waitFor(async () => expect((await view(site))!.says).toBe("Visits arrive through stats.acme.com."));
   });
+  it("is not used by what somebody sent with it before it was theirs", async () => {
+    const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); noteName("stats.acme.com", '{"s":"a"}'); await sql("select pg_sleep(.2)");
+    lead("stats.acme.com"); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.says).toBe("stats.acme.com is ready. Replace the tag on your site, and visits arrive through it.");
+  });
+  it("writes down that visits come through it every ten minutes, and not with each of them", async () => {
+    const site = await customer("a"), now = Date.now(), seen = async () => (await nameOf(site.id, "stats.acme.com"))!.seen_at, visit = (minutes: number) => noteName("stats.acme.com", '{"s":"a"}', now + minutes * MINUTE); await ready(site);
+    visit(0); await vi.waitFor(async () => expect(await seen()).not.toBeNull()); await sql("update frondsight.site_names set seen_at = null");
+    for (const minutes of [0, 1, 9]) visit(minutes); await sql("select pg_sleep(.2)"); expect(await seen()).toBeNull(); visit(10); await vi.waitFor(async () => expect(await seen()).not.toBeNull());
+  });
   it("may go through a proxy of its own as long as visits come through it", async () => {
     const site = await customer("a"); await ready(site); for (const host of ["stats.nobody.com", null, "stats.example.com", "Stats.Acme.com:443"]) noteName(host, '{"s":"a"}'); noteName("stats.acme.com", "nothing");
     await vi.waitFor(async () => expect((await view(site))!.says).toBe("Visits arrive through stats.acme.com.")); dns.set("stats.acme.com", { a: ["104.20.23.154"] });
