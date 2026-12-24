@@ -4,6 +4,7 @@ import { runSoon } from "../chores/soon.ts";
 import { one, sql, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { forgetKept } from "../core/kept.ts";
+import { onlyOutside } from "../core/outside.ts";
 import { decrypt, encrypt, randomToken } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { dropEvents } from "../ingest/event.ts";
@@ -19,6 +20,7 @@ import { readPayersAgain } from "../sync/again.ts";
 import { dropGuests, LONE, OURS } from "./owner.ts";
 import { takenOut } from "./twice.ts";
 import type { Link, Made, Other, PaymentProvider } from "./types.ts";
+import { shopAt } from "./woocommerce.ts";
 
 /** What is remembered beside the place: which shop it is, our web address over there, how it went, and what came in. */
 export interface Counts { shop?: string; hook?: string; /** Refused or silent so many times in a row. */ failed?: number; /** Not before then. */ next?: string; /** How far the past of subscriptions is put together. */ settled?: string; messages?: number; left?: number; /** When everything was begun to be asked for once more, in milliseconds. */ again?: number; /** Where what is new goes on in the meantime, and when it was asked for last. */ news?: string; fresh?: number;
@@ -53,6 +55,11 @@ async function forget(db: Queryable, siteId: string, provider: Other, all: boole
   await takenOut(db, siteId);
 }
 const known = (id: unknown): PaymentProvider => { const provider = providerBy(id); if (!provider) throw new Error("There is no payment provider by that name."); return provider; };
+/** A shop of this kind alone stands where somebody says it does. All others are asked at the address of their company. Whoever may not name an address in the own network of an install is told so here. */
+export async function staysOut(id: string, shop: unknown): Promise<void> {
+  const at = id === "woocommerce" && typeof shop === "string" && shopAt(shop.slice(0, 500));
+  if (at) await onlyOutside(new URL(at).hostname);
+}
 /** How long somebody waits for the answer whether a key is good. */
 const PATIENCE = 20_000;
 

@@ -10,7 +10,7 @@ import type { Provider } from "./names.ts";
 export type Old = "keep" | "drop";
 export const oldIn = (value: unknown): Old | undefined => (value === "keep" || value === "drop" ? value : undefined);
 /** What is asked back in place of connecting. Nothing has changed then. */
-export interface Others { /** So many payments of another account are here. */ others: number; /** They cannot stay beside those of the new one. */ mixes: boolean }
+export interface Others { /** So many payments of another account are here. */ others: number; /** They cannot stay beside those of the new one. */ mixes: boolean; /** Whoever is asked may not delete them. */ keeps?: boolean }
 
 /** The last payments, newest first. Three of them, because a shop can have deleted one by now. The name of the provider stands in our code, so that the index for payments fits. */
 export const lastPaid = (siteId: string, provider: Provider) => sql<{ key: string; at: Date }>(`select e.dedupe_key as key, e.ts as at from frondsight.events e where e.site_id = $1 and e.source = '${provider}' and e.revenue > 0 and e.dedupe_key is not null order by e.ts desc, e.id desc limit 3`, [siteId]);

@@ -17,7 +17,7 @@ import { standing } from "@/lib/workspace/standing.ts";
 import { Locked } from "./locked";
 import { StripeForm } from "./stripe-form";
 
-/** The tab Stripe in the settings of a site. Only admins get here. */
+/** Stripe on the tab Payments, in the settings of a site. Only whoever may connect something gets here. */
 export async function StripeSettings({ site }: { site: Site; member: Insider }) {
   const [state, origin, place] = await Promise.all([stripeState(site.id), requestOrigin(), standing(site.workspace_id)]), first = !!state?.stage && !state.again, locked = !place.reports, plan = `/workspace/${site.workspace_id}`, now = Date.now(), minutes = stripeMinutes(), page = keyPage(), rights = RIGHTS.map(right => right.name), noun = site.account_noun, other = state?.currencies.filter(code => code !== site.currency) ?? [], orders = state && ordersWords(state.orders);
   const read = (stage: Stage) => (state!.stage && STAGES.indexOf(stage) >= STAGES.indexOf(state!.stage) && !state!.counts[stage] ? null : state!.counts[stage] ?? 0);

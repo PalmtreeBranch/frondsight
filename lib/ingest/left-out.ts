@@ -1,7 +1,8 @@
 import { BlockList, isIP } from "node:net";
 import { domainToASCII } from "node:url";
-import { sql } from "../core/db.ts";
+import { countryCode } from "../places/names.ts";
 import { COUNTRIES } from "../search/countries.ts";
+import { skip, skippedOf, skippedWritten } from "./skipped.ts";
 
 /**
  * What a site does not count although its script sends it: pages, addresses of visitors, countries and hosts. It is compared
@@ -32,7 +33,7 @@ const READ: Record<LeftKind, (text: string) => string> = {
     return text.toLowerCase();
   },
   countries(text) {
-    const code = text.toUpperCase(), found = CODES.has(code) ? code : byName.get(plain(text));
+    const code = text.toUpperCase(), found = CODES.has(code) ? code : byName.get(plain(text)) ?? countryCode(text);
     if (!found) throw new Error(`"${text}" is not a country that we know. Write its English name, or its two letters such as SE.`);
     return found;
   },
@@ -90,32 +91,8 @@ export function whyLeftOut(lists: LeftOut | null | undefined, visit: { path: str
   return null;
 }
 
-// How many were left out. A rush of them must not become a rush of writes, so they are gathered for some seconds.
-interface Gathered { hits: Map<string, number>; timer?: NodeJS.Timeout }
-const holder = globalThis as unknown as { __frondsightSkipped?: Gathered };
-const EVERY = 5_000, MANY = 10_000;
-export function countLeftOut(siteId: string, why: Why, now: Date): void {
-  const gathered = (holder.__frondsightSkipped ??= { hits: new Map<string, number>() } as Gathered), key = `${siteId}\n${now.toISOString().slice(0, 10)}\n${why}`;
-  if (gathered.hits.has(key) || gathered.hits.size < MANY) gathered.hits.set(key, (gathered.hits.get(key) ?? 0) + 1);
-  gathered.timer ??= setTimeout(() => { void leftOutWritten(); }, EVERY).unref();
-}
-/** Stores what was gathered. When the database is away it is kept for the next time. */
-export async function leftOutWritten(): Promise<void> {
-  const gathered = holder.__frondsightSkipped;
-  if (!gathered) return;
-  clearTimeout(gathered.timer); gathered.timer = undefined;
-  const rows = [...gathered.hits].map(([key, hits]) => [...key.split("\n"), hits] as [string, string, string, number]);
-  gathered.hits.clear();
-  if (!rows.length) return;
-  try {
-    await sql(`insert into frondsight.skipped as s (site_id, day, why, hits) select t.site, t.day, t.why, t.hits from unnest($1::text[], $2::date[], $3::text[], $4::bigint[]) as t (site, day, why, hits) join frondsight.sites o on o.id = t.site order by 1, 2, 3
-      on conflict (site_id, day, why) do update set hits = s.hits + excluded.hits`, [rows.map(row => row[0]), rows.map(row => row[1]), rows.map(row => row[2]), rows.map(row => row[3])]);
-  } catch (error) {
-    console.error("[frondsight] what was left out could not be counted:", (error as Error).message);
-    for (const [site, day, why, hits] of rows) { const key = `${site}\n${day}\n${why}`; gathered.hits.set(key, (gathered.hits.get(key) ?? 0) + hits); }
-    gathered.timer ??= setTimeout(() => { void leftOutWritten(); }, EVERY * 6).unref();
-  }
-}
+/** How many were left out. They are gathered and written together with everything else that is not stored. */
+export const countLeftOut = (siteId: string, why: Why, now: Date): void => skip(siteId, why, now);
+export const leftOutWritten = skippedWritten;
 /** How many were left out in the last seven days, by why. */
-export const leftOutLately = async (siteId: string): Promise<Partial<Record<Why, number>>> =>
-  Object.fromEntries((await sql<{ why: Why; hits: number }>("select why, sum(hits)::float8 as hits from frondsight.skipped where site_id = $1 and day > current_date - 7 group by why", [siteId])).map(row => [row.why, row.hits]));
+export const leftOutLately = async (siteId: string): Promise<Partial<Record<Why, number>>> => Object.fromEntries((await skippedOf(siteId)).map(row => [row.why, row.hits]));

@@ -1,5 +1,6 @@
 import { aimEvent, resultsOf } from "../aim.ts";
 import { escapeHtml } from "../alerts/fill.ts";
+import { stillMay } from "../auth/rights.ts";
 import { one, sql, tx } from "../core/db.ts";
 import { randomId } from "../core/secret.ts";
 import { plural, siteById, type Site } from "../core/sites.ts";
@@ -38,6 +39,7 @@ export async function listWidgets(siteId: string): Promise<Widget[]> {
 export async function makeWidgetFor(siteId: string, by: string, name: string, wish: Wish, choices: Choice[]): Promise<string> {
   const id = randomId(22), paid = choices.some(({ key, money }) => money && wish.figures.includes(key));
   await tx(async db => {
+    await stillMay(db, siteId, by, "share");
     await roomFor("shares", siteId, db);
     await db.query("insert into frondsight.shares (id, site_id, kind, name, shows, settings, created_by) values ($1, $2, 'widget', $3, $4, $5, $6)", [id, siteId, name, ["web", ...(paid ? ["money"] : [])], wish, by]);
   });

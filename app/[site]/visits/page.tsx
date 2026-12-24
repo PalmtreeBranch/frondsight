@@ -7,7 +7,9 @@ import { LinkButton } from "@/components/app/link-button";
 import { Page, Table, ui } from "@/components/app/ui";
 import { Badge } from "@/components/arc/badge/badge";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { Icon } from "@/components/arc/lib/icons";
+import { can } from "@/lib/auth/roles.ts";
 import { date, dateTime, duration, flag, money, several } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import { openPage, rangeProps, text, type Search } from "@/lib/page.ts";
@@ -20,7 +22,7 @@ export const metadata: Metadata = { title: "Visits" };
 export default async function Visits({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, range, query } = await openPage(params, searchParams), path = `/${site.id}/visits`, now = Date.now(), after = text(query.after), account = text(query.account);
   const { visits, few, next, until } = await listVisits(site, memberView(member.role), range, readFilters(query), { after, account }), icon = <Icon icon={FootprintsIcon} size={20} />;
-  if (!visits) return <Page title="Visits"><EmptyState icon={icon} title="Visits are not shown one by one here" description={member.role === "admin" ? "Somebody switched that off for this site. You can switch it on again in Settings." : "An admin of this site can switch that on in Settings."} action={member.role === "admin" ? <LinkButton href={`/${site.id}/settings`}>Open Settings</LinkButton> : undefined} /></Page>;
+  if (!visits) return <Page title="Visits"><EmptyState icon={icon} title="Visits are not shown one by one here" description={can(member.role, "manage") ? "Somebody switched that off for this site. You can switch it on again in Settings." : "An editor or an admin of this site can switch that on in Settings."} action={can(member.role, "manage") ? <LinkButton href={`/${site.id}/settings`}>Open Settings</LinkButton> : undefined} /></Page>;
   const paid = visits.some(visit => visit.paid), did = visits.some(visit => visit.did.length), name = visits[0]?.account?.name ?? account;
   return <Page title="Visits" lead="Names are made up here. A visitor gets another one every day, unless they signed in or agreed to be recognised." actions={<><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <FilterChips />
@@ -36,5 +38,6 @@ export default async function Visits({ params, searchParams }: { params: Promise
       </tr>; })}
     </Table> : <EmptyState icon={icon} title={few ? TOO_FEW : until ? "Nothing found yet" : after ? "No older visits" : "No visits in this period"} description={few ? "Choose the country, or a larger place. The overview shows sums for this one." : until ? "None of the visits looked at so far fits." : "Choose a longer period, or fewer filters."} action={few ? <LinkButton href={withQuery(`/${site.id}`, query, { after: null, account: null })}>Open the overview</LinkButton> : undefined} />}
     {(next || after) && <div className={ui.row}>{next && <LinkButton variant="secondary" href={withQuery(path, query, { after: next })}>{until ? "Look further back" : "Older visits"}</LinkButton>}{after && <LinkButton variant="secondary" href={withQuery(path, query, { after: null })}>Back to the latest</LinkButton>}{until && <span className={ui.hint}>Looked back to {date(until, site.timezone)}.</span>}</div>}
+    {visits.length > 0 && <PlacesCredit />}
   </Page>;
 }

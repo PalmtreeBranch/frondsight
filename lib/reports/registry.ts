@@ -5,14 +5,13 @@ import { publicUrl } from "../core/env.ts";
 import { sortingText } from "../core/rules.ts";
 import { givenId, kindKey } from "../ingest/leads.ts";
 import { valueLabel } from "../labels.ts";
-import { countMatches, describeRule, listRules, matches, waitingRules } from "../alerts/rules.ts";
 import { accountCounts, accountDetail, accountTimeline, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
 import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
-import { placesCredit } from "../places/credit.ts";
+import { placesNamed } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
 import { DIMENSIONS } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
@@ -24,7 +23,8 @@ import { eventAccounts, eventReport, isEventBy, latestEvents, splitEvent, splitL
 import { eventNames, known, knownProps } from "../query/known.ts";
 import { blank, listRows, outcomes, type OutcomePoint } from "../query/outcomes.ts";
 import { CLASSES } from "../bots/data.ts";
-import { idsOf, wordsIn } from "../bots/groups.ts";
+import { idsOf, nameOf, wordsIn } from "../bots/groups.ts";
+import { botSettings } from "../bots/settings.ts";
 import { botFiles, botPages, botReport, botState, errorShare, neverFetched, type BotFilters, type BotSums } from "../query/bots.ts";
 import { periodOf } from "../query/period.ts";
 import { before, BUCKETS, isoDate, RANGE_OPTIONS, resolveRange, VERSUS, type Range } from "../query/range.ts";
@@ -38,11 +38,13 @@ import { parseCondition } from "../query/conditions.ts";
 import { keyView } from "../share/view.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
+import { alertReports } from "./alerts.ts";
 import { FILTERS, filtersOf, object } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import { getPaymentConnections, paymentStatus } from "./payments.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
+import { domainReport, namesStatus } from "../domain/report.ts";
 
 /**
  * Every report that can be read from outside, once. The HTTP API and the MCP server both serve this list, so an
@@ -57,7 +59,7 @@ const RANGE = {
 };
 /** What an assistant can do nothing with: the picture that goes with a made-up name. */
 const plain = <T extends LivePerson>({ look: _, ...visit }: T) => visit;
-const NO_VISITS = "This site does not show visits one by one. An admin can switch that on in Settings.";
+const NO_VISITS = "This site does not show visits one by one. An editor or an admin can switch that on in Settings.";
 const COMPARED = { ...RANGE, versus: { type: "string", enum: Object.keys(VERSUS), description: "What the period is compared with: before is the one right before it and the default, year is the same days a year earlier, none is nothing. All time is compared with nothing." } };
 const CHARTED = { ...COMPARED, per: { type: "string", enum: Object.keys(BUCKETS), description: "How much time one entry of the series stands for. Left out: what fits the period." } };
 /** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */
@@ -160,7 +162,7 @@ const every: Report[] = [
       if (!isBreakdownKey(by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
       const range = await rangeOf(site, args), filters = filtersOf(args), goal = goalOf(args.goal), found = await outcomes(site, range, { by: [by], filters, goal, model: modelOf(args.credit) });
       const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, 200), brought: found.by.get(by) });
-      const estimated = by === "region" || by === "city" ? { note: `${ESTIMATED}.`, places_from: (await placesCredit()).map(({ text, href }) => `${text} (${href})`) } : {};
+      const estimated = by === "region" || by === "city" ? { note: `${ESTIMATED}.`, ...await placesNamed() } : {};
       return { currency: site.currency, period: said(range), ...estimated, ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, ...row }) => { const { goals, ...rest } = brought!; return { ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }) }; }) };
     },
   },
@@ -170,7 +172,7 @@ const every: Report[] = [
     async run(site, args) {
       const range = await rangeOf(site, args), { visits, next, until, few } = await listVisits(site, FULL, range, filtersOf(args), { after: args.after && String(args.after), account: args.account_id && String(args.account_id), limit: limitOf(args.limit, 25, 100) });
       if (!visits) throw new Error(NO_VISITS);
-      return { period: said(range), visits: visits.map(plain), next, ...(until ? { lookedBackTo: until } : {}), ...(few ? { note: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}) };
+      return { period: said(range), visits: visits.map(plain), ...(visits.length ? await placesNamed() : {}), next, ...(until ? { lookedBackTo: until } : {}), ...(few ? { note: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}) };
     },
   },
   {
@@ -180,7 +182,7 @@ const every: Report[] = [
       if (!site.single_visits) throw new Error(NO_VISITS);
       const visit = await visitOf(site, FULL, String(args.visit_id));
       if (!visit) throw new Error("No visit has that id.");
-      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain) };
+      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain), ...(visit.place ? await placesNamed() : {}) };
     },
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },
@@ -222,7 +224,7 @@ const every: Report[] = [
     async run(site, args) {
       if (args.by && !isSplit(args.by)) throw new Error(`by must be one of ${SPLITS.join(", ")}, or prop: and the name of a property.`);
       const funnel = await funnelOf(site, args), range = await rangeOf(site, args), now = new Date(), [{ progress: _, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now), runBefore(site, funnel, range, now)]);
-      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
+      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...(args.by === "region" || args.by === "city" ? await placesNamed() : {}), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
     },
   },
   {
@@ -247,16 +249,7 @@ const every: Report[] = [
       return { funnel: funnel.name, total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
     },
   },
-  {
-    name: "get_alerts", title: "Alerts", description: "Alert rules, how many accounts match each of them right now, and the latest 50 of those.", input: object({}),
-    async run(site) {
-      const rules = await listRules(site.id), waiting = await waitingRules(site, rules);
-      return Promise.all(rules.map(async rule => ({
-        id: rule.id, name: rule.name, enabled: rule.enabled, rule: describeRule(rule, site.account_noun), ...(waiting.has(rule.id) ? { waits: waiting.get(rule.id) } : {}),
-        matching: await countMatches(site.id, rule), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })),
-      })));
-    },
-  },
+  ...alertReports.map((report): Report => ({ ...report, run: (site, args) => report.run(site, args, FULL) })),
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue", "likely"] }, page: { type: "integer", minimum: 1 } }),
     description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little.",
@@ -269,7 +262,7 @@ const every: Report[] = [
   },
   {
     name: "get_account", title: "One account", input: object({ account_id: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 300 } }, ["account_id"]),
-    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on.",
+    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline. A step of the path with day true is an earlier visit that day from the same browser and network, so it can have been somebody else. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on.",
     async run(site, args) {
       const id = String(args.account_id), detail = await accountDetail(site, id);
       if (!detail) throw new Error("No account has that id.");
@@ -349,12 +342,12 @@ const every: Report[] = [
   },
   {
     name: "get_bots", title: "Bots", input: object({ ...BOTS, ...COMPARED }),
-    description: "Which assistants, search engines and other bots fetched pages of the site, by purpose and by company, with the same period before. answer means that a person asked and the bot opened the page for that, search that it builds an index, training that it collects pages for models. unconfirmed says how many more only claimed to be such a bot. connected is false when the server of the site does not report visits of bots yet.",
+    description: "Which assistants, search engines and other bots fetched pages of the site, by purpose and by company, with the same period before. answer means that a person asked and the bot opened the page for that, search that it builds an index, training that it collects pages for models. unconfirmed says how many more only claimed to be such a bot. hiddenOnPage names what people here have hidden on the page Bots, so that its sums are smaller: in here it is counted. connected is false when the server of the site does not report visits of bots yet.",
     async run(site, args) {
-      const range = await rangeOf(site, args), filters = botsOf(args), [report, all, state] = await Promise.all([botReport(site, range, filters), botReport(site, range, { ...filters, believed: false }), botState(site)]);
+      const range = await rangeOf(site, args), filters = botsOf(args), [report, all, state] = await Promise.all([botReport(site, range, filters), botReport(site, range, { ...filters, believed: false }), botState(site)]), { unseen } = botSettings(site);
       const figures = (sums: BotSums) => ({ fetches: sums.fetches, shareWithError: errorShare(sums) });
       return tidy({
-        connected: !!state.last, lastVisit: state.last, period: said(range), totals: figures(report.totals), ...held(range, { before: report.before && figures(report.before) }), unconfirmed: filters.believed ? all.totals.failed : 0, estimated: !report.exact,
+        connected: !!state.last, lastVisit: state.last, period: said(range), totals: figures(report.totals), ...held(range, { before: report.before && figures(report.before) }), unconfirmed: filters.believed ? all.totals.failed : 0, estimated: !report.exact, ...(unseen.length ? { hiddenOnPage: unseen.map(nameOf) } : {}),
         classes: report.classes.map(item => ({ class: item.id, ...figures(item), ...held(range, { before: item.before }) })),
         companies: report.companies.slice(0, 40).map(item => ({ company: item.name, ...figures(item), ...held(range, { before: item.before }), last: item.last, bots: item.bots.map(bot => ({ id: bot.id, name: bot.name, class: bot.class, ...figures(bot), ...held(range, { before: bot.before }) })) })),
         open: linkTo(site, "/bots"),
@@ -383,10 +376,15 @@ const every: Report[] = [
     name: "get_data_status", title: "Data status", description: "Whether the synced databases and every connected payment provider are up to date, and whether payments count twice. Check it when a number looks too low or too high.", input: object({}),
     async run(site) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, payments, known] = await Promise.all([listSources(site.id), paymentStatus(site), gapOf(site, back(90))]);
+      const [databases, payments, known, names] = await Promise.all([listSources(site.id), paymentStatus(site), gapOf(site, back(90)), namesStatus(site)]);
       const warnings = Object.values(known);
-      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...payments];
+      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...payments, ...names];
     },
+  },
+  {
+    name: "get_domain", title: "Custom domain", input: object({}),
+    description: "Names of the site's own, such as stats.example.com, that the script can load from, so that fewer blockers stop it. For each one: how it stands, what to do next, the DNS record it needs, until when its certificate holds, and the last visit through it. script is where the tag of the site loads from now. throughSite says when a visit last came through the server of the site itself, the other way past blockers. It is known since the last start of the server, so null means that none came since. Use it when visits are missing, or when somebody asks how to lose fewer of them. Names are added and removed on the page under open.",
+    run: async site => tidy({ ...await domainReport(site), open: linkTo(site, "/settings?tab=domain") }),
   },
 ];
 

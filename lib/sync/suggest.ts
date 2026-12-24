@@ -7,20 +7,18 @@ import { namesPerson } from "../ingest/privacy.ts";
 import type { Column, Table } from "./catalog.ts";
 import { cameFrom, cursorOf, keep, moneyFrom, one } from "./columns.ts";
 import { fullName, linesOf, type AccountStream, type EventStream, type Hop, type LeadStream, type Mapping, type SubscriptionStream } from "./mapping.ts";
-import { base, by, CHANGED, CREATED, HAPPENED, isLog, isNumber, isText, isTime, last, NAMED_BY, ORG_IDS, singular, snake, tableOf, theirId, USER_IDS } from "./names.ts";
+import { base, by, CHANGED, CREATED, HAPPENED, isLog, isNumber, isPeople, isText, isTime, last, NAMED_BY, ORG_IDS, PEOPLE, singular, snake, tableOf, theirId, USER_IDS } from "./names.ts";
 import { askedIn, asksFor, soldAgain, soldIn } from "./offers.ts";
 
 /* Who the customers are */
 
 const STRONG = new Set("organization organisation org tenant workspace company business team account".split(" "));
 const MEDIUM = new Set("customer client merchant shop store venue restaurant clinic hotel salon studio school agency firm brand practice household".split(" "));
-const PEOPLE = new Set("user profile member person subscriber player patient student".split(" "));
 /** Sign-in libraries keep a table called "accounts" with the tokens of Google and GitHub, and one called "clients". */
 const SIGN_IN = /^(provider|provider_id|provider_account_id|access_token|refresh_token|id_token|client_secret|redirect_uris?|password_hash)$/;
 
 /** Who a payment or a subscription is at is called "provider" as well. */
-const isSignIn = (table: Table) => !soldAgain(table) && !MONEY.test(singular(base(table.name))) && table.columns.some(column => SIGN_IN.test(snake(column.name)) && !PEOPLE.has(last(singular(base(table.name)))));
-const isPeople = (table?: Table) => !!table && PEOPLE.has(last(singular(base(table.name))));
+const isSignIn = (table: Table) => !soldAgain(table) && !MONEY.test(singular(base(table.name))) && table.columns.some(column => SIGN_IN.test(snake(column.name)) && !isPeople(table.name));
 
 /** The tables that could hold the customers, the most likely one first. One without a score is only there to be picked by hand. */
 function scoredTables(tables: Table[]): { table: Table; score: number; /** Its name says that it is about customers. */ named: boolean }[] {
@@ -93,7 +91,7 @@ interface Reach { /** The column that names the customer in the table itself. */
  * The customers can live in another database, as they do for a billing system. Then only the name of a column tells whose a row is.
  */
 function reaching(tables: Table[], customers?: Table): { ownerOf(table: Table): Column | undefined; reach(table: Table): Reach | undefined } {
-  const people = isPeople(customers), users = people ? undefined : customerTables(tables).find(isPeople), names = people ? USER_IDS.concat("customer_id") : ORG_IDS;
+  const people = !!customers && isPeople(customers.name), users = people ? undefined : customerTables(tables).find(table => isPeople(table.name)), names = people ? USER_IDS.concat("customer_id") : ORG_IDS;
   const named = new Map(tables.map(table => [table.name, table])), direct = new Map<Table, Column | undefined>();
   const ownerOf = (table: Table) => { if (!direct.has(table)) direct.set(table, table === customers ? table.columns.find(column => column.name === table.key?.[0]) : columnFor(table, customers, names)); return direct.get(table); };
   /** Where the ids of other things in this table lead, by foreign key or by name. */
@@ -113,7 +111,7 @@ function reaching(tables: Table[], customers?: Table): { ownerOf(table: Table): 
   }).sort((a, b) => b.sure - a.sure)[0]?.hop : undefined;
   const lead = (table: Table, deep: number): { column: Column; through: Hop[] } | undefined => {
     // What the thing belongs to says more than who touched it, so people come last.
-    const next = links(table).sort((a, b) => Number(isPeople(a.to)) - Number(isPeople(b.to)));
+    const next = links(table).sort((a, b) => Number(isPeople(a.to.name)) - Number(isPeople(b.to.name)));
     for (const { column, to, id } of next) { const owner = ownerOf(to); if (owner && to !== customers) return { column, through: [{ table: to.name, id, account: owner.name }] }; }
     if (deep > 1) for (const { column, to, id } of next) { const on = lead(to, deep - 1); if (on) return { column, through: [{ table: to.name, id, account: on.column.name }, ...on.through] }; }
     if (bridge) for (const { column, to, id } of next) { const member = to !== users && memberOf(to); if (member) return { column, through: [{ table: to.name, id, account: member.name }, bridge] }; }

@@ -299,7 +299,7 @@ class Reader {
       const owner = await ownerOf(db, this.site, object, { customer: customerId, at: startedAt, pays: true, keys: [sub.id], past: this.back });
       if (!owner) return;
       await saveSubscription(db, this.site.id, { ...sub, accountId: owner.accountId }, at);
-      if (owner.accountId) await touchAccount(db, this.site.id, { id: owner.accountId, trusted: true });
+      if (owner.accountId) await touchAccount(db, this.site.id, { id: owner.accountId, trusted: true, user: owner.user });
     } };
   }
 

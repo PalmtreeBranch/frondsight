@@ -1,4 +1,4 @@
-import type { Role } from "../auth/rights.ts";
+import { can, type Role } from "../auth/roles.ts";
 import { isUuid, one } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { count, date, money } from "../format.ts";
@@ -116,10 +116,10 @@ export function viewOf(row: WorkspaceRow | undefined, used: Usage, busiest: numb
 }
 
 const rowsOf = (workspaceId: string) => Promise.all([one<WorkspaceRow>(`${WORKSPACE} where w.id = $1`, [workspaceId]), usageOf(workspaceId)]);
-/** Viewers read what is so and who can do something about it, and get nothing to press. */
+/** Whoever has no say about the plan reads what is so and who can do something about it, and gets nothing to press. */
 function forRole(view: PlanView, role: Role): PlanView {
   const { banner } = view, label = banner?.step?.label;
-  if (role === "admin") return view;
+  if (can(role, "plan")) return view;
   return { ...view, offers: [], steps: [], banner: banner && { ...banner, step: null, text: label && !/\ban admin\b/.test(banner.text) ? `${banner.text} An admin can ${label[0].toLowerCase()}${label.slice(1)}.` : banner.text } };
 }
 /** For the Plan tab, from our own database only. */

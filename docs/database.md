@@ -22,6 +22,8 @@ Then run `docker compose up -d`. The address stays on your server: FrondSight do
 
 **5. Select Connect database.** All rows are read at once. After that, new and changed ones are read every five minutes. `SYNC_EVERY_MINUTES` changes that.
 
+The databases in `.env` belong to the whole install. Somebody who is in for some of its sites works with those that are connected to these, and [finds no other](people.md#what-a-connection-may-show).
+
 ## On a service
 
 Where somebody else runs FrondSight for you, there is no `.env`. You paste the address on the page, and it is only kept when its user can do nothing but read.
@@ -214,7 +216,7 @@ Subscriptions and leads have settings of their own:
 | `table`, `id` | The table or view, and the column that is unique per row, or a list of up to six. |
 | `cursor` | A date column that moves when a row is added or changed. If it stays empty until the first change, name the day the row was added as well: `["updated_at", "created_at"]`. Without a cursor, the whole table is read each time. |
 | `where` | Only rows that match. `op` is `eq`, `neq`, `in`, `not_in`, `is_null`, `not_null`, `gt` or `lt`. |
-| `account`, `user` | The columns with the ids of the customer and the person. In the customers table, `account` is usually the same as `id`. An event needs one of the two. |
+| `account`, `user` | The columns with the ids of the customer and the person. In the customers table, `account` is usually the same as `id`, and its line comes first. When that is a table of people, such as `users`, each customer is a user as well, and what a page says about the user with the same id is theirs. An event needs one of the two. |
 | `through` | The way to the customer when the row does not name it: up to three tables, each with its id and the column that leads on. |
 | `event`, `kind` | What an event or a lead is called: a fixed name, or `{ "column": "…", "prefix": "…" }` to take it from a column. |
 | `time` | When the event happened, or the lead came in. |

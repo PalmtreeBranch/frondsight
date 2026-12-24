@@ -2,6 +2,7 @@
  * Who tells of payments, for whoever asks from outside: how each provider is doing, whether something counts twice, and the four
  * things that can be changed about it. A key comes in here and never goes out again, in no answer, no error and no log.
  */
+import { onlyFor } from "../auth/roles.ts";
 import { sql } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
@@ -9,7 +10,7 @@ import { several } from "../format.ts";
 import { readAgain } from "../payments/again.ts";
 import { providerBy } from "../payments/all.ts";
 import { NAMED, staysHere } from "../payments/charge.ts";
-import { connectProvider, disconnectProvider, providerStates, type ProviderState } from "../payments/connect.ts";
+import { connectProvider, disconnectProvider, providerStates, staysOut, type ProviderState } from "../payments/connect.ts";
 import { oldIn, type Others } from "../payments/held.ts";
 import { fromProvider, isProvider, PROVIDERS, type Provider } from "../payments/names.ts";
 import { LONE } from "../payments/owner.ts";
@@ -132,7 +133,7 @@ const providerIn = (value: unknown): Provider => { if (!isProvider(value)) throw
 const flag = (name: string, value: unknown, fallback: boolean): boolean => { if (value === undefined) return fallback; if (typeof value !== "boolean") throw new Error(`${name} must be true or false.`); return value; };
 const rowOf = async (site: Site, provider: Provider) => (await paidBy(site)).find(row => row.provider === provider)!;
 /** In a program nobody can be asked, so the question is an error that says how to answer it. */
-const question = (name: string, others: Others) => { const { title, text } = otherWords(name, others); return `${title}. ${text} ${others.mixes ? 'Send old: "drop" to take them out.' : 'Send old: "keep" to keep them, or old: "drop" to take them out.'} Nothing has changed.`; };
+const question = (name: string, others: Others) => { const { title, text } = otherWords(name, others), ways = [...(others.mixes ? [] : ['old: "keep" to keep them']), ...(others.keeps ? [] : ['old: "drop" to take them out'])]; return `${title}. ${text}${ways.length ? ` Send ${ways.join(", or ")}.` : ""} Nothing has changed.`; };
 
 export const connectPayments: Change = {
   name: "connect_payments", title: "Connect a payment provider", right: "share",
@@ -140,14 +141,16 @@ export const connectPayments: Change = {
   input: object({
     ...PROVIDER, key: { ...SECRET, description: "The key, best one that can only read, such as rk_live_… of Stripe. For Shopify the client secret. It is stored encrypted, and stands in no answer, no error and no log." },
     secret: { ...SECRET, description: "Only for WooCommerce: the consumer secret." }, client: { type: "string", description: "Only for Shopify: the client ID." }, shop: { type: "string", description: "Only for WooCommerce and Shopify: the address of the shop." },
-    old: { type: "string", enum: ["keep", "drop"], description: "What becomes of payments that came from another account of this provider: keep them, or drop them for good. Only needed when the answer asks for it." },
+    old: { type: "string", enum: ["keep", "drop"], description: "What becomes of payments that came from another account of this provider: keep them, or drop them for good, which needs the right to delete. Only needed when the answer asks for it." },
   }, ["provider", "key"]),
-  async run(site, args, by, { dry }) {
+  async run(site, args, by, { dry, may = () => false }) {
     const provider = providerIn(args.provider), name = PROVIDERS[provider], old = oldIn(args.old), here = await rowOf(site, provider);
     if (typeof args.key !== "string" || !args.key.trim()) throw new Error("key is missing.");
     if (args.old !== undefined && !old) throw new Error("old must be keep or drop.");
+    if (old === "drop" && !may("delete")) throw new Error(`This would delete payments for good. ${onlyFor("delete")}`);
+    if (!hosted() && !may("plan")) await staysOut(provider, args.shop);
     const others = provider === "stripe" ? await connectStripe(site.id, args.key.slice(0, 300), undefined, old, dry) : await connectProvider(site.id, provider, args, by.kind === "member" ? by.id : null, publicUrl(), old, dry);
-    if (others && !old) throw new Error(question(name, others));
+    if (others && !old) throw new Error(question(name, { ...others, keeps: !may("delete") }));
     if (dry) return { would: `${here.key ? `${name} would get this key.` : `${name} would be connected.`} ${others ? (old === "drop" ? `${several(others.others, "payment")} of the former account would be taken out for good.` : `${several(others.others, "payment")} of the former account would stay, and its subscriptions would leave.`) : here.key ? "It goes on where it is." : "Everything since your first day would be read."}` };
     // A service reads in the background. An install of one's own begins now, and nobody waits for it here.
     if (provider === "stripe" && !hosted()) void readStripeSoon(site.id).catch(error => console.error("[frondsight] first read from Stripe failed:", (error as Error).message));

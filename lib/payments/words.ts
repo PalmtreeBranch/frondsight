@@ -18,10 +18,10 @@ export const ownPlaces = (own: readonly string[], or = false): string => (own.le
 export const oftenWords = (minutes: number): string => `What is new comes every ${minutes === 1 ? "minute" : `${minutes} minutes, and every minute while somebody looks at Live`}.`;
 
 /** A key is for another account than the payments that are here. In the end stands what becomes of the subscriptions, whatever somebody answers. */
-export function otherWords(name: string, { others, mixes }: Others): { title: string; text: string } {
-  const one = others === 1, many = one ? "One payment" : `${count(others)} payments`;
-  if (mixes) return { title: "This key belongs to another shop", text: `${many} came from the former shop. Every shop counts its orders from one, so the payments of two shops cannot stand side by side here. Take the old ${one ? "one" : "ones"} out, or add another site for this shop.` };
-  return { title: "This key belongs to another account", text: `${many} came from the former ${name} account. Keep ${one ? "it" : "them"} if you have moved, so that revenue goes back to before the move. Take ${one ? "it out if it does" : "them out if they do"} not belong here. Subscriptions of the former account leave either way, because nobody would say any more when one ends.` };
+export function otherWords(name: string, { others, mixes, keeps }: Others): { title: string; text: string } {
+  const one = others === 1, many = one ? "One payment" : `${count(others)} payments`, it = one ? "it" : "them", admin = `Only an admin can take ${it} out.`;
+  if (mixes) return { title: "This key belongs to another shop", text: `${many} came from the former shop. Every shop counts its orders from one, so the payments of two shops cannot stand side by side here. ${keeps ? `Add another site for this shop, or ask an admin to connect it here. ${admin}` : `Take the old ${one ? "one" : "ones"} out, or add another site for this shop.`}` };
+  return { title: "This key belongs to another account", text: `${many} came from the former ${name} account. Keep ${it} if you have moved, so that revenue goes back to before the move. ${keeps ? `If ${one ? "it does" : "they do"} not belong here, ask an admin to connect this account. ${admin}` : `Take ${one ? "it out if it does" : "them out if they do"} not belong here.`} Subscriptions of the former account leave either way, because nobody would say any more when one ends.` };
 }
 /** When a key that works for a while only stops doing so. */
 export const endWords = (until: Date, timezone: string, now: Date): string => `The key ${until < now ? "ended" : "ends"} on ${date(until, timezone)}`;

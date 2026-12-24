@@ -1,11 +1,15 @@
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AskAdmin } from "@/components/app/ask-admin";
 import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { FilterChips, FilterMenu, QuerySelect, QueryTabs, RangePicker } from "@/components/app/controls";
 import { LeadActions } from "@/components/app/lead-actions";
 import { LeadSetup } from "@/components/app/lead-setup";
 import { Pager } from "@/components/app/pager";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
@@ -16,6 +20,7 @@ import type { Tag } from "@/lib/links.ts";
 import { accountName, shortId } from "@/lib/names.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { narrow } from "@/lib/narrow.ts";
+import { tagOrigin } from "@/lib/domain/names.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, pageNumber, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
 import { isModel, MODELS } from "@/lib/query/attribution-math.ts";
@@ -28,17 +33,17 @@ export const metadata: Metadata = { title: "Leads" };
 const VIEWS = [{ value: "leads", label: "Leads" }, { value: "setup", label: "Set up" }], PER_PAGE = 25;
 
 export default async function Leads({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), any = await hasLeads(site.id), setup = !any || text(query.view) === "setup";
+  const { site, member, range, query } = await openPage(params, searchParams), any = await hasLeads(site.id), setup = !any || text(query.view) === "setup", origin = await requestOrigin();
   return <Page title="Leads" lead={any ? "Everyone who raised a hand, and what became of them." : "Somebody who fills in a form, books a demo or taps your phone number is a lead. Mark those places once, and you see which visits bring them and which of them become customers."} actions={setup ? undefined : <><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {any && <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="leads" value={setup ? "setup" : "leads"} options={VIEWS} /></div>}
-    {setup ? <LeadSetup siteId={site.id} origin={await requestOrigin()} noun={site.account_noun} waiting={!any} /> : <Report site={site} range={range} query={query} editable={member.role === "admin"} />}
+    {setup ? <LeadSetup siteId={site.id} origin={origin} from={await tagOrigin(site.id, origin)} noun={site.account_noun} waiting={!any} /> : <Report site={site} range={range} query={query} editable={can(member.role, "manage")} ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} />}
   </Page>;
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const days = (value: number) => (value < 1 ? "The same day" : `${Math.round(value)} ${Math.round(value) === 1 ? "day" : "days"}`);
 
-async function Report({ site, range, query, editable }: { site: Site; range: Range; query: Query; editable: boolean }) {
+async function Report({ site, range, query, editable, ask }: { site: Site; range: Range; query: Query; editable: boolean; ask: ReactNode }) {
   const path = `/${site.id}/leads`, noun = site.account_noun, nouns = plural(noun), filters = readFilters(query), page = pageNumber(query.p);
   const [kinds, keys, links, has] = await Promise.all([
     leadKinds(site.id), leadKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id]),
@@ -80,6 +85,7 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
       {!shown.length ? <p className={ui.card}>No leads in this period.</p> : <Table label={`Leads by ${label.toLowerCase()}`} head={head}>
         {shown.map(row => { const href = into(row.value), name = valueLabel(by, row.value, names); return <tr key={row.value}><td>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${name}`}>{name}</Link> : <span className={cx(ui.truncate, row.value.startsWith("(") && ui.muted)}>{name}</span>}</td>{columns.map(column => <td key={column.label} className={ui.num}>{column.cell(row)}</td>)}</tr>; })}
       </Table>}
+      {shown.length > 0 && <PlacesCredit by={by} />}
       <p className={ui.hint}>{capital(an(noun))} with several leads counts once, and they share it. Everything is counted up to today, also for a period that has passed.</p>
       {totals.already > 0 && <p className={ui.hint}>{count(totals.already)} {totals.already === 1 ? "lead" : "leads"} came from {nouns} that paid already. They count as leads, and not as new customers.</p>}
       {!paying && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Connect Stripe</Link>, or <Link className={ui.link} href={`/${site.id}/settings?tab=database`}>read your subscriptions from your database</Link>, to see which leads become customers.</p>}
@@ -94,7 +100,7 @@ async function Report({ site, range, query, editable }: { site: Site; range: Ran
           <td>{lead.channel ? <span className={cx(ui.itemText, ui.slim)}><span>{lead.channel}</span>{(lead.source ?? lead.campaign ?? lead.referrer) && <span className={ui.cellSub}>{[lead.source ?? lead.referrer, lead.campaign].filter(Boolean).join(", ")}</span>}</span> : <span className={ui.muted}>Unknown</span>}</td>
           <td className={ui.nowrap}>{lead.status ?? <span className={ui.muted}>None yet</span>}</td>
           <td><Who site={site} lead={lead} became={report.became.get(lead.id)} /></td>
-          {editable && <td className={ui.num}><LeadActions siteId={site.id} id={lead.id} name={`${names[lead.kindKey] ?? lead.kind}, ${dateTime(lead.at, site.timezone)}`} noun={noun} accountId={lead.accountId} tied={lead.tied} timezone={site.timezone} /></td>}
+          {editable && <td className={ui.num}><LeadActions siteId={site.id} id={lead.id} name={`${names[lead.kindKey] ?? lead.kind}, ${dateTime(lead.at, site.timezone)}`} noun={noun} accountId={lead.accountId} tied={lead.tied} timezone={site.timezone} ask={ask} /></td>}
         </tr>)}
       </Table>
       <Pager page={page} perPage={PER_PAGE} total={report.listed.length} />

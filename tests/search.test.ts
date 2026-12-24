@@ -18,7 +18,8 @@ import { googleDay, inTurn, readServiceKey, SearchProblem } from "../lib/search/
 import { chooseProperty, pagesPattern, propertyOf, textPattern, usable, wholeSite } from "../lib/search/property.ts";
 import { addUpLines, guessFor, searchReport, type SearchAsk } from "../lib/search/terms.ts";
 import { fromGoogle, searchWorth, shareOut, withWorth } from "../lib/search/worth.ts";
-import type { Site } from "../lib/core/sites.ts";
+import { sendDue } from "../lib/alerts/due.ts";
+import { siteById, type Site } from "../lib/core/sites.ts";
 
 const world = globalThis as unknown as { __frondsightOutside?: Outside; __frondsightKept?: unknown; __frondsightGoogle?: unknown };
 const CLIENT = "1234-abc.apps.example", SECRET = ["GOCSPX", "made-up-for-tests"].join("-"), BACK = "https://stats.example.com/api/google/search/callback", DOMAIN = "sc-domain:example.com";
@@ -481,10 +482,10 @@ describe("ending a connection", () => {
   });
   it("ends both when both go at once, and with a person who leaves", async () => {
     undo = hostedOn();
-    await makeSite("s2", { hostnames: ["example.com"], workspace_id: site.workspace_id }); await makeSite("s3", { hostnames: ["example.com"] });
+    await makeSite("s2", { hostnames: ["example.com"], workspace_id: site.workspace_id }); await makeMember("jo@example.com", "admin", (await makeSite("s3", { hostnames: ["example.com"] })).workspace_id);
     await signIn(jo, "jo", "s2"); await signIn(jo, "jo", "s3");
-    // Leaving one workspace leaves the other alone.
-    expect(await tx(db => endSearch(db, { member: joId, workspace: site.workspace_id }))).toBe(0); expect(await sql("select site_id from frondsight.outside")).toEqual([{ site_id: "s3" }]);
+    // Leaving one workspace, or losing some sites, leaves the others alone.
+    expect(await tx(db => endSearch(db, { member: joId, of: ["s1", "s2"] }))).toBe(0); expect(await sql("select site_id from frondsight.outside")).toEqual([{ site_id: "s3" }]);
     await signIn(); expect(await tx(db => endSearch(db, { member: joId }))).toBe(1); expect(await sql("select 1 from frondsight.outside")).toHaveLength(0); expect(await waiting()).toHaveLength(1);
   });
   it("sees the other one when two people end the last two connections of one at the same moment", async () => {
@@ -500,7 +501,7 @@ describe("ending a connection", () => {
     expect(await disconnectSearch("s1")).toContain("Delete the key in Google Cloud as well"); expect(await disconnectSearch("s1")).toBe("Search Console was not connected."); expect(await waiting()).toHaveLength(1);
   });
   it("takes the old permission back before a new one is given, and never after", async () => {
-    expect(await disconnectSearch("s1")).toBe("Disconnected. The terms are deleted, and Google is told in a moment that the permission has ended.");
+    expect(await disconnectSearch("s1", joId)).toBe("The terms are deleted, and Google is told in a moment that the permission has ended.");
     const address = await beginSignIn("s1", jo); expect(google.revoked).toEqual(["jo"]); expect(await waiting()).toEqual([]);
     // Google did not hear it, and in the meantime the same person has connected again.
     await sql("insert into frondsight.chores (id, state, next_at) values ('revoke:late', $1, now() + interval '1 hour')", [{ token: encrypt("1//0old"), member: joId }]);
@@ -605,8 +606,8 @@ describe("work in the background", () => {
       // Nobody can be told yet, so it is tried again the next day.
       expect(await check.run(site, at())).toEqual({ state: {} }); expect((await searchState("s1")).problem!.why).toBe("ended");
       Object.assign(process.env, { SMTP_URL: box.url, MAIL_FROM: "FrondSight <stats@example.com>" });
-      const team = { ...site, alert_emails: ["team@example.com"] }, told = { state: { told: "search:ended" } };
-      expect(await check.run(team, at())).toEqual(told); expect(await check.run(team, at(told.state))).toEqual(told);
+      await sql("update frondsight.sites set alert_emails = '{team@example.com}'"); const team = (await siteById("s1", true))!, told = { state: { told: "search:ended" } };
+      expect(await check.run(team, at())).toEqual(told); expect(await check.run(team, at(told.state))).toEqual(told); await sendDue(async () => {});
       expect(box.letters).toHaveLength(1); expect(box.letters[0]).toMatchObject({ to: ["team@example.com"], headers: { subject: "Test: Search Console has stopped" } });
       expect(box.letters[0].text).toContain("Google has ended this connection. Connect once more."); expect(box.letters[0].text).toContain("https://stats.example.com/s1/sources?view=search");
       await signIn(); expect(await check.run(team, at(told.state))).toEqual({ state: {} }); expect(box.letters).toHaveLength(1);

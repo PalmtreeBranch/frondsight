@@ -25,15 +25,21 @@ export const isRight = (value: unknown): value is Right => typeof value === "str
 const VIEWER: Right[] = ["read", "visits", "money"], EDITOR: Right[] = [...VIEWER, "notes", "manage", "share", "send", "bots", "spend"];
 export const ROLES = {
   viewer: { label: "Viewer", hint: "Sees every report and changes nothing.", rights: VIEWER },
-  editor: { label: "Editor", hint: "Runs sites: funnels, alerts, notes, goals, links and connections. No people, no bill, and nothing is deleted for good.", rights: EDITOR },
+  editor: { label: "Editor", hint: "Runs sites: funnels, alerts, notes, goals, links and connections. No people, no bill, and no deleting a site or what was counted there.", rights: EDITOR },
   admin: { label: "Admin", hint: "Does everything, with people, keys, the bill and the data.", rights: Object.keys(RIGHTS) as Right[] },
 } as const satisfies Record<string, { label: string; hint: string; rights: readonly Right[] }>;
 export type Role = keyof typeof ROLES;
+/** What somebody reads who chooses a role. An install of one's own has no bill. */
+export const hintOf = (role: Role, service: boolean): string => (service ? ROLES[role].hint : ROLES[role].hint.replace(" no bill,", "").replace(", the bill", ""));
 export const isRole = (value: unknown): value is Role => typeof value === "string" && Object.hasOwn(ROLES, value);
 /** The one place that says what a role is good for. Nothing else compares a role with a word. */
 export const can = (role: Role, right: Right): boolean => (ROLES[role].rights as readonly Right[]).includes(right);
 /** The lowest role that may do this, for a page that has to say whom to ask. */
 export const needs = (right: Right): Role => (Object.keys(ROLES) as Role[]).find(role => can(role, right))!;
+/** Everybody who may do this, for a question to the database. */
+export const rolesWith = (right: Right): Role[] => (Object.keys(ROLES) as Role[]).filter(role => can(role, right));
+/** What somebody reads who may not do this. Whom to ask comes after it. */
+export const onlyFor = (right: Right): string => (needs(right) === "editor" ? "Only an editor or an admin can do this." : "Only an admin can do this.");
 /** What a key or an app may do now: the rights it names, as far as whoever made it still has them. */
 export const within = (rights: readonly Right[], role: Role): Right[] => rights.filter(right => can(role, right));
 
@@ -52,5 +58,5 @@ export const KEY_SETS = {
   bots: { label: "Bots only", hint: "For the server or the network in front of your site.", rights: ["bots"] },
   everything: { label: "Everything", hint: "All that can be done with a key. Keep it as you keep a password.", rights: (Object.keys(RIGHTS) as Right[]).filter(right => right !== "plan") },
 } as const satisfies Record<string, { label: string; hint: string; rights: readonly Right[] }>;
-/** Keys from before they named their rights go on doing what they could do. */
-export const OLD_KEYS: Record<"read" | "write", readonly Right[]> = { read: ["read", "visits", "money"], write: ["send", "spend", "erase"] };
+/** What a key of a site may do that names no rights: all that its kind can. */
+export const OLD_KEYS: Record<"read" | "write", readonly Right[]> = { read: ["read", "visits", "money"], write: ["send", "bots", "spend", "notes", "erase"] };

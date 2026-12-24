@@ -19,7 +19,8 @@ import { storing } from "../usage/meter.ts";
 import { careForWorkspaces } from "../workspace/care.ts";
 import { standing } from "../workspace/standing.ts";
 import { getToKnow, sql } from "./db.ts";
-import { hosted, numberEnv } from "./env.ts";
+import { hosted, numberEnv, sleeps } from "./env.ts";
+import { tryIndexes } from "./indexes.ts";
 import { cameRound, LATE, LOOPS, withLease, type Loop } from "./lease.ts";
 import { applyRules } from "./rules.ts";
 import { listSites, type Site } from "./sites.ts";
@@ -227,10 +228,11 @@ function startLoops(): NodeJS.Timeout {
 /** On an install of one's own the small work has a timer beside the one of the rounds, because most of it is due sooner than those. */
 const chores = () => Promise.all([runChores("quick"), runChores("outside")]);
 
-/** For /api/cron: everything once. Without a process that keeps running nobody else does the small work either. */
+/** For /api/cron: everything once. Without a process that keeps running nobody else does the small work either, nor what a start leaves undone where it sleeps. */
 export async function goOnce(): Promise<TickReport> {
   const report = await tick();
   if (!hosted()) await chores();
+  if (sleeps() && !report.busy) await tryIndexes();
   return report;
 }
 

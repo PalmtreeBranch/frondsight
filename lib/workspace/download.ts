@@ -1,8 +1,10 @@
 import { siteFor } from "../auth/rights.ts";
+import { can } from "../auth/roles.ts";
 import { one } from "../core/db.ts";
 import { Busy, Gate } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
 import { limits } from "../ingest/ratelimit.ts";
+import { placesNamed } from "../places/credit.ts";
 import { isoDate, localMidnight } from "../query/range.ts";
 import { zip } from "../zip.ts";
 
@@ -22,6 +24,8 @@ interface File {
   by: string[];
   /** What the chosen days are about. A file without it is always whole. */
   at?: string;
+  /** Leaves out rows that only the program needs. */
+  only?: string;
 }
 const CAME = "channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term";
 
@@ -29,10 +33,10 @@ const files: Record<string, File> = {
   events: { title: "Events", holds: "Every page view and every event, with its properties and what was paid.", by: ["ts", "id"], at: "ts",
     columns: "id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency was was_currency dedupe_key" },
   sessions: { title: "Visits", holds: "When each one was, where it came from, and its first and last page.", by: ["started_at", "id"], at: "started_at",
-    columns: `id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path ${CAME} click_id click_ids campaign_id auto_campaign country region city lat lon device browser os hostname` },
+    columns: `id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path ${CAME} click_id click_ids campaign_id auto_campaign country region city lat lon device browser os hostname ended` },
   users: { title: "Users", holds: "Who was signed in, their account, and what you sent about them.", by: ["id"], columns: "id account_id props first_seen_at last_seen_at" },
   accounts: { title: "Accounts", holds: "Your customers, what you sent about them, and where they came from.", by: ["id"],
-    columns: `id props created_at first_seen_at last_seen_at excluded excluded_by ${CAME} landing_path attributed_by campaign_id country region device browser os hostname score score_why trusted_keys made_by` },
+    columns: `id props created_at first_seen_at last_seen_at excluded excluded_by ${CAME} landing_path attributed_by campaign_id country region device browser os hostname score score_why trusted_keys made_by is_user` },
   leads: { title: "Leads", holds: "Who asked for something, what became of it, and where they came from.", by: ["at", "id"], at: "at",
     columns: `id source at kind kind_key visitor_id session_id user_id account_id path status props ${CAME} landing_path campaign_id told` },
   subscriptions: { title: "Subscriptions", holds: "What each one brings in a month, since when and until when.", by: ["id"],
@@ -46,18 +50,18 @@ const files: Record<string, File> = {
   channel_rules: { title: "Channel rules", holds: "Which visits belong to which channel.", by: ["position", "id"], columns: "id field op value channel position created_at" },
   funnels: { title: "Funnels", holds: "Their steps, and how they count.", by: ["position", "id"], columns: "id name entity ordering window_hours steps position off_at created_at" },
   alerts: { title: "Alerts", holds: "What each one looks for.", from: "alert_rules", by: ["created_at", "id"], columns: "id name kind config subject body enabled created_at" },
-  sent_alerts: { title: "Sent alerts", holds: "Which account set off which alert, and when.", from: "alert_firings", by: ["fired_at", "id"], at: "fired_at", columns: "id rule_id account_id since fired_at delivered_at" },
+  sent_alerts: { title: "Sent alerts", holds: "Which alerts and summaries of the last 90 days went out, when, where to, and for 30 days what they said.", from: "sent", by: ["at", "id"], at: "at", only: "t.place <> 'raised'", columns: "id rule_id rule kind key place account_id event_id events about at delivered_at last_error" },
   segments: { title: "Saved filters", holds: "The filters that you gave a name.", by: ["id"], columns: "id name filters position created_at" },
   event_names: { title: "Names of events", holds: "What you call them, and which ones you hid.", by: ["name"], columns: "name title note color hidden" },
   notes: { title: "Notes", holds: "What happened on a day: your own notes, releases and mentions.", by: ["id"], columns: "id day at kind body link word key source_id link_id made_by hidden created_at" },
   note_sources: { title: "Where notes come from", holds: "What you connected for them. Not its secrets.", by: ["id"], columns: "id kind settings enabled last_at asked_at ok_at error created_at" },
   crawls: { title: "Bots", holds: "Which pages bots fetched, by the hour, and older ones by the month.", by: ["span", "hour", "bot", "proof", "path", "status"], at: "hour", columns: "span hour bot proof path status hits" },
-  skipped: { title: "Visits left out", holds: "How many there were on a day, and why. Nothing else is known about them.", by: ["day", "why"], columns: "day why hits" },
+  skipped: { title: "What was left out", holds: "How much there was on a day, and why: your exclusions, a domain that is not on your list, or a property that can name a person. Nothing else is known about it.", by: ["day", "why"], columns: "day why hits" },
   imports: { title: "Imports", holds: "What you brought along from another tool, and the days that it covers.", by: ["id"], columns: "id source first_day last_day days timezone rows ready pieces error created_at" },
   imported: { title: "Imported figures", holds: "The sums from those files, by day.", by: ["kind", "day", "id"], columns: `id import_id day kind value rest ${CAME} visitors visits pageviews bounces seconds events` },
   databases: { title: "Your own database", holds: "Which tables are read, and what their columns mean. Not its address.", from: "sources", by: ["created_at", "id"], columns: "id name mapping enabled created_at" },
   settings: { title: "Settings", holds: "Name, domains, time zone and the rest. No keys and no secrets.", from: "sites", by: ["id"],
-    columns: "id name hostnames timezone currency privacy_guard signup_event account_noun account_label_prop account_link_template alert_emails weekly_summary monthly_summary retention_months keep_totals short_days aim color single_visits own_accounts own_payments score joined new_sites left_out shield bots convert keep_click_ids created_at" },
+    columns: "id name hostnames timezone currency privacy_guard signup_event account_noun account_label_prop account_link_template alert_emails weekly_summary monthly_summary retention_months keep_totals short_days aim color single_visits own_accounts accounts_fixed own_payments score joined new_sites left_out shield bots convert keep_click_ids created_at" },
 };
 /** What there is, for the page. `days` says whether the chosen days count for it. */
 export const FILES = Object.entries(files).map(([table, { title, holds, at }]) => ({ table, title, holds, days: !!at }));
@@ -114,7 +118,7 @@ const MOMENT = /(^|_)at$|^(ts|since|hour)$/, column = (name: string) => (MOMENT.
 /** Postgres writes the lines, so no number is rounded on the way, and it ends a page that gets too large to hold. */
 async function read(table: string, { file, from, to }: Chosen, site: Place, before: Page): Promise<Page> {
   const order = file.by.map(name => `t.${name}`).join(", "), values: unknown[] = [site.id], given = (value: unknown) => `$${values.push(value)}`;
-  const where = [`t.${table === "settings" ? "id" : "site_id"} = $1`, ...(before.after ? [`(${order}) > (${before.after.map(given).join(", ")})`] : [])];
+  const where = [`t.${table === "settings" ? "id" : "site_id"} = $1`, ...(file.only ? [file.only] : []), ...(before.after ? [`(${order}) > (${before.after.map(given).join(", ")})`] : [])];
   // Costs are written for days and not for moments, and one of them can reach over many days.
   const [last, first] = table === "spend" ? ["last_day", "first_day"] : [file.at, file.at], moment = table !== "spend";
   if (from) where.push(`t.${last} >= ${given(moment ? midnight(from, site.timezone) : from)}`);
@@ -140,9 +144,13 @@ async function* pagesOf(site: Place, table: string, wanted: Chosen): AsyncGenera
   do { page = await read(table, wanted, site, page); yield { bytes: page.bytes, last: !page.after }; } while (page.after);
 }
 async function* bytesOf(steps: AsyncIterable<Step>) { for await (const { bytes } of steps) yield bytes; }
+async function* textOf(text: string) { yield Buffer.from(text); }
 /** Every file in it is named as it would be on its own, and holds the same. */
 async function* archiveOf(site: Place, days: Days): AsyncGenerator<Step> {
   const parts = Object.keys(files).map(table => { const wanted = chosen(table, days); return { name: named(site, table, wanted, "jsonl"), pages: bytesOf(pagesOf(site, table, wanted)) }; });
+  // Whoever passes the regions and cities on has to say it too.
+  const { places_from } = await placesNamed();
+  if (places_from) parts.push({ name: "places.txt", pages: textOf(`Regions and cities are estimated from the network of a visitor.\n${places_from.join("\n")}\n`) });
   for await (const bytes of zip(parts)) yield { bytes, last: false };
   yield DONE;
 }
@@ -158,7 +166,8 @@ export async function download(memberId: string, site: Place, table: string, day
   let step: Step = { ...DONE, last: false }, at = 0, over = false, timer: NodeJS.Timeout | undefined;
   const end = () => { clearTimeout(timer); running.delete(key); over = true; step = DONE; };
   const next = () => pages.run(key, async () => {
-    if ((await siteFor(memberId, site.id, true))?.role !== "admin") throw new Error("This site is gone, or its data is no longer for whoever downloads it.");
+    const found = await siteFor(memberId, site.id, true);
+    if (!found || !can(found.role, "export")) throw new Error("This site is gone, or its data is no longer for whoever downloads it.");
     step = (await steps.next()).value; at = 0;
   });
   limits.download.allow(key); running.add(key);

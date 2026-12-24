@@ -69,7 +69,7 @@ export function checkParty(given: Party): Party {
 const FREE = 3;
 
 /**
- * A new workspace of a hosted install, with its first admin and the texts they agreed to. Runs in the transaction of the
+ * A new workspace of a hosted install, with its first admin, who owns it, and the texts they agreed to. Runs in the transaction of the
  * caller, and throws text for the reader.
  */
 export async function makeWorkspace(db: Queryable, given: { memberId: string; email: string; party: Party }): Promise<string> {
@@ -82,7 +82,7 @@ export async function makeWorkspace(db: Queryable, given: { memberId: string; em
   if (mine.filter(row => !row.closed_at && standingOf(row, row, billing).state !== "active").length >= FREE) throw new Error(billing ? `You already have ${FREE} workspaces without a plan. Choose a plan for one of them, or delete one, then you can make another.` : `You already have ${FREE} workspaces. Delete one, then you can make another.`);
   // One trial for a person. The address is remembered as a hash that only this install can make, and outlives the account.
   const first = billing && !!(await db.query("insert into frondsight.trials (address_hash) values ($1) on conflict do nothing returning 1", [hmac(mailKey(given.email), "trial")])).rows.length;
-  const id: string = (await db.query("insert into frondsight.workspaces (name, trial_ends_at) values ($1, now() + $2::int * interval '1 day') returning id", [nameFrom(party.company), billing ? (first ? TRIAL_DAYS : 0) : null])).rows[0].id;
+  const id: string = (await db.query("insert into frondsight.workspaces (name, trial_ends_at, owner_id) values ($1, now() + $2::int * interval '1 day', $3) returning id", [nameFrom(party.company), billing ? (first ? TRIAL_DAYS : 0) : null, given.memberId])).rows[0].id;
   await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [id, given.memberId]);
   await db.query("insert into frondsight.agreements (workspace_id, company, country, address, company_number, accepted_by, terms, dpa) values ($1, $2, $3, $4, $5, $6, $7, $8)", [id, party.company, party.country, party.address ?? null, party.number ?? null, party.acceptedBy, terms, dpa]);
   return id;

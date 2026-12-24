@@ -60,6 +60,10 @@ describe("what to do about an error", () => {
   });
   it("knows that a pooler can be the one who does not know the user", () => {
     for (const address of ["postgres://reader:x@aws-0-eu.pooler.supabase.com:5432/postgres", "postgres://reader:x@ep-cool-pooler.eu.aws.neon.tech/db", "postgres://reader:x@10.0.0.4:6432/db"]) expect(said("28P01", "password authentication failed", address)).toMatch(/pooler does not know this user yet.*direct address/);
-    expect(said("XX000", "Tenant or user not found", "postgres://reader:x@aws-0-eu.pooler.supabase.com:6543/postgres")).toMatch(/frondsight_reader\.yourproject/);
+    for (const message of ["Tenant or user not found", "(ENOTFOUND) tenant/user reader.secret not found"]) { const text = said("XX000", message, "postgres://reader:x@aws-0-eu.pooler.supabase.com:6543/postgres"); expect(text).toMatch(/frondsight_reader\.yourproject/); expect(text).not.toContain("secret"); }
+  });
+  it("says that a pooler is full, and not only a database", () => {
+    for (const message of ["sorry, too many clients already", "no more connections allowed (max_client_conn)", "query_wait_timeout", "(EMAXCONN) max client connections reached, limit: 200", "max clients reached in session mode - max clients are limited to pool_size: 15"])
+      expect(said("08P01", message, "postgres://reader:x@10.0.0.4:6432/db"), message).toBe("The database has no free connections right now.");
   });
 });

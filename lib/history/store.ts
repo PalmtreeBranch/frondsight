@@ -363,12 +363,13 @@ const AT_ONCE = 20_000;
  * Takes an import back. Nothing of it counts from the first moment on, days that it took over go back to the import that had them,
  * and its rows are deleted in steps. False means that there is more to delete: call it again, or leave it to the background work.
  */
-export async function takeBack(site: Site, id: number, { forMs = 20_000 }: { forMs?: number } = {}): Promise<boolean> {
+export async function takeBack(site: Site, id: number, { forMs = 20_000, refused }: { forMs?: number; /** What is said about one that counts already, to somebody who may only end one that does not. */ refused?: string } = {}): Promise<boolean> {
   const until = performance.now() + forMs, there = await step(site.id, async db => {
     await holdSite(db, site);
     const one = await holdImport(db, site, id);
     if (!one) return false;
     if (one.state.leaving) return true;
+    if (refused && one.ready) throw new Error(refused);
     await db.query("update frondsight.imports set ready = false, secret_enc = null, state = '{\"leaving\": true}' where id = $1", [id]);
     let free = one.ready ? daysOf(one) : [];
     // The newest one was the one that somebody preferred.

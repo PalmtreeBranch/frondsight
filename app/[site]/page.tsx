@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Fragment } from "react";
 import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
 import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
 import { LinkButton } from "@/components/app/link-button";
@@ -8,6 +7,7 @@ import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
+import { can } from "@/lib/auth/roles.ts";
 import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money } from "@/lib/format.ts";
@@ -29,8 +29,8 @@ import { NotedBoard } from "@/components/notes/noted-board";
 import { marks, type Mark } from "@/lib/query/marks.ts";
 import { memberView } from "@/lib/share/view.ts";
 import { placesShown } from "@/lib/places/credit.ts";
-import { HOW_SURE } from "@/lib/places/show.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { setupState } from "@/lib/setup.ts";
 import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
@@ -43,8 +43,8 @@ const LISTS = ["channel", "page", "country", "device", "event"] as const;
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query, range } = await openPage(params, searchParams), filters = readFilters(query), nouns = plural(site.account_noun);
-  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
-  if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
+  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), editable = can(member.role, "manage"), setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any, hosts: site.joined };
+  if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{editable ? <SetupList {...setup} /> : <p className={ui.hint}>Somebody is still setting this up.</p>}</Page>;
 
   const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0, seen = any.visit || any.past, sorting = any.visit && sortingText(site);
   const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: seen ? LISTS : [], filters, goal }) : null;
@@ -56,10 +56,10 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const board = {
     ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
-    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: admin, marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
+    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
   }, card = { siteId: site.id, results, aim, currency: site.currency };
-  return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
-    {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
+  return <Page title="Overview" actions={<>{can(member.role, "share") && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
+    {editable && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {seen && !narrowed && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
@@ -83,7 +83,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
         <BreakdownCard {...card} title="Events" first={lists[4]} empty="No events from the browser in this period." tabs={[{ key: "event", label: "Event" }]} />
       </BreakdownGrid>
       {results.length > 0 && <p className={ui.hint}>Whatever came of visits stands with the first visit of whoever did it, even when that was before this period. <Link className={ui.link} href={withQuery(`/${site.id}/sources`, query, { aim: null })}>Sources</Link> can share it out in other ways.</p>}
-      {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}
+      <PlacesCredit />
       {came?.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
     </> : <>
       {results.length > 0 && <Section title="What happened"><NotedBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} /></Section>}

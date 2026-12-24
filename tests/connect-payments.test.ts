@@ -20,7 +20,7 @@ import { makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 const HERE = "https://stats.example.com", DAY = 86_400_000;
 let fakes: FakeProvider[] = [], ann: string, said: string[];
 beforeEach(async () => {
-  await reset(); (globalThis as { __frondsightLines?: unknown }).__frondsightLines = undefined; said = [];
+  await reset(); (globalThis as { __frondsightTurns?: unknown }).__frondsightTurns = undefined; said = [];
   (globalThis as { __frondsightOutside?: Outside }).__frondsightOutside = { instead: url => fakes.map(fake => fake.instead(url)).find(Boolean) ?? "http://127.0.0.1:9", wait: async () => {} };
   for (const way of ["error", "warn", "log"] as const) vi.spyOn(console, way).mockImplementation((...given) => { said.push(given.map(String).join(" ")); });
   ann = (await makeMember("ann@example.com", "admin", (await makeSite("s1")).workspace_id)).id;

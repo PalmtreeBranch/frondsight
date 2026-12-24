@@ -17,6 +17,7 @@ describe("the lists", () => {
   it("are read as people write them, and written back with names", () => {
     const lists = readLeftOut({ paths: "/pricing\n /admin/*, https://example.com/thanks?x=1", addresses: "203.0.113.7\n203.0.113.0/24\n2001:DB8::/32", countries: "Sweden\nus\nUnited States\nCôte d’Ivoire", hosts: "https://staging.example.com/x\n*.Vercel.app\nwww.example.org" });
     expect(lists).toEqual({ paths: ["/pricing", "/admin/*", "/thanks"], addresses: ["203.0.113.7", "203.0.113.0/24", "2001:db8::/32"], countries: ["SE", "US", "CI"], hosts: ["staging.example.com", "*.vercel.app", "example.org"] });
+    expect(readLeftOut({ ...EMPTY, countries: "UK\nusa\nTurkey\nCzech Republic\nAntarctica" })).toEqual({ countries: ["GB", "US", "TR", "CZ", "AQ"] });
     expect(readLeftOut(writeLeftOut(lists))).toEqual(lists); expect(readLeftOut(EMPTY)).toEqual({}); expect(writeLeftOut({})).toEqual(EMPTY);
   });
   it.each([["paths", "pricing", "is not a page"], ["paths", "/a*b*c*d*e*f*g", "more than 5 stars"], ["paths", `/${"x".repeat(200)}`, "200 characters at most"], ["addresses", "203.0.113", "is not an address"], ["addresses", "203.0.113.0/33", "is not an address"], ["addresses", "0.0.0.0/0", "is not an address"], ["addresses", "1.2.3.4/8/9", "is not an address"],

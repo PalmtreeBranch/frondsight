@@ -35,9 +35,9 @@ export function terms({ who, party, at, changed }: Given): Text {
         "The code of FrondSight is public and has licences of its own. This contract does not change them."),
 
       part("team", "You and your team",
-        `Whoever signs up is the first admin of your workspace. Admins can invite others and change everything. Viewers can only read. ${f.people}`,
+        `Whoever signs up owns your workspace and is its first admin. Admins can invite others and change everything. Editors change sites and their settings. They have no say over people${paid ? " or the plan" : ""}, and cannot delete a site or what was counted there. Viewers can only read. ${f.people} Nobody can remove the owner, who can hand the workspace over to another admin.`,
         "Keep passwords and keys to yourselves, and write to us at once when somebody else may have got hold of one.",
-        "Remove people who leave you. The keys that they made go on working, because your servers use them. So look at the list of keys before: it says who made each one for as long as that person is in your workspace, and you can end a key there.",
+        "Remove people who leave you. The app then lists the keys, links and addresses for messages that they made, and you choose which of them end. What you keep goes on in your name, such as a key that one of your servers uses. Connections to payments, databases and ad accounts belong to the site and stay.",
         "You see to it that everybody in your workspace keeps to these terms."),
 
       paid && part("trial", "The trial",
@@ -88,7 +88,7 @@ export function terms({ who, party, at, changed }: Given): Text {
 
       part("moving", "Taking your data with you",
         `${f.export}${paid ? " The download also works while the reports are closed." : ""} Download what you want to keep before you delete a site or the workspace, because it is closed from then on.`,
-        "The files hold JSON lines, which most databases and tools can read. There is one for each of these: events, visits, users, accounts, leads, subscriptions, changes of subscriptions, customers at payment providers, ad spend, campaign links, campaigns, channel rules, funnels, alerts, sent alerts, saved filters, names of events, notes, where notes come from, bots that fetched your pages, visits left out, imports, imported figures, how your own database is read, and the settings of the site.",
+        "The files hold JSON lines, which most databases and tools can read. There is one for each of these: events, visits, users, accounts, leads, subscriptions, changes of subscriptions, customers at payment providers, ad spend, campaign links, campaigns, channel rules, funnels, alerts, sent alerts, saved filters, names of events, notes, where notes come from, bots that fetched your pages, what was left out, imports, imported figures, how your own database is read, and the settings of the site.",
         "Two things are not in them: what is secret, such as keys and the address of your database, and what only the service itself needs, such as how far a table was read, how many events were counted, and the marks of what you erased.",
         "Moving to another service costs nothing here, and you do not have to tell us before."),
 

@@ -6,7 +6,7 @@ import { sendMail } from "../mail.ts";
 import { billingReady, signupOpen } from "../operator.ts";
 import { checkParty, makeWorkspace, type Party } from "../workspace/workspaces.ts";
 import { COUNTRIES } from "./countries.ts";
-import { goIn, invitationsFor, type Asked } from "./invitations.ts";
+import { goIn, invitationsFor, type Arrived, type Asked } from "./invitations.ts";
 import { countTry, dead, lookAt, makeLink, mustBeHosted, network, takeLink, TOO_MANY } from "./links.ts";
 import { afterAnswer, countMail, knownMail, orWrite, signupMail, type Later } from "./mails.ts";
 import { hasAccount, holdMe, newMember, type Signed } from "./people.ts";
@@ -61,7 +61,7 @@ function agreed(given: Company, email: string, headers: Headers): Party {
  * `invitation`, given by its id. All of it or nothing: a mistake in the form leaves the link as it is. Of two who press at the
  * same moment, one wins.
  */
-export async function signUp(given: { token: unknown; password: unknown; headers: Headers; invitation?: unknown } & Company): Promise<{ member: Signed; workspace: string }> {
+export async function signUp(given: { token: unknown; password: unknown; headers: Headers; invitation?: unknown } & Company): Promise<Arrived<Signed>> {
   mustBeHosted(); mustBeOpen(); countTry(given.headers);
   const page = await welcomePage(given.token), token = given.token as string;
   if (!page) throw dead("signup");
@@ -71,7 +71,7 @@ export async function signUp(given: { token: unknown; password: unknown; headers
     const become = async () => { const member = await newMember(db, email, hash); await takeLink(db, "signup", token); return member; };
     if (!party) return goIn(db, { id: isUuid(given.invitation) ? given.invitation : undefined, email }, become);
     const member = await become();
-    return { member, workspace: await makeWorkspace(db, { memberId: member.id, email, party }) };
+    return { member, workspace: await makeWorkspace(db, { memberId: member.id, email, party }), opens: null };
   });
 }
 

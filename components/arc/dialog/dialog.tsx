@@ -49,17 +49,19 @@ export function DialogContent({ title, description, children, className, onPoint
   useLayoutEffect(() => { change.current = { open, at: performance.now() }; }, [open]);
   const pressOutside: DialogContentProps["onPointerDownOutside"] = event => {
     onPointerDownOutside?.(event);
-    if (open !== null && (!change.current.open || event.detail.originalEvent.timeStamp < change.current.at)) event.preventDefault();
+    if (works() || (open !== null && (!change.current.open || event.detail.originalEvent.timeStamp < change.current.at))) event.preventDefault();
   };
   // Escape first closes a list that is open inside the dialog, and the dialog itself the next time.
   const pressEscape: DialogContentProps["onEscapeKeyDown"] = event => {
     onEscapeKeyDown?.(event);
-    if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]')) event.preventDefault();
+    if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]') || works()) event.preventDefault();
   };
+  // While a button in it works, the dialog stays. Once closed it could no longer say that this went wrong.
+  const box = useRef<HTMLDivElement>(null), works = () => !!box.current?.querySelector('button[aria-busy="true"]');
   const classes = [styles.content, className].filter(Boolean).join(" ");
   const inner = <>
-    <div className={styles.header}><div><DialogPrimitive.Title className={styles.title}><SwapText text={title}/></DialogPrimitive.Title>{description ? <DialogPrimitive.Description className={styles.description}><SwapText text={description}/></DialogPrimitive.Description> : null}</div><DialogPrimitive.Close asChild><Button iconOnly type="button" variant="ghost" size="sm" className={styles.close} aria-label="Close dialog"><Icon icon={Cancel01Icon} size={16} /></Button></DialogPrimitive.Close></div>
-    <div className={styles.body}>{children}</div>
+    <div className={styles.header}><div><DialogPrimitive.Title className={styles.title}><SwapText text={title}/></DialogPrimitive.Title>{description ? <DialogPrimitive.Description className={styles.description}><SwapText text={description}/></DialogPrimitive.Description> : null}</div><DialogPrimitive.Close asChild><Button iconOnly type="button" variant="ghost" size="sm" className={styles.close} aria-label="Close dialog" onClick={event => { if (works()) event.preventDefault(); }}><Icon icon={Cancel01Icon} size={16} /></Button></DialogPrimitive.Close></div>
+    <div ref={box} className={styles.body}>{children}</div>
   </>;
   // Under a bare Radix root the open state is unknown here, so CSS keyframes keyed off data-state animate the layers instead.
   if (open === null) return <DialogPrimitive.Portal>

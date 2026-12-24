@@ -78,7 +78,7 @@ const give = (db: Queryable, siteId: string, id: string, account: string) => db.
 
 /** Stores what a row says. False when it says nothing that can be stored. */
 async function save(db: Queryable, reading: Reading, id: string, row: SubscriptionRow, old: Stored | undefined, touchedBefore: string | null, now: Date): Promise<boolean> {
-  const { site, source } = reading, touched = row.touched && row.touched <= now && row.touched.toISOString() !== touchedBefore ? row.touched : null;
+  const { site, source, people } = reading, touched = row.touched && row.touched <= now && row.touched.toISOString() !== touchedBefore ? row.touched : null;
   if (!row.sub) return !!old && old.status !== "ended" ? end(db, site.id, id, touched ?? now, now) : false;
   let { endedAt, trialEndsAt } = row.sub;
   if (row.sub.status === "ended" && row.guessed) {
@@ -93,7 +93,7 @@ async function save(db: Queryable, reading: Reading, id: string, row: Subscripti
   const paid = trialEndsAt && trialEndsAt > startedAt ? trialEndsAt : startedAt;
   // It became like this when the row was changed. A price that was changed in the mapping counts from today, and nothing happens before what is known already.
   const at = Math.min(now.getTime(), Math.max((touched ?? (old ? now : startedAt)).getTime(), old?.last?.getTime() ?? 0, startedAt.getTime(), running ? paid.getTime() : 0));
-  if (row.account) await touchAccount(db, site.id, { id: row.account, trusted: true, database: source.id });
+  if (row.account) await touchAccount(db, site.id, { id: row.account, trusted: true, database: source.id, user: people || undefined });
   await saveSubscription(db, site.id, { ...row.sub, id, source: "sync", accountId: row.account, customerId: payersOf(reading, row.customer)[0] ?? null, endedAt, trialEndsAt }, new Date(at), now);
   return true;
 }

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import pg from "pg";
 import { afterAll, beforeEach, expect, it } from "vitest";
+import { adsChores } from "../lib/chores/ads.ts";
 import { migrate, pool } from "../lib/core/db.ts";
 import { INDEXES, makeIndexes } from "../lib/core/indexes.ts";
 import { migrations } from "../lib/core/migrations.ts";
@@ -23,7 +24,7 @@ it("makes what is missing, replaces what was cut off, and then has nothing to do
   await sql("create index events_stripe_customer on frondsight.events (site_id, (props ->> 'customer')) where source = 'stripe'");
   await sql("create index events_paid_customer on frondsight.events (site_id)");
   await admin("update pg_index set indisvalid = false where indexrelid = 'frondsight.events_paid_customer'::regclass");
-  expect(await there()).toEqual({ events_paid_charge: true, events_paid_customer: false, events_paid_invoice: true, events_paid_own: true, events_paid_payment: true, events_stripe_customer: true });
+  expect(await there()).toEqual({ events_paid_charge: true, events_paid_customer: false, events_paid_invoice: true, events_paid_own: true, events_paid_payment: true, events_stripe_customer: true, sessions_clicks: true });
   expect(await makeIndexes()).toBe(true);
   expect(await there()).toEqual(all);
   expect((await sql("select indexdef as text from pg_indexes where indexname = 'events_paid_customer'"))[0].text).toContain("customer");
@@ -33,11 +34,27 @@ it("makes what is missing, replaces what was cut off, and then has nothing to do
   expect(await sql("select 1 from pg_locks where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database())")).toEqual([]);
 });
 
-it("lets one of several do it, and the others go on", async () => {
-  await sql("drop index frondsight.events_paid_account");
-  expect((await Promise.all([makeIndexes(), makeIndexes(), makeIndexes()])).filter(Boolean)).toHaveLength(1);
-  expect(await there()).toEqual(all);
+it.each([false, true])("lets one of several do it, and the others go on (behind a pooler: %s)", async pooler => {
+  const world = globalThis as { __frondsightPooler?: boolean }, before = world.__frondsightPooler; await sql("drop index frondsight.events_paid_account"); world.__frondsightPooler = pooler;
+  try { expect((await Promise.all([makeIndexes(), makeIndexes(), makeIndexes()])).filter(Boolean)).toHaveLength(1); expect(await there()).toEqual(all); expect(await sql("select 1 from frondsight.leases")).toEqual([]); }
+  finally { world.__frondsightPooler = before; }
 });
+
+it.each([false, true])("leaves one alone that Postgres is still making, although nobody waits for it any more (behind a pooler: %s)", async pooler => {
+  await sql("drop index frondsight.events_paid_account"); await makeSite("a");
+  const visit = new pg.Client({ connectionString: process.env.DATABASE_URL }), other = new pg.Client({ connectionString: process.env.DATABASE_URL }), world = globalThis as { __frondsightPooler?: boolean }, before = world.__frondsightPooler;
+  await visit.connect(); await other.connect();
+  try {
+    // It waits for whoever writes into the table, so it stays half done for as long as the test wants.
+    await visit.query("begin; insert into frondsight.events (site_id, ts, name, source) values ('a', now(), 'x', 'server')");
+    const { on } = INDEXES.find(item => item.name === "events_paid_account")!, made = other.query(`create index concurrently events_paid_account on frondsight.events ${on}`);
+    for (const end = Date.now() + 10_000; (await there()).events_paid_account !== false; ) { if (Date.now() > end) throw new Error("It never began."); await new Promise(resolve => setTimeout(resolve, 5)); }
+    world.__frondsightPooler = pooler;
+    expect(await Promise.race([makeIndexes(), new Promise(resolve => setTimeout(resolve, 5_000, "it waits"))])).toBe(false);
+    world.__frondsightPooler = before;
+    await visit.query("commit"); await made; expect(await there()).toEqual(all); expect(await makeIndexes()).toBe(false);
+  } finally { world.__frondsightPooler = before; await visit.end(); await other.end(); await makeIndexes(); }
+}, 20_000);
 
 it("are made by the command that brings the tables up to date, before the new version begins", async () => {
   await sql("drop index frondsight.events_paid_account");
@@ -46,13 +63,14 @@ it("are made by the command that brings the tables up to date, before the new ve
   expect(await there()).toEqual(all);
 }, 30_000);
 
-it("is used for whatever a provider sent", async () => {
+it("is used for whatever a provider sent, and to see whether ids of clicks are too old", async () => {
   const plan = async (text: string) => { const client = await pool().connect(); try { await client.query("set enable_seqscan = off; set enable_bitmapscan = off"); return (await client.query(`explain ${text}`)).rows.map(row => row["QUERY PLAN"]).join("\n"); } finally { await client.query("reset all"); client.release(); } };
   expect(await plan(`select 1 from frondsight.events e where site_id = 'a' and props ->> 'payment' = 'x' and source = 'stripe'`)).toContain("events_paid_payment");
   expect(await plan(`select 1 from frondsight.events e where site_id = 'a' and props ->> 'customer' = 'x' and ${fromProvider("e")}`)).toContain("events_paid_customer");
   expect(await plan(`select 1 from frondsight.events e where site_id = 'a' and source = 'stripe' and revenue is not null and props ->> 'invoice' = 'x' and name = 'payment_received'`)).toContain("events_paid_invoice");
   expect(await plan(`select sum(revenue) from frondsight.events e where site_id = 'a' and account_id = 'x' and revenue is not null`)).toContain("events_paid_account");
   expect(await plan(`select 1 from frondsight.events e where site_id = 'a' and ${OWN_PAID} order by e.ts desc, e.id desc limit 9`)).toMatch(/^Limit.*\n.*Backward using events_paid_own/);
+  expect(await plan(adsChores.find(chore => chore.id === "ads")!.sites!)).toContain("sessions_clicks");
 });
 
 it("changes the tables of a visit while visits come in, and none is lost", async () => {

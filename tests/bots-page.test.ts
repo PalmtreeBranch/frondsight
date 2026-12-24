@@ -12,7 +12,7 @@ import { written } from "../lib/bots/count.ts";
 import { botSettings } from "../lib/bots/settings.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { reportByName } from "../lib/reports/registry.ts";
-import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 
 beforeEach(reset);
 afterAll(stop);
@@ -63,8 +63,31 @@ describe("the settings for bots", () => {
   });
   it("show every way with its steps, and keep what is left out", async () => {
     const { ann, vic } = await start(), page = words(await ann.show(Settings, { site: "s1" }, { tab: "bots" })); for (const text of ["See which bots read your site", "What is counted", "Cloudflare", "Make a key", "Create a Logpush job", "curl -A"]) expect(page).toContain(text);
-    expect(await ann.run(() => saveBots("s1", { off: ["kind:seo", "company:openai", "nonsense"], hidden: true }))).toEqual({ ok: true }); expect(botSettings((await siteById("s1"))!)).toEqual({ off: ["company:openai", "kind:seo"], proven: false, hidden: true });
-    expect(await ann.run(() => saveBots("s1", { proven: "yes", off: "all" } as never))).toEqual({ ok: true }); expect(botSettings((await siteById("s1"))!)).toEqual({ off: ["company:openai", "kind:seo"], proven: false, hidden: true });
-    expect(await vic.run(() => saveBots("s1", { off: [] }))).toMatchObject({ ok: false }); expect(words(await ann.show(Settings, { site: "s1" }, { tab: "bots" }))).toMatch(/OpenAI Not counted Count again SEO tools Not counted/);
+    expect(await ann.run(() => saveBots("s1", { off: ["kind:seo", "company:openai", "nonsense"], hidden: true }))).toEqual({ ok: true }); expect(botSettings((await siteById("s1"))!)).toEqual({ off: ["company:openai", "kind:seo"], proven: false, hidden: true, unseen: [] });
+    expect(await ann.run(() => saveBots("s1", { proven: "yes", off: "all" } as never))).toEqual({ ok: true }); expect(botSettings((await siteById("s1"))!)).toEqual({ off: ["company:openai", "kind:seo"], proven: false, hidden: true, unseen: [] });
+    expect(await vic.run(() => saveBots("s1", { off: [] }))).toMatchObject({ ok: false }); expect(words(await ann.show(Settings, { site: "s1" }, { tab: "bots" }))).toMatch(/OpenAI \d+ bots, not counted Count again SEO tools \d+ bots, not counted Count again/);
+  });
+  it("leave out or hide a single bot, and the page says what is hidden and shows it when asked", async () => {
+    const { ann, vic } = await start(), show = async (query = {}) => words(await ann.show(BotsPage, { site: "s1" }, query)); await came("chatgpt-user", "/pricing", 40); await came("gptbot", "/", 20); await came("ccbot", "/", 5);
+    expect(await ann.run(() => saveBots("s1", { off: ["oai-searchbot"], unseen: ["gptbot", "nonsense"] }))).toEqual({ ok: true }); expect(botSettings((await siteById("s1"))!)).toMatchObject({ off: ["oai-searchbot"], unseen: ["gptbot"], hidden: false });
+    expect(words(await ann.show(Settings, { site: "s1" }, { tab: "bots" }))).toMatch(/OAI-SearchBot OpenAI, not counted Count again .*What the page shows .*GPTBot OpenAI, not shown Show again/);
+    expect(await vic.run(() => saveBots("s1", { unseen: [] }))).toMatchObject({ ok: false });
+    const page = await show(); expect(page).toMatch(/Pages fetched 45 /); expect(page).toMatch(/Training 5 /); expect(page).toContain("Hidden here, and counted all the same: GPTBot. Show what is hidden"); expect(page).not.toMatch(/GPTBot .*What they read/);
+    // Asked for by the link, or by its own name, it is there.
+    const all = await show({ hidden: "1" }); expect(all).toMatch(/Pages fetched 65 /); expect(all).toContain("This also shows what is hidden here otherwise: GPTBot. Hide it again");
+    const alone = await show({ bot: "gptbot" }); expect(alone).toMatch(/Only GPTBot \. Show all .*Pages fetched 20 /); expect(alone).not.toContain("Hidden here"); expect(await show({ class: "training" })).toMatch(/Pages fetched 5 /);
+    // Whoever asks from outside gets everything, and hears why the page says less.
+    const ask = async () => reportByName("get_bots")!.run((await siteById("s1"))!, {}); expect(await ask()).toMatchObject({ totals: { fetches: 65 }, hiddenOnPage: ["GPTBot"] });
+    expect(await ann.run(() => saveBots("s1", { unseen: ["class:answer", "company:google", "company:openai", "kind:seo", "gptbot"] }))).toEqual({ ok: true }); expect(await show()).toMatch(/Hidden here, and counted all the same: Answers, Google, OpenAI and 2 more\. Show what is hidden/);
+    expect(await ann.run(() => saveBots("s1", { unseen: [] }))).toEqual({ ok: true }); expect(await show()).not.toContain("Hidden here"); expect(await ask()).not.toHaveProperty("hiddenOnPage");
+  });
+  it("say on a service how much of the month's room went to this site", async () => {
+    const off = hostedOn(); try {
+      const workspace = await workspaceIn("active"), one = await makeSite("s1", { workspace_id: workspace }), other = await makeSite("s2", { workspace_id: workspace }), ann = await signedIn(await makeMember("ann@example.com", "admin", workspace)), show = async () => words(await ann.show(Settings, { site: one.id }, { tab: "bots" }));
+      expect(await show()).not.toContain("visits of bots this month"); expect(await show()).toContain("It takes no room in the month."); expect(await show()).toContain("and takes its room in the month.");
+      const hour = new Date(Math.max(Date.now() - 60_000, Date.parse(`${new Date().toISOString().slice(0, 7)}-01T00:00:00Z`))); hour.setUTCMinutes(0, 0, 0); await insert("usage", { workspace_id: workspace, day: hour.toISOString().slice(0, 10), bots: 1_200 });
+      await insert("crawls", { site_id: one.id, hour, bot: "gptbot", proof: "list", path: "/", status: 200, hits: 1_200 }); expect(await show()).toMatch(/ 1,200 of [\d,]+ visits of bots this month, beside the events of your plan\. It begins again on 1 /);
+      await sql("update frondsight.crawls set hits = 900"); await insert("crawls", { site_id: other.id, hour, bot: "gptbot", proof: "list", path: "/", status: 200, hits: 300 }); expect(await show()).toMatch(/ 1,200 of [\d,]+ visits of bots this month, beside the events of your plan, and 900 of them on this site\. It begins again on 1 /);
+    } finally { off(); }
   });
 });

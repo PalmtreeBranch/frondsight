@@ -9,6 +9,7 @@ import { storing, tally } from "../usage/meter.ts";
 import { currencyIn, PLATFORM, totalOf, type Cost } from "./costs.ts";
 import { exchange as rates, type Exchange } from "./rates.ts";
 import { alone, doubledBy, saveCosts, sourceNames } from "./save.ts";
+import { whomToAsk, type Insider } from "../auth/rights.ts";
 
 /**
  * What the ads at Meta cost, read once a day with a token that the customer makes in an app of their own. Such an app needs no
@@ -153,8 +154,13 @@ interface Settings {
   /** Somebody asked for older days. */ from?: string; /** When to read again. */ next?: string;
   why?: MetaWhy; wait?: Wait; doubled?: Doubled[];
 }
-interface Connection { site_id: string; secret_enc: string; settings: Settings; key_until: Date | null; created_at: Date; ok_at: Date | null; error: string | null }
-const connectionOf = (siteId: string) => one<Connection>("select site_id, secret_enc, settings, key_until, created_at, ok_at, error from frondsight.outside where site_id = $1 and service = $2", [siteId, SERVICE]);
+interface Connection { site_id: string; secret_enc: string; settings: Settings; created_by: string | null; key_until: Date | null; created_at: Date; ok_at: Date | null; error: string | null }
+const connectionOf = (siteId: string) => one<Connection>("select site_id, secret_enc, settings, created_by, key_until, created_at, ok_at, error from frondsight.outside where site_id = $1 and service = $2", [siteId, SERVICE]);
+/** Who is asking: a member, and whether they are in for every site of the workspace. */
+type Asking = Pick<Insider, "id" | "all">;
+/** A token can see the ad accounts of other customers as well. Their names and numbers are for whoever brought it, and for people who are in for everything here. */
+const seesAll = ({ created_by }: Connection, who?: Asking) => !!who && (who.all || who.id === created_by);
+export const CHOOSES = "Only whoever connected Meta, or an editor or an admin who is in for every site, can choose the ad accounts.";
 const MINE = "site_id = $1 and service = $2 and secret_enc = $3", idsOf = ({ site_id, secret_enc }: Connection) => [site_id, SERVICE, secret_enc];
 /** Changes what is known about a connection, as long as it is still the same one. An `error` of null takes away what was wrong. */
 async function change(connection: Connection, settings: Partial<Settings>, without: readonly (keyof Settings)[] = [], { error, asked, ok }: { error?: string | null; asked?: Date; ok?: Date } = {}) {
@@ -208,9 +214,10 @@ async function takeAway(db: Queryable, siteId: string, settings: Settings, accou
   return gone;
 }
 /** Which accounts to read. `amounts` also deletes what came from the ones that are not read any more. Whoever chose the account of somebody else first wants that. */
-export async function setMetaAccounts(site: Site, ids: readonly string[], { amounts = false }: { amounts?: boolean } = {}): Promise<void> {
+export async function setMetaAccounts(site: Site, who: Asking, ids: readonly string[], { amounts = false }: { amounts?: boolean } = {}): Promise<void> {
   const connection = await connectionOf(site.id);
   if (!connection) throw new MetaProblem("none");
+  if (!seesAll(connection, who)) throw new Error(`${CHOOSES}${await whomToAsk(site.workspace_id)}`);
   const { accounts = [], chosen: before = [] } = connection.settings, chosen = accounts.map(({ id }) => id).filter(id => ids.includes(id)), left = before.filter(id => !chosen.includes(id));
   if (!chosen.length) throw new MetaProblem("choose");
   // From here on, a round that is still reading the others begins anew.
@@ -240,24 +247,25 @@ export async function disconnectMeta(site: Site, { amounts = false }: { amounts?
     return !row ? null : amounts ? takeAway(db, site.id, row.settings, Object.keys(row.settings.campaigns ?? {})) : 0;
   }, { slow: true });
   if (gone === null) return META_SAID.none;
-  return `Disconnected. The token is deleted here. ${amounts ? (gone ? "The costs that came with it are deleted as well." : "No costs had come with it.") : "The costs stay."} At Meta, you can delete the user of the token too, at business.facebook.com/settings, under Users, System users.`;
+  return `The token is deleted here. ${amounts ? (gone ? "The costs that came with it are deleted as well." : "No costs had come with it.") : "The costs stay."} At Meta, you can delete the user of the token too, at business.facebook.com/settings, under Users, System users.`;
 }
 
 export interface MetaState {
   /** META_TEST. */ label: string; connected: boolean;
+  /** Whether they choose the accounts. Whoever does not is told of those that are read, and of no other. */ chooses: boolean;
   /** `last` is the last day whose costs are here. */ accounts: (MetaAccount & { chosen: boolean; last: string | null })[];
   /** What is wrong and what helps. */ problem: { why: MetaWhy; text: string } | null; /** Not everything has been read yet. */ reading: boolean;
   /** When it was connected, when Meta gave everything for the last time, and when it is read again. */ since: Date | null; okAt: Date | null; next: Date | null; /** When the token ends, by what was said about it. */ until: Date | null;
   /** On these days Meta's campaigns add up to less than the account. The rest stands as a cost without a campaign, here in the currency of the site. */ rest: { days: number; amount: number } | null;
   /** Costs from somewhere else for the same ads and days. Both count. */ doubled: Doubled[];
 }
-/** For the page. Never holds the token. */
-export async function metaState(siteId: string): Promise<MetaState> {
-  const connection = await connectionOf(siteId), { accounts = [], chosen = [], last = {}, why, wait, next, doubled = [] } = connection?.settings ?? {};
+/** For the page of `who`, and without them only what anybody may know who is in for the site. Never holds the token. */
+export async function metaState(siteId: string, who?: Asking): Promise<MetaState> {
+  const connection = await connectionOf(siteId), { accounts = [], chosen = [], last = {}, why, wait, next, doubled = [] } = connection?.settings ?? {}, chooses = !!connection && seesAll(connection, who);
   const rest = connection ? await one<{ days: number; amount: number }>("select count(*)::int as days, coalesce(sum(amount), 0) as amount from frondsight.spend where site_id = $1 and starts_with(external_id, $2)", [siteId, `api:${REST}`]) : null;
-  const problem = !connection ? null : connection.error && why ? { why, text: connection.error } : !chosen.length ? { why: "choose" as const, text: META_SAID.choose } : wait ? { why: wait.why, text: META_SAID[wait.why] } : null;
+  const problem = !connection ? null : connection.error && why ? { why, text: connection.error } : !chosen.length ? { why: "choose" as const, text: chooses ? META_SAID.choose : "No ad account is chosen yet, so no costs come." } : wait ? { why: wait.why, text: META_SAID[wait.why] } : null;
   return {
-    label: META_TEST, connected: !!connection, accounts: accounts.map(account => ({ ...account, chosen: chosen.includes(account.id), last: last[account.id] ?? null })), problem,
+    label: META_TEST, connected: !!connection, chooses, accounts: accounts.filter(({ id }) => chooses || chosen.includes(id)).map(account => ({ ...account, chosen: chosen.includes(account.id), last: last[account.id] ?? null })), problem,
     reading: !!connection && chosen.length > 0 && !next && !connection.error, since: connection?.created_at ?? null, next: next ? new Date(next) : null, okAt: connection?.ok_at ?? null, until: connection?.key_until ?? null, rest: rest?.days ? rest : null, doubled,
   };
 }

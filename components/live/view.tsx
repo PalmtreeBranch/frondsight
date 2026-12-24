@@ -38,7 +38,8 @@ function useNarrow() {
   return { filters: readFilters(search as URLSearchParams), visit, asked: asked.toString(), set, clear: () => set(Object.fromEntries([...names, "visit"].map(name => [name, null]))) };
 }
 
-export function LiveView({ siteId, siteName, timezone, noun, signup }: { siteId: string; siteName: string; timezone: string; noun: string; signup: string }) {
+/** `credit` names whoever the places are from, and `wallCredit` does it in a few words. */
+export function LiveView({ siteId, siteName, timezone, noun, signup, credit, wallCredit }: { siteId: string; siteName: string; timezone: string; noun: string; signup: string; credit?: ReactNode; wallCredit?: ReactNode }) {
   const { filters, visit, asked, set, clear } = useNarrow(), address = `/api/app/${siteId}/live`, [back, setBack] = useState<string | null>(null), [wall, setWall] = useState(false), [shape, setShape] = useRemembered<LiveShape>("live-shape", "map", ["map", "globe"]);
   const query = [asked, visit && `visit=${encodeURIComponent(visit)}`].filter(Boolean).join("&");
   const { data, at, old, failed, signedOut } = usePolling<LiveNow>(query ? `${address}?${query}` : address, wall ? null : 5_000, { keep: true });
@@ -82,8 +83,9 @@ export function LiveView({ siteId, siteName, timezone, noun, signup }: { siteId:
       </div>
       <div className={ui.stack}>{lists}</div>
     </div>}
-    {wall && <LiveWall address={address} name={siteName} signup={signup} shape={shape} onClose={() => setWall(false)} />}
+    {credit}
+    {wall && <LiveWall address={address} name={siteName} signup={signup} shape={shape} credit={wallCredit} onClose={() => setWall(false)} />}
   </>);
 }
 
-const NotSingly = () => <section className={cx(ui.card, ui.stack)} aria-label="Who is here"><h2 className={ui.cardTitle}>Single visits are not shown</h2><p className={ui.hint}>This site is set to show sums only. An admin can change that in its settings.</p></section>;
+const NotSingly = () => <section className={cx(ui.card, ui.stack)} aria-label="Who is here"><h2 className={ui.cardTitle}>Single visits are not shown</h2><p className={ui.hint}>This site is set to show sums only. An editor or an admin can change that in its settings.</p></section>;

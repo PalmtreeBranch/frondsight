@@ -4,9 +4,10 @@ export type Tag = (typeof TAGS)[number];
 export type Tags = Partial<Record<Tag, string | null>>;
 
 /**
- * What ad platforms add to a link by themselves. Only the name of a mark is ever read, because its value stands for one single
- * click. Google leaves gclid out on iPhones and sends the others instead. TikTok, X, LinkedIn, Reddit and Snapchat mark their
- * ads. Facebook and Pinterest mark ordinary posts as well, so theirs says "social" and nothing about money.
+ * What ad platforms add to a link by themselves. Only the name of a mark is read here, because its value stands for one single
+ * click. lib/ingest/visit.ts keeps some of those values, for visitors who agreed. Google leaves gclid out on iPhones and sends the
+ * others instead. TikTok, X, LinkedIn, Reddit and Snapchat mark their ads. Facebook and Pinterest mark ordinary posts as well, so
+ * theirs says "social" and nothing about money.
  */
 export const MARKS: Record<string, { channel: "Paid search" | "Paid social" | "Organic social"; source: string | null }> = {
   gclid: { channel: "Paid search", source: "google" }, gbraid: { channel: "Paid search", source: "google" }, wbraid: { channel: "Paid search", source: "google" }, gad_source: { channel: "Paid search", source: "google" },

@@ -110,6 +110,27 @@ describe("costs that meet no visit", () => {
   });
 });
 
+describe("costs under a channel that no visit has", () => {
+  it("are named before they are saved, with the channel that the visits have", async () => {
+    const file = (channel: string, source = "facebook") => `date,channel,source,campaign,amount,currency\n${days(1)},${channel},${source},spring-sale,100,SEK\n${days(2)},Paid social,facebook,spring-sale,100,SEK\n`;
+    const notes = async (text: string) => { const seen = await ann.run(() => previewSpend("s1", text, {})); if (!seen.ok) throw new Error(seen.error); return seen.notes; };
+    // A site without visits has nothing to compare with.
+    expect(await notes(file("Facebook Ads"))).toEqual([]);
+    for (let i = 1; i <= 3; i++) await visit(i, "facebook", "spring-sale");
+    expect(await notes(file("Facebook Ads"))).toEqual([`None of your latest visits has the channel "Facebook Ads", so its costs stand in a line without visits. Visits from facebook have the channel "Paid social".`]);
+    expect(await notes(file("Podcast", "acast"))).toEqual([`None of your latest visits has the channel "Podcast", so its costs stand in a line without visits. Write the channel as your visits have it, or add a channel rule.`]);
+    for (const right of ["Paid social", "paid social"]) expect(await notes(file(right)), right).toEqual([]);
+    // Visits that are too old say nothing.
+    await sql("update frondsight.sessions set started_at = now() - interval '91 days'"); expect(await notes(file("Facebook Ads"))).toEqual([]);
+  });
+  it("are named in the answer to a program, once something was saved", async () => {
+    await visit(1, "facebook", "spring-sale"); const key = await keyFor(), rows = [{ date: days(1), channel: "Facebook Ads", source: "facebook", campaign: "spring-sale", amount: 100 }, { date: days(1), channel: "Podcast", source: "acast", campaign: "two", amount: 5 }, { date: days(1), channel: "Radio", campaign: "three", amount: 0 }];
+    expect(await send(key, { rows })).toEqual({ status: 200, saved: expect.any(Number), errors: [], notes: [`None of your latest visits has the channel "Facebook Ads" or "Podcast", so these costs stand in lines without visits. Visits from facebook have the channel "Paid social".`] });
+    // The same once more changes nothing, so nobody has to read it again.
+    expect(await send(key, { rows })).toEqual({ status: 200, saved: expect.any(Number), errors: [] });
+  });
+});
+
 describe("a file", () => {
   it("is recognised by its columns, and read once more it changes nothing", async () => {
     const file = `Campaign name\tCampaign ID\tDay\tAmount spent (SEK)\tImpressions\tLink clicks\nSpring launch\t120212345678900123\t${days(2)}\t610.20\t4100\t120\nSpring launch\t120212345678900123\t${days(1)}\t540.20\t3900\t99\n`;

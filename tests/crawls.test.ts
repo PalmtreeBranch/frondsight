@@ -187,7 +187,7 @@ describe("who may send", () => {
     while (last === 200 && sent < 10_000) { last = (await send("")).status; sent++; }
     // While we send, more may be sent: 20 a second. A slow machine gets further before it is told to stop.
     expect(last).toBe(429); expect(sent).toBeGreaterThan(2_400); expect(sent).toBeLessThanOrEqual(2_401 + Math.ceil((Date.now() - began) / 50));
-  });
+  }, 120_000);
   it("names the site for logs that do not, and only its own", async () => {
     const log = `${REAL} - - [${new Date().toUTCString().replace(/^\w+, (\d+) (\w+) (\d+) (.*) GMT$/, "$1/$2/$3:$4 +0000")}] "GET /a?b=1 HTTP/1.1" 200 5 "https://example.org/x" "${GOOD.ua}"`;
     expect(await took(send(log))).toEqual({ visits: 0, left: { unreadable: 1 }, hint: expect.stringContaining("?site=https://example.com") });
@@ -300,9 +300,9 @@ describe("the names of addresses", () => {
 describe("what a site does not want to count", () => {
   it("is a bot, a company, a purpose or a kind, and all that is not proven", async () => {
     const claude = botById("claudebot")!, seo = json("own-batch.json") && botById("ahrefsbot");
-    expect(botSettings(site)).toEqual({ off: [], proven: false, hidden: false });
-    expect(await saveBotSettings("s1", { off: ["gptbot", "gptbot", "nobody", "company:anthropic", "company:nobody", "class:x", "kind:seo", 5 as unknown as string] })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: false });
-    expect(await saveBotSettings("s1", { hidden: true })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: true });
+    expect(botSettings(site)).toEqual({ off: [], proven: false, hidden: false, unseen: [] });
+    expect(await saveBotSettings("s1", { off: ["gptbot", "gptbot", "nobody", "company:anthropic", "company:nobody", "class:x", "kind:seo", 5 as unknown as string] })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: false, unseen: [] });
+    expect(await saveBotSettings("s1", { hidden: true })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: true, unseen: [] });
     const off = leavesOut(botSettings((await siteById("s1"))!));
     expect([botById("gptbot")!, claude, seo!, botById("chatgpt-user")!].map(off)).toEqual([true, true, true, false]);
     expect(companyId("Common Crawl")).toBe("common-crawl"); expect([...idsOf(["company:openai", "gptbot", "company:nobody"])]).toContain("chatgpt-user"); expect(["gptbot", "company:common-crawl", "class:training", "kind:seo", "x"].map(nameOf)).toEqual(["GPTBot", "Common Crawl", "Training", "SEO tools", "x"]);
@@ -349,6 +349,10 @@ describe("the room of a month", () => {
 
 describe("counting", () => {
   const visit = (more: Partial<Visit> = {}): Visit => ({ hour: Date.parse("2026-12-23T10:00:00Z"), bot: "gptbot", proof: "list", path: "/a", status: 200, hits: 1, ...more });
+  it("is written at once where the host puts the process to sleep after each answer", async () => {
+    await countVisits(site, [visit()]); vi.stubEnv("VERCEL", "1"); const began = performance.now();
+    try { await written(); } finally { vi.unstubAllEnvs(); } expect(performance.now() - began).toBeLessThan(2_000); expect(await rows()).toHaveLength(1);
+  });
   it("is written a few seconds later by itself, in one statement", async () => {
     await countVisits(site, [visit(), visit({ path: "/b" })]); await countVisits(site, [visit()]);
     expect(await rows()).toEqual([]);

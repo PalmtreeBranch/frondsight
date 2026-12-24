@@ -16,14 +16,14 @@ import { ui } from "./ui";
  */
 export function useKey(name: string, link: (form: FormData) => Promise<Result<Partial<Others>>>, done: () => void) {
   const { busy, error, setError, act } = useAct(), [asked, setAsked] = useState<{ form: FormData } & Others | null>(null), [open, setOpen] = useState(false), { focus, left } = useFocusBack();
-  const send = (form: FormData) => act(() => link(form), ({ others, mixes }) => { if (others) { setAsked({ form, others, mixes: !!mixes }); setOpen(true); } else { left(); setOpen(false); done(); } });
+  const send = (form: FormData) => act(() => link(form), ({ others, mixes, keeps }) => { if (others) { setAsked({ form, others, mixes: !!mixes, keeps }); setOpen(true); } else { left(); setOpen(false); done(); } });
   const answer = (old: Old) => { asked!.form.set("old", old); send(asked!.form); }, words = asked && otherWords(name, asked), one = asked?.others === 1;
   // What was asked stays until the next time, so the words do not change while the window closes.
   const question = <Dialog open={open} onOpenChange={next => { setOpen(next); setError(undefined); }}>
     <DialogContent title={words?.title ?? ""} description={words?.text} {...focus}>
       <div className={ui.form}>{error && <Alert tone="danger" title={error} />}
         <div className={ui.row}>{!asked?.mixes && <Button disabled={busy} onClick={() => answer("keep")}>{one ? "Keep it" : "Keep them"}</Button>}
-          <Button variant="danger" disabled={busy} onClick={() => answer("drop")}>{one ? "Take it out" : "Take them out"}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div></div>
+          {!asked?.keeps && <Button variant="danger" disabled={busy} onClick={() => answer("drop")}>{one ? "Take it out" : "Take them out"}</Button>}<DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div></div>
     </DialogContent>
   </Dialog>;
   return { busy, /** What stands in the window is not said a second time below it. */ error: open ? undefined : error, send, question };

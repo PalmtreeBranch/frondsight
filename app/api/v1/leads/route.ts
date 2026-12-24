@@ -5,6 +5,7 @@ import { hosted } from "@/lib/core/env.ts";
 import { recordLeads } from "@/lib/ingest/leads.ts";
 import { inLine } from "@/lib/ingest/lines.ts";
 import { limitKey, limits } from "@/lib/ingest/ratelimit.ts";
+import { firstSkipped } from "@/lib/ingest/skipped.ts";
 import { written } from "@/lib/usage/meter.ts";
 
 export async function POST(request: Request) {
@@ -21,6 +22,8 @@ export async function POST(request: Request) {
     if (leads.length > 100) return json({ error: "Send up to 100 leads at a time." }, 400);
     if (!leads.length) return json({ error: "There are no leads in the body." }, 400);
     const { refused, ...result } = await recordLeads(site, leads), none = result.added + result.updated + result.erased === 0;
+    const rest = firstSkipped();
+    if (rest) after(rest);
     return none && refused ? json({ error: refused }, 402) : json(result, none && result.errors.length ? 400 : 200);
   });
 }

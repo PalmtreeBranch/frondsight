@@ -8,6 +8,7 @@ import { connectMeta, countMetaCosts, disconnectMeta, META_CHORE, metaState, rea
 import { acceptName } from "../lib/ads/names.ts";
 import { costsCame, costSources, QUIET, stopWaiting } from "../lib/ads/quiet.ts";
 import { saveCosts } from "../lib/ads/save.ts";
+import { sendDue } from "../lib/alerts/due.ts";
 import { adsChores, metaTrouble } from "../lib/chores/ads.ts";
 import { runChores } from "../lib/chores/run.ts";
 import { choreRow } from "../lib/chores/soon.ts";
@@ -50,7 +51,7 @@ describe("costs that stop coming", () => {
   let site: Site;
   const daily = (id = "s1") => async (now: string, over: { site?: Site } = {}) => {
     const row = await choreRow(QUIET, id), done = await chore(QUIET).run(over.site ?? site, { state: row?.state ?? {}, now: new Date(now), signal: AbortSignal.timeout(20_000) }) ?? {};
-    await sql("insert into frondsight.chores (id, site_id, state) values ($1, $2, $3) on conflict (id, coalesce(site_id, '')) do update set state = excluded.state", [QUIET, id, done.state]); return done;
+    await sql("insert into frondsight.chores (id, site_id, state) values ($1, $2, $3) on conflict (id, coalesce(site_id, '')) do update set state = excluded.state", [QUIET, id, done.state]); await sendDue(async () => {}); return done;
   };
   /** Something came at this moment. */
   const came = (source: string, at: string, id = "s1") => sql("insert into frondsight.signals (site_id, kind, detail, last_at) values ($1, 'spend', $2, $3) on conflict (site_id, kind, detail) do update set last_at = excluded.last_at", [id, source, at]);
@@ -79,9 +80,10 @@ describe("costs that stop coming", () => {
     for (const n of [18, 19, 20]) { await came("google", day(n, "04:00:00Z")); await came("bing", day(n, "04:00:00Z")); await came("reddit", day(n, "04:00:00Z")); await daily()(day(n)); } await came("reddit", day(23, "04:00:00Z")); await daily()(day(21)); await daily()(day(22)); await daily()(day(23));
     expect(told()).toEqual(["Acme: Costs of ads have stopped"]); expect(box.letters[0].text).toMatch(/Microsoft Advertising came on 20 Dec 2026[\s\S]*Google Ads came on 20 Dec 2026/); expect(box.letters[0].text).not.toContain("Reddit");
   });
-  it("tries again when the mail server is away or nobody gets messages yet", async () => {
-    await december("google", [18, 19, 20], 18, 22); box.refuse = () => true; expect(await daily()(day(23))).toMatchObject({ again: 60 }); expect(errors.mock.calls.flat().join()).toContain("a message for s1 was not sent"); box.refuse = () => false;
-    await daily()(day(23, "06:00:00Z"), { site: { ...site, alert_emails: [] } }); expect(told()).toEqual([]); expect(await daily()(day(23, "07:00:00Z"))).not.toHaveProperty("again"); expect(told()).toHaveLength(1);
+  it("waits for somebody who gets messages, and then for the mail server", async () => {
+    await december("google", [18, 19, 20], 18, 22); await daily()(day(23), { site: { ...site, alert_emails: [] } }); expect(await sql("select 1 from frondsight.sent")).toEqual([]);
+    box.refuse = () => "later"; await daily()(day(23, "06:00:00Z")); expect(told()).toEqual([]);
+    box.refuse = () => false; await sql("update frondsight.sent set try_at = now() where try_at is not null"); await daily()(day(23, "07:00:00Z")); expect(told()).toHaveLength(1);
   });
   it("does not take a pause of our own for one of the script", async () => {
     // Nobody looked from the 21st to the 25th, because the server was down, and the script could not have come.
@@ -126,13 +128,13 @@ describe("Meta in the background", () => {
     site = await makeSite("s1", { currency: "SEK", name: "Acme", timezone: "UTC", alert_emails: ["jo@example.com"] }); jo = (await makeMember("jo@example.com")).id;
   });
   const connect = (over = {}) => connectMeta(site, jo, TOKEN, over), stored = async () => (await sql("select amount from frondsight.spend order by first_day desc")).map(row => row.amount), wait = async () => (await sql("select extract(epoch from next_at - now()) / 60 as n from frondsight.chores where id = $1", [META_CHORE]))[0].n as number;
-  const due = () => sql("update frondsight.chores set next_at = now()"), run = () => runChores("outside", { chores: adsChores, fresh: true });
+  const due = () => sql("update frondsight.chores set next_at = now()"), run = async () => { const done = await runChores("outside", { chores: adsChores, fresh: true }); await sendDue(async () => {}); return done; };
 
   it("reads everything right after connecting, and then once a night", async () => {
     await connect(); expect(await run()).toBe(1); expect(await stored()).toEqual([610.2, 90.05, 12]); expect(await countMetaCosts("s1")).toBe(3);
     const { next, okAt } = await metaState("s1"); expect(okAt).not.toBeNull(); expect(await wait()).toBeCloseTo((next!.getTime() - Date.now()) / 60_000, -1); expect((await choreRow(META_CHORE, "s1"))!.state).toEqual({});
     // Somebody else's chore wakes it too early. Meta is not asked for that.
-    const asked = meta.asked.length; await due(); await run(); expect(meta.asked).toHaveLength(asked); expect(await wait()).toBeGreaterThan(30);
+    const asked = meta.asked.length; await due(); await run(); expect(meta.asked).toHaveLength(asked); expect(await wait()).toBeCloseTo((next!.getTime() - Date.now()) / 60_000, -1);
     await readMetaSoon("s1"); await run(); expect(meta.asked.length).toBeGreaterThan(asked); expect(told()).toEqual([]);
     await disconnectMeta(site, { amounts: true }); expect(await run()).toBe(0); expect(await sql("select 1 from frondsight.chores")).toEqual([]); expect(await countMetaCosts("s1")).toBe(0);
   });
@@ -147,15 +149,15 @@ describe("Meta in the background", () => {
     meta.tokens.set(TOKEN, ["1234567890"]); await connect(); await run(); expect((await metaState("s1")).problem).toBeNull(); expect((await choreRow(META_CHORE, "s1"))!.state).toEqual({});
     meta.tokens.clear(); await readMetaSoon("s1"); await run(); expect(told()).toHaveLength(2);
   });
-  it("keeps what it has read when the message cannot be sent", async () => {
-    await connect({ days: 60, now: new Date(Date.now() - 50 * DAY) }); box.refuse = () => true; await run(); expect(await stored()).toEqual([610.2, 90.05, 12]); expect(await choreRow(META_CHORE, "s1")).toMatchObject({ failed: 0, state: {} }); expect(await wait()).toBeLessThanOrEqual(60);
-    box.refuse = () => false; await due(); await run(); expect(told()).toEqual(["Acme: Costs of Meta will stop soon"]); expect(box.letters[0].text).toMatch(/The token for Meta ends on \d+ \w+ \d{4}\. Make a new one as in step 7/); await due(); await run(); expect(told()).toHaveLength(1);
+  it("keeps what it has read while its message waits for the mail server", async () => {
+    await connect({ days: 60, now: new Date(Date.now() - 50 * DAY) }); box.refuse = () => "later"; await run(); expect(await stored()).toEqual([610.2, 90.05, 12]); expect(await choreRow(META_CHORE, "s1")).toMatchObject({ failed: 0 }); expect(told()).toEqual([]);
+    box.refuse = () => false; await sql("update frondsight.sent set try_at = now() where try_at is not null"); await due(); await run(); expect(told()).toEqual(["Acme: Costs of Meta will stop soon"]); expect(box.letters[0].text).toMatch(/The token for Meta ends on \d+ \w+ \d{4}\. Make a new one as in step 7/); await due(); await run(); expect(told()).toHaveLength(1);
   });
   it("asks nothing for a workspace that takes nothing in", async () => {
     undo.push(hostedOn({ SMTP_URL: box.url })); const id = await workspaceIn("ended", { ended_at: new Date(Date.now() - 20 * DAY) }); site = await makeSite("h1", { workspace_id: id, currency: "SEK" }); await connect(); const asked = meta.asked.length; await run(); expect(meta.asked).toHaveLength(asked); expect(await wait()).toBeCloseTo(60, 0);
   });
   it("knows what to say", () => {
-    const now = new Date("2026-12-23T12:00:00Z"), state = { label: "", connected: true, accounts: [{ id: "1", name: "Acme", currency: "SEK", zone: "UTC", chosen: true, last: null }], problem: null, reading: false, since: new Date("2026-12-01T00:00:00Z"), okAt: new Date("2026-12-22T04:00:00Z"), next: null, until: null, rest: null, doubled: [] }, say = (over: object) => metaTrouble({ ...state, ...over }, now, "UTC");
+    const now = new Date("2026-12-23T12:00:00Z"), state = { label: "", connected: true, chooses: true, accounts: [{ id: "1", name: "Acme", currency: "SEK", zone: "UTC", chosen: true, last: null }], problem: null, reading: false, since: new Date("2026-12-01T00:00:00Z"), okAt: new Date("2026-12-22T04:00:00Z"), next: null, until: null, rest: null, doubled: [] }, say = (over: object) => metaTrouble({ ...state, ...over }, now, "UTC");
     expect(say({})).toBeNull(); expect(say({ problem: { why: "choose", text: "Choose." }, okAt: null })).toBeNull(); expect(say({ problem: { why: "later", text: "Later." } })).toBeNull();
     expect(say({ problem: { why: "later", text: "Later." }, okAt: new Date("2026-12-20T12:00:00Z") })).toMatchObject({ key: "meta:late:2026-12-20", subject: "Costs of Meta have stopped", text: "The last costs of Meta came on 20 Dec 2026. Later." });
     expect(say({ problem: { why: "later", text: "Later." }, okAt: null })).toMatchObject({ key: "meta:late:2026-12-01", subject: "Costs of Meta do not come", text: "No costs have come since Meta was connected on 1 Dec 2026. Later." });

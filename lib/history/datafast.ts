@@ -151,7 +151,8 @@ type Tags = Partial<Record<(typeof THEIRS)[number], string>>;
 export const tagsOf = (campaign: any): Tags => Object.fromEntries(THEIRS.flatMap(tag => (typeof campaign?.[tag] === "string" && campaign[tag].trim() ? [[tag, campaign[tag].trim()]] : [])));
 /** Whether everybody who has `more` also has `less`, and something else besides. */
 const isWithin = (more: Tags, less: Tags) => Object.keys(more).length > Object.keys(less).length && Object.entries(less).every(([tag, value]) => more[tag as Tag] === value);
-export const tagLine = ({ ref, source, via, ...tags }: Tags): Partial<Line> => ({ ...tags, utm_source: tags.utm_source ?? source ?? ref ?? via });
+/** `?via=anna` is how partners are named over there and here. */
+export const tagLine = ({ ref, source, via, ...tags }: Tags): Partial<Line> => ({ ...tags, utm_source: tags.utm_source ?? source ?? ref ?? via, utm_medium: tags.utm_medium ?? (via && !(tags.utm_source ?? source ?? ref) ? "partner" : undefined) });
 /** What is left of a day when parts of it are taken away. Who came with a tag and without one stands in both, so there is at least one person for the visits that are left, and at most one for each. */
 function less(all: Three, parts: (Three | undefined)[]): Three | null {
   const [visitors, visits, pageviews] = all.map((n, i) => Math.max(0, n - parts.reduce((sum, part) => sum + (part?.[i] ?? 0), 0)));

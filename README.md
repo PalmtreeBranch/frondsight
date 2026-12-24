@@ -40,11 +40,13 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 **Recurring revenue.** What subscriptions bring in a month, and why it changed: new, back, upgraded, downgraded, lost. By plan, by campaign, or by anything you know about the account. It comes from Stripe, from the table where you keep the customers you invoice yourself, or from both. [How it is counted](docs/attribution.md#recurring-revenue).
 
-**Funnels** made from the events you already have, with live numbers while you change them. Each one shows who stopped at a step, what they did instead, and what those who finished had done early on. [Funnels and alerts](docs/funnels.md).
+**Funnels** made from the events you already have, with live numbers while you change them. Each one shows who stopped at a step, what they did instead, and what those who finished had done early on. [Funnels](docs/funnels.md).
 
 ![A funnel from signup to the first real use, with how many got to each step and how many stopped](docs/funnel.png)
 
-**Alerts** in Slack or email when an account gets stuck or goes quiet, and a summary every Monday.
+**People** who only read, who run sites or who look after everything, for all sites or for some of them. [People and roles](docs/people.md).
+
+**Alerts** by mail, in Slack, Discord or Teams, on your phone, or at a web address of yours: when something happens, somebody pays, an account gets stuck or the traffic jumps. A summary every Monday, and one every morning if you want it. [Alerts and summaries](docs/alerts.md).
 
 **The rest:** events, retention, journeys, a timeline for each account, pages, countries, devices, all your sites on one page, and [who is there right now](docs/live.md) on a map or a globe, and [which assistants and search engines read your pages](docs/bots.md). [Claude](docs/claude.md) can read all of it, and so can your own code over HTTP.
 
@@ -56,7 +58,7 @@ Use one of these, or all of them together. They meet in the account id.
 
 | | |
 | --- | --- |
-| [A script on your website](docs/tracking.md) | Visits, clicks and where people came from. Under 4 KB, without cookies. |
+| [A script on your website](docs/tracking.md) | Visits, clicks and where people came from. About 3 kB, without cookies. |
 | [Your own Postgres](docs/database.md) | Pick the tables on a screen: customers, subscriptions, leads, and what people do. It only reads, and the past comes along, so funnels are full on day one. |
 | [Events from your server](docs/server.md) | A small JavaScript client, or plain HTTP. |
 | [Stripe](docs/server.md#stripe) | Paste a key that can only read. Every payment, refund and subscription since your first day comes in. |

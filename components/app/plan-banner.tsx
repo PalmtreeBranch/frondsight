@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Role } from "@/lib/auth/rights.ts";
+import { can } from "@/lib/auth/roles.ts";
 import { planBanner } from "@/lib/billing/plan-view.ts";
 import type { Standing } from "@/lib/workspace/standing.ts";
 import type { Workspace } from "@/lib/workspace/workspaces.ts";
@@ -13,6 +14,6 @@ export async function PlanBanner({ workspace: { id }, role }: { workspace: Works
   if (!banner) return null;
   const { text, urgent, step } = banner, [first, ...rest] = text.split(/(?<=\.) /);
   return <Notice tone={urgent ? "warning" : "info"} title={first} action={step && <LinkButton href={step.href} variant={urgent ? "primary" : "secondary"} plain={step.href.startsWith("mailto:")}>{step.label}</LinkButton>}>
-    {role === "admin" ? rest.join(" ") : <>{rest.join(" ")} <AskAdmin workspace={id} /></>}
+    {can(role, "plan") ? rest.join(" ") : <>{rest.join(" ")} <AskAdmin workspace={id} /></>}
   </Notice>;
 }

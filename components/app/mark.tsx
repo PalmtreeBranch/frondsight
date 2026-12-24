@@ -8,4 +8,3 @@ export function Mark({ size = 20, field }: { size?: number; field?: boolean }) {
     <path d="M24 24H46C46 34 38 42 28 42H24Z" fill={leaf} />
   </svg>;
 }
-export const SiteTile = ({ name }: { name: string }) => <span className={ui.tile} aria-hidden="true">{(name.trim()[0] ?? "?").toUpperCase()}</span>;

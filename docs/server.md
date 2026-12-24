@@ -1,6 +1,6 @@
 # Send events from your server
 
-Create a write key under **Settings → Tracking**. It can send events and erase accounts, so keep it on the server.
+Create a write key under **Settings → Tracking**. It can send events, erase accounts and [change alerts](alerts.md#from-a-program), so keep it on the server. It does what [whoever made it](people.md#change-or-remove-somebody) may do at that moment, so make it with the account of somebody who stays.
 
 ## JavaScript
 
@@ -13,13 +13,13 @@ const analytics = createFrondSight({ url: "https://analytics.example.com", key: 
 
 analytics.track("signup_completed", { accountId: org.id, userId: user.id, visit });
 analytics.track("onboarding_completed", { accountId: org.id, userId: user.id, props: { template: "blank" } });
-analytics.track("invoice_paid", { accountId: org.id, revenue: 49, currency: "EUR", id: `invoice:${invoice.id}` });
+analytics.track("seat_added", { accountId: org.id, props: { seats: 5 }, id: `seat:${seat.id}` });
 
 await analytics.identify({ accountId: org.id, accountProps: { plan: "pro" }, accountCreatedAt: org.createdAt });
 await analytics.flush(); // before a serverless function returns
 ```
 
-`url` is the address where you read the reports, and `visit` is `frondsight.visit` from the page where the person signed up. [How to send it along](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
+`url` is the address where you read the reports, and `visit` is `frondsight.visit` from the page where the person signed up. [How to send it along](tracking.md#tie-a-signup-or-a-payment-to-its-visit). Payments come from [Stripe](#stripe) or [another provider](payments.md), so leave them out here, or they count twice.
 
 Leave the amount out when Stripe or another [payment provider](payments.md) is connected. The same payment from both [counts twice](attribution.md#counted-twice).
 
@@ -36,20 +36,20 @@ curl https://analytics.example.com/api/v1/events \
 | Field | |
 | --- | --- |
 | `event` | Required. Lowercase words with underscores work best. |
-| `accountId`, `userId` | Ids from your database. One of them is required. |
+| `accountId`, `userId` | [Ids from your database](#accounts-and-users). One of accountId, userId and visit is required. |
 | `props` | Text, numbers, true or false. |
 | `revenue`, `currency` | Only for money that no provider tells about. An amount in whole units, so 49 and not 4900. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). A refund is an event of its own with a negative amount. Properties such as `refunded` or `renewal` change nothing. |
 | `timestamp` | ISO 8601, or a Unix time. The time it arrives, if left out. |
 | `id` | Your own id for the event. The same id is stored once, so a retry is safe. |
-| `visit` | `frondsight.visit` from the page. |
+| `visit` | `frondsight.visit` from the page. The event then belongs to that visit, also in filters and funnels. The visit gets neither longer nor another source by it. |
 
-Up to 100 events and 1 MB per call. The answer counts what was accepted and what was a duplicate, and says what was wrong with the rest.
+Up to 100 events and 1 MB per call. The answer counts what was accepted and what was a duplicate, and says what was wrong with the rest. `unknownVisits` is how many named a visit that is not here, for example because an ad blocker stopped the script. Such an event is stored all the same when it has an accountId or a userId.
 
 | Answer | What it means | What to do |
 | --- | --- | --- |
 | 200 | At least one event was stored, or was there already. `errors` lists the others by their `index`, each with what was wrong. | Correct those. The rest is stored. |
 | 400, 413 | Nothing was stored. `error` or `errors` says why. | Correct it. The same once more gets the same answer. |
-| 401 | The write key is missing, or it was deleted. | Take one from **Settings → Tracking**. |
+| 401 | The write key is missing, it was deleted, or whoever made it may no longer do this. | An admin takes a new one from **Settings → Tracking**. |
 | 402 | [On a service](#on-a-service), the workspace has no plan any more, or its month is full. `error` says which. | An admin of the workspace can choose a plan, or a larger one. Sending again changes nothing until then, or until a new month begins. |
 | 429, 503 | Too much came at once. | Send the same again after the seconds in `retry-after`. With an `id`, nothing is stored twice. |
 
@@ -67,6 +67,23 @@ The other calls on this page answer in the same way.
   "attribution": { "utm_source": "newsletter", "utm_medium": "email", "referrer": "https://example.org" }
 }
 ```
+
+The answer says what it was about:
+
+| Field | |
+| --- | --- |
+| `account`, `user` | The ids it was stored under. `account` is null when only a user was named and nobody has said yet which account they are in. What you sent about the account is not kept then, so send it again with the `accountId`. |
+| `visit` | `joined` when the visit is theirs now. `unknown` when it is not here. `taken` when it belongs to somebody else already, and stays theirs. Null when you named none. |
+| `created` | Whether the account is new here. |
+| `droppedProps` | Properties that were left out, because they can name a person or are too long. |
+
+### Accounts and users
+
+An account is whatever pays you, such as a company, and a user is one person in it. Where every person pays for themselves, a user id alone is enough: on the page, on your server and in the metadata of a payment. The user is the account then, under the same id.
+
+When your server or your database names an account for a user, or one that is no user here, people do share accounts. What a user did and paid before moves into the account that is named for them, and from then on a user alone makes no account any more. So where every person pays for themselves, always say `userId`, and not `accountId` in one place and `userId` in another: somebody whose browser stopped the script would look like a company. A page cannot decide this, because anybody can write anything there. **Settings → Site** says which of the two holds, and an admin can settle it. When it changes to users, those who are here already become accounts within minutes, with what they did and the day of their signup.
+
+The names `account_id` and `user_id` work as well, and a number is as good as a text. An email address, a phone number or an IP address is refused as an id. No id of your own to give? Make one on your server: `hmac_sha256(a secret of yours, the email address in small letters)`.
 
 ### On a service
 
@@ -141,7 +158,7 @@ It also works without two of them. A key without Payment Disputes leaves lost di
 
 A checkout can say two things about itself in its metadata, one of them or both:
 
-- **`account_id`**, your own id of the account: whose it is. It counts on the checkout, the subscription, the payment and the customer. `org_id` and `organization_id` work as well, and so does `user_id`. If the customer already carries an id that FrondSight knows, under any name, that works too.
+- **`account_id`**, your own id of the account: whose it is. It counts on the checkout, the subscription, the payment and the customer. `org_id` and `organization_id` work as well, and `user_id` stands for the account that this user is in. If the customer already carries an id that FrondSight knows, under any name, that works too.
 - **`frondsight_visit`**, the visit that led to it: where they came from. It stands in `frondsight.visit` in the browser, and counts on the checkout, the subscription and the payment.
 
 ```js
@@ -189,7 +206,9 @@ curl https://analytics.example.com/api/v1/erase \
   -d '{"accountId":"org_1"}'
 ```
 
-Send `accountId` for an account and everybody in it, or `userId` for one person. [What happens then](privacy.md#delete-someone).
+Send `accountId` for an account and everybody in it, `userId` for one person, or `visitorId` for [a visitor who agreed to be recognised](privacy.md#a-visitor-who-agreed). One id at a time. [What happens then](privacy.md#delete-someone).
+
+The answer is `{"ok":true,"found":true,"eventsDeleted":12}`, for a visitor with `visitsDeleted` too. `found` is false when nothing was stored under that id.
 
 ## Read the numbers
 

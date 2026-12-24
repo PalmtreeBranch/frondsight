@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sendDue } from "../lib/alerts/due.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
@@ -130,17 +131,17 @@ describe("Stripe", () => {
     expect(await link()).toBeUndefined(); expect(await stripeState("s1")).toMatchObject({ stage: null });
   });
   it("tells the team once that a key is not taken any more, on both kinds of install, and again when that happens to the next one", async () => {
-    Object.assign(process.env, { SMTP_URL: box.url, MAIL_FROM: "stats@example.com", PUBLIC_URL: HERE }); await sql("update frondsight.sites set alert_emails = '{ann@example.com}'"); const letters = () => box.letters.splice(0).map(letter => `${letter.to}: ${letter.headers.subject}\n${letter.text}`);
+    Object.assign(process.env, { SMTP_URL: box.url, MAIL_FROM: "stats@example.com", PUBLIC_URL: HERE }); await sql("update frondsight.sites set alert_emails = '{ann@example.com}'"); const letters = async () => { await sendDue(async () => {}); return box.letters.splice(0).map(letter => `${letter.to}: ${letter.headers.subject}\n${letter.text}`); };
     for (const service of [true, false]) {
       if (!service) { off(); off = () => {}; Object.assign(process.env, { SMTP_URL: box.url, MAIL_FROM: "stats@example.com", PUBLIC_URL: HERE }); }
       const shop = await at(); WAYS.checkouts(shop, 3); await link(KEY, "drop"); await read(); shop.keys.delete(KEY);
       // Once can be a slip over there.
-      expect((await read()).error).toContain("Stripe does not know this key any more."); expect(letters()).toEqual([]); await read(); const [letter, ...more] = letters(); expect(more).toEqual([]);
+      expect((await read()).error).toContain("Stripe does not know this key any more."); expect(await letters()).toEqual([]); await read(); const [letter, ...more] = await letters(); expect(more).toEqual([]);
       expect(letter).toContain("Stripe can no longer be read"); expect(letter).toContain("Stripe does not take this key any more. Nothing new comes in until you paste another one."); expect(letter).toContain("/s1/settings?tab=stripe"); expect(letter).not.toMatch(/rk_live|working/);
-      for (let turn = 0; turn < 3; turn++) await read(); expect(letters()).toEqual([]); expect(await stripeState("s1")).toMatchObject({ counts: { checkouts: 1 }, error: expect.stringContaining("does not know this key") }); expect((await stripeState("s1"))!.counts).not.toHaveProperty("told");
+      for (let turn = 0; turn < 3; turn++) await read(); expect(await letters()).toEqual([]); expect(await stripeState("s1")).toMatchObject({ counts: { checkouts: 1 }, error: expect.stringContaining("does not know this key") }); expect((await stripeState("s1"))!.counts).not.toHaveProperty("told");
       // A right that was taken away needs somebody as well, and what Stripe cannot help does not.
-      await link(OTHER); expect(await read()).toEqual({ more: false }); shop.denied.add("event_read"); await read(); expect(letters()).toEqual([]); await read(); expect(letters()).toEqual([expect.stringContaining("Payments and subscriptions from Stripe no longer come in. The key may not read Events.")]);
-      shop.denied.clear(); expect(await read()).toEqual({ more: false }); for (let turn = 0; turn < 3; turn++) { shop.trouble.push(500, 500, 500, 500, 500); expect(await read()).toHaveProperty("error"); } expect(letters()).toEqual([]); await read();
+      await link(OTHER); expect(await read()).toEqual({ more: false }); shop.denied.add("event_read"); await read(); expect(await letters()).toEqual([]); await read(); expect(await letters()).toEqual([expect.stringContaining("Payments and subscriptions from Stripe no longer come in. The key may not read Events.")]);
+      shop.denied.clear(); expect(await read()).toEqual({ more: false }); for (let turn = 0; turn < 3; turn++) { shop.trouble.push(500, 500, 500, 500, 500); expect(await read()).toHaveProperty("error"); } expect(await letters()).toEqual([]); await read();
     }
   });
   it("asks nobody about a sandbox, whose payments go with it", async () => {

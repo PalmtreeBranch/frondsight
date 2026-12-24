@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import pg from "pg";
+import type { Role } from "../lib/auth/roles.ts";
 import type { State } from "../lib/workspace/standing.ts";
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 const database = new URL(process.env.DATABASE_URL!).pathname.slice(1);
 if (!/test/.test(database)) throw new Error("The test database name must contain \"test\", because its data is deleted.");
 
-const { sql, pool, ready } = await import("../lib/core/db.ts");
+const { sql, tx, pool, ready } = await import("../lib/core/db.ts");
 const { migrations } = await import("../lib/core/migrations.ts");
 const { hosted } = await import("../lib/core/env.ts");
 const { INDEXES, makeIndexes } = await import("../lib/core/indexes.ts");
@@ -33,7 +34,8 @@ const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsight
 /** Empties every table and forgets what was counted against the limits. */
 export async function reset() {
   await ready();
-  await sql("truncate frondsight.workspaces, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients, frondsight.trials, frondsight.agreements, frondsight.removed, frondsight.operator_notes, frondsight.rates cascade");
+  // An earlier test can still be writing its sums in the background, and one of the two has to give way. A transaction is tried again.
+  await tx(db => db.query("truncate frondsight.workspaces, frondsight.members, frondsight.daily_salts, frondsight.leases, frondsight.oauth_clients, frondsight.trials, frondsight.agreements, frondsight.removed, frondsight.operator_notes, frondsight.rates cascade"));
   forgetAll();
   for (const limiter of Object.values(limits)) (limiter as unknown as { buckets: Map<string, unknown> }).buckets.clear();
 }
@@ -51,12 +53,13 @@ const somewhere = () => (hosted() ? workspaceIn("open") : homeWorkspace());
 
 /**
  * Somebody with a role in a workspace, by default a new one of their own, or the one of a self-hosted install. With null they
- * are in none. An address that is there already gets one more place, and keeps the others.
+ * are in none. An address that is there already gets one more place, and keeps the others. `only` are the sites they are in for,
+ * when that is not every one.
  */
-export async function makeMember(email = "jo@example.com", role: "admin" | "viewer" = "admin", workspace?: string | null) {
+export async function makeMember(email = "jo@example.com", role: Role = "admin", workspace?: string | null, only?: string[]) {
   const [member] = await sql<{ id: string; email: string; session_epoch: number }>("insert into frondsight.members as m (email, password_hash) values ($1, 'x') on conflict (email) do update set email = m.email returning id, email, session_epoch", [email]);
   const place = workspace === undefined ? await somewhere() : workspace;
-  if (place) await insert("workspace_members", { workspace_id: place, member_id: member.id, role });
+  if (place) await insert("workspace_members", { workspace_id: place, member_id: member.id, role, ...(only ? { only_sites: only } : {}) });
   return { ...member, role, workspace: place! };
 }
 

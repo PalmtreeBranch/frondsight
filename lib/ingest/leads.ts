@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { waits } from "../alerts/queue.ts";
 import { tx, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { comeForward } from "../payments/owner.ts";
 import { countUsage, grown, refusals, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
-import { forget, goneAmong } from "./erase.ts";
+import { forget } from "./erase.ts";
 import { dedupeId, dropEvents, inOrder, readTime, tallyEvents, tallyStored, toCount } from "./event.ts";
-import { attributeAccounts, touchAccount, touchUser } from "./identity.ts";
-import { ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
-import { cleanId, cleanName, cleanProps, scrubPath, type Props } from "./privacy.ts";
-import { claimVisits, visitKey, visitNow, visitOf } from "./visit.ts";
+import { attributeAccounts, creditAnew, touchAccount, touchUser } from "./identity.ts";
+import { NO_SOURCE, ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
+import { accountFrom, nowShares, sortOut, type People } from "./person.ts";
+import { cleanName, cleanProps, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
+import { skip } from "./skipped.ts";
+import { byAnother, claimVisits, isTaken, visitKey, visitNow, visitOf } from "./visit.ts";
 
 /**
  * A lead is somebody who raised a hand: they sent a form, booked a demo or tapped a phone number.
@@ -28,18 +32,21 @@ export const givenId = (id: string) => /^(?:s:(?![0-9a-f-]{36}:)|y:[^:]+:[^:]+:)
 const lock = (db: Queryable, name: string) => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`lead:${name}`]);
 
 /** Writes the event of a lead, or brings it in line with what became of the lead. */
-const mirror = async (db: Queryable, siteId: string, id: string, hostname: string | null = null) => tallyEvents(db, (await db.query(
+const mirror = async (db: Queryable, siteId: string, id: string, hostname: string | null = null) => { tallyEvents(db, (await db.query(
   `insert into frondsight.events as e (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, dedupe_key)
    select l.site_id, l.at, '${LEAD}', l.source, l.visitor_id, l.session_id, l.user_id, l.account_id, l.path, $3, coalesce(l.channel, s.channel), s.country, s.device, l.props || jsonb_build_object('kind', l.kind), 'l:' || l.id
    from frondsight.leads l left join frondsight.sessions s on s.site_id = l.site_id and s.id = l.session_id where l.site_id = $1 and l.id = $2
    on conflict (site_id, dedupe_key) where dedupe_key is not null do update set ts = excluded.ts, visitor_id = excluded.visitor_id, session_id = excluded.session_id, user_id = excluded.user_id, account_id = excluded.account_id,
      path = excluded.path, channel = excluded.channel, country = coalesce(excluded.country, e.country), device = coalesce(excluded.device, e.device), props = excluded.props
    where (e.ts, e.visitor_id, e.session_id, e.user_id, e.account_id, e.path, e.channel, e.props) is distinct from (excluded.ts, excluded.visitor_id, excluded.session_id, excluded.user_id, excluded.account_id, excluded.path, excluded.channel, excluded.props) ${toCount("e", true)}`, [siteId, id, hostname])).rows);
+  await waits(db, { siteId, name: LEAD, ts: new Date(), dedupe: `l:${id}` });
+};
 
-/** An account that took its source from this lead looks for another one, once the lead turns out not to be about it. */
+/** An account that took its source from this lead, or from the day of its visit, looks for another one, once the lead turns out not to be about it. */
 async function letGo(db: Queryable, siteId: string, accountId: string, lead: Origin) {
+  await creditAnew(db, siteId, [accountId]);
   const { rowCount } = await db.query(
-    `update frondsight.accounts set ${ORIGIN.map(name => `${name} = null`).join(", ")}, attributed_by = null
+    `update frondsight.accounts set ${NO_SOURCE}
      where site_id = $1 and id = $2 and attributed_by = 'lead' and (${ORIGIN.join(", ")}) is not distinct from (${ORIGIN.map((_, i) => `$${i + 3}`).join(", ")})`, [siteId, accountId, ...ORIGIN.map(name => lead[name])]);
   if (rowCount) await attributeAccounts(db, siteId, accountId);
 }
@@ -67,8 +74,12 @@ export interface ToldLead {
   database?: string; mark?: string;
 }
 
-/** What changes a lead is no event, so one that is there already can always be changed. `onlyKnown` is for a month that has no room for another one, and gives `missing` when this one would be new. */
-export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: Date, onlyKnown = false): Promise<{ added: boolean; accountId: string | null; missing?: boolean }> {
+/** Whether a lead says itself where it came from. Then that counts for its account too, also when nobody has said when the account began. */
+export const saysWhence = ({ visit, attribution }: Pick<ToldLead, "visit" | "attribution">) => !!(visit || attribution);
+
+/** What changes a lead is no event, so one that is there already can always be changed. `onlyKnown` is for a month that has no room for another one, and gives `missing` when this one would be new. `who` is there when many come at once. */
+export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: Date, onlyKnown = false, who?: People): Promise<{ added: boolean; accountId: string | null; missing?: boolean }> {
+  who ??= await sortOut(db, site, [{ account: told.accountId, user: told.userId }]);
   if (told.id) await lock(db, `${site.id}:${told.id}`);
   const given = told.visit ? await visitOf(db, site.id, told.visit) : null, wanted = told.kind && kindKey(told.kind);
   // Something kept the page from telling about this visit, such as an ad blocker. Its name still says that two messages are about one lead.
@@ -82,8 +93,10 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   if (!known && onlyKnown) return { added: false, accountId: null, missing: true };
 
   const visit = known?.session_id ? await visitNow(db, site.id, known.session_id) : given;
-  const home = told.userId && !told.accountId ? (await db.query("select account_id from frondsight.users where site_id = $1 and id = $2", [site.id, told.userId])).rows[0]?.account_id : null;
-  const accountId: string | null = told.accountId ?? home ?? known?.account_id ?? visit?.accountId ?? null, own = !!visit && (!visit.accountId || visit.accountId === accountId);
+  const accountId = who.of(told.accountId, told.userId, known?.account_id ?? accountFrom(visit, told.userId));
+  // Many pay first and say who they are after that. Until then a number stood in for their account.
+  if (visit?.stands && accountId && visit.accountId !== accountId && !byAnother(visit, told.userId) && (await comeForward(db, site.id, visit, accountId, { sure: true, user: who.made(told.accountId, accountId, told.userId), who: told.userId }))) visit.accountId = accountId;
+  const own = !!visit && !isTaken(visit, accountId, told.userId);
   const userId: string | null = told.userId ?? known?.user_id ?? (own ? visit!.userId : null);
   // The visit says where it came from. When that visit is somebody else's, such as a partner who sends you a customer, the lead takes the answer along.
   const origin: Origin | null = visit ? (own ? null : (await db.query(`select ${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [site.id, visit.sessionId])).rows[0])
@@ -103,7 +116,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   await mirror(db, site.id, id);
 
   if (known?.account_id && known.account_id !== accountId) await letGo(db, site.id, known.account_id, known);
-  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database });
+  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database, user: who.made(told.accountId, accountId, told.userId) });
   if (told.userId) await touchUser(db, site.id, { id: told.userId, accountId, first: at, trusted: true });
   if (visit && own && (accountId || userId)) await claimVisits(db, site.id, visit, userId, accountId);
   return { added: !known, accountId };
@@ -117,13 +130,13 @@ export async function dropLeads(db: Queryable, siteId: string, prefixes: string[
   await dropEvents(db, `site_id = $1 and name = '${LEAD}' and exists (select 1 from unnest($2::text[]) p where starts_with(dedupe_key, 'l:' || p))`, [siteId, prefixes]);
   const accounts = [...new Set(rows.flatMap(row => (row.account_id ? [row.account_id as string] : [])))];
   if (accounts.length) {
-    await db.query(`update frondsight.accounts set ${ORIGIN.map(name => `${name} = null`).join(", ")}, attributed_by = null where site_id = $1 and id = any($2) and attributed_by = 'lead'`, [siteId, accounts]);
-    await attributeAccounts(db, siteId);
+    await db.query(`update frondsight.accounts set ${NO_SOURCE} where site_id = $1 and id = any($2) and attributed_by = 'lead'`, [siteId, accounts]);
+    await attributeAccounts(db, siteId, accounts);
   }
   return rows.length;
 }
 
-export interface LeadInput { id?: unknown; kind?: unknown; timestamp?: unknown; visit?: unknown; accountId?: unknown; userId?: unknown; status?: unknown; props?: unknown; path?: unknown; attribution?: unknown }
+export interface LeadInput extends NamesIds { id?: unknown; kind?: unknown; timestamp?: unknown; visit?: unknown; status?: unknown; props?: unknown; path?: unknown; attribution?: unknown }
 export interface LeadResult { added: number; updated: number; erased: number; errors: { index: number; message: string }[]; droppedProps: string[]; /** Only there when something had no room: why, and the way out. */ refused?: string }
 
 /** From your server. Sending the same id again tells more about the same lead: a status, or the account it became. */
@@ -140,30 +153,33 @@ export async function recordLeads(site: Site, leads: LeadInput[], now = new Date
     if (empty(input.id) && !kind && !visit) return fail("Send kind, id or visit.");
     const at = empty(input.timestamp) ? null : readTime(input.timestamp, now);
     if (typeof at === "string") return fail(`timestamp ${at}.`);
-    const account = cleanId(input.accountId, guard), user = cleanId(input.userId, guard);
+    const { account, user } = idsOf(input, guard);
     if (account.rejected) return fail("accountId looks like personal data or is too long. Send your own internal id.");
     if (user.rejected) return fail("userId looks like personal data or is too long. Send your own internal id.");
     if (!empty(input.attribution) && (typeof input.attribution !== "object" || Array.isArray(input.attribution))) return fail("attribution must be an object, such as { utm_source, utm_campaign }.");
     const { props, dropped: left } = cleanProps(input.props, guard);
-    left.forEach(key => dropped.add(key));
+    for (const key of left) { dropped.add(key); skip(site.id, `property:${key}`, now); }
     checked.push({ index, id: empty(input.id) ? null : `s:${dedupeId(String(input.id))}`, source: "server", at, kind, status, path: typeof input.path === "string" ? scrubPath(input.path) : null, props, userId: user.id, accountId: account.id, visit, attribution: (input.attribution as Attribution) || null });
   });
   const when = (lead: ToldLead) => lead.at ?? now, full = await refusals(site, "key", checked, when), stopped = [...full.values()].find(no => no.reason !== "full");
   // Nothing is looked up for a workspace that has stopped, because a server that was forgotten goes on sending for years.
   if (stopped) { for (const lead of checked) countUsage(site.workspace_id, when(lead), { refused: 1 }); return { ...result, refused: stopped.text }; }
+  let news = false;
   if (checked.length) Object.assign(result, await storing(site, async db => {
-    const gone = await goneAmong(db, site.id, { account: checked.map(lead => lead.accountId), user: checked.map(lead => lead.userId), lead: checked.map(lead => lead.id) }), accounts = new Set<string>();
+    const who = await sortOut(db, site, checked.map(lead => ({ account: lead.accountId, user: lead.userId })), { leads: checked.map(lead => lead.id) }), accounts = new Map<string, boolean>();
+    news = who.news;
     let added = 0, updated = 0, erased = 0; const refused: LeadResult["errors"] = [];
     for (const lead of checked) {
-      if (gone("account", lead.accountId) || gone("lead", lead.id) || (gone("user", lead.userId) && !lead.accountId)) { erased++; continue; }
-      const no = full.get(lead), saved = await saveLead(db, site, gone("user", lead.userId) ? { ...lead, userId: null } : lead, now, !!no);
+      if (who.erased(lead.accountId, lead.userId) || who.gone("lead", lead.id)) { erased++; continue; }
+      const no = full.get(lead), saved = await saveLead(db, site, who.gone("user", lead.userId) ? { ...lead, userId: null } : lead, now, !!no, who);
       if (saved.missing) { tally(db, when(lead), { refused: 1 }); refused.push({ index: lead.index, message: no!.text }); continue; }
       if (saved.added) added++; else updated++;
-      if (saved.accountId) accounts.add(saved.accountId);
+      if (saved.accountId) accounts.set(saved.accountId, accounts.get(saved.accountId) || saysWhence(lead));
     }
-    for (const id of accounts) await attributeAccounts(db, site.id, id);
+    for (const [id, named] of accounts) await attributeAccounts(db, site.id, id, { named });
     return { added, updated, erased, ...(refused.length ? { errors: inOrder(result.errors, refused), refused: refused[0].message } : {}) };
   }));
+  if (news) nowShares(site);
   return { ...result, droppedProps: [...dropped] };
 }
 
@@ -181,7 +197,7 @@ export async function tieLead(site: Site, id: string, accountId: string | null):
     await db.query("update frondsight.leads set account_id = $3 where site_id = $1 and id = $2", [site.id, id, now]);
     await mirror(db, site.id, id);
     if (lead.account_id && lead.account_id !== now) await letGo(db, site.id, lead.account_id, lead);
-    if (now) await attributeAccounts(db, site.id, now);
+    if (now) await attributeAccounts(db, site.id, now, { named: !!accountId });
   });
 }
 

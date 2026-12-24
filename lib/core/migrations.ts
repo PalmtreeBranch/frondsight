@@ -1011,7 +1011,92 @@ alter table frondsight.subscriptions add column told_at timestamptz;
 `,
   },
   {
-    id: "015_payments",
+    id: "015_alerts",
+    sql: /* sql */ `
+-- What a rule waits for, so that whoever stores an event sees at once whether anybody wants to hear of it: names of events, pages, and $payment for whatever has an amount.
+alter table frondsight.alert_rules add column awaits text[] not null default '{}';
+create index alert_rules_site on frondsight.alert_rules (site_id);
+-- An event that is written anew has a new number, and by its key it is still the same. told: the rules that have spoken about it. A row stays for two days after it was looked at, so nobody hears of anything twice.
+alter table frondsight.alert_queue add column key text, add column told uuid[] not null default '{}', add column done_at timestamptz;
+create unique index alert_queue_key on frondsight.alert_queue (site_id, key);
+create index alert_queue_open on frondsight.alert_queue (site_id, id) where done_at is null;
+create index alert_queue_event on frondsight.alert_queue (event_id);
+-- rule: what the rule was called when it was sent. events: how many happenings one message is about.
+alter table frondsight.sent add column rule text, add column events integer not null default 1;
+create index sent_rule on frondsight.sent (rule_id, at) where rule_id is not null;
+create index sent_account on frondsight.sent (site_id, account_id) where account_id is not null;
+-- What went out before there was such a list, so that nothing of it is lost from sight.
+insert into frondsight.sent (site_id, rule_id, rule, kind, key, place, account_id, at, delivered_at, attempts, try_at, last_error)
+  select f.site_id, f.rule_id, r.name, r.kind, 'before:' || f.id, 'before', f.account_id, f.fired_at, f.delivered_at, f.attempts, null, f.last_error
+  from frondsight.alert_firings f join frondsight.alert_rules r on r.id = f.rule_id where f.fired_at > now() - interval '90 days' and (f.delivered_at is not null or f.fired_at < now() - interval '1 day');
+-- A program can want to hear when an account is erased.
+alter table frondsight.hooks add column erased boolean not null default false;
+-- Who gets the numbers of the day before every morning, about which sites, and at what hour of their own.
+create table frondsight.mornings (
+  member_id uuid primary key references frondsight.members(id) on delete cascade,
+  hour smallint not null check (hour between 0 and 23), timezone text not null, sites text[] not null check (cardinality(sites) > 0),
+  way text not null check (way in ('mail', 'phone')), next_at timestamptz not null, sent_at timestamptz, last_error text
+);
+create index mornings_next on frondsight.mornings (next_at);
+`,
+  },
+  {
+    id: "016_names",
+    sql: /* sql */ `
+-- What the last look at a name found, so that the page can say it. absent_at: a look after it was entered saw that it did not lead
+-- here yet, so whoever made it lead here since then can change the domain. asked_at: when a new certificate was let through last.
+-- waits: what it waits for instead, "room" among too many others or "rest" after one that did not come. misses: how many in a row
+-- did not. seen_at: the last visit through it.
+alter table frondsight.site_names add column found jsonb not null default '{}', add column absent_at timestamptz, add column asked_at timestamptz,
+  add column waits text check (waits in ('room', 'rest')), add column misses smallint not null default 0, add column seen_at timestamptz;
+-- A name belongs to one site. Many can wait for the same one, or whoever types a name first would keep it from its owner.
+create unique index site_names_owner on frondsight.site_names (name) where state <> 'waiting' and gone_at is null;
+create index site_names_asked on frondsight.site_names (asked_at) where asked_at is not null;
+`,
+  },
+  {
+    id: "017_roles",
+    sql: /* sql */ `
+-- Where an invitation leads to: a path of ours that begins with a site it opens.
+alter table frondsight.invitations add column opens text;
+-- The picture of a site, from its own domain. In a table of its own, so that no question for a site carries it. host: where it was asked for. Without a body there was none.
+create table frondsight.site_icons (
+  site_id text primary key references frondsight.sites(id) on delete cascade,
+  host text not null, type text, body bytea, asked_at timestamptz not null default now(), check ((type is null) = (body is null))
+);
+-- Keys do no more than whoever made them may do now. Those of people who left or were lowered before that go on as they did, so nobody is written down as their maker.
+update frondsight.api_keys k set created_by = null where created_by is not null and site_id is not null and not exists (
+  select 1 from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id where s.id = k.site_id and p.member_id = k.created_by and (p.role = 'admin' or k.kind = 'read')
+);
+-- A workspace that was made since there are owners has none yet, and one belongs to somebody who is no admin there any more.
+update frondsight.workspaces w set owner_id = (select p.member_id from frondsight.workspace_members p where p.workspace_id = w.id and p.role = 'admin' order by p.created_at, p.member_id limit 1)
+  where not exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.member_id = w.owner_id and p.role = 'admin');
+-- What somebody's Google account shows at a site goes by the domains that the site has today. One that is added from now on waits for whoever connected it.
+update frondsight.outside o set settings = o.settings || jsonb_build_object('hosts', to_jsonb(s.hostnames)) from frondsight.sites s where s.id = o.site_id and o.service = 'google_search';
+-- What somebody made is asked for by its sites. It comes last, because no key can be noted as used until all of this is through.
+create index api_keys_site on frondsight.api_keys (site_id) where site_id is not null;
+`,
+  },
+  {
+    id: "018_arrivals",
+    sql: /* sql */ `
+-- ended: somebody signed out in this visit, so what comes next from the same browser is another one.
+alter table frondsight.sessions add column ended boolean not null default false;
+-- is_user: this account is one user, under the same id. People do not share accounts here, or nobody has said which one they are in.
+alter table frondsight.accounts add column is_user boolean not null default false;
+-- accounts_fixed: somebody has said in the settings whether several people share an account here, so nothing that arrives changes own_accounts.
+alter table frondsight.sites add column accounts_fixed boolean not null default false;
+-- An account that has only the number of its customer at Stripe was made by a payment, and says nothing about whether people share accounts.
+update frondsight.sites s set own_accounts = false where own_accounts and not exists (select 1 from frondsight.accounts a where a.site_id = s.id and not starts_with(a.id, 'cus_'));
+-- Until now nothing set this on a site that was added later. People share accounts where somebody is in one with an id of its own that no payment made.
+update frondsight.sites s set own_accounts = true where not own_accounts and exists (select 1 from frondsight.users u where u.site_id = s.id and u.account_id <> u.id and not starts_with(u.account_id, 'buyer_')
+  and not exists (select 1 from frondsight.stripe_customers c where c.site_id = s.id and c.customer_id = u.account_id));
+-- Domains that were turned away are counted in "skipped" now, with everything else that is not stored.
+delete from frondsight.signals where kind = 'host';
+`,
+  },
+  {
+    id: "019_payments",
     sql: /* sql */ `
 -- What was called off and taken back again: both moments of each time, the oldest first. The second one is empty when it had ended in between.
 alter table frondsight.subscriptions add column kept timestamptz[];

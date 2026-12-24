@@ -15,7 +15,7 @@ import { cx, Section, ui } from "./ui";
 import { usePolling } from "./use-polling";
 
 /** Writes the tag for every place where somebody can ask for something, and says how to follow them from there. */
-export function LeadSetup({ siteId, origin, noun, waiting }: { siteId: string; origin: string; noun: string; /** There are no leads yet. */ waiting: boolean }) {
+export function LeadSetup({ siteId, origin, from = origin, noun, waiting }: { siteId: string; origin: string; /** Where the script comes from, when that is a name of the site's own. */ from?: string; noun: string; /** There are no leads yet. */ waiting: boolean }) {
   const [key, setKey] = useState(LEAD_TAGS[0].key), [typed, setTyped] = useState<string | null>(null), tag = LEAD_TAGS.find(item => item.key === key)!, kind = typed?.trim() || tag.kind || LEAD_TAGS[0].kind, trail = leadTrail(kind, noun);
   return <>
     <Section title="Mark the places where somebody can ask" hint="One attribute on what is on your page already.">
@@ -24,7 +24,7 @@ export function LeadSetup({ siteId, origin, noun, waiting }: { siteId: string; o
           <Select label="What is it?" value={key} onValueChange={setKey} options={LEAD_TAGS.map(({ key: value, label }) => ({ value, label }))} description={tag.hint} />
           {tag.kind && <Input label="What do you call it?" value={typed ?? tag.kind} onChange={event => setTyped(event.target.value)} maxLength={60} autoComplete="off" description="In your own words. The reports use this name." />}
         </div>
-        <CodeBlock language={tag.language} filename={tag.file} code={tag.code(kind, origin, siteId)} />
+        <CodeBlock language={tag.language} filename={tag.file} code={tag.code(kind, from, siteId, from !== origin)} />
         {tag.note && <p className={ui.hint}>{tag.note(kind).map((part, i) => (i % 2 ? <span key={i} className={ui.code}>{part}</span> : part))}</p>}
         {(key === "form" || key === "phone" || key === "embed") && <p className={ui.hint}>To tell leads apart by more than their name, add details to the same tag, such as <span className={ui.code}>data-frondsight-prop-plan="pro"</span>. The reports can be split by each of them.</p>}
         <LeadStatus siteId={siteId} waiting={waiting} kind={kind} />

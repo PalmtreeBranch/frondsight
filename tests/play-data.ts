@@ -141,7 +141,7 @@ export async function fill(billing: FakeBilling, open: () => Promise<FakeStripe>
   /** What only a database and Stripe could tell. */
   const told: Record<string, string> = { events: " and source not in ('sync', 'stripe')", subscriptions: " and false", subscription_changes: " and false" }, connected = ["trial-site", "active-site", "full-site", "two-sites-site-2"];
   const site = (id: string, workspace: string, name: string, since: Date) => tx(async db => {
-    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_label_prop, setup_hidden, retention_months, created_at) select $1, $2, $3, hostnames, timezone, currency, account_label_prop, setup_hidden, 24, $4 from frondsight.sites where id = $5", [id, workspace, name, since, from]);
+    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_label_prop, setup_hidden, own_accounts, retention_months, created_at) select $1, $2, $3, hostnames, timezone, currency, account_label_prop, setup_hidden, own_accounts, 24, $4 from frondsight.sites where id = $5", [id, workspace, name, since, from]);
     // So the order of the tables does not matter.
     await db.query("set local session_replication_role = replica");
     for (const { table, into, values } of filled) await db.query(`insert into frondsight.${table} (${into}) select ${values} from frondsight.${table} where site_id = $2${(connected.includes(id) && told[table]) || ""}`, [id, from]);
@@ -173,7 +173,7 @@ export async function fill(billing: FakeBilling, open: () => Promise<FakeStripe>
   countUsage(ids.over, now, { events: 180_000, browser: 170_000, bytes: 45e6, browserBytes: 42e6 }); countUsage(ids.full, now, { events: 620_000, browser: 290_000, bytes: 155e6, browserBytes: 72e6 });
   for (const day of lately) { countUsage(ids.full, day, { refused: 4_321, slowed: 210 }); countUsage(ids.stopped, day, { refused: 1_234 }); }
   await written(true);
-  await invite((await sql("select id from frondsight.members where email = 'admin@active.example.com'"))[0].id, ids.active, { email: "invited@example.com", role: "viewer" });
+  await invite((await sql("select id from frondsight.members where email = 'admin@active.example.com'"))[0].id, ids.active, { email: "invited@example.com", role: "viewer", sites: null });
   await closeWorkspace(ids.closed, "admin@closed.example.com"); await change("closed", "closed_at = closed_at - interval '1 day', delete_after = delete_after - interval '1 day'");
 }
 

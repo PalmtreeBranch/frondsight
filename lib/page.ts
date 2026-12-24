@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { keepPref } from "./auth/prefs.ts";
 import { siteFor, type Insider } from "./auth/rights.ts";
 import { currentMember, requireMember } from "./auth/session.ts";
 import { hosted } from "./core/env.ts";
@@ -27,15 +28,17 @@ export async function itemTitle(siteId: string, read: () => Promise<string | und
 
 /**
  * Every page of a site starts here: somebody who is signed in, a site of theirs, and the search parameters. A site that they
- * may not see is not there. One whose workspace is locked leads to where that can be changed, unless `locked` is fine.
+ * may not see is not there. One whose workspace is locked leads to where that can be changed, unless `locked` is fine. A page
+ * that is not for every role asks `can(member.role, ...)` and shows `NotAllowed` in its place.
  */
-export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine"; role?: "admin" } = {}): Promise<{ member: Insider; site: Site; query: Query; range: Range }> {
+export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine" } = {}): Promise<{ member: Insider; site: Site; query: Query; range: Range }> {
   const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]);
-  const { site, role } = (await siteFor(member.id, id, true)) ?? notFound();
-  if (options.role === "admin" && role !== "admin") notFound();
+  const { site, role, all } = (await siteFor(member.id, id, true)) ?? notFound();
   if (options.locked !== "fine" && !(await standing(site.workspace_id)).reports) redirect(`/workspace/${site.workspace_id}`);
   if (hosted() && !limits.pages.allow(site.workspace_id)) throw new Busy();
-  return { member: { ...member, role }, site, query, range: await periodOf(site, timeOf(query)) };
+  // The start leads back to it. No page fails because that could not be written down.
+  if (member.last !== site.id) await keepPref(member.id, "last", site.id).catch(() => false);
+  return { member: { ...member, role, all }, site, query, range: await periodOf(site, timeOf(query)) };
 }
 
 export function rangeProps(range: Range, timezone: string) {

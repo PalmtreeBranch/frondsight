@@ -3,6 +3,7 @@
  * be looked at. A provider sends whatever its shop and its buyers typed. So nothing here trusts a type, and what does not
  * have the right shape is as good as missing.
  */
+import { isUnique } from "../ingest/identity.ts";
 import { cleanId, cleanText, looksPersonal, namesPerson } from "../ingest/privacy.ts";
 import { visitKey } from "../ingest/visit.ts";
 import type { Brand, Other, Whose } from "./types.ts";
@@ -62,9 +63,6 @@ export function timeOf(value: unknown): Date | null {
   else if (typeof value === "string" && /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(value) && value.length <= 40) at = Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : `${value.replace(" ", "T")}Z`);
   return at >= FIRST && at < LAST ? new Date(at) : null;
 }
-
-/** Only a long id is not by chance that of two. Many shops count their users and their accounts, and the user with number 12 is not the account with number 12. */
-export const isUnique = (id: string) => id.length >= 8;
 
 const ACCOUNT = ["account_id", "accountId", "org_id", "orgId", "organization_id", "organizationId"], USER = ["user_id", "userId"];
 /** Ours, and the one that a checkout of Stripe or Polar has room for in its address. */

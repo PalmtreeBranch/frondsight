@@ -1,6 +1,7 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { json } from "../api/http.ts";
-import { hosted, numberEnv } from "../core/env.ts";
+import { poolSize } from "../core/db.ts";
+import { hosted } from "../core/env.ts";
 import { Busy, Gate, isBusy } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
 
@@ -34,9 +35,10 @@ export type Patience = <T>(run: (again: boolean) => Promise<T>) => Promise<T>;
 /** Nobody waits on an install of one's own. */
 export const once: Patience = run => run(false);
 
-/** The database went away, is starting or stopping, or had no connection left. Nothing was wrong with the question. */
-const LOST = /^(08\d{3}|57P0[1-3]|53300|ECONN|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)|^(Connection terminated|timeout exceeded when trying to connect|Query read timeout|Client (was closed|has encountered a connection error))/;
-export const isLost = (error: unknown) => { const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }; return LOST.test(String(code ?? "")) || LOST.test(String(message ?? "")); };
+/** The database went away, is starting or stopping, or had no connection left. Nothing was wrong with the question. A pooler says the same in words of its own, and with a code that means many things. */
+const LOST = /^(08\d{3}|57P0[1-3]|25P03|53300|ECONN|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)|^(Connection terminated|timeout (expired|exceeded when trying to connect)|Query read timeout|Client (was closed|has encountered a connection error))/;
+const POOLER = /^(server login has been failing|no more connections allowed|query_wait_timeout|client_login_timeout|server conn(ection)? crashed|pgbouncer cannot connect to server|\((EMAXCONN\w*|EMAXPOOLSREACHED|ECHECKOUT\w*|EPOOL(CHECKOUT|TERMINATING|RANCHNOTFOUND)|EDBHANDLEREXITED|ECLIENTSOCKETCLOSED|ESUBSCRIBERETRIES|EWORKERNOTFOUND|EHANDSHAKETIMEOUT|EAUTH(TIMEOUT|QUERY)|ECIRCUITBREAKER|EPROXY\w*)\))/;
+export const isLost = (error: unknown) => { const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }, said = String(message ?? ""); return LOST.test(String(code ?? "")) || LOST.test(said) || POOLER.test(said); };
 /** The database was there, but had no time for the question: it gives up after nearly a minute, for example when something holds a whole table. */
 const gaveUp = (error: unknown) => (error as { code?: unknown } | null | undefined)?.code === "57014";
 
@@ -49,26 +51,33 @@ const patiently = (until: number): Patience => async run => {
   }
 };
 
-// Only the route of the script has this line, so there is one of it.
-const PER_SITE = 1_000, IN_ALL = 5_000, hits = { gate: new Gate({ each: 4, all: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), patience: MINUTE }), visitors: new Map<string, Promise<void>>(), sites: new Map<string, number>(), all: 0 };
+// The script has two addresses, one of them for sites that pass the visits on. This is one line for both.
+const PER_SITE = 1_000, IN_ALL = 5_000, open = () => ({ gate: new Gate({ each: 4, all: poolSize(), patience: MINUTE }), visitors: new Map<string, Promise<void>>(), sites: new Map<string, number>(), all: 0 });
+const hits = ((globalThis as unknown as { __frondsightHits?: ReturnType<typeof open> }).__frondsightHits ??= open());
+/**
+ * The messages of one visitor go one after the other, as they came. A page says at the same moment that it was opened and who
+ * is there. The second would often overtake the first at the database, and then the page looked like the visit of a stranger.
+ * Besides, they would only wait for the lock on the visit, each with a connection in its hand.
+ */
+export function inTurn<T>(visitor: string, work: () => Promise<T>): Promise<T> {
+  const mine = (hits.visitors.get(visitor) ?? Promise.resolve()).then(work), over: Promise<void> = mine.then(() => {}, () => {}).then(() => { if (hits.visitors.get(visitor) === over) hits.visitors.delete(visitor); });
+  hits.visitors.set(visitor, over);
+  return mine;
+}
 /**
  * A page view is sent once and never again, so one that is turned away is lost. It waits for its turn for up to a minute, and
  * just as long for a database that is away. Four of a site are at the database at once, so the traffic of one customer leaves
- * connections to the others. Those of one visitor go one after the other: they would only wait for the lock on the visit, each
- * with a connection in its hand. Whoever finds the line full gets `Busy`.
+ * connections to the others. Whoever finds the line full gets `Busy`. A list of messages takes the room of as many as its text is long for.
  */
-export async function inHitLine<T>(site: string, visitor: string, work: (patient: Patience) => Promise<T>): Promise<T> {
+export async function inHitLine<T>(site: string, visitor: string, work: (patient: Patience) => Promise<T>, room = 1): Promise<T> {
   const until = Date.now() + MINUTE, inside = hits.sites.get(site) ?? 0;
-  if (inside >= PER_SITE || hits.all >= IN_ALL) throw new Busy();
-  hits.sites.set(site, inside + 1); hits.all++;
+  if (inside + room > PER_SITE || hits.all + room > IN_ALL) throw new Busy();
+  hits.sites.set(site, inside + room); hits.all += room;
   const turn = () => { if (Date.now() > until) throw new Busy(); return hits.gate.run(site, () => work(patiently(until))); };
-  const mine = (hits.visitors.get(visitor) ?? Promise.resolve()).then(turn), over = mine.then(() => {}, () => {});
-  hits.visitors.set(visitor, over);
-  try { return await mine; }
+  try { return await inTurn(visitor, turn); }
   finally {
-    const left = hits.sites.get(site)! - 1;
+    const left = hits.sites.get(site)! - room;
     if (left) hits.sites.set(site, left); else hits.sites.delete(site);
-    if (hits.visitors.get(visitor) === over) hits.visitors.delete(visitor);
-    hits.all--;
+    hits.all -= room;
   }
 }

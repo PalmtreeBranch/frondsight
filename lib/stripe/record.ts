@@ -122,7 +122,7 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
   // Two bills of one customer can be told of at the same moment, and which of them was the first is only known with both.
   if (customer && said && !past) await oneAtATime(db, site.id, customer);
   if (begins && owner.accountId) {
-    await touchAccount(db, site.id, { id: owner.accountId, trusted: true });
+    await touchAccount(db, site.id, { id: owner.accountId, trusted: true, user: owner.user });
     // What was paid after it can have been told of before it.
     if (!past) { await beganFree(db, site.id, customer!, subscription!); await follow(db, site.id, await judge(db, site.id, [customer!], whole)); }
     return "linked";
@@ -157,7 +157,7 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
   for (const row of before) if (!keys.includes(row.key)) await drop(db, site.id, row);
   for (const row of wrong) touched.push(...await reopen(db, site.id, row));
   for (const row of before) if (row.props.guess && !payments.includes(String(row.props.payment))) touched.push(...await free(db, site.id, row));
-  if (stored && accountId) await touchAccount(db, site.id, { id: accountId, trusted: true });
+  if (stored && accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, user: owner.user });
   // The past ends with both of these, for all of it at once.
   if (!past || what === "refund") await follow(db, site.id, [...touched, ...(bill && customer && !past ? await judge(db, site.id, [customer], whole) : [])]);
   return "recorded";

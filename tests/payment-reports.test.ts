@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { APP_RIGHTS } from "../lib/auth/roles.ts";
+import { APP_RIGHTS, can, type Role } from "../lib/auth/roles.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById, type Site } from "../lib/core/sites.ts";
@@ -36,7 +36,7 @@ afterAll(async () => { (globalThis as { __frondsightOutside?: Outside }).__frond
 
 const only = async <T extends FakeProvider>(fake: T): Promise<T> => { await Promise.all(fakes.map(one => one.stop())); fakes = [await fake.start()]; return fake; };
 const read = async (now = new Date()) => { for (let turn = 0; turn < 50; turn++) if ((await readProviders(site, { signal: new AbortController().signal, now })).again) return; };
-const change = async (name: string, args: Record<string, unknown>, dry = false) => { forgetSite("s1"); site = (await siteById("s1"))!; return await changes.find(item => item.name === name)!.run(site, args, SCRIPT, { dry }) as { did?: string; would?: string; connection?: Row }; };
+const change = async (name: string, args: Record<string, unknown>, dry = false, role: Role = "admin") => { forgetSite("s1"); site = (await siteById("s1"))!; return await changes.find(item => item.name === name)!.run(site, args, SCRIPT, { dry, may: right => can(role, right) }) as { did?: string; would?: string; connection?: Row }; };
 type Row = Awaited<ReturnType<typeof paidBy>>[number];
 interface Told { open: string; providers: Row[]; ownPayments: { count: boolean; leftOut: number; onlyYours: unknown }; countedTwice: Record<string, unknown> | null }
 const report = async () => { forgetSite("s1"); return JSON.parse(JSON.stringify(await reportByName("get_payment_connections")!.run((await siteById("s1"))!, {}))) as Told; };
@@ -153,6 +153,19 @@ describe("connecting from a program", () => {
       expect(await change("connect_payments", { provider: "stripe", key: KEY, old: "drop" }, true)).toEqual({ would: "Stripe would get this key. 3 payments of the former account would be taken out for good." }); expect(await everything()).toBe(was);
       await expect(change("connect_payments", { provider: "stripe", key: KEY, old: "both" })).rejects.toThrow("old must be keep or drop."); await change("connect_payments", { provider: "stripe", key: KEY, old: "drop" }); await readStripe("s1"); expect(await row("stripe")).toMatchObject({ payments: 1 }); expect(await revenue()).toBe(10);
     } finally { await next.stop(); }
+  });
+
+  it("deletes nothing for whoever may connect and not delete, and says who can", async () => {
+    await sells(); await connectStripe("s1", KEY); await readStripe("s1"); const next = new FakeStripe(); process.env.STRIPE_API_URL = await next.start(); try {
+      next.add("/v1/charges", charge(1000, at(2), { currency: "eur" })); const was = await everything(), link = (old?: string, dry = false) => change("connect_payments", { provider: "stripe", key: KEY, ...(old && { old }) }, dry, "editor");
+      for (const dry of [true, false]) await expect(link(undefined, dry)).rejects.toThrow("Keep them if you have moved, so that revenue goes back to before the move. If they do not belong here, ask an admin to connect this account. Only an admin can take them out. Subscriptions of the former account leave either way, because nobody would say any more when one ends. Send old: \"keep\" to keep them. Nothing has changed.");
+      for (const dry of [true, false]) await expect(link("drop", dry)).rejects.toThrow("This would delete payments for good. Only an admin can do this.");
+      // Whoever forgets to say what somebody may do gives away nothing.
+      await expect(changes[0].run(site, { provider: "stripe", key: KEY, old: "drop" }, SCRIPT, { dry: false })).rejects.toThrow("Only an admin can do this."); expect(await everything()).toBe(was); expect(next.asked.length).toBeGreaterThan(0);
+      expect((await link("keep")).did).toBe("Stripe has this key now. What it brings in is read in the background."); await readStripe("s1"); expect(await row("stripe")).toMatchObject({ payments: 4 });
+    } finally { await next.stop(); }
+    const first = await only(new FakeWooCommerce(false)); first.sell(1, Date.now() - 30 * DAY, DAY); await change("connect_payments", { provider: "woocommerce", ...first.given }); await read(); const shop = await only(new FakeWooCommerce(false, "https://globex.example.com")); shop.sell(1, Date.now() - 20 * DAY, DAY, 1);
+    await expect(change("connect_payments", { provider: "woocommerce", ...shop.given }, false, "editor")).rejects.toThrow(/side by side here\. Add another site for this shop, or ask an admin to connect it here\. Only an admin can take it out\. Nothing has changed\.$/);
   });
 
   it("does not offer to keep the orders of two shops, whose numbers are the same", async () => {

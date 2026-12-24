@@ -1,0 +1,18 @@
+/* The sites with the kinds of mail they send, each kind in a column of its own. Where that has no room, the switches go below the name of the site. */
+.list { display: grid; grid-template-columns: minmax(0, 1fr) repeat(var(--kinds), max-content); column-gap: 24px; }
+.site { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 10px 18px; }
+.site + .site { border-top: 1px solid var(--border-subtle); }
+.kind { grid-column: var(--column); }
+.whole { grid-column: 1 / -1; padding: 6px 0; }
+@container screen-main (max-width: 760px) {
+  .list { grid-template-columns: minmax(0, 1fr); }
+  .site { display: flex; flex-wrap: wrap; gap: 0 24px; padding-block: 14px; }
+  .site > :first-child, .whole { flex-basis: 100%; }
+}
+
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 0; border: 0; padding: 0; gap: 4px; }
+.part > legend { padding: 0; margin-bottom: 4px; font-size: var(--text-sm); font-weight: 500; }
+/* The box of Arc has room around it, which is taken back on the left. */
+.sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 0 16px; margin-left: -10px; overflow-wrap: anywhere; }
+@container screen-main (max-width: 640px) { .pair { grid-template-columns: minmax(0, 1fr); } }
