@@ -14,12 +14,14 @@ import { several } from "../format.ts";
 import { forget, unforget } from "../ingest/erase.ts";
 import { countedAll } from "../money/counted.ts";
 import { ask, askOne } from "../query/ask.ts";
+import { holdStripe } from "./charge.ts";
 import { round } from "./common.ts";
 import { MARKS, numberIn } from "./pairs.ts";
 import { PROVIDERS, type Provider } from "./names.ts";
 import { leftOut, ownPayments } from "./own.ts";
 import { dropBuyers } from "./owner.ts";
-import { inServerTurn, keyFor, REFUNDS } from "./server.ts";
+import { inServerTurn, keyFor, REFUNDS, TRIED } from "./server.ts";
+import { inTurn } from "./theirs.ts";
 import { MARKED, OWN_PAID } from "./twice.ts";
 import { named, sums } from "./words.ts";
 
@@ -70,6 +72,21 @@ async function backOf(db: Queryable, siteId: string, rows: Row[]): Promise<Row[]
   return [...await look(REFUNDS, own.map(({ key }) => key)), ...await look(TOLD, told.map(({ payment }) => payment))];
 }
 
+/**
+ * Whoever tells of these writes down what they say under a lock of their own. A reading of this very moment has looked already
+ * whether somebody took them out. It would put the amount back, and never be asked again. So it is waited for, and what it wrote
+ * is what `read` gives then. The tables come first, then Stripe, then the others, as everywhere.
+ */
+async function settled(db: Queryable, siteId: string, read: () => Promise<Row[]>): Promise<Row[]> {
+  for (const held = new Set<Origin>(["server"]);;) {
+    const rows = await read(), news = new Set(rows.flatMap(({ source, charge }): Origin[] => (charge ? [source, "stripe"] : [source])).filter(origin => !held.has(origin)));
+    if (!news.size) return rows;
+    if (news.has("sync")) await db.query("select 1 from frondsight.sources where site_id = $1 order by id for no key update", [siteId]);
+    if (news.has("stripe")) await holdStripe(db, siteId);
+    for (const origin of [...news].sort()) { held.add(origin); if (origin !== "sync" && origin !== "stripe" && origin !== "server") await inTurn(db, siteId, origin); }
+  }
+}
+
 /** Takes these out, with their refunds. */
 async function takeOut(db: Queryable, siteId: string, rows: Row[]) {
   const have = new Set(rows.map(({ id }) => id)), all = [...rows, ...(await backOf(db, siteId, rows.filter(({ amount }) => (amount ?? 0) > 0))).filter(({ id }) => !have.has(id))], own = all.filter(({ source }) => source === "server"), others = all.filter(({ source }) => source !== "server");
@@ -88,7 +105,7 @@ async function takeOut(db: Queryable, siteId: string, rows: Row[]) {
 /** One step of many. Gives back how many went, which is fewer than `most` at the end. */
 export async function takeSome(db: Queryable, siteId: string, want: WantPayments, most: number): Promise<number> {
   await inServerTurn(db, siteId);
-  const params = new Params(), rows = (await db.query(`select * from (${chosen(params, siteId, want, ROW, ` limit ${most}`)}) t limit ${most}`, params.values)).rows as Row[];
+  const params = new Params(), text = `select * from (${chosen(params, siteId, want, ROW, ` limit ${most}`)}) t limit ${most}`, rows = await settled(db, siteId, async () => (await db.query(text, params.values)).rows as Row[]);
   if (rows.length) await takeOut(db, siteId, rows);
   return rows.length;
 }
@@ -103,42 +120,63 @@ export type Which = { event: string } | { id: string };
 export async function findPayment(db: Queryable, siteId: string, which: Which): Promise<Row | undefined> {
   if ("event" in which) return /^\d{1,18}$/.test(which.event) ? one(db, siteId, "e.id = $2::bigint", which.event) : undefined;
   const { id } = which;
-  return (await one(db, siteId, "e.dedupe_key = any($2)", [keyFor(id), id, ...Object.values(MARKS).map(mark => mark + id)])) ?? one(db, siteId, `${TOLD} and e.props ->> 'payment' = $2`, id);
+  return (await one(db, siteId, "e.dedupe_key = any($2)", [keyFor(id), keyFor(id) + TRIED, id, ...Object.values(MARKS).map(mark => mark + id)])) ?? one(db, siteId, `${TOLD} and e.props ->> 'payment' = $2`, id);
 }
 /** What becomes of it: deleted when your own server sent it, and else not counted any more. Null when it is not here. */
 export async function dropPayment(site: Pick<Site, "id">, which: Which): Promise<"deleted" | "ignored" | null> {
   return changing(site.id, async db => {
-    const row = await findPayment(db, site.id, which);
-    if (!row || row.source === ("browser" as string)) return null;
+    const [row] = await settled(db, site.id, async () => { const found = await findPayment(db, site.id, which); return found && found.source !== ("browser" as string) ? [found] : []; });
+    if (!row) return null;
     if (row.source !== "server" && (row.amount ?? 0) < 0) throw new Error("A refund goes together with its payment. Take that one out.");
-    await takeOut(db, site.id, [row]);
+    // Its trial has the same number, so whoever names that number means both.
+    const trial = "id" in which && row.source === "server" && row.key === keyFor(which.id) && await one(db, site.id, "e.dedupe_key = $2", row.key + TRIED);
+    await takeOut(db, site.id, trial ? [row, trial] : [row]);
     return row.source === "server" ? "deleted" : "ignored";
   });
 }
 
+/** Lets these count again, with what went back of them. */
+async function restore(db: Queryable, siteId: string, picked: Row[]) {
+  const all = [...picked, ...await backOf(db, siteId, picked)];
+  await unforget(db, siteId, "payment", [...new Set(all.flatMap(keysOf))]);
+  // Where only the provider's count, the row of a table goes on standing beside them.
+  const own = all.some(({ source }) => source === "sync") && (await ownPayments(db, siteId)).leaves, ids = all.flatMap(({ id, source }) => (own && source === "sync" ? [] : [id]));
+  const { rows } = await db.query(`select e.id::text, e.ts as at, e.was::text as amount, e.was_currency as currency, e.props ->> 'payment' as payment from frondsight.events e where e.site_id = $1 and e.id = any($2::bigint[]) and ${leftOut("e")} for update`, [siteId, ids]);
+  // A refund is counted by the rate of its payment, which is found by the day alone.
+  const money = await countedAll(db, siteId, rows as { amount: string; currency: string; at: Date; payment: string | null }[]);
+  await db.query(`update frondsight.events e set revenue = t.revenue, currency = t.currency, was = t.was, was_currency = t.was_currency from unnest($2::bigint[], $3::numeric[], $4::text[], $5::numeric[], $6::text[]) as t (id, revenue, currency, was, was_currency) where e.site_id = $1 and e.id = t.id`,
+    [siteId, rows.map(({ id }) => id), rows.map(({ amount }, i) => money[i]?.amount ?? amount), rows.map(({ currency }, i) => money[i]?.currency ?? currency), rows.map((_, i) => money[i]?.was ?? null), rows.map((_, i) => money[i]?.wasCurrency ?? null)]);
+}
 /** Lets one count again that a person had taken out. */
 export async function countAgain(site: Pick<Site, "id">, event: string): Promise<boolean> {
   return changing(site.id, async db => {
-    const row = await findPayment(db, site.id, { event });
+    const [row] = await settled(db, site.id, async () => { const found = await findPayment(db, site.id, { event }); return found ? [found] : []; });
     if (!row || row.source === "server") return false;
-    const all = [row, ...await backOf(db, site.id, [row])];
-    await unforget(db, site.id, "payment", [...new Set(all.flatMap(keysOf))]);
-    // The provider tells of this one, and somebody said that only the provider's count.
-    if (row.source === "sync" && (await ownPayments(db, site.id)).leaves) return true;
-    const { rows } = await db.query(`select e.id::text, e.ts as at, e.was::text as amount, e.was_currency as currency, e.props ->> 'payment' as payment from frondsight.events e where e.site_id = $1 and e.id = any($2::bigint[]) and ${leftOut("e")} for update`, [site.id, all.map(({ id }) => id)]);
-    // A refund is counted by the rate of its payment, which is found by the day alone.
-    const money = await countedAll(db, site.id, rows as { amount: string; currency: string; at: Date; payment: string | null }[]);
-    for (const [i, { id, amount, currency }] of rows.entries()) await db.query("update frondsight.events set revenue = $3, currency = $4, was = $5, was_currency = $6 where site_id = $1 and id = $2::bigint", [site.id, id, money[i]?.amount ?? amount, money[i]?.currency ?? currency, money[i]?.was ?? null, money[i]?.wasCurrency ?? null]);
+    await restore(db, site.id, [row]);
     return true;
   });
 }
 
 export interface Ignored { id: string; at: Date; source: Origin; from: string; amount: number; currency: string; account: string | null; number: string | null }
-const IGNORED = `${leftOut("e")} and e.was > 0 and e.source <> 'server' and ${MARKED("e")}`;
+/** What somebody took out by hand. A refund stands there by itself only when its payment never came. */
+const IGNORED = `${leftOut("e")} and e.source <> 'server' and ${MARKED("e")} and ${LOOSE}`;
 /** What somebody took out by hand and a provider still tells of, the newest first. */
 export async function ignoredOf(siteId: string, most = 50): Promise<{ rows: Ignored[]; n: number }> {
   const rows = await ask<Omit<Ignored, "from" | "number"> & { key: string; n: number }>(siteId, `select e.id::text, e.ts as at, e.source, e.was::float8 as amount, e.was_currency as currency, e.account_id as account, e.dedupe_key as key, count(*) over ()::int as n from frondsight.events e where e.site_id = $1 and ${IGNORED} order by e.ts desc, e.id desc limit ${most}`, [siteId]);
   return { n: rows[0]?.n ?? 0, rows: rows.map(({ key, n: _, ...row }) => ({ ...row, from: originName(row.source), number: numberIn(row.source, key) })) };
+}
+/** Lets all of them count again, for about so long. Gives back how many are left for whoever asks once more. */
+export async function countAllAgain(site: Pick<Site, "id">, forMs = 5_000, most = 500): Promise<number> {
+  const until = performance.now() + forMs;
+  for (;;) {
+    const again = await changing(site.id, async db => {
+      const rows = await settled(db, site.id, async () => (await db.query(`select ${ROW} from frondsight.events e where e.site_id = $1 and ${IGNORED} order by e.ts, e.id limit ${most}`, [site.id])).rows as Row[]);
+      if (rows.length) await restore(db, site.id, rows);
+      return rows.length;
+    });
+    if (again < most) return 0;
+    if (performance.now() >= until) return (await ignoredOf(site.id, 1)).n;
+  }
 }
 /** Who has told of payments that count, for whoever chooses by origin. */
 export const originsOf = async (siteId: string): Promise<Origin[]> => (await ask<{ source: Origin }>(siteId, `select s.source from unnest($2::text[]) as s (source) where exists (select 1 from frondsight.events e where e.site_id = $1 and e.source = s.source and e.revenue is not null)`, [siteId, ["server", "sync", ...Object.keys(PROVIDERS)]])).map(row => row.source);

@@ -2,7 +2,7 @@
 import { refresh } from "next/cache";
 import { openSite } from "@/lib/auth/access.ts";
 import { howMany, startRemoval, wantPayments } from "@/lib/ingest/remove.ts";
-import { countAgain, dropPayment } from "@/lib/payments/drop.ts";
+import { countAgain, countAllAgain, dropPayment } from "@/lib/payments/drop.ts";
 import { run, word } from "./run";
 
 const GONE = "This payment is not here any more.";
@@ -17,6 +17,12 @@ export const countPaymentAgain = async (siteId: string, event: string) => run(as
   const { site } = await openSite(siteId, "delete");
   if (!(await countAgain(site, word(event, 20)))) throw new Error(GONE);
   refresh();
+});
+/** The same for everything that somebody took out. A long list goes in steps, and `left` says how many are still to come. */
+export const countAllPaymentsAgain = async (siteId: string) => run(async () => {
+  const { site } = await openSite(siteId, "delete"), left = await countAllAgain(site);
+  refresh();
+  return { left };
 });
 
 export interface WhichPayments { from: string; to: string; source: string; account: string }
