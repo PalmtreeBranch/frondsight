@@ -100,7 +100,7 @@ export const toPerson = (site: Site, viewer: Viewer, row: PersonRow): LivePerson
 });
 
 /** Ids that only the provider knows say nothing to whoever reads along. */
-const HIDDEN = new Set(["customer", "payment", "reason", "subscription", "invoice", "guess", "total", "charge"]);
+const HIDDEN = new Set(["customer", "payment", "reason", "subscription", "invoice", "guess", "total", "charge", "via"]);
 const words = (value: unknown) => { const text = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value); return text.length > LONG ? `${text.slice(0, LONG)}…` : text; };
 export function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): LiveEvent {
   const props = Object.entries((row.props ?? {}) as Record<string, unknown>), paid = isProvider(row.source);
