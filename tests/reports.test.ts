@@ -46,6 +46,15 @@ it("finds who is stuck, who still has time, and splits by a property", async () 
   expect(filtered.completed).toBe(1);
 });
 
+it("says where somebody who stopped came from, also without an account", async () => {
+  const site = await makeSite(), t = (hour: number) => at(`2026-12-05T${hour}:00:00Z`), hit = (ip: string, hour: number, extra: Record<string, unknown> = {}) => recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing", ...extra } as any, from(ip), t(hour));
+  await hit("1.1.1.1", 10, { r: "https://www.google.com" }); await hit("1.1.1.1", 12, { us: "news", um: "email" }); await hit("2.2.2.2", 13); await hit("3.3.3.3", 14, { us: "news", um: "email", uid: "u3" }); await hit("4.4.4.4", 15, { uid: "u4", aid: "org4" });
+  await sql("update frondsight.users set account_id = null where id = 'u3'"); await sql("update frondsight.sessions set account_id = null where user_id = 'u3'"); await sql("update frondsight.events set account_id = null where user_id = 'u3'"); await sql("update frondsight.accounts set channel = 'Referral' where id = 'org4'");
+  const stuck = async (entity: "visitor" | "mixed" | "user") => { const funnel = { entity, ordering: "sequential" as const, window_hours: 72, steps: [{ page: "/pricing" }, { event: "signup" }] }, { progress } = await runFunnel(site, funnel, range, undefined, now); return (await stoppedAt(site, funnel, progress, 0, now)).map(row => [row.accountId, row.channel]); };
+  expect(await stuck("visitor")).toEqual([[null, "Direct"], [null, "Email"], [null, "Direct"], [null, "Organic search"]]);
+  expect(await stuck("mixed")).toEqual([["org4", "Referral"], [null, "Email"], [null, "Direct"], [null, "Organic search"]]); expect(await stuck("user")).toEqual([["org4", "Referral"], [null, "Email"]]);
+});
+
 it("follows someone from an anonymous first visit to a server event", async () => {
   const site = await makeSite(), t = (minute: number) => new Date(at("2026-12-05T10:00:00Z").getTime() + minute * 60_000);
   await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing" }, from("1.1.1.1"), t(0));

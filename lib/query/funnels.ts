@@ -150,19 +150,23 @@ async function splitValues(site: Site, entity: Entity, by: Split, range: Pick<Ra
 
 export interface StuckRow { entity: string; accountId: string | null; since: string; deadline: string; waiting: boolean; lastSeen: string | null; props: Record<string, unknown>; channel: string | null }
 
-/** Who stopped after a step, the latest first, with what we know about each account. */
+/** Who stopped after a step, the latest first, with what we know about each account. Of anybody else it is only where they came from. */
 export async function stoppedAt(site: Site, funnel: FunnelShape, progress: FunnelProgress[], step: number, now = new Date(), limit = 200): Promise<StuckRow[]> {
-  const stopped = progress.filter(entry => entry.reached === step + 1).sort((a, b) => b.times[step] - a.times[step]).slice(0, limit);
-  const accountOf = (entity: string) => funnel.entity === "account" ? entity : funnel.entity === "mixed" && entity.startsWith("a:") ? entity.slice(2) : null;
-  const users = funnel.entity === "user" ? new Map((await ask(site.id, "select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, stopped.map(entry => entry.entity)])).map(row => [row.id, row.account_id])) : undefined;
-  const ids = stopped.map(entry => users?.get(entry.entity) ?? accountOf(entry.entity)).filter(Boolean);
-  const accounts = new Map((await ask(site.id, "select id, props, channel, last_seen_at from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids])).map(row => [row.id, row]));
+  const stopped = progress.filter(entry => entry.reached === step + 1).sort((a, b) => b.times[step] - a.times[step]).slice(0, limit), all = stopped.map(({ entity }) => entity);
+  const idOf = (entity: string) => (funnel.entity === "mixed" ? entity.slice(2) : entity);
+  const users = funnel.entity === "user" ? new Map((await ask(site.id, "select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, all])).map(row => [row.id, row.account_id])) : undefined;
+  const accountOf = (entity: string): string | null => users?.get(entity) ?? (funnel.entity === "account" || (funnel.entity === "mixed" && entity.startsWith("a:")) ? idOf(entity) : null);
+  const ids = all.map(accountOf).filter(Boolean), others = all.filter(entity => !accountOf(entity)).map(idOf), who = funnel.entity === "user" ? "user_id" : "visitor_id";
+  const [accounts, came] = await Promise.all([
+    ids.length ? ask(site.id, "select id, props, channel, last_seen_at from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids]).then(rows => new Map(rows.map(row => [row.id, row]))) : new Map(),
+    others.length ? ask<{ id: string; channel: string }>(site.id, `select distinct on (${who}) ${who} as id, channel from frondsight.sessions where site_id = $1 and ${who} = any($2) order by ${who}, started_at`, [site.id, others]).then(rows => new Map(rows.map(row => [row.id, row.channel]))) : new Map<string, string>(),
+  ]);
   return stopped.map(entry => {
-    const accountId = users?.get(entry.entity) ?? accountOf(entry.entity), account = accountId ? accounts.get(accountId) : undefined;
+    const accountId = accountOf(entry.entity), account = accountId ? accounts.get(accountId) : undefined;
     const deadline = entry.entered + funnel.window_hours * 3_600_000;
     return {
-      entity: funnel.entity === "mixed" ? entry.entity.slice(2) : entry.entity, accountId: accountId ?? null, since: new Date(entry.times[step]).toISOString(), deadline: new Date(deadline).toISOString(), waiting: deadline > now.getTime(),
-      lastSeen: account?.last_seen_at?.toISOString() ?? null, props: account?.props ?? {}, channel: account?.channel ?? null,
+      entity: idOf(entry.entity), accountId, since: new Date(entry.times[step]).toISOString(), deadline: new Date(deadline).toISOString(), waiting: deadline > now.getTime(),
+      lastSeen: account?.last_seen_at?.toISOString() ?? null, props: account?.props ?? {}, channel: (accountId ? account?.channel : came.get(idOf(entry.entity))) ?? null,
     };
   });
 }
