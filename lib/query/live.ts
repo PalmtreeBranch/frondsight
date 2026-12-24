@@ -75,7 +75,7 @@ function lists(rows: Count[]): Record<LiveList, LiveCount[]> {
   return { page: of("exit"), source: of("utm_source", "referrer"), channel: of("channel"), country: of("country"), device: of("device"), browser: of("browser") };
 }
 
-const called = ({ country, region, city }: { country: string | null; region?: string; city?: string }) => (country ? placeName(city ? { country, city } : { country, region }) : "Unknown place");
+export const called = ({ country, region, city }: { country: string | null; region?: string; city?: string }) => (country ? placeName(city ? { country, city } : { country, region }) : "Unknown place");
 /** Several cities can be one place here, because only large ones may be named. */
 function places(rows: Spot[]): LivePlace[] {
   const found = new Map<string, LivePlace>();
