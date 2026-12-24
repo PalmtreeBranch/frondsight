@@ -13,7 +13,9 @@ export function curlOf(name: string, settings: [string, string][], { address = A
 const isPlain = (settings: [string, string][]) => settings.length < 2 && settings.every(([, value]) => encodeURIComponent(value) === value);
 
 export function askedWith(name: string, ask: Record<string, string>): { curl: string; js: string } {
-  const settings = Object.entries(ask), at = ADDRESS + PATH + name, header = "headers: { Authorization: `Bearer ${process.env." + KEY + "}` }";
-  return { curl: curlOf(name, settings), js: isPlain(settings) ? `const url = "${at}${settings.map(([name, value]) => `?${name}=${value}`)}";\nconst response = await fetch(url, {\n  ${header},\n});\nconst answer = await response.json();`
-    : `const settings = new URLSearchParams(${tidy(ask, undefined, 0, 37).replace(/"([A-Za-z_]\w*)": /g, "$1: ")});\nconst url = \`${at}?\${settings}\`;\nconst response = await fetch(url, {\n  ${header},\n});\nconst answer = await response.json();` };
+  const settings = Object.entries(ask), at = ADDRESS + PATH + name;
+  // The address stands on a line of its own and the key too, or their ends are cut off by the edge of the box.
+  const asked = `const response = await fetch(url, {\n  headers: {\n    Authorization: \`Bearer \${process.env.${KEY}}\`,\n  },\n});\nconst answer = await response.json();`;
+  return { curl: curlOf(name, settings), js: isPlain(settings) ? `const url =\n  "${at}${settings.map(([name, value]) => `?${name}=${value}`)}";\n${asked}`
+    : `const settings = new URLSearchParams(${tidy(ask, undefined, 0, 37).replace(/"([A-Za-z_]\w*)": /g, "$1: ")});\nconst url =\n  \`${at}?\${settings}\`;\n${asked}` };
 }
