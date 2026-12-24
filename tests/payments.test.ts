@@ -527,6 +527,7 @@ describe("whose turn it is", () => {
     // Nor has it once it works again, or once somebody has pasted it again.
     for (const helps of [again, connect]) { shop.keys.delete(KEY); expect((await again())[1]).toBe(1); shop.keys.add(KEY); await helps(); expect(await link()).toMatchObject({ stage: null, error: null }); expect((await link()).counts).not.toHaveProperty("failed"); }
   });
+  it("says so when somebody asks for a round after it was disconnected", async () => { await connect(); await disconnectStripe("s1"); await expect(askStripeSoon("s1")).rejects.toThrow("Stripe is not connected any more."); });
   it("leaves the reading to the scheduler", async () => { await connect(); await readStripeSoon("s1"); expect(shop.asked).toEqual([]); await read(); await askStripeSoon("s1"); expect((await link()).asked_at).toBeNull(); expect((await stripeState("s1"))!.waiting).toBe(true); });
 });
 

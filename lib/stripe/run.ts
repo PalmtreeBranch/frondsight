@@ -666,7 +666,7 @@ export async function readStripeSoon(siteId: string): Promise<void> {
 export async function askStripeSoon(siteId: string): Promise<void> {
   const site = await siteById(siteId, true), no = site && await refusal(site, "payments");
   if (no) throw new Error(no.text);
-  await sql("update frondsight.stripe_connections set asked_at = null, counts = counts - 'tried' where site_id = $1", [siteId]);
+  if (!(await one("update frondsight.stripe_connections set asked_at = null, counts = counts - 'tried' where site_id = $1 returning 1", [siteId]))) throw new Error("Stripe is not connected any more.");
 }
 
 /** How often every provider of payments is asked what is new. The second name is from when there was only Stripe. */

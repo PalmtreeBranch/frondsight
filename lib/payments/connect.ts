@@ -137,7 +137,10 @@ export async function disconnectProvider(siteId: string, id: unknown): Promise<v
 
 /** Has it asked as soon as somebody is free, also when it failed and should wait. */
 export async function askProviderSoon(siteId: string, id: unknown): Promise<void> {
-  if (await one("update frondsight.payment_connections set asked_at = null, counts = counts - 'next' - 'look' where site_id = $1 and provider = $2 returning 1", [siteId, known(id).id])) await runSoon(PAYMENTS, siteId);
+  const provider = known(id), site = await siteById(siteId, true), no = site && await refusal(site, "payments");
+  if (no) throw new Error(no.text);
+  if (!(await one("update frondsight.payment_connections set asked_at = null, counts = counts - 'next' - 'look' where site_id = $1 and provider = $2 returning 1", [siteId, provider.id]))) throw new Error(`${provider.name} is not connected any more.`);
+  await runSoon(PAYMENTS, siteId);
 }
 
 /** What the messages are signed with, pasted by a person. Without one they are turned away. */

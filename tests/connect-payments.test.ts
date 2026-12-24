@@ -47,6 +47,8 @@ it.each(Object.keys(FAKES) as Other[])("%s: pastes a key, reads everything, and 
   await read(); expect(await total()).toMatchObject({ n: 7 });
   await askProviderSoon("s1", provider); await read(); expect(await total()).toEqual({ n: 9, sum: 95 }); expect(await state(provider)).toMatchObject({ payments: 8, refunds: 1 });
   await disconnectProvider("s1", provider); expect(await state(provider)).toBeUndefined(); expect(await total()).toEqual({ n: 9, sum: 95 });
+  // A tab that was left open still offers the button.
+  await expect(askProviderSoon("s1", provider)).rejects.toThrow("is not connected any more.");
   // The same again counts nothing twice.
   await connect(provider, shop.given); await read(); expect(await total()).toEqual({ n: 9, sum: 95 });
   expect(said.join("\n")).not.toMatch(/buyer\d|example\.com/i);
