@@ -5,7 +5,7 @@ import { count } from "../format.ts";
 import { ask, askOne } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
 import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, silentTests, type FilterKey, type Filters } from "./filters.ts";
-import { listFunnels } from "./funnels.ts";
+import { doneAt, listFunnels } from "./funnels.ts";
 import { accountDays, type ActiveDay } from "./timeline.ts";
 
 export interface AccountRow {
@@ -131,7 +131,7 @@ async function accountFunnels(site: Site, accountId: string): Promise<AccountDet
   const { conditionSql } = await import("./conditions.ts");
   return (await Promise.all(funnels.map(async funnel => {
     const params = new Params(), tests = funnel.steps.map(step => conditionSql(step, params));
-    const rows = await ask(site.id, `select 'x' as entity, (extract(epoch from e.ts) * 1000)::float8 as at, (${tests.map((test, i) => `(case when ${test} then ${1 << i} else 0 end)`).join(" + ")})::int as mask
+    const rows = await ask(site.id, `select 'x' as entity, (extract(epoch from ${doneAt("e")}) * 1000)::float8 as at, (${tests.map((test, i) => `(case when ${test} then ${1 << i} else 0 end)`).join(" + ")})::int as mask
       from frondsight.events e where e.site_id = ${params.add(site.id)} and e.account_id = ${params.add(accountId)} and (${tests.join(" or ")}) order by e.ts, 3`, params.values);
     const lowest = (mask: number) => mask & -mask;
     rows.sort((a, b) => a.at - b.at || lowest(a.mask) - lowest(b.mask));

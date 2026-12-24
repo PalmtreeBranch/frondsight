@@ -5,11 +5,11 @@ import { save } from "../lib/payments/keep.ts";
 import { settleSources } from "../lib/payments/owner.ts";
 import type { Payment, Subscribed, Told } from "../lib/payments/types.ts";
 import { valueLabel } from "../lib/labels.ts";
-import { listAccounts } from "../lib/query/accounts.ts";
+import { accountDetail, listAccounts } from "../lib/query/accounts.ts";
 import { accountPath, moneyReport, moneyTotals, sourceReport } from "../lib/query/attribution.ts";
 import { boughtIn, takenOf } from "../lib/query/buyers.ts";
 import { splitEvent, splitLabel } from "../lib/query/events.ts";
-import { runFunnel, stoppedAt } from "../lib/query/funnels.ts";
+import { runFunnel, stoppedAt, type FunnelShape } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { accountVisits } from "../lib/query/timeline.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
@@ -17,7 +17,7 @@ import { connectStripe } from "../lib/stripe/connect.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 import { readStripe } from "../lib/stripe/run.ts";
 import { charge, customer, event, FakeStripe, invoice, price, session, subscription } from "./fake-stripe.ts";
-import { from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { from, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 
 /* Whose a payment is: the order in lib/payments/owner.ts, which goes for Stripe and for every other provider, by key and by webhook. */
 
@@ -162,6 +162,21 @@ describe("somebody who pays by a link in a mail, and is on the site only a momen
   it("paid in that visit, on the page of the account as on Buyers", async () => {
     await mailed(0.05, 0.049); expect(await accounts()).toMatchObject([{ id: "polar:c1", channel: "Paid search", attributed_by: "visit" }]);
     expect(await how()).toMatchObject({ page: { days: 0, visits: 1 }, buyers: { known: 1, customers: 1, days: 0, visits: 1, atOnce: 1 } });
+  });
+  const steps = [{ page: "/*" }, { event: "checkout_paid" }], walked = async (more: Partial<FunnelShape> = {}) => { const { entered, completed } = await runFunnel(site, { entity: "mixed", ordering: "sequential", window_hours: 720, steps, ...more }, month()); return [entered, completed]; };
+  it("did not stop after the visit in a funnel, whichever of the two is asked for first", async () => {
+    await mailed(0.05, 0.049); expect([await walked(), await walked({ steps: [...steps].reverse() }), await walked({ entity: "account", ordering: "any" })]).toEqual([[1, 1], [1, 1], [1, 1]]);
+    await insert("funnels", { site_id: "s1", name: "Bought", entity: "account", ordering: "sequential", window_hours: 720, steps: JSON.stringify(steps) }); expect((await accountDetail(site, "polar:c1"))!.funnels).toMatchObject([{ name: "Bought", reached: 2 }]);
+    // Somebody else told where this account came from, so nothing says that the visit led to the payment.
+    await sql("update frondsight.accounts set attributed_by = 'api'"); expect(await walked()).toEqual([1, 0]);
+  });
+  it("did not stop there either where the page says who they are before it counts itself", async () => {
+    vi.setSystemTime(ago(0.05)); await save(site, "polar", told({ payments: [paid("p1", 0.05, { customer: "c1", checkout: NUMBER })] }), {}); const came = ago(0.049).getTime(), here = { u: "https://shop.example/", k: "visit-0001", uid: "u1", aid: "acme" };
+    for (const [n, later] of [["$identify", 0], ["$pageview", 40]] as const) { vi.setSystemTime(came + later); await recordBrowserHit(site, { n, ...here, ...AD, ...(later ? { co: NUMBER } : {}) }, from("9.9.9.9"), new Date(came + later)); }
+    vi.setSystemTime(NOW); expect(await owners()).toEqual(["acme"]); expect(await walked()).toEqual([1, 1]);
+  });
+  it("did stop there where they paid days before the visit, or never", async () => {
+    await mailed(5, 0.05); await sql("update frondsight.accounts set channel = 'Paid search', attributed_by = 'visit'"); await look("visit-0002", 0.04, { ip: "8.8.8.8" }); expect(await walked()).toEqual([2, 0]);
   });
   it("did not where the visit came days later: then nobody knows how long it took", async () => {
     await mailed(5, 0.05); await sql("update frondsight.accounts set channel = 'Paid search', attributed_by = 'visit'"); expect(await how()).toMatchObject({ page: null, buyers: { known: 0, customers: 1, days: null, visits: null, atOnce: 0 } });

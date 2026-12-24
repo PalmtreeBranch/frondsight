@@ -76,7 +76,7 @@ Buyers come back to a page of yours after they have paid, and its address can ho
 
 Write the last part as it stands here. The provider puts the number in its place. Any other number in an address stays on your page.
 
-This also helps with a payment link in a mail, which leads past your website. Put [campaign tags](attribution.md#channels) on the link, such as `?utm_source=newsletter&utm_medium=email`. Stripe adds them to the page after paying, so the payment stands under Email.
+This also helps with a payment link in a mail, which leads past your website. Put [campaign tags](attribution.md#channels) on the link, such as `?utm_source=newsletter&utm_medium=email`. Stripe adds them to the page after paying, so the payment stands under Email. The visit begins a moment after the payment then. Funnels, **Buyers** and the page of the account still say that they paid in it.
 
 ### The checkout carries it
 

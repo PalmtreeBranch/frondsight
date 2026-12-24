@@ -1,5 +1,6 @@
 import { isUuid, Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { fromProvider } from "../payments/names.ts";
 import { ask, askOne, workOut } from "./ask.ts";
 import { UNKNOWN } from "./attribution-math.ts";
 import { conditionLabel, conditionSql, parseCondition, type Step } from "./conditions.ts";
@@ -51,6 +52,14 @@ const ENTITY_SQL: Record<Entity, string> = {
   mixed: "coalesce('a:' || e.account_id, 'v:' || e.visitor_id)",
 };
 
+/**
+ * The moment at which somebody did something. Whoever pays by a link in a mail is on the site for the first time right after
+ * that, and Sources gives that visit the credit (payments/owner.ts). So here too they paid in it, and not before it.
+ */
+export const doneAt = (e: string) => `coalesce(case when ${fromProvider(e)} then (select (select min(x.ts) from frondsight.events x where x.site_id = ${e}.site_id and x.session_id = v.id)
+  from (select s.id, s.started_at as at from frondsight.sessions s where s.site_id = ${e}.site_id and s.account_id = ${e}.account_id order by s.started_at limit 1) v
+  join frondsight.accounts a on a.site_id = ${e}.site_id and a.id = ${e}.account_id and a.attributed_by = 'visit' where v.at > ${e}.ts and v.at < ${e}.ts + interval '1 day') end, ${e}.ts)`;
+
 export interface FunnelStepResult {
   label: string; count: number; fromPrevious: number; fromStart: number;
   /** Stopped here with the window closed, and stopped here with time left. */
@@ -90,7 +99,7 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
   const passes = eventSql(params, { site: siteParam, from, to }, filters, "m"), narrow = passes.tests.length > 0, who = narrow ? ", id, site_id, name, source, session_id, account_id, user_id, visitor_id" : "", order = narrow ? ", id" : "", lacks = silentEvent(filters, "m"), first = "inside and mask & 1 = 1";
   const rows = await ask<FunnelRow & { passes?: boolean; lacks?: boolean[] | null }>(site.id, `
     with found as (
-      select ${ENTITY_SQL[funnel.entity]} as entity, (extract(epoch from e.ts) * 1000)::float8 as at, (${mask})::int as mask, (e.ts >= ${from} and e.ts < ${to}) as inside${who.replaceAll(", ", ", e.")}
+      select ${ENTITY_SQL[funnel.entity]} as entity, (extract(epoch from ${doneAt("e")}) * 1000)::float8 as at, (${mask})::int as mask, (e.ts >= ${from} and e.ts < ${to}) as inside${who.replaceAll(", ", ", e.")}
       from frondsight.events e where e.site_id = ${siteParam} and e.ts >= ${early} and e.ts < ${late} and (${tests.join(" or ")}) and ${notExcluded("e")}
     ), marked as (
       select entity, at, mask, inside${who}, lag((mask, inside)) over w as before, lead((mask, inside)) over w as after, (mask, inside) as this from found where entity is not null
