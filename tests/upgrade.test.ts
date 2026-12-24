@@ -88,6 +88,25 @@ it("keeps what the alerts sent before in sight, and tells nobody twice", async (
   expect(await list()).toEqual([["Stuck", "waits", "none", "failed", expect.any(String), 1], ...before]);
 });
 
+it("finds out about sites that are younger than the setting whether people share accounts there", async () => {
+  const added = new URL(main); added.pathname = `/${name}_added`;
+  await run(main, `drop database if exists "${name}_added" with (force)`, `create database "${name}_added"`);
+  const client = new pg.Client({ connectionString: added.href }); await client.connect();
+  try {
+    await client.query("create schema frondsight");
+    for (const { id, sql } of migrations) {
+      if (id === "016_arrivals") {
+        await client.query("insert into frondsight.workspaces (id, name) values ('00000000-0000-4000-8000-000000000001', 'Acme'); insert into frondsight.sites (id, workspace_id, name) select x, '00000000-0000-4000-8000-000000000001', x from unnest('{alike,bought,companies,nobody,users}'::text[]) x");
+        // A server said who is in which company. A user has an account of the same name. A payment and a purchase without a name made the accounts that two users are in.
+        await client.query("insert into frondsight.accounts (site_id, id) values ('companies', 'acme'), ('alike', '1'), ('bought', 'cus_a'), ('bought', 'ctm_a'), ('bought', 'buyer_a'); insert into frondsight.stripe_customers (site_id, customer_id, account_id) values ('bought', 'cus_a', 'cus_a'), ('bought', 'ctm_a', 'ctm_a')");
+        await client.query("insert into frondsight.users (site_id, id, account_id) values ('companies', '1', 'acme'), ('companies', '2', null), ('alike', '1', '1'), ('users', '1', null), ('bought', '1', 'cus_a'), ('bought', '2', 'ctm_a'), ('bought', '3', 'buyer_a')");
+      }
+      await client.query(sql);
+    }
+    expect((await client.query("select id from frondsight.sites where own_accounts")).rows).toEqual([{ id: "companies" }]);
+  } finally { await client.end(); await run(main, `drop database "${name}_added" with (force)`); }
+});
+
 it("makes no workspace for an install that nobody has used yet", async () => {
   const empty = new URL(main); empty.pathname = `/${name}_empty`;
   await run(main, `drop database if exists "${name}_empty" with (force)`, `create database "${name}_empty"`);

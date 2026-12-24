@@ -1051,6 +1051,9 @@ alter table frondsight.accounts add column is_user boolean not null default fals
 alter table frondsight.sites add column accounts_fixed boolean not null default false;
 -- An account that has only the number of its customer at Stripe was made by a payment, and says nothing about whether people share accounts.
 update frondsight.sites s set own_accounts = false where own_accounts and not exists (select 1 from frondsight.accounts a where a.site_id = s.id and not starts_with(a.id, 'cus_'));
+-- Until now nothing set this on a site that was added later. People share accounts where somebody is in one with an id of its own that no payment made.
+update frondsight.sites s set own_accounts = true where not own_accounts and exists (select 1 from frondsight.users u where u.site_id = s.id and u.account_id <> u.id and not starts_with(u.account_id, 'buyer_')
+  and not exists (select 1 from frondsight.stripe_customers c where c.site_id = s.id and c.customer_id = u.account_id));
 -- Domains that were turned away are counted in "skipped" now, with everything else that is not stored.
 delete from frondsight.signals where kind = 'host';
 `,
