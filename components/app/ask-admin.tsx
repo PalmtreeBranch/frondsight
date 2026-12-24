@@ -1,15 +1,19 @@
 import { ownerOf } from "@/lib/auth/rights.ts";
 import { onlyFor, type Right } from "@/lib/auth/roles.ts";
+import { demoOpen } from "@/lib/demo/open.ts";
 import { LinkButton } from "./link-button";
 import { Mailto } from "./mailto";
 import { Page, ui } from "./ui";
 
 /**
  * Whom somebody can ask who may not do it themselves: the owner alone, because whoever is in for one site need not learn who
- * else works there. With a right it says first who can do it, and `gone` is for what is removed for good.
+ * else works there. With a right it says first who can do it, and `gone` is for what is removed for good. The open demo is the
+ * only place of a service without an owner.
  */
 export async function AskAdmin({ workspace, right, gone }: { workspace: string; right?: Right; gone?: boolean }) {
-  const owner = await ownerOf(workspace), first = gone ? "An admin has to do this." : right ? onlyFor(right) : "";
+  const owner = await ownerOf(workspace);
+  if (!owner && demoOpen()) return "Nothing can be set up in the demo.";
+  const first = gone ? "An admin has to do this." : right ? onlyFor(right) : "";
   return <>{first}{owner && <>{first && " "}Ask <Mailto address={owner.email} />.</>}</>;
 }
 /** In place of a page that is not for everybody. It is never empty, and it leads on. */

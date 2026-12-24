@@ -4,6 +4,8 @@ import { hosted } from "../core/env.ts";
 import { Busy, Gate, isBusy } from "../core/gate.ts";
 import { siteById } from "../core/sites.ts";
 import { waiting, whileWaited } from "../core/waits.ts";
+import { asCrowd } from "../demo/crowd.ts";
+import { isOpenDemo } from "../demo/open.ts";
 import { BUSY, TooMuch } from "./busy.ts";
 
 /**
@@ -40,7 +42,11 @@ async function turn<T>(gate: Gate, siteId: string, work: () => Promise<T>, until
 /** What takes too long is given up, by the database or, behind a pooler, by us. Nothing is broken then, and whoever asked can do something about it. */
 const read = <T>(text: string, values: unknown[]) => sql<T>(text, values, waiting()).catch(error => { throw error?.code === "57014" || error?.message === "Query read timeout" ? new TooMuch(error) : error; });
 /** A question of a report about one site: three at once for a workspace, and seven tenths of the pool in all. When nobody waits for the answer any more, it ends. */
-export const ask = <T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T[]> => (hosted() ? turn(questions(), siteId, () => read<T>(text, values)) : read<T>(text, values));
+export function ask<T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T[]> {
+  if (!hosted()) return read<T>(text, values);
+  const work = () => turn(questions(), siteId, () => read<T>(text, values));
+  return isOpenDemo(siteId) && waiting() ? asCrowd(text, values, work) : work();
+}
 export const askOne = async <T = Row>(siteId: string, text: string, values: unknown[] = []): Promise<T | undefined> => (await ask<T>(siteId, text, values))[0];
 
 /** A funnel holds up to a million rows in memory, so one at a time is worked out for a workspace, and two in all. Its questions still go through `ask`. */

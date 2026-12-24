@@ -3,6 +3,7 @@ import { mailFailed, plain, refused } from "../accounts/mails.ts";
 import { one, sql, type Queryable } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import { siteById, type Site } from "../core/sites.ts";
+import { isOpenDemo } from "../demo/open.ts";
 import { sendBefore, sendToHook, type Delivered } from "../hooks/hooks.ts";
 import { nextTry } from "../hooks/outcome.ts";
 import type { Note } from "../hooks/shapes.ts";
@@ -127,6 +128,7 @@ export async function sendOnce(site: Site, places: Way[], row: Pick<Row, "rule" 
   }));
 }
 async function toSlack(site: Site, note: Note): Promise<Delivered> {
+  if (isOpenDemo(site.id)) return { state: "sent" };
   if (!site.slack_webhook_enc) return { state: "refused", why: "Slack was taken off the list." };
   if (hosted() && !limits.hooks.allow(site.workspace_id)) return { state: "later", why: "This workspace sent as many messages as a day has room for.", wait: 3_600_000 };
   return sendBefore(site.slack_webhook_enc, note);

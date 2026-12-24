@@ -197,4 +197,4 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
     console.error("[frondsight] export failed:", error);
     return json({ error: `The table could not be made. ${whereToTurn()}` }, 500);
   }
-}, { reader: request });
+}, { reader: request, guests: true });

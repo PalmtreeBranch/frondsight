@@ -1,5 +1,6 @@
 import { checkEmail } from "./auth/rules.ts";
 import { hosted, publicUrl } from "./core/env.ts";
+import { DEMO, demoOpen, demoSays } from "./demo/open.ts";
 
 /**
  * Who runs a hosted install, and the settings that only such an install has. Nothing in here is ever guessed: a name in the
@@ -19,8 +20,10 @@ const known = (value: string | undefined) => (isNone(value) ? undefined : given(
 export function supportEmail(): string | undefined {
   try { return hosted() ? checkEmail(process.env.SUPPORT_EMAIL) : undefined; } catch { return undefined; }
 }
-/** The page that the operator shared so everybody can see what the reports look like. Only the path counts, so nobody is led away from here. */
-export const exampleLink = (): string | undefined => (hosted() ? given(process.env.EXAMPLE_LINK)?.match(/\/share\/[\w-]{8,100}(?=$|[?#])/)?.[0] : undefined);
+/** A page that the operator shared so everybody can see real numbers. Only the path counts, so nobody is led away from here. */
+const shared = () => given(process.env.EXAMPLE_LINK)?.match(/\/share\/[\w-]{8,100}(?=$|[?#])/)?.[0];
+/** Where everybody can see what the reports look like, without an account: that page, or else the open demo. */
+export const exampleLink = (): string | undefined => (hosted() ? shared() ?? (demoOpen() ? `/${DEMO}` : undefined) : undefined);
 /** A page that says whether this service works. One that stands here would be gone together with the rest, so it needs a name of its own. */
 export function statusPage(): string | undefined {
   try { const url = new URL(known(process.env.STATUS_URL) ?? ""); return hosted() && url.protocol === "https:" && url.host !== new URL(publicUrl()).host ? url.href : undefined; } catch { return undefined; }
@@ -33,7 +36,8 @@ export const makersLetter = (): string[][] => (!hosted() || written().length > L
 /** Settings of the public pages that are there and do nothing, one sentence for each. Nobody has to have them, so they keep nobody from signing up. */
 export function pageProblems(): string[] {
   const problems: string[] = [], look = (value: string | undefined, works: unknown, text: string) => { if (hosted() && known(value) && !works) problems.push(text); };
-  look(process.env.EXAMPLE_LINK, exampleLink(), "EXAMPLE_LINK is left out. The address of a page that was shared here has /share/ in it.");
+  look(process.env.EXAMPLE_LINK, shared(), "EXAMPLE_LINK is left out. The address of a page that was shared here has /share/ in it.");
+  look(process.env.DEMO, demoSays() !== undefined, "DEMO is left out. It has to be on or off.");
   look(process.env.STATUS_URL, statusPage(), "STATUS_URL is left out. It has to start with https:// and stand under another name than this service, because it is needed when this one does not answer.");
   look(process.env.OPERATOR_LETTER, makersLetter().length, `OPERATOR_LETTER is left out. It has ${written().length.toLocaleString("en")} letters, and there is room for ${LETTER.toLocaleString("en")}.`);
   return problems;

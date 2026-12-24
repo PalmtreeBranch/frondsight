@@ -8,4 +8,4 @@ export const POST = (request: Request, { params }: { params: Promise<{ site: str
   if (typeof address !== "string" || !URL.canParse(address, "http://app")) return json({ error: "Say which page it was." }, 400);
   leave(member.id, address);
   return new Response(null, { status: 204 });
-}, { free: true });
+}, { free: true, guests: true });

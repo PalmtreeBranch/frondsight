@@ -102,7 +102,7 @@ ready() {
   tell "Before the first customer:" ""
   if hear missing; then good "Every setting is there."; else lacking=1; due "Settings are missing, so nobody can sign up. This asks for them: ./service.sh setup" "${SAID[@]}"; fi
   # Nobody has to fill these in. But with a mistake in it one does nothing at all, and nobody would notice.
-  if [ -n "$(value EXAMPLE_LINK)$(value STATUS_URL)$(value OPERATOR_LETTER)" ] && ! hear pages; then due "Something for the public pages stands in .env and does nothing:" "${SAID[@]}"; fi
+  if [ -n "$(value DEMO)$(value EXAMPLE_LINK)$(value STATUS_URL)$(value OPERATOR_LETTER)" ] && ! hear pages; then due "Something for the public pages stands in .env and does nothing:" "${SAID[@]}"; fi
   if ! runs; then due "The service does not run. This starts it: ./service.sh start"
   elif ! current; then due "Something has changed since the last start. This takes it over: ./service.sh start"; fi
   if ! CHECKING=1 own >/dev/null; then due "Nobody knows the address of this server on the internet. This asks for it: ./service.sh setup address"

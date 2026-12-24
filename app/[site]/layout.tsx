@@ -1,6 +1,7 @@
 import { domainToUnicode } from "node:url";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
+import { DemoFrame } from "@/components/app/demo-frame";
 import { GapNotice } from "@/components/app/gap-notice";
 import { PlanBanner } from "@/components/app/plan-banner";
 import { AppShell } from "@/components/app/shell";
@@ -13,6 +14,7 @@ import { requireMember } from "@/lib/auth/session.ts";
 import { botSettings } from "@/lib/bots/settings.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { plural } from "@/lib/core/sites.ts";
+import { isOpenDemo } from "@/lib/demo/open.ts";
 import { viewFor } from "@/lib/page.ts";
 import { pushKey } from "@/lib/push/send.ts";
 import { refusedDays } from "@/lib/usage/meter.ts";
@@ -20,7 +22,9 @@ import { standing } from "@/lib/workspace/standing.ts";
 
 export const dynamic = "force-dynamic";
 export default async function SiteLayout({ children, params }: { children: ReactNode; params: Promise<{ site: string }> }) {
-  const [{ site: id }, member] = await Promise.all([params, requireMember()]);
+  const { site: id } = await params;
+  if (isOpenDemo(id)) return <DemoFrame>{children}</DemoFrame>;
+  const member = await requireMember();
   const { site, role, all } = (await siteFor(member.id, id, true)) ?? notFound(), [theirs, view] = await Promise.all([sitesFor(member.id), viewFor(member.id, id)]);
   // The sites of one workspace stand next to each other, whatever order somebody gave them.
   const places = [...new Set(theirs.map(item => item.workspace_id))], sites = places.flatMap(place => theirs.filter(item => item.workspace_id === place));

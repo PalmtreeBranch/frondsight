@@ -17,6 +17,9 @@ import waits from "./waits.module.css";
 /** A workspace, as far as its name and its id go. */
 export interface Place { id: string; name: string }
 
+/** Somebody who looks at the open demo. */
+export interface Guest { /** Their address, when they are signed in and have sites of their own. */ member?: string; /** What the way to an account of one's own is called. Nothing where nobody new can sign up. */ start?: string }
+
 /** Opens another page of the app, and keeps this one until it is there. */
 export function useGo() {
   const router = useRouter(), [, start] = useTransition();
@@ -30,9 +33,9 @@ let shown: string | undefined;
  * The frame around every page of somebody who is signed in, with a site at hand or without one: a way past the menu, a focus
  * that goes along to a new page, what belongs to that person, and Help at the end of the menu.
  */
-export function MemberShell({ skip, email, detail, places, site, address, busy, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
+export function MemberShell({ skip, email, detail, places, site, guest, address, busy, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
   /** What the link past the menu says. */ skip: string; email: string; detail?: string;
-  /** The workspace at hand, or all of theirs when none is. */ places: Place[]; /** The site that is open. Said by every frame, so that none forgets the one that somebody asks for help with. */ site: { id: string; name: string } | undefined; address: (id: string) => string | undefined;
+  /** The workspace at hand, or all of theirs when none is. */ places: Place[]; /** The site that is open. Said by every frame, so that none forgets the one that somebody asks for help with. */ site: { id: string; name: string } | undefined; /** Nobody is at home here, so there is a way out in place of an account. */ guest?: Guest; address: (id: string) => string | undefined;
   /** Another address of this page is on its way. What is still to be seen of the old one steps back. */ busy?: boolean;
 }) {
   const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { support } = useService(), news = useNews(), [, start] = useTransition(), [asking, setAsking] = useState<{ page?: Here; fresh: boolean }>(), [open, setOpen] = useState(false);
@@ -55,13 +58,18 @@ export function MemberShell({ skip, email, detail, places, site, address, busy, 
     <ScreenShell aria-label="FrondSight" search={false} {...shell} nav={manage ? nav : [...nav, { ...item, dot: news.fresh }]} sections={manage ? sections!.map(section => (section.id === "manage" ? { ...section, items: [...section.items, { ...item, unread: news.fresh }] } : section)) : sections}
       itemHref={id => (id !== "help" && address(id)) || ""} onNavigate={id => { const path = id !== "help" && address(id); if (path) go(path); else help(); }}
       account={{
-        name: email, detail,
+        name: guest ? guest.member ?? "Just looking" : email, detail: guest ? (guest.member ? "Looking at the demo" : "Not signed in") : detail,
         menu: [
-          ...(places.length === 1 ? [{ id: "workspace", label: "Workspace", icon: icons.workspace, onSelect: () => go(`/workspace/${places[0].id}`) }] : []),
-          { id: "account", label: "Your account", icon: icons.account, onSelect: () => go("/account") },
+          ...(!guest ? [
+            ...(places.length === 1 ? [{ id: "workspace", label: "Workspace", icon: icons.workspace, onSelect: () => go(`/workspace/${places[0].id}`) }] : []),
+            { id: "account", label: "Your account", icon: icons.account, onSelect: () => go("/account") },
+          ] : guest.member ? [{ id: "home", label: "Your sites", icon: icons.sites, onSelect: () => go("/") }] : [
+            ...(guest.start ? [{ id: "start", label: guest.start, icon: icons.add, onSelect: () => go("/signup") }] : []),
+            { id: "enter", label: "Sign in", icon: icons.account, onSelect: () => go("/login") },
+          ]),
           { ...item, onSelect: help }, { id: "news", label: "What is new", icon: icons.news, onSelect: () => go("/news") },
           { id: "theme", label: "Dark theme", icon: icons.theme, checked: theme === "dark", onSelect: toggle },
-          { id: "leave", label: "Sign out", icon: icons.leave, separatorBefore: true, onSelect: () => start(async () => { await signOut(await letGo()); }) },
+          ...(guest ? [] : [{ id: "leave", label: "Sign out", icon: icons.leave, separatorBefore: true, onSelect: () => start(async () => { await signOut(await letGo()); }) }]),
         ],
       }}>
       <main id="content" ref={top} tabIndex={-1} className={cx(ui.main, waits.main)} aria-busy={busy || undefined}>{children}</main>

@@ -66,7 +66,7 @@ if (!values.yes) { say("\nNothing has been done yet. Add --yes to begin."); proc
 const server = [join(root, "server.js"), join(root, ".next/standalone/server.js")].find(existsSync) ?? stop("There is no build of the app yet. Run: npm run build");
 const own = await connect(decodeURIComponent(new URL(given).pathname.slice(1))).catch(error => stop(`The database did not answer: ${error.message}`));
 // Everybody else on this server would feel it, and with the memory full of the trial for hours after it.
-const live = process.env.HOSTED && (await own.query("select to_regclass('frondsight.workspaces') is not null as there")).rows[0].there ? (await own.query("select count(*)::int as n from frondsight.workspaces")).rows[0].n : 0;
+const live = process.env.HOSTED && (await own.query("select to_regclass('frondsight.workspaces') is not null as there")).rows[0].there ? (await own.query("select count(*)::int as n from frondsight.workspaces w where exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id)")).rows[0].n : 0;
 if (live > 1) stop(`${count(live)} customers have their data on this server, and all of them would feel it. Rent a server like this one for a day, and try the size there.`);
 let filled = false;
 if ((await own.query("select 1 from pg_database where datname = $1", [NAME])).rowCount) {

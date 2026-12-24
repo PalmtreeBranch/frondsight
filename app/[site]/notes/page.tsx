@@ -13,6 +13,7 @@ import { can } from "@/lib/auth/roles.ts";
 import { ago, several } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import type { Site } from "@/lib/core/sites.ts";
+import { isOpenDemo } from "@/lib/demo/open.ts";
 import { domainsOf, listSources, wordsOf, type SourceView } from "@/lib/notes/sources.ts";
 import { countNotes, isPlace, listNotes } from "@/lib/notes/store.ts";
 import type { NoteKind } from "@/lib/notes/types.ts";
@@ -47,10 +48,10 @@ export default async function Notes({ params, searchParams }: { params: Promise<
         {notes.length ? <NoteList {...place} notes={notes} /> : <p className={ui.muted}>{asked ? `Nothing says “${asked}”.` : "Nothing here."}</p>}
         {(next || after) && <p className={ui.row}>{after && <Link className={ui.link} href={withQuery(path, query, { after: null })}>Back to the latest</Link>}{next && <Link className={ui.link} href={withQuery(path, query, { after: next })}>Show older ones</Link>}</p>}
       </Section></>}
-    <Section title="Where notes come from by themselves" hint="Releases, commits and what others write about you, without anybody having to think of it.">
+    {!isOpenDemo(site.id) && <Section title="Where notes come from by themselves" hint="Releases, commits and what others write about you, without anybody having to think of it.">
       {!connects && !sources.length ? <p className={ui.muted}>Nothing is connected. An editor or an admin can do that.</p> : <NoteSources siteId={site.id} sources={sources.map(source => ({ ...source, said: told(site, source, now) }))} domain={domainsOf(site, "bluesky")[0] ?? "your site"} editable={connects} />}
       {can(member.role, "manage") && <NewSites siteId={site.id} on={site.new_sites} />}
-    </Section>
+    </Section>}
     {connects && <Section title="From a build or a script" hint="With the key of your server, the one for events."><CodeBlock language="bash" filename="terminal" code={`curl ${origin}/api/v1/notes \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"text": "Version 2.4", "kind": "release", "link": "https://example.com/changelog"}'`} /></Section>}
   </Page>;
 }

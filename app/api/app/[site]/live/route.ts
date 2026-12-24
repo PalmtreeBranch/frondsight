@@ -12,4 +12,4 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   if (search.has("history")) return liveHistory(site, { filters });
   if (search.has("today")) return liveToday(site, viewer);
   return liveNow(site, viewer, { filters, visit: isUuid(visit) ? visit : null });
-}, { free: true, reader: request });
+}, { free: true, reader: request, guests: true });
