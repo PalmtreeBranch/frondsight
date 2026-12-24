@@ -75,6 +75,9 @@ const byText = (field: string, down = false) => (a: any, b: any) => (a[field] ==
 
 /** Polar: numbered pages, times with six decimals, and a version in a header. */
 export class FakePolar extends FakeProvider {
+  static opened = 0;
+  /** Polar says of each product and each refund whose it is, and that is how the same account is known again. */
+  readonly organization = uuid(9, ++FakePolar.opened);
   readonly origins = ["https://api.polar.sh", "https://sandbox-api.polar.sh"];
   readonly key = `polar_oat_${"a".repeat(43)}`; version = "2026-10";
   orders: any[] = []; subscriptions: any[] = []; refunds: any[] = []; disputes: any[] = [];
@@ -89,14 +92,14 @@ export class FakePolar extends FakeProvider {
     const id = uuid(1, number), time = iso(at, "000Z"), customer = uuid(2, number);
     this.orders.push({
       id, created_at: time, modified_at: time, status: "paid", paid: true, subtotal_amount: 1000, discount_amount: 0, net_amount: 1000, tax_amount: 250, total_amount: 1250, applied_balance_amount: 0, due_amount: 1250, refunded_amount: 0, refunded_tax_amount: 0, currency: "eur", billing_reason: "purchase", billing_name: buyer(number).name, billing_address: { line1: "1 Example Street", postal_code: "94103", city: "Example", state: null, country: "DE" }, seats: null,
-      customer_id: customer, product_id: uuid(3, 1), discount_id: null, subscription_id: null, checkout_id: uuid(4, number), metadata: {}, custom_field_data: {}, customer: { id: customer, metadata: {}, external_id: null, ...buyer(number) }, product: { id: uuid(3, 1), name: "Handbook", metadata: {} }, discount: null, subscription: null, items: [],
+      customer_id: customer, product_id: uuid(3, 1), discount_id: null, subscription_id: null, checkout_id: uuid(4, number), metadata: {}, custom_field_data: {}, customer: { id: customer, metadata: {}, external_id: null, ...buyer(number) }, product: { id: uuid(3, 1), name: "Handbook", organization_id: this.organization, metadata: {} }, discount: null, subscription: null, items: [],
     });
     return id;
   }
   giveBack(payment: string, at: number) {
     const order = this.orders.find(({ id }) => id === payment);
     Object.assign(order, { status: "partially_refunded", refunded_amount: 400, refunded_tax_amount: 100, modified_at: iso(at, "000Z") });
-    this.refunds.push({ created_at: iso(at, "000Z"), modified_at: iso(at, "000Z"), id: payment.replace(/^0{7}1/, "00000009"), metadata: {}, status: "succeeded", reason: "customer_request", amount: 400, tax_amount: 100, currency: order.currency, order_id: payment, subscription_id: null, customer_id: order.customer_id, revoke_benefits: false, dispute: null });
+    this.refunds.push({ created_at: iso(at, "000Z"), modified_at: iso(at, "000Z"), id: payment.replace(/^0{7}1/, "00000009"), metadata: {}, status: "succeeded", reason: "customer_request", amount: 400, tax_amount: 100, currency: order.currency, organization_id: this.organization, order_id: payment, subscription_id: null, customer_id: order.customer_id, revoke_benefits: false, dispute: null });
   }
   override busy(): Reply { return { status: 429, body: { error: "RateLimitExceeded", detail: "Too many requests" }, headers: { "retry-after": "2" } }; }
   answer({ path, query, headers, test, ...ask }: Ask): Reply {
