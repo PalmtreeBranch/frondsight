@@ -37,7 +37,7 @@ it("has every address that takes data, and no other", () => {
 const MORE: Record<string, unknown[]> = {
   events: [{ events: [{ event: "a", accountId: "x", props: { email: "somebody@example.com" } }, { event: "" }] }], leads: [{ leads: [{ id: "call_81", status: "won" }, {}] }],
   spend: [{ rows: [{ date: "2026-12-01", source: "google", campaign: "spring-launch", campaignId: "21837465910", amount: 0 }, { date: "never", amount: 1 }] }, { from: "2026-11-01", to: "2026-11-30", source: "google", campaign: "autumn", amount: 100 }, { date: "2026-11-03", source: "google", campaign: "autumn", amount: 4 }, { date: "2026-11-04", source: "google", campaign: "autumn", amount: 4, currency: "XXX" }],
-  notes: [], crawls: [{ url: "https://example.com/", ua: "Mozilla/5.0" }, "::1 - - [oops"], identify: [{ accountId: "org_1", accountProps: { email: "somebody@example.com" } }], erase: [{ userId: "nobody" }],
+  notes: [], crawls: [{ url: "https://example.com/", ua: "Mozilla/5.0" }, "::1 - - [oops"], identify: [{ accountId: "org_1", accountProps: { email: "somebody@example.com" } }, { userId: "user_7", visit: "0a1b2c3d-0000-4000-8000-0000000000ff" }], erase: [{ userId: "nobody" }, { visitorId: "0a1b2c3d-0000-4000-8000-0000000000ff" }],
 };
 /** What needs more than one request to come about. */
 const UNSEEN = new Set(["spend.notes", "crawls.hint"]);
@@ -46,7 +46,7 @@ describe("the address", () => {
   it.each(names)("%s takes the example and answers with what the reference says", async name => {
     const { send: example, given, answer: fields } = TAKES[name], seen = new Set<string>(), first = await send(name, example);
     expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]);
-    const plain = (value: unknown) => JSON.parse(JSON.stringify(value, (key, one) => (key === "id" || key === "eventsDeleted" ? 0 : key === "found" ? true : one)));
+    const plain = (value: unknown) => JSON.parse(JSON.stringify(value, (key, one) => (key === "id" || key === "eventsDeleted" ? 0 : key === "found" || key === "created" ? true : one)));
     expect(plain(first.answer)).toEqual(plain(given));
     for (const body of MORE[name]) expect(odd((await send(name, body)).answer, fields, name, seen), JSON.stringify(body)).toEqual([]);
     expect(paths(fields, name).filter(path => !seen.has(path) && !UNSEEN.has(path)), "a sentence without a field").toEqual([]);
@@ -72,7 +72,7 @@ const FULL: Record<string, Record<string, unknown>> = {
   spend: { date: "2026-12-02", from: "2026-12-02", to: "2026-12-02", amount: 12, currency: "EUR", source: "bing", campaign: "brand", campaignId: "77", channel: "Paid search", clicks: 3, impressions: 90, id: "row-1" },
   notes: { text: "Shipped", link: "https://example.com/changes", kind: "note", day: today, time: "00:00", at: undefined, key: "own-1" },
   crawls: { url: "https://example.com/docs", method: "GET", status: 200, ua: "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)", ip: "203.0.113.7", time: new Date().toISOString(), id: "req-1" },
-  erase: { accountId: "gone", userId: undefined },
+  erase: { accountId: "gone", userId: undefined, visitorId: undefined },
 };
 it("names every field that can be sent, and each of them does something", async () => {
   const has = (body: Record<string, unknown>, fields: Fields): string[] => Object.entries(fields).flatMap(([name, { of }]) => (name in body ? (of ? has(body[name] as Record<string, unknown>, of) : []) : [name]));
@@ -88,5 +88,5 @@ it("names every field that can be sent, and each of them does something", async 
 
 it("refuses what the reference calls needed when it is missing", async () => {
   for (const name of ["events", "spend"]) for (const [field, { needed }] of Object.entries(TAKES[name].body)) if (needed) { const { [field]: _, ...rest } = FULL[name]; expect((await send(name, rest)).status, `${name} without ${field}`).toBe(400); }
-  for (const name of ["events", "identify", "erase"]) { const { accountId: _, userId: __, ...rest } = FULL[name]; expect((await send(name, { ...rest })).status, name).toBe(400); }
+  for (const name of ["events", "identify", "erase"]) { const { accountId: _, userId: __, visit: ___, ...rest } = FULL[name]; expect((await send(name, { ...rest })).status, name).toBe(400); }
 });

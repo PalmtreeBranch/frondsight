@@ -192,7 +192,7 @@ Some browsers and ad blockers stop whatever comes from another domain. Let the s
 
 ## In an app on a phone
 
-An app has no page for a script, so it sends the messages itself, to the same address and without a key. A screen counts like a page, and the app like a domain. When your site has a list of domains, put the name of the app on it.
+An app has no page for a script, so it sends the messages itself, to the same address and without a key. There is no kit to install: Swift, Kotlin, React Native and Flutter can all send JSON over HTTP. A screen counts like a page, and the app like a domain. When your site has a list of domains, put the name of the app on it.
 
 ```http
 POST https://analytics.example.com/api/e

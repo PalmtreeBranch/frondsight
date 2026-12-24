@@ -25,16 +25,16 @@ const WRITE = "A write key, which begins with `fs_write_`.";
 export const TAKES: Record<string, Taking> = {
   events: {
     title: "Send events", about: "What somebody did, told by your server, with a revenue when it was a payment.", key: WRITE, much: "Up to 100 events and 1 MB in one request, and 1,200 requests a minute.",
-    says: "Tells of one event, or of up to 100 as a list or in `events`. An event belongs to an account, a person, or both.", several: "events",
+    says: "Tells of one event, or of up to 100 as a list or in `events`. An event belongs to an account, a person or a visit.", several: "events",
     more: "[Send events from your server](../server.md) has a small library for JavaScript that puts events together and tries again by itself. [Events](../events.md) says which ones are worth sending.",
     body: {
-      event: needed(text("The name, up to 80 characters. Lowercase words with underscores work best.")), accountId: text("Your own id for the account. This or `userId` is needed."), userId: text("Your own id for the person."),
+      event: needed(text("The name, up to 80 characters. Lowercase words with underscores work best.")), accountId: text("Your own id for the account. One of `accountId`, `userId` and `visit` is needed."), userId: text("Your own id for the person."),
       id: text("Your own id for the event. The same id is stored once, so a request can be sent again."), timestamp: moment("When it happened, as ISO 8601 or in seconds since 1970. Left out, it is now."), props: free(PROPS_IN),
-      revenue: number("An amount in whole units, so 49 and not 4900. A refund is below zero."), currency: text("Three letters. Left out, it is the currency of the site."), path: text("The page it happened on."), visit: text("`frondsight.visit` from the page. It ties that visit to the account, and with it the source that the visit came from."),
+      revenue: number("An amount in whole units, so 49 and not 4900. A refund is below zero. Leave it out when a payment provider tells of the same payment, or it counts twice."), currency: text("Three letters. Left out, it is the currency of the site."), path: text("The page it happened on."), visit: text("`frondsight.visit` from the page. The event belongs to that visit then. With an account or a person beside it, the visit and the source it came from belong to them."),
     },
     send: { events: [{ event: "signup_completed", accountId: "org_1", userId: "user_7", id: "signup:org_1" }, { event: "invoice_paid", accountId: "org_1", revenue: 49, currency: "EUR", id: "invoice:2041" }] },
-    answer: { accepted: number("How many were stored."), duplicates: number("How many were there already, by their `id`."), erased: number("How many were left out, because their account or person was erased."), errors: WRONG("events"), droppedProps: DROPPED },
-    given: { accepted: 2, duplicates: 0, erased: 0, errors: [], droppedProps: [] },
+    answer: { accepted: number("How many were stored."), duplicates: number("How many were there already, by their `id`."), erased: number("How many were left out, because their account or person was erased."), unknownVisits: number("How many named a visit that is not here, for example because an ad blocker stopped the script. They are stored all the same when they have an `accountId` or a `userId`."), errors: WRONG("events"), droppedProps: DROPPED },
+    given: { accepted: 2, duplicates: 0, erased: 0, unknownVisits: 0, errors: [], droppedProps: [] },
   },
   identify: {
     title: "Describe an account", about: "The plan of an account, its size, or where it came from, without counting as something it did.", key: WRITE, much: "One account or person and 100 kB in one request, and 1,200 requests a minute.",
@@ -45,7 +45,11 @@ export const TAKES: Record<string, Taking> = {
       accountCreatedAt: moment("When the account was created, if that was before you began to send."), visit: text("`frondsight.visit` from the page where they signed up. It ties that visit to the account."), attribution: group("Where the account came from, when you noted that yourself. It wins over the visits.", ORIGIN),
     },
     send: { accountId: "org_1", accountProps: { plan: "pro", seats: 12 }, accountCreatedAt: "2026-03-01T09:00:00Z", attribution: { utm_source: "newsletter", utm_medium: "email", referrer: "https://example.org" } },
-    answer: { ok: yes("Always true. What went wrong comes with another status."), droppedProps: DROPPED }, given: { ok: true, droppedProps: [] },
+    answer: {
+      ok: yes("Always true. What went wrong comes with another status."), account: maybe(text("The id of the account it was stored under. Null when you named only a person and nobody has said yet which account they are in. What you sent about the account is not kept then.")), user: maybe(text("The id of the person. Null when you named none.")),
+      visit: maybe(text("`joined` when the visit is theirs now, `unknown` when it is not here, and `taken` when it belongs to somebody else already. Null when you named none.")), created: yes("Whether the account is new here."), droppedProps: DROPPED,
+    },
+    given: { ok: true, account: "org_1", user: null, visit: null, created: true, droppedProps: [] },
   },
   leads: {
     title: "Send leads", about: "Who asked for something, and later what became of it, also for calls and bookings.", key: WRITE, much: "Up to 100 leads and 1 MB in one request. Leads share the 1,200 requests a minute with events.",
@@ -105,10 +109,10 @@ export const TAKES: Record<string, Taking> = {
     given: { visits: 1, left: {} }, errors: [[415, "The body is packed in another way than gzip."]],
   },
   erase: {
-    title: "Erase an account or a person", about: "Everything about one account or one person, removed for good.", key: WRITE, much: "One account or person in one request, and 60 requests a minute.",
-    says: "Removes an account with its people, visits, events, leads and payments, or one person. It cannot be undone. Call it when somebody asks you to delete their data. It also works after a plan has ended.",
+    title: "Erase an account or a person", about: "Everything about one account, one person or one visitor who agreed to be recognised, removed for good.", key: WRITE, much: "One id in one request, and 60 requests a minute.",
+    says: "Removes an account with its people, visits, events, leads and payments, or one person, or what was seen of one visitor who agreed to be recognised. It cannot be undone. Call it when somebody asks you to delete their data. It also works after a plan has ended.",
     more: "[What is deleted](../privacy.md#delete-someone), and what stays so that it cannot come back.",
-    body: { accountId: text("Your own id for the account. This or `userId` is needed."), userId: text("Your own id for the person.") }, send: { accountId: "org_1" },
-    answer: { ok: yes("Always true. What went wrong comes with another status."), found: yes("False when nothing was stored under this id."), eventsDeleted: number("How many events went with it.") }, given: { ok: true, found: true, eventsDeleted: 214 },
+    body: { accountId: text("Your own id for the account. One of these three is needed, and only one."), userId: text("Your own id for the person."), visitorId: text("The id that [a visitor who agreed](../privacy.md#a-visitor-who-agreed) has in their browser.") }, send: { accountId: "org_1" },
+    answer: { ok: yes("Always true. What went wrong comes with another status."), found: yes("False when nothing was stored under this id."), eventsDeleted: number("How many events went with it."), visitsDeleted: sometimes(number("How many visits went with it. Only with a `visitorId`.")) }, given: { ok: true, found: true, eventsDeleted: 214 },
   },
 };

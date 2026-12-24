@@ -75,6 +75,7 @@ const PERSON: Fields = {
   since: moment("When the visit began."), last: moment("When they did something for the last time."),
   pages: number("Pages they opened."), events: number("How many other events your website sent."),
 };
+const PLACES_FROM = sometimes(list("Whose data the places are from. Only when regions and cities come from a file that wants to be named.", "text"));
 const VISIT: Fields = {
   ...PERSON, entry: maybe(text("The first page.")), campaign: maybe(text("The campaign in the link.")),
   did: list("What they did, each thing once, in the order in which it happened first.", "text"), more: number("How many other things they did that `did` has no room for."),
@@ -144,7 +145,7 @@ export const ANSWERS: Record<string, Answered> = {
     more: "[What came of visits](../figures.md#what-came-of-visits) explains the figures of a row.",
     settings: { by: "What visits are split by. `page` is every page that was seen, `entry` the first one of a visit and `exit` the last.", limit: "How many rows. Left out, it is 25." },
     answer: {
-      ...MONEY, ...PERIOD, note: sometimes(text("How exact places are. Only with `by=region` and `by=city`.")), places_from: sometimes(list("Whose data the places are from. Only with `by=region` and `by=city`.", "text")), truncated: sometimes(yes(MORE_THAN_READ)),
+      ...MONEY, ...PERIOD, note: sometimes(text("How exact places are. Only with `by=region` and `by=city`.")), places_from: PLACES_FROM, truncated: sometimes(yes(MORE_THAN_READ)),
       rows: list("The ones with the most visitors, and then those that brought the most.", {
         value: text("The page, the country, or whatever you asked for. `(unknown)` is what came without a recorded visit."), visitors: number("Visitors, each counted once."), share: number("Their part of all visitors, from 0 to 1."),
         extra: sometimes(number("Page views or events. Only with `by=page` and `by=event`.")), imported: sometimes(number("How many of the visitors are sums of another tool from before.")), ...BROUGHT,
@@ -155,7 +156,7 @@ export const ANSWERS: Record<string, Answered> = {
     part: "Visitors", about: "Single visits under made-up names, the latest first.", ask: { range: "7d", limit: "2" },
     more: "[Single visits](../visits.md) says who can be recognised, and for how long.",
     answer: {
-      ...PERIOD, visits: list("The visits, the latest first.", VISIT), next: maybe(text("Send it as `after` to get older ones. Null when there are none.")),
+      ...PERIOD, visits: list("The visits, the latest first.", VISIT), next: maybe(text("Send it as `after` to get older ones. Null when there are none.")), places_from: PLACES_FROM,
       lookedBackTo: sometimes(moment("It stopped looking here. There may be older visits that match, so go on with `next`.")), note: sometimes(text("Why nothing is listed, when a filter leads to a place where few people live.")),
     },
   },
@@ -163,7 +164,7 @@ export const ANSWERS: Record<string, Answered> = {
     part: "Visitors", about: "One visit from its first page to its last, with everything that happened.", ask: { visit_id: ":visit" },
     more: "[Single visits](../visits.md) shows the same on a page.",
     answer: {
-      ...VISIT, user: maybe(text("The id of the person, when your code told who is signed in.")),
+      ...VISIT, places_from: PLACES_FROM, user: maybe(text("The id of the person, when your code told who is signed in.")),
       known: text("By what they were recognised: `account`, `user`, `visitor` for somebody who agreed to it, or `day`. With `day`, `others` can hold visits of several people behind one connection."),
       cut: yes("True when more happened than `entries` has room for."), referrer: maybe(text("The site that the link stood on.")), hostname: maybe(text("Which of your hosts they were on, such as `www.example.com`.")),
       tags: group("What the link was tagged with.", { source: maybe(text("`utm_source`.")), medium: maybe(text("`utm_medium`.")), campaign: maybe(text("`utm_campaign`.")), content: maybe(text("`utm_content`.")), term: maybe(text("`utm_term`.")) }),
@@ -183,7 +184,7 @@ export const ANSWERS: Record<string, Answered> = {
       ...GAP, visitors: number("Everybody who did something in the last five minutes."), minutes: list("Visitors in each of the last 30 minutes, the oldest first.", "number"),
       pages: list("The eight pages with the most of them.", NAMED("path", "The page.")), sources: list("The eight largest sites and campaigns that they came from.", NAMED("source", "The site or the campaign source.")), channels: list("The eight largest channels.", NAMED("channel", "The channel.")),
       countries: list("The eight largest countries.", NAMED("country", "Two letters, such as `SE`.")), devices: list("The kinds of device.", NAMED("device", "`Desktop`, `Mobile` or `Tablet`.")), browsers: list("The eight largest browsers.", NAMED("browser", "The browser.")),
-      places: list("Up to 50 places, the largest first.", { country: maybe(text("Two letters, such as `SE`.")), name: text("The place in words."), lat: sometimes(number("Where it is on a map. Missing when only the country is known.")), lon: sometimes(number("Goes with `lat`.")), visitors: VISITORS }),
+      places: list("Up to 50 places, the largest first.", { country: maybe(text("Two letters, such as `SE`.")), name: text("The place in words."), lat: sometimes(number("Where it is on a map. Missing when only the country is known.")), lon: sometimes(number("Goes with `lat`.")), visitors: VISITORS }), places_from: PLACES_FROM,
       people: maybe(list("Up to a hundred of them one by one, the latest first. Null where single visits are switched off.", PERSON)),
       events: maybe(list("The latest 40 events of the last 24 hours, whoever sent them. Null where single visits are switched off.", {
         id: number("The event."), ts: moment("When it happened."), name: text("The name of the event. A page view is `$pageview`."), source: text("Who told of it: `browser`, `server`, `sync` for a database, or the company that takes your payments."),
@@ -400,7 +401,7 @@ export const ANSWERS: Record<string, Answered> = {
       path: group("The visits that led to its first payment.", {
         steps: list("The visits, the oldest first.", {
           at: moment("When."), channel: text("The channel."), source: maybe(text("`utm_source`.")), medium: maybe(text("`utm_medium`.")), campaign: maybe(text("`utm_campaign`.")), referrer: maybe(text("The site that the link stood on.")), page: maybe(text("The first page of the visit.")),
-          lead: maybe(text("What they asked for, when this was a lead without a visit, such as a phone call.")), recorded: yes("True when you told where it came from, and no visit did."),
+          lead: maybe(text("What they asked for, when this was a lead without a visit, such as a phone call.")), recorded: yes("True when you told where it came from, and no visit did."), day: yes("True for an earlier visit of that day from the same browser and network, to which nobody signed in. It can have been somebody else."),
         }),
         more: number("How many other visits there were."), born: maybe(moment("When the account was created.")), firstPaid: maybe(moment("When it paid for the first time.")),
       }),

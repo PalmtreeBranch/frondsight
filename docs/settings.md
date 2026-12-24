@@ -15,6 +15,7 @@ Three fields are worth a look on the first day: the time zone, the currency and 
 | Time zone | When a day begins. Past days are cut anew as well. |
 | Currency | In what every amount is added up. Payments in another one stand apart until you switch on **Count other currencies as well** ([how it converts](payments.md#several-currencies)). |
 | What is a customer called? | Company, team, shop, member. The menu and the reports use your word. |
+| Do several people share one account? | Found out by itself, until you choose. Where nobody shares one, [each user is an account](server.md#accounts-and-users). |
 | Signup event | The event that you send when somebody signs up. It gives an account its first day and ties it to the visit before. Change it before the first signups arrive, because it holds for those that come after. |
 | Property shown with the id, and the link to a customer | Make [a list of accounts](accounts.md) easier to read. |
 | Main figure of the overview | What visitors are held against: revenue, signups, leads or an event of yours. Everybody can choose another one while they look. |

@@ -10,6 +10,8 @@ An account is there as soon as one of these names it:
 - your server, with [an event that has an account id](server.md),
 - [your own database](database.md), which also knows those from before FrondSight.
 
+Where people do not share accounts, a user id alone is enough: [each user is an account](server.md#accounts-and-users) then.
+
 An account is an id of yours, and never a name. Two settings under **Settings → Site** make a list of ids easier to read. One shows a property beside each id, such as the plan. The other links every account to its page in your own admin.
 
 ## The list
