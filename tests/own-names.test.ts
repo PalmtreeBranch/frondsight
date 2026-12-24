@@ -496,10 +496,15 @@ describe("In the background", () => {
     lead("stats.acme.com"); lead("stats.other.com"); expect(await run()).toEqual({}); expect((await view(site))!.stage).toBe("waiting");
     await earlier(2 * MINUTE); await earlier(2 * MINUTE, "stats.other.com"); await run(); expect([(await view(site))!.stage, (await view(other, "stats.other.com"))!.stage]).toEqual(["ready", "ready"]);
   });
+  it("are looked at every minute, although no minute is exactly as long as the one before", async () => {
+    const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await run(); lead("stats.acme.com"); await earlier(MINUTE - 10_000); await run(); expect((await view(site))!.stage).toBe("ready");
+  });
   it("tells whoever runs it when many come at once, when none come, and when some end", async () => {
     await makeSite("crowd", { workspace_id: await workspaceIn("active") }); const add = (n: number, extra: string) => sql(`insert into frondsight.site_names (site_id, name, state, good_until, try_at, asked_at, waits, certificate_until) select 'crowd', $2 || i || '.crowd.com', 'good', now() + interval '14 days', 'infinity', ${extra} from generate_series(1, $1::int) i`, [n, extra.length]);
     const notes = async () => (await sql<{ key: string; text: string }>("select key, text from frondsight.operator_notes order by key")).map(({ key, text }) => `${key.replace(/ \d{4}-.*$/, "")}: ${text}`);
     await run(); expect(await notes()).toEqual([]); dns.set(GOAL); await run(); expect(await notes()).toEqual([]); dns.set(GOAL, { a: [HERE] });
+    // Two that did not come are the business of two customers, and not of this server.
+    await add(2, "now(), 'rest', null"); await run(); expect(await notes()).toEqual([]); await sql("delete from frondsight.site_names");
     await add(3, "now(), 'rest', null"); await sql("update frondsight.site_names set misses = 1 where waits = 'rest'"); await add(85, "now(), null, now() + interval '90 days'"); await add(1, "now() - interval '1 day', null, now() + interval '3 days'"); await run(); await run();
     const [ending, many, missed] = await notes();
     expect(ending).toMatch(/^names ending: 1 certificate for names of customers ends within ten days: \S+1\.crowd\.com\. Caddy should/); expect(missed).toMatch(/^names missed: 3 certificates for names of customers did not come within three hours: \S+1\.crowd\.com, \S+2\.crowd\.com, \S+3\.crowd\.com\. When/);
