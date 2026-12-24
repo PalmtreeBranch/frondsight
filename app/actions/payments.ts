@@ -15,14 +15,14 @@ import { askStripeSoon, readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
 import { run, word } from "./run.ts";
 
 /** What becomes of the payments that are here when the key is that of another account. Taking them out deletes them for good, and that is more than to connect something. */
-const oldOf = async (siteId: string, form: FormData) => { const old = oldIn(form.get("old")); if (old === "drop") await openSite(siteId, "delete"); return old; };
+const oldOf = async (siteId: string, form: FormData) => { const old = oldIn(form.get("old")); if (old === "drop") await openSite(siteId, "remove"); return old; };
 
 /** The Stripe account that belongs to a site: what its own customers pay. A service reads it in the background, and starts nothing here. */
 
 export const linkStripe = async (siteId: string, form: FormData) => run(async () => {
   const { member, site } = await openSite(siteId, "share"), old = await oldOf(siteId, form), other = await connectStripe(site.id, word(form.get("key"), 300), undefined, old, false, member.id);
   // The payments that are here belong to another account. Nothing has changed yet, and somebody says first what becomes of them.
-  if (other) return { ...other, keeps: !can(member.role, "delete") };
+  if (other) return { ...other, keeps: !can(member.role, "remove") };
   // Years of payments can take minutes, so they are read after the answer. The page shows how far it got.
   if (!hosted()) after(() => readStripeSoon(site.id).catch(error => console.error("[frondsight] first read from Stripe failed:", error.message)));
   refresh();
@@ -51,7 +51,7 @@ export const linkProvider = async (siteId: string, provider: string, form: FormD
   const { member, site } = await openSite(siteId, "share"), given = Object.fromEntries([...form].filter(([, value]) => typeof value === "string")), old = await oldOf(siteId, form);
   if (staysOutside(member)) await staysOut(provider, given.shop);
   const other = await connectProvider(site.id, provider, given, member.id, await requestOrigin(), old);
-  if (other) return { ...other, keeps: !can(member.role, "delete") };
+  if (other) return { ...other, keeps: !can(member.role, "remove") };
   refresh();
 });
 export const askProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "share"); await askProviderSoon(site.id, provider); refresh(); });

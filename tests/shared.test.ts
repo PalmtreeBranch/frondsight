@@ -19,14 +19,14 @@ describe("what a role may do", () => {
     expect(editor).toEqual(["read", "visits", "money", "notes", "manage", "share", "send", "bots", "spend"]);
     expect(admin).toEqual(rights);
   });
-  it("is said by the lowest role that may do it", () => { expect(rights.map(needs)).toEqual(["viewer", "viewer", "viewer", "editor", "editor", "editor", "editor", "editor", "editor", "admin", "admin", "admin", "admin", "admin", "admin"]); });
+  it("is said by the lowest role that may do it", () => { expect(rights.map(needs)).toEqual(["viewer", "viewer", "viewer", "editor", "editor", "editor", "editor", "editor", "editor", "admin", "admin", "admin", "admin", "admin", "admin", "admin"]); });
   it("shrinks a key together with whoever made it", () => {
     expect(within(KEY_SETS.everything.rights, "admin")).toEqual(rights.filter(right => right !== "plan"));
     expect(within(KEY_SETS.server.rights, "editor")).toEqual(["send", "bots", "spend", "notes"]);
     expect(within(KEY_SETS.everything.rights, "viewer")).toEqual(["read", "visits", "money"]);
   });
   it("never lets a connected app send numbers out, let something in or destroy", () => {
-    for (const right of ["share", "send", "bots", "export", "erase", "delete", "people", "keys", "plan"] as Right[]) expect(APP_RIGHTS, right).not.toContain(right);
+    for (const right of ["share", "send", "bots", "export", "erase", "remove", "delete", "people", "keys", "plan"] as Right[]) expect(APP_RIGHTS, right).not.toContain(right);
   });
   it("has nothing that deletes in a ready set, but in the one that says so, and the bill in none", () => {
     for (const [name, set] of Object.entries(KEY_SETS)) { expect(set.rights.every(isRight), name).toBe(true); expect(set.rights, name).not.toContain("plan"); if (name !== "everything") for (const right of ["delete", "people", "keys", "export"] as Right[]) expect(set.rights, name).not.toContain(right); }

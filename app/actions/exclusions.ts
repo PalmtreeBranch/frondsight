@@ -37,17 +37,17 @@ function visitsIn(site: Parameters<typeof wantVisits>[0], given: WhichVisits) {
 export const countVisits = async (siteId: string, given: WhichVisits) => run(async () => { const { site } = await openSite(siteId, "manage"); return { said: (await howMany(site, visitsIn(site, given).want)).said }; });
 /** Takes them out for good. The name of the site is typed, because nothing brings them back. */
 export const removeVisits = async (siteId: string, given: WhichVisits, typed: string) => run(async () => {
-  const { site } = await openSite(siteId, "delete");
+  const { site } = await openSite(siteId, "remove");
   if (word(typed, 100) !== site.name) throw new Error(`Write "${site.name}" to confirm.`);
   await startRemoval(site, visitsIn(site, given)); refresh();
 });
-export const stopRemoving = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "delete"); await stopRemoval(site.id); refresh(); });
+export const stopRemoving = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "remove"); await stopRemoval(site.id); refresh(); });
 
 export interface WhichEvents { name: string; from: string; to: string }
 export const countEvents = async (siteId: string, given: WhichEvents) => run(async () => { const { site } = await openSite(siteId, "manage"); return { said: (await howMany(site, wantEvents(site, given ?? {}).want)).said }; });
 /** Takes one event out between two days. */
 export const deleteEvents = async (siteId: string, given: WhichEvents, typed: string) => run(async () => {
-  const { site } = await openSite(siteId, "delete"), wanted = wantEvents(site, given ?? {});
+  const { site } = await openSite(siteId, "remove"), wanted = wantEvents(site, given ?? {});
   if (word(typed, 200) !== wanted.want.name) throw new Error(`Write "${wanted.want.name}" to confirm.`);
   await startRemoval(site, wanted); refresh();
 });

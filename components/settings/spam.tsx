@@ -25,6 +25,6 @@ export async function SpamSettings({ site, role, rush }: { site: Site; role: Rol
     <RemoveVisits key={`${rush} ${removal?.id}`} siteId={site.id} name={site.name} lists={{ ...lists, service: [...lists.service, "Direct"] }}
       first={{ from: clockText(new Date((since ?? today).getTime() - HOUR), site.timezone), to: clockText(new Date((since ?? today).getTime() + 60_000), site.timezone), service: source ?? "" }}
       running={removal && runningOf(removal, site.timezone)}
-      ask={can(role, "delete") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} />
+      ask={can(role, "remove") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} />
   </>;
 }

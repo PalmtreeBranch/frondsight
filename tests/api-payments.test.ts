@@ -62,7 +62,7 @@ describe("whoever", () => {
   });
   it("has a key for something else gets no further than the right that is missing", async () => {
     const was = await everything();
-    for (const rights of [["read", "visits", "money"], ["send"], ["manage"], ["delete", "export", "erase"]] as Right[][]) for (const { name } of paymentChanges) expect(await tell(name, CHANGES[name].send, await make(rights)), name).toEqual({ status: 403, body: { error: 'This key was not made for this. Tick "Share and connect" for it under Settings, API and assistants.', code: "no_right" } });
+    for (const rights of [["read", "visits", "money"], ["send"], ["manage"], ["remove", "delete", "export", "erase"]] as Right[][]) for (const { name } of paymentChanges) expect(await tell(name, CHANGES[name].send, await make(rights)), name).toEqual({ status: 403, body: { error: 'This key was not made for this. Tick "Share and connect" for it under Settings, API and assistants.', code: "no_right" } });
     expect(await everything()).toBe(was); expect(shop.asked).toEqual([]);
     // Somebody who only looks makes no such key, and one from before opens nothing once its maker only looks.
     await sql("update frondsight.workspace_members set role = 'viewer' where member_id = $1", [ann.person]); for (const { name } of paymentChanges) expect(await tell(name, CHANGES[name].send), name).toMatchObject({ status: 403, body: { code: "no_right" } }); expect(await everything()).toBe(was);
@@ -76,10 +76,10 @@ describe("whoever", () => {
   });
   it("may not delete can keep the payments of a former account, and not take them out", async () => {
     await sells(); await tell("connect_payments", { provider: "stripe", key: KEY }); await readStripe("s1"); const next = new FakeStripe(); next.keys.add(KEY); next.add("/v1/charges", charge(1000, at(2), { currency: "eur" })); process.env.STRIPE_API_URL = await next.start(); try {
-      const was = await everything(), send = (more: object, by = key) => tell("connect_payments", { provider: "stripe", key: KEY, ...more }, by), may = await make(["share", "delete"]);
+      const was = await everything(), send = (more: object, by = key) => tell("connect_payments", { provider: "stripe", key: KEY, ...more }, by), may = await make(["share", "remove"]);
       for (const dry of [true, false]) {
         expect(await send({ dry })).toMatchObject({ status: 400, body: { code: "missing", field: "old", known: ["keep"], error: expect.stringContaining('Send old: "keep" to keep them. Nothing has changed.') } }); expect((await send({ dry }, may)).body).toMatchObject({ code: "missing", field: "old", known: ["keep", "drop"] });
-        expect(await send({ dry, old: "drop" })).toEqual({ status: 403, body: { error: 'This would delete payments for good. It needs the right "Delete for good".', code: "no_right", field: "old" } }); expect(await send({ dry, old: "both" })).toMatchObject({ status: 400, body: { code: "wrong_value", field: "old", known: ["keep", "drop"] } });
+        expect(await send({ dry, old: "drop" })).toEqual({ status: 403, body: { error: 'This would delete payments for good. It needs the right "Take out what was counted".', code: "no_right", field: "old" } }); expect(await send({ dry, old: "both" })).toMatchObject({ status: 400, body: { code: "wrong_value", field: "old", known: ["keep", "drop"] } });
       }
       expect(await everything()).toBe(was); expect((await send({ old: "drop" }, may)).status).toBe(200); await readStripe("s1"); expect((await ask("get_payment_connections", may)).body.providers[0]).toMatchObject({ provider: "stripe", payments: 1 });
     } finally { await next.stop(); }

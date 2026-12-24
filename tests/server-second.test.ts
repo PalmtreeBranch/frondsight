@@ -31,7 +31,7 @@ import { keyView, memberView } from "../lib/share/view.ts";
 vi.setConfig({ testTimeout: 120_000 });
 afterAll(stop);
 let key = "", browser: Browser;
-beforeEach(async () => { await reset(); await makeSite("s1", { currency: "USD" }); browser = new Browser(); key = await keyTo("s1", "send", "delete"); });
+beforeEach(async () => { await reset(); await makeSite("s1", { currency: "USD" }); browser = new Browser(); key = await keyTo("s1", "send", "remove"); });
 const ask = async (route: (request: Request) => Promise<Response>, method: string, body?: unknown, query = "") => {
   const answer = await browser.run(() => route(new Request(`http://localhost/api${query}`, { method, headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) })));
   return { status: answer.status, ...await answer.json() } as Record<string, any>;
@@ -215,7 +215,7 @@ describe("taken out", () => {
   it("a subscription does not give the month back either", async () => {
     const off = hostedOn();
     try {
-      await sql("update frondsight.sites set workspace_id = $1", [await workspaceIn("active" as never)]); await siteById("s1", true); await sql("delete from frondsight.api_keys"); await sql("delete from frondsight.members"); await makeMember("ann@example.com", "admin", (await site()).workspace_id); key = await keyTo("s1", "send", "delete");
+      await sql("update frondsight.sites set workspace_id = $1", [await workspaceIn("active" as never)]); await siteById("s1", true); await sql("delete from frondsight.api_keys"); await sql("delete from frondsight.members"); await makeMember("ann@example.com", "admin", (await site()).workspace_id); key = await keyTo("s1", "send", "remove");
       expect(await subs({ id: "sub", status: "active", monthly: 9, accountId: "acme" })).toMatchObject({ accepted: 1 }); const { written } = await import("../lib/usage/meter.ts"); await written(); const used = () => sql("select day::text, events from frondsight.usage order by 1"), before = await used(); expect(Number(before[0]?.events)).toBeGreaterThan(0);
       expect(await ask(dropSub, "DELETE", undefined, "?id=sub")).toMatchObject({ status: 200, deleted: 1 }); await written(); expect(await many("events")).toBe(0); expect(await used()).toEqual(before);
     } finally { off(); }
