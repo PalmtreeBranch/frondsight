@@ -9,6 +9,8 @@ import { GROUP, goesOn, hourOfWeek, LEAST, opened, rushFrom, setShield, shieldNo
 import { skippedWritten } from "../lib/ingest/skipped.ts";
 import { written } from "../lib/usage/meter.ts";
 import { POST } from "../app/api/e/route.ts";
+import { POST as passOn } from "../app/p/[key]/e/route.ts";
+import { pathKey } from "../lib/through/path.ts";
 
 afterAll(stop);
 beforeEach(async () => { await reset(); for (const name of ["Skipped", "Shield", "Sites"]) delete (globalThis as Record<string, unknown>)[`__frondsight${name}`]; });
@@ -41,6 +43,13 @@ describe("while it is on", () => {
     for (let i = 0; i < GROUP + 5; i++) expect(await say(i)).toBe("ok");
     expect(await visits()).toBe(GROUP); await say(0, { u: "https://example.com/team" }); expect(await sql("select pageviews from frondsight.sessions where pageviews = 2")).toHaveLength(1);
     expect(await takeHit(hit({ g: 1 }), headers("9.9.9.8"))).toBe("ok"); expect(await visits()).toBe(GROUP + 1);
+  });
+  it("a visit that the server of a customer passes on counts, although it says no language and perhaps no address", async () => {
+    const key = pathKey("s1"), send = (over: object, address: Record<string, string>) => passOn(new Request("http://localhost/p", { method: "POST", body: hit(over), headers: { "user-agent": UA, "x-forwarded-for": "198.51.100.1", ...address } }), { params: Promise.resolve({ key }) });
+    const person = await signedIn(); person.finishes = false; const said = async (over: object, address: Record<string, string> = {}) => (await person.run(() => send(over, address))).status;
+    expect(await said({}, { "x-frondsight-address": "203.0.113.7" })).toBe(205); expect(await visits()).toBe(0); expect(await said({ g: 1 }, { "x-frondsight-address": "203.0.113.7" })).toBe(202); expect(await visits()).toBe(1);
+    for (let i = 0; i < GROUP + 5; i++) expect(await said({ g: 1, vid: `visitor-number-${String(i).padStart(4, "0")}` })).toBe(202);
+    expect(await visits()).toBe(GROUP + 6); expect(await said({ g: 1, w: 0, vid: "visitor-number-9999" })).toBe(202); expect(await visits()).toBe(GROUP + 6);
   });
   it("an app is asked for nothing", async () => {
     const list = JSON.stringify([{ s: "s1", n: "$pageview", u: "app://com.example.shop/home", vid: "0123456789abcdef0123", k: "key-00000001" }]);

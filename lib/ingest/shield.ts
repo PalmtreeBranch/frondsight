@@ -2,6 +2,7 @@ import { runSoon } from "../chores/soon.ts";
 import { sql } from "../core/db.ts";
 import { forgetSite, type Site } from "../core/sites.ts";
 import { clock, date, dateTime, several } from "../format.ts";
+import { NOWHERE, passedOn } from "./client.ts";
 import type { BrowserHit } from "./names.ts";
 import { addressGroup } from "./ratelimit.ts";
 import { skip } from "./skipped.ts";
@@ -68,8 +69,9 @@ const sum = (slots: Slot[], of: (slot: Slot) => number) => slots.reduce((all, sl
 /** Something more was heard of a visit, so somebody is there. */
 export function wentOn(siteId: string, sessionId: string): void { for (const slot of own().sites.get(siteId)?.slots ?? []) if (slot.silent.delete(sessionId)) return; }
 
-/** Whether a group of addresses may begin one more visit. */
+/** Whether a group of addresses may begin one more visit. Those of whom nobody said an address are not one group. */
 export function mayOpen(siteId: string, address: string, at: Date): boolean {
+  if (address === NOWHERE) return true;
   const { groups } = own(), key = `${siteId} ${addressGroup(address)}`, now = at.getTime(), known = groups.get(key);
   if (known && known.until > now) return ++known.opened <= GROUP;
   groups.delete(key); groups.set(key, { opened: 1, until: now + WINDOW });
@@ -83,7 +85,7 @@ export function mayOpen(siteId: string, address: string, at: Date): boolean {
  */
 export function heldBack(site: Site, hit: BrowserHit, headers: Headers, app: boolean, at: Date): "again" | "drop" | null {
   if (app || !shieldOn(site, at)) return null;
-  const isPage = hit.n === "$pageview", junk = !headers.get("accept-language") || (typeof hit.w === "number" && !(hit.w > 0 && hit.w <= 20_000)), count = (n: number) => { if (isPage) { skip(site.id, RUSH, at, n); watched(site.id, at.getTime()).slots[0].held += n; } };
+  const isPage = hit.n === "$pageview", junk = (!headers.get("accept-language") && !passedOn(headers)) || (typeof hit.w === "number" && !(hit.w > 0 && hit.w <= 20_000)), count = (n: number) => { if (isPage) { skip(site.id, RUSH, at, n); watched(site.id, at.getTime()).slots[0].held += n; } };
   if (!hit.g) { count(1); return "again"; }
   if (!junk && hit.g === 1) count(-1);
   if (junk && hit.g !== 1) count(1);
