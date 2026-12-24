@@ -39,6 +39,9 @@ export function wholeDays({ from, to }: Pick<Range, "from" | "to">, timeZone: st
   return [day(new Date(from.getTime() - 1)) === first ? moveDay(first, 1) : first, moveDay(day(to), -1)];
 }
 
+/** Since when visits count in a period: those from before are being deleted, and the totals of their days count already. As a date and not as a question to the database, which would guess wrong how many visits are left and take three times as long. */
+export const visitsSince = (site: Pick<Site, "gone_until">, from: Date): Date => (site.gone_until && site.gone_until > from ? site.gone_until : from);
+
 export interface Asked { filters?: Filters; /** What a point of the chart stands for. */ per?: Bucket; /** The list that is asked for. */ list?: ListKey; /** Who asks for a list of events. A shared page, and whoever says nothing, gets what the browser sent. */ sees?: Sees }
 /** `members` may see everything but money, and `money` is for whoever may see accounts. */
 export type Sees = "share" | "members" | "money";

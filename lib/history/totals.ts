@@ -89,9 +89,9 @@ async function hold(db: Queryable, siteId: string): Promise<{ site?: Held; own?:
 }
 const begin = async (db: Queryable, siteId: string, day: string): Promise<Own> =>
   (await db.query("insert into frondsight.imports (site_id, source, first_day, last_day, days, ready) values ($1, 'own', $2, $2, '{}', true) returning id, last_day::text, null as gone, null as redo_from", [siteId, day])).rows[0];
-/** The rows of days whose visits are still there. */
-const forget = (db: Queryable, own: Own, day: string, to = day) => db.query("delete from frondsight.imported d using frondsight.imports i where i.id = $1 and d.import_id = i.id and d.day between $2 and $3 and not i.days @> d.day", [own.id, day, to]);
-const recount = (db: Queryable, own: Own) => db.query("update frondsight.imports i set rows = (select count(*) from frondsight.imported d where d.import_id = i.id) where i.id = $1", [own.id]);
+/** Takes away the rows of days whose visits are still there, and gives back how many. */
+const forget = async (db: Queryable, own: Own, day: string, to = day) => (await db.query("delete from frondsight.imported d using frondsight.imports i where i.id = $1 and d.import_id = i.id and d.site_id = i.site_id and d.day between $2 and $3 and not i.days @> d.day", [own.id, day, to])).rowCount ?? 0;
+const changed = (db: Queryable, own: Own, by: number) => db.query("update frondsight.imports set rows = greatest(0, rows + $2) where id = $1", [own.id, by]);
 
 /**
  * Lets the oldest day go that is older than `since`: from here on reports take it from its totals, and `dropOldData` may delete its
@@ -106,20 +106,20 @@ export async function letGo(siteId: string, since: Date): Promise<{ until: Date 
     const to = async (until: Date) => { await db.query("update frondsight.sites set gone_until = $2 where id = $1", [siteId, until]); return { until, more: until < limit }; };
     if (!site.keep_totals) {
       // What was made ahead for a large site goes together with its visits.
-      if (had) { await forget(db, had, "1900-01-01", last); await recount(db, had); }
+      if (had) await changed(db, had, -(await forget(db, had, "1900-01-01", last)));
       return to(limit);
     }
     const [first] = (await db.query("select started_at as at from frondsight.sessions where site_id = $1 and started_at >= coalesce($2::timestamptz, '-infinity') and started_at < $3 order by started_at limit 1", [siteId, gone, limit])).rows;
     if (!first && !had) return to(limit);
     const day = first ? isoDate(first.at, tz) : last, own = had ?? await begin(db, siteId, gone ? isoDate(gone, tz) : day), over = midnight(moveDay(day, 1), tz);
-    await forget(db, own, "1900-01-01", day);
-    if (first) await addUp(db, siteId, own.id, day, gone && gone > midnight(day, tz) ? gone : midnight(day, tz), over);
+    let rows = -(await forget(db, own, "1900-01-01", day));
+    if (first) rows += await addUp(db, siteId, own.id, day, gone && gone > midnight(day, tz) ? gone : midnight(day, tz), over);
     // Days on which nobody came are known as well, and read as zero. When no other day waits, the time up to the limit is one of those.
     const more = !!(await db.query("select 1 from frondsight.sessions where site_id = $1 and started_at >= $2 and started_at < $3 limit 1", [siteId, over, limit])).rows.length, until = more ? day : last;
-    if (!more) await forget(db, own, moveDay(day, 1), last);
+    if (!more) rows -= await forget(db, own, moveDay(day, 1), last);
     await db.query(`update frondsight.imports set days = days + datemultirange(daterange(least($2::date, $3::date), $3::date, '[]')), first_day = least(first_day, $2::date), last_day = greatest(last_day, $3::date),
       redo_from = case when redo_from is not null and $3::date < last_day then greatest(redo_from, $3::date + 1) end where id = $1`, [own.id, gone ? isoDate(gone, tz) : day, until]);
-    await recount(db, own);
+    await changed(db, own, rows);
     return to(more ? over : limit);
   });
 }
@@ -139,10 +139,9 @@ export async function makeAhead(siteId: string, now = new Date()): Promise<boole
     // The first time only the row is made. From the moment it is there, every change of a finished day is noted, so none is missed while the days are added up.
     if (!had) { const { id } = await begin(db, siteId, day); await db.query("update frondsight.imports set redo_from = first_day where id = $1", [id]); return true; }
     const own = had;
-    await forget(db, own, next && next < day ? next : day, day);
-    await addUp(db, siteId, own.id, day, midnight(day, tz), midnight(moveDay(day, 1), tz));
+    const less = await forget(db, own, next && next < day ? next : day, day), rows = await addUp(db, siteId, own.id, day, midnight(day, tz), midnight(moveDay(day, 1), tz));
     await db.query("update frondsight.imports set last_day = greatest(last_day, $2::date), redo_from = case when redo_from is not null and $2::date < last_day then $2::date + 1 end where id = $1", [own.id, day]);
-    await recount(db, own);
+    await changed(db, own, rows - less);
     return true;
   });
 }
@@ -162,7 +161,7 @@ export async function dropTotals(siteId: string): Promise<void> {
   });
   // One that is broken off here leaves rows that nobody reads. They go with the next day that `letGo` works on.
   for (let gone = cut ? 20_000 : 0; gone === 20_000;) gone = await step(siteId, async db => (await db.query("delete from frondsight.imported where id = any(array(select id from frondsight.imported where import_id = $1 and day <= $2 limit 20000))", [cut!.id, cut!.gone])).rowCount ?? 0);
-  if (cut) await step(siteId, async db => { await hold(db, siteId); await db.query("delete from frondsight.imports where id = $1 and last_day <= $2 and days = '{}'", [cut.id, cut.gone]); await recount(db, cut); });
+  if (cut) await step(siteId, async db => { await hold(db, siteId); await db.query("delete from frondsight.imports where id = $1 and last_day <= $2 and days = '{}'", [cut.id, cut.gone]); await db.query("update frondsight.imports set rows = (select count(*) from frondsight.imported where import_id = $1) where id = $1", [cut.id]); });
   forgetKept(siteId);
 }
 

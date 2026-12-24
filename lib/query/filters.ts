@@ -396,13 +396,9 @@ export function filterSql(params: Params, siteId: string, filters: Filters, alia
   return testsOf(filters).map(item => (isPeople(item.key) ? personPasses(params, site, filters, item, personSql(alias)) : visitPasses(params, alias, item, { site, from })));
 }
 
-/** Visits from before this moment are being deleted, and the totals of their days count already. */
-const notGone = (alias: string, site: string) => `${alias}.started_at >= coalesce((select g.gone_until from frondsight.sites g where g.id = ${site}), '-infinity')`;
-/** Nothing is deleted sooner, and a period of a few days need not ask. */
-const SHORTEST = 27 * 86_400_000;
 export function sessionWhere(params: Params, siteId: string, from: Date, to: Date, filters: Filters, alias = "s"): string {
   const site = params.add(siteId), start = params.add(from), end = params.add(to);
-  return [`${alias}.site_id = ${site}`, `${alias}.started_at >= ${start}`, `${alias}.started_at < ${end}`, ...(from.getTime() < Date.now() - SHORTEST ? [notGone(alias, site)] : []), notExcluded(alias), ...filterSql(params, siteId, filters, alias, start)].join(" and ");
+  return [`${alias}.site_id = ${site}`, `${alias}.started_at >= ${start}`, `${alias}.started_at < ${end}`, notExcluded(alias), ...filterSql(params, siteId, filters, alias, start)].join(" and ");
 }
 
 const accountPasses = (params: Params, alias: string, item: FilterTest) => (isDimension(item.key) ? rowPasses(params, alias, item as FilterTest & { key: Dimension }, "account") : passes(params, null, item));

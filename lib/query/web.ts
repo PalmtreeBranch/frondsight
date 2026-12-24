@@ -1,6 +1,6 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { BOTH, OWN, PAST, pastSql, type ListKey } from "../history/read.ts";
+import { BOTH, OWN, PAST, pastSql, visitsSince, type ListKey } from "../history/read.ts";
 import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { columnOf, eventsSince, isDimension, meanwhile, NONE, sessionWhere, type Dimension, type Filters } from "./filters.ts";
@@ -13,7 +13,7 @@ import { wholeSql } from "./whole-link.ts";
 export interface WebTotals { visitors: number; visits: number; pageviews: number; bounceRate: number; duration: number; imported: number }
 
 async function totals(site: Site, from: Date, to: Date, per: Range["bucket"], filters: Filters): Promise<WebTotals> {
-  const params = new Params(), where = sessionWhere(params, site.id, from, to, filters), past = pastSql(params, site, { from, to }, { filters, per });
+  const params = new Params(), where = sessionWhere(params, site.id, visitsSince(site, from), to, filters), past = pastSql(params, site, { from, to }, { filters, per });
   return (await ask<WebTotals>(site.id, `with two as (select ${OWN} from frondsight.sessions s where ${where} union all select ${PAST} from ${past.from}) select ${BOTH} from two`, params.values))[0];
 }
 
@@ -21,7 +21,7 @@ export interface SeriesPoint extends WebTotals { at: string }
 
 /** One for each of `slotsOf`, also where nobody came, so a quiet day reads as zero and not as a gap. */
 async function series(site: Site, from: Date, to: Date, bucket: Range["bucket"], filters: Filters): Promise<SeriesPoint[]> {
-  const params = new Params(), where = sessionWhere(params, site.id, from, to, filters), past = pastSql(params, site, { from, to }, { filters, per: bucket });
+  const params = new Params(), where = sessionWhere(params, site.id, visitsSince(site, from), to, filters), past = pastSql(params, site, { from, to }, { filters, per: bucket });
   const slots = slotsOf({ from, to, bucket }, site.timezone), starts = params.add(startsOf(slots));
   const rows = await ask<WebTotals & { slot: number }>(site.id, `
     with two as (select ${slotSql("s.started_at", starts)} as slot, ${OWN} from frondsight.sessions s where ${where} group by 1
@@ -54,7 +54,7 @@ export const isOptional = (key: BreakdownKey) => key === "referrer" || key === "
  * during the visit, as the filter does. A shared page shows what the browser sent and no more, and so does whoever names no viewer.
  */
 export async function breakdown(site: Site, range: Range, key: BreakdownKey, filters: Filters = {}, limit = 100, also: string[] = [], viewer?: Pick<Viewer, "kind" | "accounts">): Promise<BreakdownRow[]> {
-  const params = new Params(), where = sessionWhere(params, site.id, range.from, range.to, filters), deep = key === "page" || key === "event", told = key === "event" && viewer && viewer.kind !== "share", past = pastSql(params, site, range, { filters, per: range.bucket, list: key as ListKey, sees: !told ? "share" : viewer.accounts ? "money" : "members" }), open = told && !viewer.accounts ? ` and ${noMoney("e")}` : "";
+  const params = new Params(), where = sessionWhere(params, site.id, visitsSince(site, range.from), range.to, filters), deep = key === "page" || key === "event", told = key === "event" && viewer && viewer.kind !== "share", past = pastSql(params, site, range, { filters, per: range.bucket, list: key as ListKey, sees: !told ? "share" : viewer.accounts ? "money" : "members" }), open = told && !viewer.accounts ? ` and ${noMoney("e")}` : "";
   const seen = () => { const id = params.add(site.id), from = params.add(range.from); return `select ${key === "page" ? "e.path" : "e.name"} as value, base.visitor, base.person, 1 as times from base join frondsight.events e on e.session_id = base.id
       where e.name ${key === "page" ? "=" : "<>"} '$pageview' and e.site_id = ${id} and ${eventsSince("e", from, key === "event")}${open}${told ? `
     union all select e.name, base.visitor, base.person, (row_number() over (partition by e.id order by base.started_at, base.id) = 1)::int from base join frondsight.events e on ${meanwhile("e", "base")}

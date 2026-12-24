@@ -1,6 +1,6 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { pastSums } from "../history/read.ts";
+import { pastSums, visitsSince } from "../history/read.ts";
 import { ask } from "./ask.ts";
 import { sessionWhere, type Filters } from "./filters.ts";
 import { slotsOf, slotSql, startsOf, type Range } from "./range.ts";
@@ -15,7 +15,7 @@ export const nobody = (): Comers => ({ new: 0, returning: 0, unknown: 0 });
  * and returns on that Tuesday. Of whoever signed in, the visits before that count as well when they had agreed.
  */
 export async function visitorsBy(site: Site, range: Range, filters: Filters = {}): Promise<{ totals: Comers; points: Comers[]; /** How many pages the first two opened. */ pages: Omit<Comers, "unknown"> }> {
-  const params = new Params(), where = sessionWhere(params, site.id, range.from, range.to, filters), id = params.add(site.id), from = params.add(range.from), slots = slotsOf(range, site.timezone), starts = params.add(startsOf(slots));
+  const params = new Params(), where = sessionWhere(params, site.id, visitsSince(site, range.from), range.to, filters), id = params.add(site.id), from = params.add(range.from), slots = slotsOf(range, site.timezone), starts = params.add(startsOf(slots));
   const [rows, past] = await Promise.all([
     ask<Comers & { slot: number | null; newPages: number; returningPages: number }>(site.id, `
       with base as materialized (select ${slotSql("s.started_at", starts)} as slot, s.visitor_id as visitor, s.user_id as person, s.pageviews as pages, case when s.visitor_id like 'p%' then s.visitor_id end as agreed from frondsight.sessions s where ${where}),

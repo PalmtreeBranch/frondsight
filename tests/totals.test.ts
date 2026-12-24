@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Site } from "../lib/core/sites.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { signedIn } from "./signed-in.ts";
@@ -48,6 +48,8 @@ async function shows(site: Site, day: string) {
   return { totals, series: series.map(({ imported, ...point }) => point), lists };
 }
 const days = (first: string, n: number) => Array.from({ length: n }, (_, i) => new Date(at(`${first}T00:00:00Z`).getTime() + i * 86_400_000).toISOString().slice(0, 10));
+/** Whatever a test did, the row knows how much room its totals take up. */
+afterEach(async () => { expect(await sql("select i.id from frondsight.imports i where i.source = 'own' and i.rows <> (select count(*) from frondsight.imported d where d.import_id = i.id)")).toEqual([]); });
 const gone = async () => (await sql("select days::text, first_day::text, last_day::text, redo_from::text from frondsight.imports where source = 'own'"))[0];
 
 describe("a day that goes", () => {

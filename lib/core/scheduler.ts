@@ -26,7 +26,7 @@ import { hosted, numberEnv, sleeps } from "./env.ts";
 import { tryIndexes } from "./indexes.ts";
 import { cameRound, LATE, LOOPS, withLease, type Loop } from "./lease.ts";
 import { applyRules } from "./rules.ts";
-import { listSites, type Site } from "./sites.ts";
+import { forgetSite, listSites, type Site } from "./sites.ts";
 
 const SECOND = 1_000, MINUTE = 60 * SECOND;
 /** A first read of many years goes on in the next round, so the alerts of every site keep coming. */
@@ -97,6 +97,8 @@ export async function dropOldData(site: Pick<Site, "id" | "retention_months"> & 
     if (!more) break;
     const last: Date | null = before;
     ({ until: before, more } = await letGo(site.id, since));
+    // Reports take that day from its totals from now on.
+    if (before) forgetSite(site.id);
     if (!before || (!more && last && before <= last)) break;
   }
   return dropped;
