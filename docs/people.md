@@ -10,7 +10,7 @@ Who may open which site, and what they may do there. Somebody who only wants to 
 | Connect Claude or another assistant, which reads for them | Yes | Yes | Yes |
 | Write and delete notes, bring in what ads cost | | Yes | Yes |
 | Change funnels, alerts, channel rules and the settings of a site | | Yes | Yes |
-| Connect databases, payments, ad accounts, Search Console and the numbers of another tool | | Yes | Yes |
+| Connect databases, payments, ad accounts, Search Console, a custom domain and the numbers of another tool | | Yes | Yes |
 | Choose where messages go, make links and widgets | | Yes | Yes |
 | Add a site | | Whoever is in for all sites | Yes |
 | Make keys | | For bots and ad costs | Yes |
@@ -38,7 +38,7 @@ What you connect to a site can often read more than that site. Whoever looks aft
 - **Search Console** gives the terms of the domains that the site had when it was connected. One that is added later is left out until whoever connected it takes it in. The other websites of their account are shown to nobody else.
 - **Ad accounts at Meta** are chosen by whoever connected Meta, or by an editor or an admin who is in for all sites. Others see those that are read.
 - **Databases of an install of your own** are connected by an editor or an admin who is in for all sites. Whoever is in for some works with those that are connected to these, and can pick any table in them.
-- **Addresses in your own network**, for a feed, a shop or messages, are entered by an admin on an install of your own, and by nobody on a service.
+- **Addresses in your own network**, for a feed, a shop, messages or the test of a custom domain, are entered by an admin on an install of your own, and by nobody on a service.
 
 ## The owner
 
@@ -66,7 +66,7 @@ Both count at once, also for somebody who is signed in at that moment.
 What somebody made can go on without them: a key still opens, a link still shows, an address still gets messages. So the question before it lists all of that, with where it counts and when it was used last. What stays ticked ends. What you leave unticked goes on in your name, and a key does no more than it did before.
 
 - **A key does what its maker may do at that moment.** When an admin becomes a viewer, a key of theirs that sent events is refused from then on. When somebody loses a site, their keys and connected apps lose it too. An old key whose maker nobody wrote down goes on as it was.
-- **Notes and funnels** stay. They belong to the site.
+- **Notes, funnels and a custom domain** stay. They belong to the site.
 - **Connections to payments, databases and ad accounts** stay as well. Whoever made one knows its key or password. To shut them out, make a new one there and connect again.
 - **Alerts and summaries** stop coming to them, by mail and on their phone.
 - **The connection to Search Console** ends when it stands on their Google account.

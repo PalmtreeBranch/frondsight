@@ -14,6 +14,7 @@ import { createElement, type ComponentType } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { chooseMetaAds, connectMetaAds, endMetaAds, readMetaAds } from "../app/actions/ads.ts";
 import { addNoteSource, lookAtFeed } from "../app/actions/notes.ts";
+import { testPath } from "../app/actions/names.ts";
 import { linkProvider } from "../app/actions/payments.ts";
 import { changeMember } from "../app/actions/people.ts";
 import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, searchChoices, takeInSearch } from "../app/actions/search.ts";
@@ -115,6 +116,19 @@ describe("the own network of an install", () => {
     // An admin adds the same address, and it is asked like every other of theirs. Nobody else can do that for them.
     open(); expect(await follow(max, "https://inside.example.org/feed.xml")).toEqual({ ok: false, error: "This feed is followed already." }); expect(await follow(kim, "https://inside.example.org/feed.xml")).toMatchObject({ ok: true }); expect(await follow(kim, "https://inside.example.org/feed.xml")).toEqual({ ok: false, error: "This feed is followed already." });
     await round(); expect((await feeds()).map(({ settings, error, ok }) => [settings, error, ok])).toEqual([[{ url: "https://inside.example.org/feed.xml", as: "mention", name: "Minutes" }, null, true], [{ url: "https://blog.example.org/feed.xml", as: "mention", name: "Minutes" }, null, true]]);
+  });
+  it("is not looked at by testing the way through a site, whatever an editor calls the address of theirs", async () => {
+    let knocks = 0; const beside = createServer(socket => { knocks++; socket.destroy(); }); await new Promise<void>(done => { beside.listen(0, "127.0.0.1", done); });
+    const at = (who: Browser, address: string) => who.run(() => testPath("s1", "nginx", address)), here = `http://127.0.0.1:${(beside.address() as AddressInfo).port}`, refused = (text: string) => ({ ok: true, tried: { tone: "danger", title: "Your site could not be asked", text } });
+    try {
+      for (const who of [eve, max]) {
+        // The last one is on the internet, and leads on.
+        for (const address of ["inside.example.org", "https://10.0.0.7", "blog.example.org"]) expect(await at(who, address), address).toMatchObject(refused("This address leads into your own network, so only an admin can test it."));
+        expect(await at(who, here)).toMatchObject(refused("This is not an address that can be called. It has to begin with https://.")); expect(await at(who, here.replace("http:", "https:"))).toMatchObject(refused(expect.stringMatching(/^Leave out the :\d+\./)));
+      }
+      expect(knocks).toBe(0); expect(called.filter(address => address.includes("inside"))).toEqual([]);
+      expect(await at(kim, here)).toMatchObject({ ok: true, tried: { steps: [{ asked: `GET ${here}/stats/f.js` }] } }); expect(knocks).toBe(1);
+    } finally { await new Promise(done => { beside.close(done); }); }
   });
   it("is not asked for payments because an editor says that a shop is there", async () => {
     for (const who of [eve, max]) expect(await who.run(() => linkProvider("s1", "woocommerce", form({ shop: "https://inside.example.org/shop", ...key })))).toEqual({ ok: false, error: INSIDE });

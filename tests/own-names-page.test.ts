@@ -63,6 +63,12 @@ describe("The tab for a domain of one's own", () => {
     const handed = async (role: string) => all(await DomainSettings({ site: (await siteById("shop"))!, member: { role } as never, origin: "https://stats.example.com" })); expect(await handed("admin")).toContain(pathKey("shop")); expect(await handed("viewer")).not.toContain(pathKey("shop"));
     for (const act of [() => addOwnName("shop", "two.acme.com"), () => checkOwnName("shop", "stats.acme.com"), () => removeOwnName("shop", "stats.acme.com")]) expect(await vic.run(act)).toMatchObject({ ok: false, error: expect.stringContaining("Only an editor or an admin can do this.") });
   });
+  it("says nothing of another site that has the name to somebody who is not in for that one", async () => {
+    await makeSite("blog", { workspace_id: workspace, hostnames: ["blog.acme.com"] }); const eve = await signedIn(await makeMember("eve@example.com", "editor", workspace, ["blog"])); await ann.run(() => addOwnName("shop", "stats.acme.com"));
+    expect(await eve.run(() => addOwnName("blog", "stats.acme.com"))).toEqual({ ok: false, error: "stats.acme.com cannot be used here. Take another name, or ask an admin." });
+    expect(await ann.run(() => addOwnName("blog", "stats.acme.com"))).toEqual({ ok: false, error: "Another site of your workspace has stats.acme.com already. Remove it there first, or take another name." });
+    expect(await eve.run(() => addOwnName("blog", "count.acme.com"))).toEqual({ ok: true, name: "count.acme.com" });
+  });
   it("sends no more questions to name servers that are silent, however many watch and however often", async () => {
     dns.set("stats.acme.com", { silent: true }); await ann.run(() => addOwnName("shop", "stats.acme.com")); const looks = () => dns.asked.filter(question => question === "ns acme.com").length, before = looks();
     await Promise.all([watch(ann), watch(ann), watch(ann)]); await watch(ann); expect(looks() - before).toBe(1); expect((await watch(ann)).names[0].says).toContain("did not answer. We ask again by ourselves.");
