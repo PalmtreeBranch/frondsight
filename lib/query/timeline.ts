@@ -81,12 +81,13 @@ export const accountDays = (site: Site, accountId: string, user?: string | null)
 
 export interface Until { days: number; visits: number }
 export interface AccountVisits { visits: number; pageviews: number; first: Date | null; /** From the first visit to the signup, and to the first payment. Null while nobody knows, or when it did not happen. */ toSignup: Until | null; toPayment: Until | null }
-/** How much there was, and how long it took. `path` is what `accountPath` says. */
+/** How much there was, and how long it took. `path` is what `accountPath` says. Whoever pays by a link in a mail comes to the site a moment later. That visit has the credit, so they paid in it. */
 export async function accountVisits(site: Site, accountId: string, { born, firstPaid }: { born: Date | null; firstPaid: Date | null }): Promise<AccountVisits> {
-  const row = (await askOne<{ visits: number; pageviews: number; first: Date | null; born: number; paid: number }>(site.id, `select count(*)::int as visits, coalesce(sum(pageviews), 0)::int as pageviews, min(started_at) as first, count(*) filter (where started_at <= $3::timestamptz)::int as born, count(*) filter (where started_at <= $4::timestamptz)::int as paid
-    from frondsight.sessions where site_id = $1 and account_id = $2`, [site.id, accountId, born, firstPaid]))!;
-  const until = (at: Date | null, visits: number): Until | null => (at && row.first && visits ? { days: Math.floor((at.getTime() - row.first.getTime()) / 86_400_000), visits } : null);
-  return { visits: row.visits, pageviews: row.pageviews, first: row.first, toSignup: until(born, row.born), toPayment: until(firstPaid, row.paid) };
+  const row = (await askOne<{ visits: number; pageviews: number; first: Date | null; born: number; paid: number; brought: boolean | null }>(site.id, `select count(*)::int as visits, coalesce(sum(pageviews), 0)::int as pageviews, min(started_at) as first, count(*) filter (where started_at <= $3::timestamptz)::int as born, count(*) filter (where started_at <= $4::timestamptz)::int as paid,
+    (select attributed_by = 'visit' from frondsight.accounts where site_id = $1 and id = $2) as brought from frondsight.sessions where site_id = $1 and account_id = $2`, [site.id, accountId, born, firstPaid]))!;
+  const days = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 86_400_000, inIt = firstPaid && row.first && row.brought && !row.paid && days(firstPaid, row.first) < 1;
+  const until = (at: Date | null, visits: number): Until | null => (at && row.first && visits ? { days: Math.floor(days(row.first, at)), visits } : null);
+  return { visits: row.visits, pageviews: row.pageviews, first: row.first, toSignup: until(born, row.born), toPayment: inIt ? { days: 0, visits: 1 } : until(firstPaid, row.paid) };
 }
 /** "From the first visit to the signup: 3 days, 2 visits." */
 export const untilWords = (until: Until | null, what: string): string | null => until && `From the first visit to ${what}: ${until.days ? several(until.days, "day") : "the same day"}, ${several(until.visits, "visit")}.`;

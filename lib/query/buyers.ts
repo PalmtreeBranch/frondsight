@@ -72,11 +72,12 @@ export async function boughtIn(site: Site, range: Range, filters: Filters = {}):
   const buyers = theirs.map(({ who, at }): Buyer => { const own = seen.get(who); return { who, at, days: own ? Math.max(0, (at - own.first) / DAY) : null, visits: own?.visits ?? null, revenue: revenue.get(who) ?? 0 }; });
   return { buyers, first, all, truncated };
 }
-/** How often each of them had come up to a moment. The way that has the credit leaves out who comes back directly, so it cannot say that. */
+/** How often each of them had come up to a moment. The way that has the credit leaves out who comes back directly, so it cannot say that. Whoever pays by a link in a mail comes to the site a moment later. That visit has the credit, so they paid in it. */
 async function visitsUntil(siteId: string, people: { who: string; at: number }[]) {
   const ids = (kind: string) => people.map(({ who }) => (who.startsWith(kind) ? who.slice(2) : null)), read = (column: string) => `select s.started_at from frondsight.sessions s where s.site_id = $1 and s.${column} and s.started_at <= t.at`;
   const rows = people.length ? await ask<{ n: number; visits: number; first: number }>(siteId, `select t.n::int as n, count(*)::int as visits, (extract(epoch from min(d.started_at)) * 1000)::float8 as first
-    from unnest($2::text[], $3::text[], $4::timestamptz[]) with ordinality as t(a, u, at, n) cross join lateral (${read("account_id = t.a")} union all ${read("user_id = t.u and s.account_id is null")}) d group by 1`, [siteId, ids("a:"), ids("u:"), people.map(({ at }) => new Date(Math.ceil(at)))]) : [];
+    from unnest($2::text[], $3::text[], $4::timestamptz[]) with ordinality as t(a, u, at, n) cross join lateral (${read("account_id = t.a")} union all ${read("user_id = t.u and s.account_id is null")}
+      union all select t.at from frondsight.accounts a where a.site_id = $1 and a.id = t.a and a.attributed_by = 'visit' and (select min(s.started_at) - t.at from frondsight.sessions s where s.site_id = $1 and s.account_id = a.id) between interval '1 microsecond' and interval '1 day') d group by 1`, [siteId, ids("a:"), ids("u:"), people.map(({ at }) => new Date(Math.ceil(at)))]) : [];
   return new Map(rows.map(({ n, ...row }) => [people[n - 1].who, row]));
 }
 

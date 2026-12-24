@@ -98,6 +98,15 @@ describe("who pays, and who somebody is", () => {
     expect((await accountCounts(s1, {}, "cancelled")).all).toBe(2); expect((await listAccounts(s1, { pays: "cancelled", sort: "canceled" })).rows.map(row => row.id)).toEqual(["leaving", "gone"]);
     const ann = await signedIn(await makeMember("ann@example.com")), page = String(await ann.show(Accounts, { site: "s1" }, { pays: "trial" })); expect(page).toContain("Trial ends"); expect(page).not.toContain(">sub<");
   });
+  it("says how long it took to pay, also for whoever is seen only after that", async () => {
+    const DAY = 60 * 24, ann = await signedIn(await makeMember("ann@example.com")), page = async (which: any, params: object, query: Record<string, string>) => String(await ann.show(which, { site: "s1", ...params }, query)).replaceAll("<!-- -->", ""); await event("invoice_paid", DAY * 5, { revenue: 9, currency: "EUR" });
+    /** Under the day of the first payment in the list, and on the page of the account. */
+    const said = async () => [(await page(Accounts, {}, { pays: "customers" })).match(/First visit not known|Before the first known visit|On the day of the first visit|\d+ days? after the first visit/)?.[0], (await page(Account, { id: "acme" }, {})).match(/<dt>First visit to first payment<\/dt><dd>([^<]*)/)?.[1]];
+    expect(await said()).toEqual(["First visit not known", "The first visit is not known"]); await visit(1, DAY * 2); expect(await said()).toEqual(["Before the first known visit", "The first known visit came later"]);
+    // Whoever pays by a link in a mail is on the site a moment later. Only where that visit has the credit did it lead to the payment.
+    await visit(2, DAY * 5 - 3); expect(await said()).toEqual(["On the day of the first visit", "The first known visit came later"]); await sql("update frondsight.accounts set attributed_by = 'visit'"); expect(await said()).toEqual(["On the day of the first visit", "The same day, 1 visit"]);
+    await visit(3, DAY * 8 + 5); expect(await said()).toEqual(["3 days after the first visit", "3 days, 1 visit"]);
+  });
   it("finds an account by its user, and one id wherever it is stored", async () => {
     await insert("users", { site_id: "s1", id: "user_7", account_id: "acme", props: JSON.stringify({ role: "Chef" }) }); await insert("users", { site_id: "s1", id: "lone", props: "{}" }); await visit(1, 50, { user: "user_7" }); await visit(2, 40, { account: null, visitor: "pabc" }); await visit(3, 30, { account: null, user: "lone" });
     const s1 = await site(); expect((await listAccounts(s1, { search: "chef" })).rows).toMatchObject([{ id: "acme", user: "user_7" }]); expect(await loneUser("s1", "lone")).toBe("lone"); expect(await loneUser("s1", "user_7")).toBeNull();

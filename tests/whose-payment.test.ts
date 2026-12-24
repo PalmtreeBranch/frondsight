@@ -6,10 +6,12 @@ import { settleSources } from "../lib/payments/owner.ts";
 import type { Payment, Subscribed, Told } from "../lib/payments/types.ts";
 import { valueLabel } from "../lib/labels.ts";
 import { listAccounts } from "../lib/query/accounts.ts";
-import { moneyReport, moneyTotals, sourceReport } from "../lib/query/attribution.ts";
+import { accountPath, moneyReport, moneyTotals, sourceReport } from "../lib/query/attribution.ts";
+import { boughtIn, takenOf } from "../lib/query/buyers.ts";
 import { splitEvent, splitLabel } from "../lib/query/events.ts";
 import { runFunnel, stoppedAt } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { accountVisits } from "../lib/query/timeline.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe } from "../lib/stripe/connect.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
@@ -28,7 +30,7 @@ afterEach(async () => { vi.useRealTimers(); await shop.stop(); delete process.en
 afterAll(stop);
 
 /** A page that somebody opens. `key` is what the script calls the visit, and `ip` keeps two people apart. */
-const look = async (key: string, days: number, { ip = "9.9.9.9", ...more }: { ip?: string; us?: string; um?: string; r?: string } = {}) => {
+const look = async (key: string, days: number, { ip = "9.9.9.9", ...more }: { ip?: string; us?: string; um?: string; r?: string; co?: string } = {}) => {
   vi.setSystemTime(ago(days)); await recordBrowserHit(site, { n: "$pageview", u: "https://shop.example/", k: key, ...more }, from(ip), ago(days)); vi.setSystemTime(NOW);
 };
 const AD = { us: "google", um: "cpc" };
@@ -151,6 +153,18 @@ describe("where a buyer came from", () => {
       const { segments, progress } = await runFunnel(site, funnel, range, by, NOW); expect(Object.fromEntries(segments.map(row => [valueLabel(by, row.value), row.counts[0]])), by).toEqual({ [name]: 1, "No known visit": 2 });
       expect(progress.map(row => row.entity).sort()).toEqual(who); expect(list(await stoppedAt(site, funnel, progress, 0, NOW))).toEqual(known);
     }
+  });
+});
+
+describe("somebody who pays by a link in a mail, and is on the site only a moment later", () => {
+  const NUMBER = "0b1e2c3d-0000-4000-8000-000000000007", mailed = async (pays: number, comes: number) => { vi.setSystemTime(ago(pays)); await save(site, "polar", told({ payments: [paid("p1", pays, { customer: "c1", checkout: NUMBER })] }), {}); await look("visit-0001", comes, { ...AD, co: NUMBER }); };
+  const how = async () => { const { firstPaid, born } = await accountPath(site, "polar:c1"), { buyers } = await boughtIn(site, month()); return { page: (await accountVisits(site, "polar:c1", { born, firstPaid })).toPayment, buyers: takenOf(buyers) }; };
+  it("paid in that visit, on the page of the account as on Buyers", async () => {
+    await mailed(0.05, 0.049); expect(await accounts()).toMatchObject([{ id: "polar:c1", channel: "Paid search", attributed_by: "visit" }]);
+    expect(await how()).toMatchObject({ page: { days: 0, visits: 1 }, buyers: { known: 1, customers: 1, days: 0, visits: 1, atOnce: 1 } });
+  });
+  it("did not where the visit came days later: then nobody knows how long it took", async () => {
+    await mailed(5, 0.05); await sql("update frondsight.accounts set channel = 'Paid search', attributed_by = 'visit'"); expect(await how()).toMatchObject({ page: null, buyers: { known: 0, customers: 1, days: null, visits: null, atOnce: 0 } });
   });
 });
 
