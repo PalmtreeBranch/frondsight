@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CHORES } from "../lib/chores/list.ts";
 import { hostedProblems } from "../lib/operator.ts";
 import { config } from "../proxy.ts";
 import { HELP } from "../scripts/operator.ts";
@@ -49,6 +50,10 @@ describe("the runbook", () => {
     // In the table for letters from customers they stand without the script in front.
     const short = all(guide, /`([a-z-]+)(?: [^`]*)?`/g);
     expect([...own, ...app].filter(name => !named.includes(name) && !short.includes(name))).toEqual([]);
+  });
+
+  it("knows all small work in the background, and none that is gone", () => {
+    expect(all(guide.split("\n### Small work in the background\n")[1].split("\n### ")[0], /^\| `([a-z-]+)` \|/gm)).toEqual(CHORES.map(({ id }) => id).sort());
   });
 
   it("says how much memory each part gets, as it is set", () => {
