@@ -166,6 +166,16 @@ describe("workspace", () => {
       "", "Messages to its admins", `  ${day(-2)}  announcement`, `  ${day(-20)}  usage-80      2026-11/500000`,
     ].map(line => (line === `  ${day(-2)}  announcement` ? `  ${day(-2).padEnd(day(-20).length)}  announcement` : line === `  ${day(-20)}  usage-80      2026-11/500000` ? `  ${day(-20).padEnd(day(-2).length)}  usage-80      2026-11/500000` : line)));
   });
+  it("shows the names of their own as their page does, and finds them by such a name", async () => {
+    const id = await workspaceIn("active", { name: "Acme" }), other = await workspaceIn("active", { name: "Beta" }); await makeSite("shop", { workspace_id: id, name: "Shop" }); await makeSite("else", { workspace_id: other, name: "Else" });
+    expect(await run("workspace", id)).not.toContain("Names of their own");
+    await insert("site_names", { site_id: "shop", name: "stats.acme.com", state: "good", good_until: inDays(14), certificate_until: inDays(80), checked_at: new Date(), created_at: inDays(-2) });
+    await insert("site_names", { site_id: "shop", name: "visits.acme.com", error: "elsewhere", found: JSON.stringify({ to: "other.example.net" }) }); await insert("site_names", { site_id: "else", name: "stats.beta.com" });
+    const said = (await run("workspace", id)).join("\n"); expect(said).toContain("Names of their own\n  shop  stats.acme.com   stats.acme.com is ready. Replace the tag");
+    expect(said).toContain("  shop  visits.acme.com  visits.acme.com leads to other.example.net, and it has to lead to "); expect(said).not.toContain("beta");
+    expect((await run("workspaces", "Stats.Acme")).filter(line => line.includes(id))).toHaveLength(1); expect((await run("workspaces", "stats.acme")).join("\n")).not.toContain(other);
+    const undo = hostedOn({ SMTP_URL: box.url, OWN_DOMAIN_TARGET: "off" }); try { expect(await run("workspace", id)).not.toContain("Names of their own"); } finally { undo(); }
+  });
   it("says in words how each kind stands", async () => {
     const says = async (...of: Parameters<typeof workspaceIn>) => (await run("workspace", await workspaceIn(...of)))[3];
     expect(await says("open")).toBe("Open without a plan, a limit or an end.");

@@ -17,9 +17,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { text as readAll } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { MadeUpCaddy } from "./caddy.ts";
 import { FakeBilling } from "./fake-billing.ts";
 import type { FakeStripe } from "./fake-stripe.ts";
 import { openMailbox, type Letter } from "./mailbox.ts";
+import { NameServer } from "./name-server.ts";
 import { front, leave } from "./strangers.ts";
 
 const [flags, words] = [process.argv.slice(2).filter(word => word.startsWith("-")), process.argv.slice(2).filter(word => !word.startsWith("-"))];
@@ -36,9 +38,13 @@ process.env.TEST_DATABASE_URL = DATABASE.href;
 
 const APP = `http://localhost:${PORT}`, HERE = `http://localhost:${PORT + 1}`;
 const mailbox = await openMailbox(), billing = new FakeBilling(), way = await front();
+/** What a customer finds who wants a name of their own. The record for one with "stats" comes while they wait, as if they had just made it. */
+const TARGET = "names.example.net", names = await NameServer.open({ [TARGET]: { a: ["203.0.113.11"], caa: [["issue", "letsencrypt.org"]] }, "acme.com": { ns: ["ada.ns.cloudflare.com"] }, "example.com": { ns: ["ns1.example.net"] }, "visits.acme.com": { cname: TARGET }, "shop.acme.com": { cname: "shops.example.org" }, "shops.example.org": { a: ["198.51.100.7"] }, "cloud.acme.com": { a: ["104.16.1.1"] } });
+const making = setInterval(() => { for (const name of new Set(names.asked.splice(0).flatMap(asked => /^cname (stats\..+)$/.exec(asked)?.[1] ?? []))) setTimeout(() => names.set(name, { cname: TARGET }), 15_000).unref(); }, 1000);
+const caddy = await MadeUpCaddy.open(name => fetch(`http://127.0.0.1:${PORT}/internal/ask?domain=${name}`).then(answer => answer.ok, () => false));
 /** Every setting of a service. The app gets these and none of yours. */
 const SETTINGS: Record<string, string> = {
-  HOSTED: "on", PUBLIC_URL: APP, PORT: String(PORT), HOSTNAME: "127.0.0.1", DATABASE_URL: DATABASE.href, APP_SECRET: "made-up-and-the-same-every-time-on-every-machine",
+  HOSTED: "on", PUBLIC_URL: APP, OWN_DOMAIN_TARGET: TARGET, PORT: String(PORT), HOSTNAME: "127.0.0.1", DATABASE_URL: DATABASE.href, APP_SECRET: "made-up-and-the-same-every-time-on-every-machine",
   SMTP_URL: mailbox.url, MAIL_FROM: "FrondSight <stats@example.com>", SUPPORT_EMAIL: "support@example.com",
   OPERATOR_NAME: "Acme AB", OPERATOR_ADDRESS: "Example Street 1, 111 22 Stockholm, Sweden", OPERATOR_NUMBER: "556000-0000, Swedish Companies Registration Office", OPERATOR_VAT: "SE556000000001", OPERATOR_LAW: "Sweden",
   DATA_REGION: "Germany", SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers and backups; Example Mail Inc. | United States | Sending email | EU-US Data Privacy Framework", BACKUP_DAYS: "35", OUTGOING_IP: "203.0.113.10",
@@ -60,6 +66,7 @@ globalThis.__frondsightNetwork = { find: async host => (host === "db.example.com
 // The addresses that messages go to. Whatever is sent there stands on the page next to the app, and one that ends in /500 or /410 answers so.
 const chats = /^(hooks\\.slack\\.com|discord\\.com|[a-z0-9.-]+\\.webhook\\.office\\.com|hooks\\.example\\.com)$/;
 globalThis.__frondsightOutside = { find: nobody, instead: url => (chats.test(url.hostname) ? "http://127.0.0.1:${PORT + 1}/slack" : undefined) };
+globalThis.__frondsightNames = ${JSON.stringify({ dns: names.address, caddy: { host: "127.0.0.1", port: caddy.port }, ca: caddy.authority.cert })};
 globalThis.fetch = async (to, how) => { const { hostname } = new URL(to.url ?? to); return near.test(hostname) ? really(to, how) : hostname === "hooks.slack.com" ? really("http://127.0.0.1:${PORT + 1}/slack", { method: "POST", body: how.body }) : nobody(); };`)}`;
 await import(DOOR);
 
@@ -87,6 +94,7 @@ if (keep) {
 } else {
   await sql("create schema play"); await sql("create table play.memory (id int primary key, value text not null)");
   await fill(billing, open); await remember();
+  await sql("insert into frondsight.site_names (site_id, name, state, good_until, checked_at, certificate_until, try_at, created_at, seen_at) values ('active-site', 'visits.acme.com', 'good', now() + interval '14 days', now(), now() + interval '60 days', now() + interval '20 hours', now() - interval '30 days', now() - interval '3 hours')");
 }
 const saving = setInterval(() => void remember().catch(console.error), 3000);
 
@@ -132,7 +140,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   say("text/html", page("Workspaces", `<p>The password of everybody is <b>${PASSWORD}</b>. A click on an address signs you in as that person. What a workspace pays goes to a made-up Stripe, where you can also let a card fail or a month pass.</p><table><tr><th>Workspace<th>Stands as<th>Admins<th>Viewers<th>Sites</tr>${(await look()).map(({ name, about, state, plan, address, payments, sites, admins, viewers }) =>
     `<tr><td>${link(address, name)}<br><small>${safe(about)}</small><td>${state}${plan ? `, ${plan}` : ""}${payments ? `<br>${link(payments, "Its payments")}` : ""}<td>${admins.map(email => signIn(email, address)).join("<br>")}<td>${viewers.map(email => signIn(email, address)).join("<br>")}<td>${sites.map(site => link(site, site.slice(APP.length))).join("<br>")}</tr>`).join("")}</table>
     <h2>What a customer can connect</h2><p>A database, with a user who can only read:<br><code>${safe(CONNECT.reader)}</code></p><p>The same one with a user who could change data. The app does not keep that one, and gives you SQL that makes another user:<br><code>${safe(CONNECT.owner)}</code></p>
-    <form method="post" action="/sql"><p>Run that SQL in the database of the customer:<br><textarea name="sql"></textarea><br><button>Run</button></p></form><p>A Stripe account, by its key:<br><code>${CONNECT.stripe}</code></p>`));
+    <form method="post" action="/sql"><p>Run that SQL in the database of the customer:<br><textarea name="sql"></textarea><br><button>Run</button></p></form><p>A Stripe account, by its key:<br><code>${CONNECT.stripe}</code></p><p>A name of their own, under Custom domain in the settings: for one that begins with <code>stats.</code>, the record comes a quarter of a minute after you have added it. <code>shop.acme.com</code> leads elsewhere, <code>cloud.acme.com</code> goes through Cloudflare, <code>visits.acme.com</code> belongs to the workspace Active, and no other has a record.</p>`));
 }
 const desk = createServer((request, response) => { answer(request, response).catch(error => { console.error(error); response.writeHead(500).end(String(error)); }); });
 await new Promise<void>(resolve => desk.listen(PORT + 1, "127.0.0.1", resolve));
@@ -146,10 +154,10 @@ let stopping = false;
 async function stop(code = 0) {
   if (stopping) return;
   stopping = true;
-  clearInterval(saving); app.kill(); desk.closeAllConnections(); desk.close();
+  clearInterval(saving); clearInterval(making); app.kill(); desk.closeAllConnections(); desk.close();
   await (app.exitCode === null && app.signalCode === null && new Promise(resolve => app.on("exit", resolve)));
   await remember().catch(console.error);
-  await Promise.allSettled([mailbox.close(), billing.stop(), stripe?.stop(), leave(), pool().end()]);
+  await Promise.allSettled([mailbox.close(), names.close(), caddy.close(), billing.stop(), stripe?.stop(), leave(), pool().end()]);
   process.exit(code);
 }
 app.on("exit", code => { if (!stopping) { console.error("The app has stopped."); void stop(code || 1); } });

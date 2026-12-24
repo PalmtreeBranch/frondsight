@@ -17,7 +17,7 @@ Open **Alerts → New alert**. Say when it comes, what it says and where it goes
 | Stuck on a step | An account did the first thing, and the next one did not follow in the time you give it. |
 | Gone quiet | An account that was active has done nothing for some days. |
 | An account is likely to pay | An account comes up to *Very likely*, the highest step. Offered when [this is switched on](score.md). |
-| Something stopped working | A connection, a source of ad costs or a web address for messages needs you. |
+| Something stopped working | A connection, a source of ad costs, a web address for messages or [a name of your own](own-domain.md) needs you. |
 
 The first three can have up to five more conditions: the country is Sweden, the plan contains "pro", or a property of the event is at least 10. An amount in a currency that nobody knows a rate for cannot be held against yours, so it is always told.
 
