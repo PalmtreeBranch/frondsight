@@ -7,7 +7,7 @@ import { askForPassword, newPassword } from "@/lib/accounts/password.ts";
 import { wayIn } from "@/lib/accounts/people.ts";
 import { askToSignUp, signUp } from "@/lib/accounts/signup.ts";
 import { one, tx } from "@/lib/core/db.ts";
-import { hashPassword, safeEqual, verifyPassword } from "@/lib/core/secret.ts";
+import { hashPassword, randomToken, safeEqual, verifyPassword } from "@/lib/core/secret.ts";
 import { onlyHosted, onlySelfHosted } from "@/lib/auth/access.ts";
 import { endSession, needsSetup, startSession } from "@/lib/auth/session.ts";
 import { allowSetup, allowSignIn } from "@/lib/auth/throttle.ts";
@@ -16,7 +16,8 @@ import { checkEmail, checkPassword, ownPath } from "@/lib/auth/rules.ts";
 import { homeWorkspace } from "@/lib/workspace/workspaces.ts";
 import { forgetDevice } from "@/lib/push/devices.ts";
 
-const DECOY = hashPassword("no account uses this password");
+/** Something to compare a password with where there is none. Nobody knows what it is, because everybody can read this file. */
+const DECOY = hashPassword(randomToken());
 
 export async function signIn(_: Result | null, form: FormData): Promise<Result> {
   const result = await run(async () => {
@@ -27,7 +28,7 @@ export async function signIn(_: Result | null, form: FormData): Promise<Result> 
     const member = await one("select id, password_hash, session_epoch from frondsight.members where email = $1", [email]);
     // An unknown address takes as long as a wrong password, so the answer does not tell which addresses exist.
     const right = await verifyPassword(password, member?.password_hash ?? (await DECOY));
-    if (!member || !right) throw new Error("The email or password is wrong.");
+    if (!member?.password_hash || !right) throw new Error("The email or password is wrong.");
     await startSession({ id: member.id, session_epoch: member.session_epoch });
   });
   if (result.ok) redirect(ownPath(form.get("next")) ?? "/");
