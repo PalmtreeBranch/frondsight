@@ -25,7 +25,7 @@ import { filterWords, loose } from "../lib/labels.ts";
 import { silentWords } from "../lib/query/accounts.ts";
 import { readFilters, testsOf, type FilterKey, type FilterTest } from "../lib/query/filters.ts";
 import { resolveRange } from "../lib/query/range.ts";
-import { breakdown } from "../lib/query/web.ts";
+import { breakdown, webOverview } from "../lib/query/web.ts";
 import { addSegment } from "../lib/segments.ts";
 import { keyView, memberView, shareView, type Viewer } from "../lib/share/view.ts";
 
@@ -197,5 +197,11 @@ describe("what a server told of an account during a visit", () => {
     const names = async (viewer?: Viewer) => (await breakdown(site, resolveRange({ range: "30d" }, site.timezone), "event", {}, 10, [], viewer)).map(row => row.value).sort();
     expect(await names(memberView("viewer"))).toEqual(["call", "invoice_paid", "looked"]); expect(await names(keyView(["read", "visits"]))).toEqual(["call", "looked"]);
     expect(await names(shareView(["money"]))).toEqual(["looked"]); expect(await names()).toEqual(["looked"]);
+  });
+  it("belongs to the visit until a minute after its last page, and no longer", async () => {
+    const site = (await siteById("s1"))!, range = resolveRange({ range: "30d" }, site.timezone), [{ last }] = await sql<{ last: Date }>("select last_at as last from frondsight.sessions where account_id = 'a1'");
+    for (const [name, seconds] of [["told_soon", 59], ["told_late", 61]] as const) await insert("events", { site_id: "s1", ts: new Date(+last + seconds * 1_000), name, source: "server", account_id: "a1", props: "{}" });
+    const listed = (await breakdown(site, range, "event", {}, 10, [], memberView("viewer"))).map(row => row.value), found = async (event: string) => (await webOverview(site, range, { event })).totals.visitors;
+    expect([listed.includes("told_soon"), listed.includes("told_late")]).toEqual([true, false]); expect([await found("told_soon"), await found("told_late")]).toEqual([1, 0]);
   });
 });
