@@ -1,5 +1,4 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { askProvider, askStripe, linkProvider, linkStripe, readEverythingAgain, saveProviderSecret, saveStripe, unlinkProvider, unlinkStripe } from "@/app/actions/payments";
 import { useAct } from "@/components/app/act";
@@ -9,7 +8,7 @@ import { Notice } from "@/components/app/notice";
 import { useKey } from "@/components/app/other-account";
 import { useService, useToast } from "@/components/app/providers";
 import { cx, Table, ui } from "@/components/app/ui";
-import { useRefresh } from "@/components/app/use-refresh";
+import { useRefresh, useReload } from "@/components/app/use-refresh";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge, type BadgeTone } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
@@ -83,7 +82,7 @@ function Hook({ siteId, id, name, hook, alone }: { siteId: string; id: string; n
 
 /** One provider: how it is doing at a glance, and behind one button all that can be done with it. */
 export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: string; row: PaymentRow; editable: boolean; /** The workspace is closed for now, so nothing but disconnecting is left. */ locked: boolean; /** A link has led to this one. */ first: boolean }) {
-  const { guide: { id, name }, key, hook } = row, { hosted } = useService(), router = useRouter(), toast = useToast(), { busy, act } = useAct(), panel = useId();
+  const { guide: { id, name }, key, hook } = row, { hosted } = useService(), reload = useReload(), toast = useToast(), { busy, act } = useAct(), panel = useId();
   const [open, setOpen] = useState(first && editable && !locked), [changing, setChanging] = useState(false), [leaving, setLeaving] = useState(false), [choosing, setChoosing] = useState(false), [led, setLed] = useState(0), [asking, setAsking] = useState<"new" | "all">("new"), [had, setHad] = useState(key), products = useRef<HTMLElement>(null), button = useRef<HTMLButtonElement>(null), other = useRef<HTMLButtonElement>(null), was = useRef(key);
   // Once a key is in, or gone, the form that brought it has done its work. Where another site counts the same account, the next question is which products belong here.
   if (had !== key) { setHad(key); setOpen(key && row.shared); setChoosing(key && row.shared); setChanging(false); }
@@ -92,7 +91,7 @@ export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: 
   // The row has moved up to those that are connected, and whoever connected it goes with it.
   useEffect(() => { if (key && !was.current) { button.current?.focus({ preventScroll: true }); button.current?.scrollIntoView({ block: "nearest" }); } was.current = key; }, [key]);
   useEffect(() => { if (led) { products.current?.focus({ preventScroll: true }); products.current?.scrollIntoView({ block: "center" }); } }, [led]);
-  const ask = () => { setAsking("new"); act<{ busy?: boolean; later?: boolean }>(() => (id === "stripe" ? askStripe(siteId) : askProvider(siteId, id)), result => toast(id !== "stripe" || result.later ? `${name} is asked in a moment` : result.busy ? "It is being read right now" : "Up to date"), reason => { toast(id !== "stripe" || hosted ? `${name} cannot be asked right now` : `${name} could not be read`, reason); router.refresh(); }); };
+  const ask = () => { setAsking("new"); act<{ busy?: boolean; later?: boolean }>(() => (id === "stripe" ? askStripe(siteId) : askProvider(siteId, id)), result => toast(id !== "stripe" || result.later ? `${name} is asked in a moment` : result.busy ? "It is being read right now" : "Up to date"), reason => { toast(id !== "stripe" || hosted ? `${name} cannot be asked right now` : `${name} could not be read`, reason); void reload(); }); };
   // Nobody chooses products in a workspace that is closed.
   const helps = row.helps.filter(({ choose }) => !choose || !locked), again = () => { setAsking("all"); act(() => readEverythingAgain(siteId, id), () => toast("Everything is read again", "This goes on in the background."), reason => toast("It is not read again now", reason)); };
   return <div className={styles.provider}>
