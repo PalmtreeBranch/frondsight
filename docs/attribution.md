@@ -111,6 +111,7 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 
 - Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
 - Within that day, an account gets the source of the first visit from the same browser and network. Two people with the same browser behind one address can be taken for one, so one may get the credit of the other. The page of the account says so. Once two of them signed in on the same day, each account keeps the visit in which that happened. A day begins and ends at midnight UTC.
+- A yes takes along the visit in which it is given, and none before it. An ad of the morning gets no credit for the signup of the afternoon when the yes came in between.
 - After a yes, a browser keeps the id for each host by itself. Where the website and the app have hosts of their own, [name both](tracking.md#one-visitor-on-several-domains), or the ad that brought somebody to the one gets no credit for the signup on the other.
 - Payments from accounts without a recorded visit stand in a row of their own. That is normal for customers from before the script was there.
 - Payments that name no account count as later payments, and the page says how much that is.
