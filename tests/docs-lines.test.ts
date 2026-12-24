@@ -55,8 +55,8 @@ describe("the page of", () => {
     const lines = blocks.flatMap(block => (block.kind === "code" && block.language !== "json" ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(name === "run_funnel" ? ["bash", "js", "bash"] : ["bash", "js"]);
     const fields = ANSWERS[name] ?? TAKES[name] ?? CHANGES[name];
     for (const { language, code } of lines) {
-      // One of them deletes the alert that another one switches off.
-      if (name in CHANGES) expect((await call(`${ADDRESS}/api/v1/changes/save_alert`, { method: "POST", headers: { authorization: `Bearer ${env.FRONDSIGHT_WRITE_KEY}` }, body: JSON.stringify(CHANGES.save_alert.send) })).status).toBe(200);
+      // One of them deletes the alert that another one switches off. A segment is there to be deleted, and not when its name is wanted.
+      if (name in CHANGES) for (const before of name === "save_segment" ? ["delete_segment"] : name === "delete_segment" ? ["save_segment"] : ["save_alert"]) await call(`${ADDRESS}/api/v1/changes/${before}`, { method: "POST", headers: { authorization: `Bearer ${env.FRONDSIGHT_WRITE_KEY}` }, body: JSON.stringify(CHANGES[before].send) });
       const { status, answer } = await (language === "bash" ? curl(code) : run(code)); expect(status, `${code}\n${JSON.stringify(answer).slice(0, 300)}`).toBe(200);
       for (const one of Array.isArray(answer) ? answer : [answer]) expect(odd(one, fields.answer, name, new Set())).toEqual([]);
     }

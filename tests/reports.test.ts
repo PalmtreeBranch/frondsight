@@ -7,7 +7,7 @@ import { journeys } from "../lib/query/journeys.ts";
 import { accountDetail, listAccounts } from "../lib/query/accounts.ts";
 import { moneyReport } from "../lib/query/attribution.ts";
 import { breakdown, webOverview } from "../lib/query/web.ts";
-import { resolveRange } from "../lib/query/range.ts";
+import { isoDate, resolveRange } from "../lib/query/range.ts";
 import { sendDue } from "../lib/alerts/due.ts";
 import { evaluateAlerts, matches } from "../lib/alerts/rules.ts";
 import { sendWeeklyIfDue, weeklyMessage } from "../lib/alerts/weekly.ts";
@@ -44,6 +44,15 @@ it("finds who is stuck, who still has time, and splits by a property", async () 
   expect((await stoppedAt(site, funnel, result.progress, 1, now)).map(row => [row.accountId, row.waiting])).toEqual([["b", false]]);
   const filtered = await runFunnel(site, { ...funnel, steps: [{ event: "signup" }, { event: "call", filters: [{ key: "n", op: "gt", value: "5" }] }] }, range, undefined, now);
   expect(filtered.completed).toBe(1);
+});
+
+it("says where somebody who stopped came from, also without an account", async () => {
+  const site = await makeSite(), t = (hour: number) => at(`2026-12-05T${hour}:00:00Z`), hit = (ip: string, hour: number, extra: Record<string, unknown> = {}) => recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing", ...extra } as any, from(ip), t(hour));
+  await hit("1.1.1.1", 10, { r: "https://www.google.com" }); await hit("1.1.1.1", 12, { us: "news", um: "email" }); await hit("2.2.2.2", 13); await hit("3.3.3.3", 14, { us: "news", um: "email", uid: "u3" }); await hit("4.4.4.4", 15, { uid: "u4", aid: "org4" });
+  await sql("update frondsight.users set account_id = null where id = 'u3'"); await sql("update frondsight.sessions set account_id = null where user_id = 'u3'"); await sql("update frondsight.events set account_id = null where user_id = 'u3'"); await sql("update frondsight.accounts set channel = 'Referral' where id = 'org4'");
+  const stuck = async (entity: "visitor" | "mixed" | "user") => { const funnel = { entity, ordering: "sequential" as const, window_hours: 72, steps: [{ page: "/pricing" }, { event: "signup" }] }, { progress } = await runFunnel(site, funnel, range, undefined, now); return (await stoppedAt(site, funnel, progress, 0, now)).map(row => [row.accountId, row.channel]); };
+  expect(await stuck("visitor")).toEqual([[null, "Direct"], [null, "Email"], [null, "Direct"], [null, "Organic search"]]);
+  expect(await stuck("mixed")).toEqual([["org4", "Referral"], [null, "Email"], [null, "Direct"], [null, "Organic search"]]); expect(await stuck("user")).toEqual([["org4", "Referral"], [null, "Email"]]);
 });
 
 it("follows someone from an anonymous first visit to a server event", async () => {
@@ -176,6 +185,27 @@ it("answers every report on an empty site and on one with data", async () => {
   expect(admin).toBeTruthy();
 });
 
+it("says of the visitors who is new, what they are worth, and of how many customers a visit is known", async () => {
+  const site = await makeSite(), run = (name: string, args: Record<string, unknown> = {}) => reports.find(report => report.name === name)!.run(site, { range: "7d", ...args }) as Promise<any>, ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+  const view = (vid: string | undefined, address: string, days: number, extra = {}) => recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing", ...(vid ? { vid: `${vid}xxxxxxxxxxxxxxxx` } : {}), ...extra }, from(address), ago(days));
+  // One came a month ago and again now, one came now for the first time, and one never agreed to be recognised.
+  await view("one", "1.1.1.1", 30, { us: "x", um: "social" }); await view("one", "1.1.1.1", 2, { us: "x", um: "social" }); await view("two", "2.2.2.2", 2, { us: "x", um: "social", uc: "autumn", aid: "a", uid: "u" }); await view(undefined, "3.3.3.3", 2);
+  await recordServerEvents(site, [ev("a", "signup_completed", ago(2).toISOString()), ev("b", "signup_completed", ago(2).toISOString()), ev("a", "order", ago(1).toISOString(), { revenue: 60 }), ev("a", "order", ago(.5).toISOString(), { revenue: 30 }), ev("b", "order", ago(1).toISOString(), { revenue: 10 })], new Date());
+  const { web, results, series } = await run("get_overview");
+  expect([web.visitors, web.visitorsBy]).toEqual([3, { new: 1, returning: 1, unknown: 1 }]); expect(results).toMatchObject({ signups: 2, customers: 2, payments: 3, revenue: 100, signupRate: .6667, conversionRate: .6667, revenuePerVisitor: 33.33 });
+  for (const point of series) expect(Object.values(point.visitorsBy as Record<string, number>).reduce((sum, count) => sum + count, 0), point.at).toBe(point.visitors);
+  expect(series.reduce((sum: number, point: any) => sum + point.payments, 0)).toBe(3); expect(series.find((point: any) => !point.visitors)).toMatchObject({ conversionRate: null, revenuePerVisitor: null }); expect(Object.hasOwn(results, "goalRate")).toBe(false); expect((await run("get_overview", { goal: "order" })).results.goalRate).toBe(.6667);
+  // The three rows of get_sources are the two who agreed under one source, whoever did not, and the customer whom no visit is known of.
+  const sources = await run("get_sources", { by: "service" }), of = (value: string) => sources.rows.find((row: any) => row.value === value);
+  expect(of("X")).toMatchObject({ visitors: 2, customers: 1, payments: 2, revenue: 90, conversionRate: .5, revenuePerVisitor: 45 }); expect(of("(unknown)")).toMatchObject({ visitors: 0, customers: 1, payments: 1, conversionRate: null, revenuePerVisitor: null });
+  expect(sources.known).toEqual({ newAccounts: { total: 2, visitKnown: 1, onlyDirectVisits: 0, toldWithoutVisit: 0, neverSeen: 1 }, newCustomers: { total: 2, visitKnown: 1, onlyDirectVisits: 0, toldWithoutVisit: 0, neverSeen: 1 } }); expect(Object.hasOwn(await run("get_sources", { filters: { service: "X" } }), "known")).toBe(false);
+  // A whole link says its parts one by one, and what is missing is null.
+  for (const name of ["get_sources", "get_breakdown", "get_leads", "get_revenue"]) { const { rows } = await run(name, { by: "whole_link" }), row = rows.find((row: any) => row.campaign === "autumn"); if (name === "get_leads") expect(rows).toEqual([]); else expect(row, name).toMatchObject({ value: "/pricing?utm_source=x&utm_medium=social&utm_campaign=autumn", page: "/pricing", source: "x", medium: "social", campaign: "autumn", ad: null, term: null }); }
+  // Places by name a file of their own, and there can be a thousand rows, but not more.
+  expect(await run("get_breakdown", { by: "city" })).toMatchObject({ note: expect.stringMatching(/estimate/i) }); expect((await run("get_breakdown", { by: "country" })).places_from).toBeUndefined();
+  for (const name of ["get_sources", "get_breakdown"]) { await expect(run(name, { by: "city", limit: 1000 })).resolves.toBeDefined(); expect((reports.find(report => report.name === name)!.input.properties as any).limit.maximum).toBe(1000); }
+});
+
 it("lets the API choose the period, what it is compared with, and how long a point is", async () => {
   const site = await makeSite(), run = (name: string, args: Record<string, unknown> = {}) => reports.find(report => report.name === name)!.run(site, args) as Promise<any>;
   const today = Date.now(), ago = (days: number) => new Date(today - days * 86_400_000);
@@ -203,9 +233,18 @@ it("lets the API choose the period, what it is compared with, and how long a poi
     expect(JSON.stringify(await run(name, args)), name).toMatch(/"(before|webBefore|productBefore|previous)":/);
   }
   await expect(run("get_overview", { per: "hour" })).rejects.toThrow("only per day or per week");
-  await expect(run("get_overview", { per: "minute" })).rejects.toThrow("per must be one of hour, day, week, month.");
+  await expect(run("get_overview", { per: "minute" })).rejects.toThrow("This period cannot be cut into one entry per minute"); await expect(run("get_overview", { per: "second" })).rejects.toThrow("per must be one of minute, hour, day, week, month.");
   await expect(run("get_overview", { versus: "last" })).rejects.toThrow("versus must be one of before, year, none.");
   await expect(run("get_overview", { range: "decade" })).rejects.toThrow("range must be one of");
+  // The last half hour comes minute by minute, and any stretch can be asked for with two moments.
+  const half = await run("get_event", { ...event, range: "30m" }), minute = (hours: number, minutes = 0) => new Date(Math.floor(ago(0).getTime() / 3_600_000 - hours) * 3_600_000 + minutes * 60_000).toISOString();
+  expect([half.per, half.series.length, half.totals.count, half.series.at(-2).count + half.series.at(-1).count]).toEqual(["minute", 30, 1, 1]);
+  const stretch = await run("get_event", { ...event, from: minute(3), to: minute(1) }), hours = await run("get_event", { ...event, from: minute(9), to: minute(-1) });
+  expect([stretch.period.from, stretch.period.to, stretch.period.comparedWith.from, stretch.per, stretch.series.length, stretch.totals.count]).toEqual([minute(3), minute(1), minute(5), "minute", 120, 0]); expect([hours.per, hours.totals.count]).toEqual(["hour", 1]);
+  await expect(run("get_overview", { from: "2026-12-01T09:00:00", to: "2026-12-01T10:00:00" })).rejects.toThrow("Write the time with its zone"); await expect(run("get_overview", { from: "2026-12-01T10:00:00Z", to: "2026-12-01T09:00:00Z" })).rejects.toThrow("with from first");
+  await expect(run("get_overview", { from: "2026-12-01T10:00:00Z" })).rejects.toThrow("Give both from and to"); await expect(run("get_overview", { from: "last week", to: "today" })).rejects.toThrow("must be days written as YYYY-MM-DD, or moments such as");
+  for (const [range, months] of [["3m", 3], ["6m", 6]] as const) { // By the calendar of the site: in Stockholm a month begins while Greenwich is still in the one before.
+    const { period } = await run("get_event", { ...event, range }), [from, now] = [new Date(period.from), new Date()].map(at => isoDate(at, site.timezone).split("-").map(Number)); expect([from[2], (now[0] - from[0]) * 12 + now[1] - from[1]], range).toEqual([1, months - 1]); }
   // One that shows no chart and compares nothing does not know these words, so nobody thinks they did something.
   const asked = (name: string) => Object.keys((reports.find(report => report.name === name)!.input as { properties: object }).properties);
   expect([asked("get_overview"), asked("get_event")].map(names => ["per", "versus"].every(name => names.includes(name)))).toEqual([true, true]);

@@ -1,6 +1,7 @@
 /** A report asked from its page in the documentation: the same answer as for a program with a key, for whoever may see the site and for nobody else. */
 import { signedIn, type Browser } from "./signed-in.ts";
 import { randomUUID } from "node:crypto";
+import pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import Chapter from "../app/(public)/docs/[...path]/page.tsx";
@@ -54,6 +55,16 @@ describe("asking from a page of the documentation", () => {
     }
     // Everything that is not a sentence for whoever asked stands in the log, once for each of the two.
     expect(log).toHaveBeenCalledTimes(8);
+  });
+  it("ends when whoever asked has gone, without a word in the log", async () => {
+    const { vic } = await service(), key = await createKey("ours", "Report", "read"), log = vi.spyOn(console, "error").mockImplementation(() => {}), blocker = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await blocker.connect();
+    const stuck = async () => (await blocker.query("select count(*)::int as n from pg_locks where not granted and relation = 'frondsight.sessions'::regclass")).rows[0].n, until = async (n: number) => { while ((await stuck()) !== n) await new Promise(resolve => setTimeout(resolve, 5)); };
+    for (const asks of [(signal: AbortSignal) => vic.ask(POST as any, "/api/app/ours/try", { site: "ours" }, { method: "POST", signal, body: JSON.stringify({ report: "get_overview", settings: "" }) }), (signal: AbortSignal) => GET(new Request("https://stats.example.com/api/v1/reports/get_overview", { signal, headers: { authorization: `Bearer ${key}` } }), { params: Promise.resolve({ name: "get_overview" }) })]) {
+      await blocker.query("begin"); await blocker.query("lock table frondsight.sessions in access exclusive mode"); const gone = new AbortController(), answer = asks(gone.signal);
+      // Three questions at once are what a workspace gets. The database can only stop what it has begun.
+      await until(3); gone.abort(); expect((await answer).status).toBe(499); await until(0); await blocker.query("rollback");
+    }
+    expect(log).not.toHaveBeenCalled(); await blocker.end();
   });
   it("is not upset by nonsense", async () => {
     const { vic } = await service(), none = { status: 404, body: { error: "There is no such report." } };

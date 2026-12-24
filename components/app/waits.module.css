@@ -1,0 +1,6 @@
+/*
+ * While another period or filter is on its way, the heading and the filters say already what was pressed. The numbers below are
+ * still those from before, and step back so that nobody reads them as the new ones. A page that comes quickly is spared the flicker.
+ */
+.main[aria-busy="true"] > div > :not(:has(h1), [data-ahead]) { opacity: .5; transition: opacity var(--duration-fast) var(--ease-standard) 150ms; }
+@media (prefers-reduced-motion: reduce) { .main[aria-busy="true"] > div > :not(:has(h1), [data-ahead]) { transition-duration: 0s; } }

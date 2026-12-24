@@ -9,5 +9,5 @@ export const POST = (request: Request, { params }: { params: Promise<{ site: str
   if (text === null) return json({ error: "The settings are larger than 40 kB. Ask for less at once." }, 413);
   const { report: name, settings } = parse(text) ?? {}, report = typeof name === "string" ? reportByName(name) : undefined;
   if (!report) return json({ error: "There is no such report." }, 404);
-  return answerTo(report, site, new URLSearchParams(typeof settings === "string" ? settings : ""));
+  return answerTo(report, site, new URLSearchParams(typeof settings === "string" ? settings : ""), request.signal);
 });

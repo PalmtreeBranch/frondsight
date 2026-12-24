@@ -19,6 +19,7 @@ import * as people from "../app/actions/people.ts";
 import * as plan from "../app/actions/plan.ts";
 import * as exclusions from "../app/actions/exclusions.ts";
 import * as search from "../app/actions/search.ts";
+import * as segments from "../app/actions/segments.ts";
 import * as shares from "../app/actions/shares.ts";
 import * as sites from "../app/actions/site.ts";
 import * as sources from "../app/actions/sources.ts";
@@ -68,7 +69,7 @@ async function fill(id: string, workspace: string, email: string) {
   await sql("update frondsight.sites set hostnames = '{acme.com}', stripe_secret_enc = 'x', alert_emails = $2 where id = $1", [id, [email]]); forgetSite(id);
   return {
     id, workspace, admin, member: admin.id, app: (await insert("oauth_grants", { client_id: "app", member_id: admin.id, workspace_id: workspace, site_id, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) })).id as string,
-    paid: await of("payment_connections", { provider: "polar", key_enc: "x", key_end: "1234", created_by: admin.id }), hook: await of("hooks", { name: "Team", url_enc: "x", secret_enc: "x" }), key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }),
+    paid: await of("payment_connections", { provider: "polar", key_enc: "x", key_end: "1234", created_by: admin.id }), hook: await of("hooks", { name: "Team", url_enc: "x", secret_enc: "x" }), key: await of("api_keys", { name: "Server", kind: "read", prefix: "fs_read_x", hash: id, created_by: admin.id }), source: await of("sources", { name: "Main", url_env: "SOURCE_MAIN_URL", mapping: "{}" }), link: await of("links", { name: "Mail", url: "https://acme.com/?utm_source=x", utm_source: "x" }), segment: await of("segments", { name: "Nordics", filters: JSON.stringify({ country: ["SE", "NO"] }) }),
     funnel: await of("funnels", { name: `Signups of ${id}`, steps: JSON.stringify([{ event: "$pageview" }, { event: "order" }]) }), rule: await of("alert_rules", { name: `Quiet at ${id}`, kind: "quiet", config: { event: { event: "order" }, days: 3 } }), sent: await of("sent", { kind: "quiet", key: "x", place: "none", rule: `Quiet at ${id}`, try_at: null, about: { type: "alert.accounts", path: `/${id}`, accounts: ["acme"], words: { subject: `Said at ${id}`, body: "x", ready: true } } }),
   };
 }
@@ -137,12 +138,13 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   addOwnName: site => names.addOwnName(site, "taken.acme.com"), checkOwnName: site => names.checkOwnName(site, "stats.acme.com"), removeOwnName: site => names.removeOwnName(site, "stats.acme.com"), testPath: site => names.testPath(site, "nginx", ""),
   makeWidget: site => shares.makeWidget(site, { name: "x", look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }), shareSite: site => shares.shareSite(site, { name: "Board", money: true, password: "", ends: "never" }), endSharing: site => shares.endSharing(site, "a"),
   saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), takeInSearch: site => search.takeInSearch(site, ["example.com"]), endSearchConsole: site => search.endSearchConsole(site),
+  saveSegment: (site, of) => segments.saveSegment(site, { name: "Taken", filters: { device: "Mobile" }, on: of.segment }), editSegment: (site, of) => segments.editSegment(site, of.segment, { name: "Taken" }), shiftSegment: (site, of) => segments.shiftSegment(site, of.segment, 1), removeSegment: (site, of) => segments.removeSegment(site, of.segment),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
 };
 /** What each of them needs. Whoever adds an action decides it here once more. */
 const NEEDS: Record<Right, string[]> = {
   read: [], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
-  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions"],
+  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment"],
   share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "saveProviderSecret",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "endSearchConsole"],
   export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: ["createKey", "deleteKey"], plan: [],
@@ -155,7 +157,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts, names].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts, names, segments].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, for whoever is in for another site, for a viewer, or for somebody who is not signed in", async () => {
     const pat = await beside(), before = await everything(ours); expect(Object.values(NEEDS).flat().sort()).toEqual(Object.keys(ACTIONS).sort());
@@ -198,15 +200,15 @@ describe("an action about a site", () => {
     for (const name of Object.keys(ACTIONS)) { const said = await call(pat, name, "beside", ours); expect({ ...(await everything(ours)), usage: before.usage }, name).toEqual(before); if (!can("editor", neededFor(name))) expect(said, name).toEqual(only(neededFor(name))); else expect(said.error ?? "", name).not.toMatch(/^Only |This site no longer/); }
   });
   it("says for an id of somebody else's what it says for one that never was", async () => {
-    const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, sent: "123456789", key: ours.workspace, source: ours.workspace, link: ours.workspace };
-    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "sendAgain", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
+    const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, sent: "123456789", key: ours.workspace, source: ours.workspace, link: ours.workspace, segment: ours.workspace };
+    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "sendAgain", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
   });
   it("is not upset by nonsense where an id belongs", async () => {
     const before = await everything(ours);
-    for (const junk of JUNK) for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink"]) {
+    for (const junk of JUNK) for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) {
       // Without an id these two make a new one.
       if (!junk && ["saveFunnel", "saveRule"].includes(name)) continue;
-      const said = await call(ann, name, "ours", { ...ours, funnel: junk, rule: junk, key: junk, source: junk, link: junk }); if (typeof said === "object") expect(said.error ?? "", `${name} ${junk}`).toMatch(/^$|no longer exists\.$/);
+      const said = await call(ann, name, "ours", { ...ours, funnel: junk, rule: junk, key: junk, source: junk, link: junk, segment: junk }); if (typeof said === "object") expect(said.error ?? "", `${name} ${junk}`).toMatch(/^$|no longer exists\.$|^This segment was deleted\.$/);
     }
     expect(await everything(ours)).toEqual(before);
   });
@@ -280,7 +282,7 @@ describe("a page", () => {
       expect(await see(bob, name, "ours", ours), name).toBe(404); expect(await see(bob, name, "none", ours), name).toBe(404); expect(await see(nobody, name, "ours", ours), name).toBe("/login");
       const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
       // A page that is not for their role says so, and leads on. Every other one is there.
-      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toContain(`href="/ours${name.startsWith("import") ? "/settings" : ""}"`);
+      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toMatch(name.startsWith("import") ? /href="\/ours\/settings[?"]/ : /href="\/ours"/);
       for (const who of [ann, eve]) { const whole = String(await see(who, name, "ours", ours)); expect(whole, name).toMatch(/^(<!--.*?-->)*</); expect(text(whole), name).not.toContain(onlyFor("manage")); }
     }
   });
@@ -350,7 +352,7 @@ describe("a page", () => {
 describe("a route of the dashboard", () => {
   const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => !["download", "import", "search"].includes(name));
   // Files, pieces of an import and the way to Google are for admins only, so tests/data.test.ts, tests/import-page.test.ts and tests/search-page.test.ts have them.
-  const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ report: "get_overview", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }], ...quiet }) } : {}) }); };
+  const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ report: "get_overview", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }], address: "/ours", ...quiet }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
   const pictures = () => sql("insert into frondsight.site_icons (site_id, host, type, body) select id, 'example.com', 'image/png', 'x' from frondsight.sites");
   beforeEach(service);
@@ -359,15 +361,15 @@ describe("a route of the dashboard", () => {
     expect(names.length).toBeGreaterThan(6);
     const pat = await beside(); await pictures();
     for (const name of names) {
-      const no = { status: 404, body: JSON.stringify({ error: noSite }) }; expect(await said(await ask(pat, name, "ours")), name).toEqual(no); expect((await said(await ask(pat, name, "beside"))).status, name).toBe(200);
+      const no = { status: 404, body: JSON.stringify({ error: noSite }) }; expect(await said(await ask(pat, name, "ours")), name).toEqual(no); expect((await ask(pat, name, "beside")).ok, name).toBe(true);
       expect(await said(await ask(bob, name, "ours")), name).toEqual(no); expect(await said(await ask(bob, name, "none")), name).toEqual(no);
-      expect(await said(await ask(nobody, name, "ours")), name).toEqual({ status: 401, body: JSON.stringify({ error: "Sign in again." }) }); expect((await said(await ask(vic, name, "ours"))).status, name).toBe(200);
+      expect(await said(await ask(nobody, name, "ours")), name).toEqual({ status: 401, body: JSON.stringify({ error: "Sign in again." }) }); expect((await ask(vic, name, "ours")).ok, name).toBe(true);
     }
   });
   it("does not tell whoever is in for some sites who else did something there", async () => {
     const who = await busy(ours), today = isoDate(new Date(), "Europe/Stockholm"), query = `report=accounts&account=acme&event=order&from=${today}&to=${today}`; await pictures();
     expect(named((await said(await ask(vic, "notes", "ours", query))).body)).toEqual(["eve"]);
-    for (const name of names) for (const me of ["cleo", "pam"] as const) { const { status, body } = await said(await ask(who[me], name, "ours", query)); expect(status, name).toBe(200); expect(named(body), `${me} at ${name}`).toEqual([]); }
+    for (const name of names) for (const me of ["cleo", "pam"] as const) { const { status, body } = await said(await ask(who[me], name, "ours", query)); expect([200, 204], name).toContain(status); expect(named(body), `${me} at ${name}`).toEqual([]); }
     // Nor does it name somebody who may not open the site any more, where it says why a message did not arrive.
     const sent = async (me: Browser) => (await said(await ask(me, "export", "ours", "report=sent"))).body; expect(named(await sent(who.cleo))).toEqual([]);
     for (const me of [who.pam, eve]) { const table = await sent(me); expect(named(table)).toEqual(["eve"]); for (const line of ["eve@example.com stopped alerts.", "The mail server takes nothing for this address.", "This address stopped alerts."]) expect(table).toContain(line); }

@@ -1,11 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { at, from, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { Params } from "../lib/core/db.ts";
 import { GET } from "../app/api/v1/reports/[name]/route.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { withQuery } from "../lib/href.ts";
+import { hostOf, scrubPath } from "../lib/ingest/privacy.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { narrow } from "../lib/narrow.ts";
+import { listAccounts } from "../lib/query/accounts.ts";
 import { sourceReport, spendIn } from "../lib/query/attribution.ts";
 import { DIMENSIONS, FILTER_NAMES, filterSql, readFilters, testsOf, type Filters } from "../lib/query/filters.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -35,7 +37,7 @@ async function six() {
   // Each came at an hour of their own, which is the place of their letter.
   const letter = "substr('abcdef', extract(hour from s.started_at at time zone 'UTC')::int, 1)";
   await sql(`update frondsight.sessions s set country = case ${letter} when 'a' then 'SE' when 'b' then 'NO' when 'c' then 'SE' when 'd' then 'DE' end`);
-  const who = async (filters: Filters) => { const params = new Params(), tests = filterSql(params, filters); return (await sql<{ letters: string | null }>(`select string_agg(${letter}, '' order by s.started_at) as letters from frondsight.sessions s where ${tests.join(" and ") || "true"}`, params.values))[0].letters ?? ""; };
+  const who = async (filters: Filters) => { const params = new Params(), tests = filterSql(params, "s1", filters); return (await sql<{ letters: string | null }>(`select string_agg(${letter}, '' order by s.started_at) as letters from frondsight.sessions s where ${tests.join(" and ") || "true"}`, params.values))[0].letters ?? ""; };
   return { site, who };
 }
 
@@ -43,10 +45,29 @@ describe("what an address says", () => {
   it("is read the same from a page, from an address and from a question", () => {
     expect(readFilters({ channel: "Direct", "page.has": ["/blog", "/docs", "/blog"], utm_campaign: " Spring Sale", "utm_campaign.has": "Spring S", nonsense: "x", country: "", "country.not": ["", " "], "exit.is": "/" })).toEqual({ channel: "Direct", "page.has": ["/blog", "/docs"], utm_campaign: "spring-sale", "utm_campaign.has": "Spring S" });
     expect(readFilters(new URLSearchParams("channel=Direct&channel=Email&channel=Direct&country.not=SE&by=entry"))).toEqual({ channel: ["Direct", "Email"], "country.not": "SE" });
-    const many = readFilters({ page: Array.from({ length: 80 }, (_, i) => `/${i}`), entry: "/".repeat(900), exit: 7, os: [7, "iOS"] });
+    const many = readFilters({ page: Array.from({ length: 80 }, (_, i) => `/${i}`), entry: `/${"a".repeat(900)}`, exit: 7, os: [7, "iOS"] });
     expect([many.page!.length, many.entry!.length, many.exit, many.os]).toEqual([50, 300, undefined, "iOS"]);
     expect(testsOf({ "page.hasnt": "/a", channel: ["b", "c"] })).toEqual([{ name: "channel", key: "channel", test: "is", values: ["b", "c"] }, { name: "page.hasnt", key: "page", test: "hasnt", values: ["/a"] }]);
-    expect(FILTER_NAMES).toHaveLength((Object.keys(DIMENSIONS).length + 2) * 4);
+    expect(FILTER_NAMES).toHaveLength((Object.keys(DIMENSIONS).length + 2) * 4 + 2 + 4);
+  });
+  it("means the same when somebody wrote it by hand", () => {
+    const read = (name: string, ...values: string[]) => readFilters({ [name]: values })[name as "page"];
+    expect(read("country", "se", "sweden", "UK", "USA", "Côte d’Ivoire", "Atlantis", "(none)")).toEqual(["SE", "GB", "US", "CI", "Atlantis", "(none)"]);
+    expect(read("device.not", "mobile", "TABLET", "Console")).toEqual(["Mobile", "Tablet", "Console"]);
+    expect([read("channel", "direct", "Organic Search", "newsletter"), read("browser", "samsung internet", "Vivaldi"), read("os", "macos")]).toEqual([["Direct", "Organic search", "newsletter"], ["Samsung Internet", "Vivaldi"], "macOS"]);
+    expect(read("page", "pricing", "/pricing/", "https://www.example.com/pricing/?a=b#c", "/", "blog/*", "/orders/3f2b8c1e-1111-4222-8333-444455556666")).toEqual(["/pricing", "/", "/blog/*", "/orders/:id"]);
+    expect([read("entry", "docs"), read("host", "https://WWW.example.com/a"), read("referrer", "www.Google.com"), read("host", "www.")]).toEqual(["/docs", "example.com", "google.com", "www."]);
+    expect([read("city", "se:Stockholm:Solna", "Springfield"), read("utm_campaign", "Spring Sale"), read("service", "google")]).toEqual([["SE:Stockholm:Solna", "Springfield"], "spring-sale", "Google"]);
+    // No text in the database can hold the first of all signs, and Postgres refuses the whole question when it is asked for.
+    expect(readFilters({ channel: "Em\0ail", "page.has": "\0", region: "\0SE:Skåne" })).toEqual({ channel: "Email", region: "SE:Skåne" });
+    // Nor half of a letter that takes two places, which is what a cut in the middle of one leaves.
+    expect([read("page.has", `${"a".repeat(299)}\u{1f600}`), read("utm_source", "\udc00x")]).toEqual(["a".repeat(299), "\ufffdx"]);
+    // A part of a text is looked for as it stands.
+    expect([read("page.has", "pricing"), read("country.has", "se"), read("channel.hasnt", "direct"), read("host.has", "www.")]).toEqual(["pricing", "se", "direct", "www."]);
+  });
+  it("comes back from a list as it was", () => {
+    for (const address of ["/", "/a%20b%20", "/100%25", "/what%3F", "/a%5Cb", "/a%23b", "/a%09b", "/*", "/a//b", "/Prix%20%C3%A9lev%C3%A9", "/users/3f2b8c1e-1111-4222-8333-444455556666/x", `/${"x/".repeat(200)}`]) { const page = scrubPath(`https://x.se${address}`); expect(readFilters({ page, "entry.not": page }), address).toEqual({ page, "entry.not": page }); }
+    for (const address of ["https://www.example.com/a", "https://blå.example", "http://127.0.0.1:3000", "http://[::1]:80/"]) { const host = hostOf(address)!; expect(readFilters({ host, "referrer.not": host }), address).toEqual({ host, "referrer.not": host }); }
   });
   it("is carried along with every value it has", () => {
     const query = { channel: ["Direct", "Email"], "page.not": "/", sort: "leads", p: "2" };
@@ -55,9 +76,9 @@ describe("what an address says", () => {
     expect(readFilters(new URL(withQuery("https://x.se/s1", query, {})).searchParams)).toEqual({ channel: ["Direct", "Email"], "page.not": "/" });
   });
   it("still leaves something to split by when a filter has several values", () => {
-    expect(narrow("country", "SE", { channel: ["Direct", "Email"], entry: "/" }, [])).toMatchObject({ country: "SE", by: null });
-    expect(narrow("country", "SE", { channel: "Direct", entry: "/" }, [])).toMatchObject({ country: "SE", by: "device" });
-    expect(narrow("country", "SE", { "entry.not": "/" }, [])).toMatchObject({ by: "entry" });
+    expect(narrow("country", "SE", { channel: ["Direct", "Email"], entry: "/" }, { saved: [] })).toMatchObject({ country: "SE", by: "channel" });
+    expect(narrow("country", "SE", { channel: "Direct", entry: "/" }, { saved: [] })).toMatchObject({ country: "SE", by: "device" });
+    expect(narrow("country", "SE", { "entry.not": "/" }, { saved: [] })).toMatchObject({ by: "entry" });
   });
 });
 
@@ -103,6 +124,21 @@ describe("whom a filter lets through", () => {
     expect(await over("&filter.contry=SE")).toEqual({ error: expect.stringContaining('There is no filter called "contry"') });
     for (const wrong of [{ contry: "SE" }, { "country.is": "SE" }, { "country.nope": "SE" }]) await expect(ask("get_overview", { filters: wrong })).rejects.toThrow("There is no filter called");
     for (const wrong of [["SE"], "SE"]) await expect(ask("get_overview", { filters: wrong })).rejects.toThrow("must be an object");
+  });
+});
+
+describe("what an account did that is left out of the reports", () => {
+  it("was done by that account, and by nobody else who was the same visitor or the same user", async () => {
+    const site = await makeSite("s1"), day = (n: number) => at(`2026-12-${n}T10:00:00Z`), uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    for (const [id, excluded] of [["x", true], ["y", false]] as const) await insert("accounts", { site_id: "s1", id, first_seen_at: day(10), created_at: day(10), excluded, props: "{}" });
+    // Each of the two came without a name, came in as the account and made a report, and came with a user of whom nobody said the account.
+    for (const [n, visitor, user, account] of [[1, "pa", null, null], [2, "pa", "ux", "x"], [3, "pb", "ux", null], [4, "pc", null, null], [5, "pc", "uy", "y"], [6, "pd", "uy", null]] as const) {
+      await insert("sessions", { site_id: "s1", id: uuid(n), visitor_id: visitor.padEnd(19, "0"), user_id: user, account_id: account, started_at: day(10 + n), last_at: day(10 + n), channel: "Direct", auto_channel: "Direct", entry_path: `/${n}`, exit_path: `/${n}`, pageviews: 1 });
+      if (account) await insert("events", { site_id: "s1", ts: day(10 + n), name: "report_made", source: "browser", visitor_id: visitor.padEnd(19, "0"), session_id: uuid(n), user_id: user, account_id: account, path: `/${n}`, props: "{}" });
+    }
+    const came = async (filters: Filters) => (await breakdown(site, range, "entry", filters)).map(row => row.value).sort().join(" "), listed = async (status: "all" | "excluded", filters: Filters) => (await listAccounts(site, { status, filters })).rows.map(row => row.id);
+    expect([await came({}), await came({ reached: "report_made" }), await came({ "reached.not": "report_made" })]).toEqual(["/1 /3 /4 /5 /6", "/4 /5 /6", "/1 /3"]);
+    expect([await listed("all", { reached: "report_made" }), await listed("excluded", { reached: "report_made" }), await listed("excluded", { "reached.not": "report_made" })]).toEqual([["y"], ["x"], []]);
   });
 });
 

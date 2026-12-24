@@ -9,6 +9,7 @@ import EditAlert from "../app/[site]/alerts/[id]/edit/page.tsx";
 import AlertPage from "../app/[site]/alerts/[id]/page.tsx";
 import NewAlert from "../app/[site]/alerts/new/page.tsx";
 import Alerts from "../app/[site]/alerts/page.tsx";
+import EventPage from "../app/[site]/events/[name]/page.tsx";
 import { sendDue } from "../lib/alerts/due.ts";
 import { tellWhatHappened } from "../lib/alerts/happen.ts";
 import { tx } from "../lib/core/db.ts";
@@ -74,6 +75,15 @@ describe("the pages", () => {
     const own = await read(ed, AlertPage, { id }); expect(own).toMatch(/Signup.*Edit alert.*Sent.*It goes to Slack\..*Signup: org_1 Slack Sent/); expect(await read(vic, AlertPage, { id })).not.toMatch(/Edit alert|It goes to/); expect(await read(ed, EditAlert, { id })).toMatch(/Edit "Signup".*Save/); for (const page of [EditAlert, NewAlert]) expect(await read(vic, page, { id })).toContain("Only an editor or an admin can do this. Ask ann@example.com.");
     const draft = JSON.stringify({ kind: "event", name: "Big ones", config: { ...EVERY, only: [{ field: "country", op: "is", value: "SE" }] }, subject: "Hello {{account}}" }), html = String(await ed.show(NewAlert, { site: "s1" }, { draft })); expect(html).toContain('value="Big ones"'); expect(html).toContain("Hello {{account}}"); expect(await read(ed, NewAlert, {}, { draft: "{" })).toContain("This alert could not be opened");
     for (const page of [AlertPage, EditAlert]) for (const wrong of ["x", "10000000-0000-4000-8000-000000000001"]) expect(await ed.show(page, { site: "s1", id: wrong })).toBe(404);
+  });
+  it("keep the period and the filters of whoever comes from a report, and take none of them for a part of an alert", async () => {
+    const { ed } = await shop(), query = { range: "90d", country: "SE", page: "/pricing", event: "other" }, kept = "range=90d&country=SE&page=%2Fpricing&event=other"; await ed.run(() => saveRule("s1", { kind: "payment", config: { which: "all" } })); await happen("org_1");
+    const links = async (page: (props: any) => unknown, params: object, query: object) => [...String(await ed.show(page, { site: "s1", ...params }, query as never)).matchAll(/href="(\/s1\/(?:alerts|accounts)[^"]*)"/g)].map(match => match[1].replaceAll("&amp;", "&"));
+    const [address] = await links(EventPage, { name: "signup" }, query), given = Object.fromEntries(new URL(address, "http://localhost").searchParams); expect(address).toMatch(/^\/s1\/alerts\/new\?/); expect(given).toEqual({ ...query, draft: expect.any(String) });
+    // The alert is about the event of that page, and a new one from the list is about nothing yet.
+    const chosen = async (query: object) => String(await ed.show(NewAlert, { site: "s1" }, query as never)).match(/value="(Signup|Other|Viewed \/pricing)"/g); expect(await chosen(given)).toEqual(['value="Signup"']); expect(await chosen(query)).toBeNull();
+    const { id } = await ed.run(() => saveRule("s1", { kind: "event", config: EVERY })); expect(await links(EventPage, { name: "signup" }, query)).toEqual([`/s1/alerts/${id}?${kept}`]);
+    for (const [page, params] of [[Alerts, {}], [AlertPage, { id }], [EditAlert, { id }], [NewAlert, {}]] as const) { const found = await links(page, params, query); expect(found.length, page.name).toBeGreaterThan(0); for (const link of found) expect(link, page.name).toContain(`?${kept}`); }
   });
   it("say from when on accounts are told about, where some were there before", async () => {
     const { ed } = await shop(), account = (id: string, days: number) => insert("accounts", { site_id: "s1", id, created_at: inDays(-days), first_seen_at: inDays(-days) }); await account("old", 9); const { id } = await ed.run(() => saveRule("s1", { kind: "stuck", config: { after: "created", until: { event: "done" }, hours: 24 } }));

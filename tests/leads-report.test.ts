@@ -127,6 +127,8 @@ describe("leads for an assistant and in the weekly message", () => {
     expect((await ask(site, { kind: "phone CALL", by: "status" })).rows.map((row: any) => [row.value, row.leads])).toEqual([["won", 1], ["(none)", 1]]);
     await expect(ask(site, { kind: "Fax" })).rejects.toThrow(/There are .*Phone call/); await expect(ask(site, { by: "name; drop" })).rejects.toThrow(/by must be/);
     expect((await reportByName("get_account")!.run(site, { account_id: "org2" }) as any).leads).toMatchObject([{ id: "call1", status: "won", campaign: "spring" }]);
+    for (const [account, days] of [["org4", 3], ["org5", 3.9]] as const) { await born(site, account, 4); await recordLeads(site, [{ id: account, kind: "Fair", accountId: account, timestamp: ago(4).getTime() }], ago(4)); await paid(site, account, days, 10); }
+    expect((await ask(site, { kind: "Fair" })).latest.map((lead: any) => [lead.id, lead.customer]).sort()).toEqual([["org4", "after 1 day"], ["org5", "on the same day"]]);
   });
   it("answer on a site without any", async () => {
     const site = await makeSite("s2"); expect(await ask(site)).toMatchObject({ totals: { leads: 0, daysToCustomer: null }, kinds: [], rows: [], latest: [] }); await expect(ask(site, { kind: "Call" })).rejects.toThrow(/No leads have been recorded/);

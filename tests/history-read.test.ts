@@ -7,7 +7,7 @@ import { at, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { zipOf } from "./zip.ts";
 
 const { openFiles } = await import("../lib/history/files.ts"), { bringIn, takeBack } = await import("../lib/history/store.ts"), { Params } = await import("../lib/core/db.ts");
-const { kindFor, OTHERS, pastSql, pastSums, whoCounted, wholeDays } = await import("../lib/history/read.ts");
+const { kindFor, OTHERS, pastSql, pastSums, whoCounted, wholeDays } = await import("../lib/history/read.ts"), { visitorsBy } = await import("../lib/query/returning.ts"), { webOverview } = await import("../lib/query/web.ts");
 type ListKey = import("../lib/history/read.ts").ListKey;
 
 const NOW = at("2026-12-23T12:00:00Z"), ZONE = "Europe/Stockholm", range = resolveRange({ from: "2026-11-01", to: "2026-11-05" }, ZONE, NOW);
@@ -42,6 +42,14 @@ describe("sums of days", () => {
     // 7 of 15 visits left at once, and one of those was our own.
     expect((none.bounces + 1) / (none.visits + 3)).toBeCloseTo(CASES.none.totals.bounceRate);
     expect((await pastSums(site, range, { per: "week", chart: true })).map(week => week.visitors)).toEqual(BY_WEEK.map(week => week.imported));
+  });
+  it("belong to nobody who can be called new or returning", async () => {
+    await example();
+    for (const [name, { filters }] of Object.entries(CASES)) {
+      const [by, web] = await Promise.all([visitorsBy(site, range, filters), webOverview(site, range, filters)]), all = ({ new: fresh, returning, unknown }: { new: number; returning: number; unknown: number }) => fresh + returning + unknown;
+      expect(all(by.totals), name).toBe(web.totals.visitors); expect(by.totals.unknown, name).toBeGreaterThanOrEqual(web.totals.imported);
+      expect(by.points.map(all), name).toEqual(web.series.map(point => point.visitors));
+    }
   });
   it("count only whole days, and never for an hour", async () => {
     await example();

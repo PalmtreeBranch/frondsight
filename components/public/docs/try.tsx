@@ -11,7 +11,7 @@ import styles from "./try.module.css";
 
 interface Answer { status: number; took: number; text: string; curl: string }
 /** What stands behind the name of a filter, in words. One that is newer than this list shows itself. */
-const TESTS: Record<string, string> = { "": "is", ".not": "is not", ".has": "contains", ".hasnt": "does not contain" };
+const TESTS: Record<string, string> = { "": "is", ".not": "is not", ".has": "contains", ".hasnt": "does not contain", ".least": "is at least", ".most": "is at most" };
 
 /** Asks the report that a page describes with somebody's own numbers. Nothing is asked before they press the button. */
 export function Try({ report, sites, site, trying: { fields, filters }, address }: { report: string; sites: { id: string; name: string }[]; site?: string; trying: Trying; /** Where this install is, for the line to copy. */ address: string }) {

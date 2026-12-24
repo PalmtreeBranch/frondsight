@@ -22,7 +22,7 @@ import { can, type Role } from "@/lib/auth/roles.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { an } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { openPage, pageNumber, text, type Query, type Search } from "@/lib/page.ts";
 
 export const metadata: Metadata = { title: "Alerts" };
@@ -30,20 +30,20 @@ export const metadata: Metadata = { title: "Alerts" };
 const byName = (a: Rule, b: Rule) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id);
 const TABS = [{ value: "alerts", label: "Alerts" }, { value: "sent", label: "Sent" }];
 
-async function Rules({ site, role, rules }: { site: Site; role: Role; rules: Rule[] }) {
-  const manage = can(role, "manage"), share = can(role, "share"), looking = rules.filter(looksAtAccounts), nouns = plural(site.account_noun), add = manage && <LinkButton href={`/${site.id}/alerts/new`} size="md">New alert</LinkButton>;
+async function Rules({ site, role, rules, query }: { site: Site; role: Role; rules: Rule[]; query: Query }) {
+  const manage = can(role, "manage"), share = can(role, "share"), looking = rules.filter(looksAtAccounts), nouns = plural(site.account_noun), add = manage && <LinkButton href={carry(`/${site.id}/alerts/new`, query)} size="md">New alert</LinkButton>;
   if (!rules.length) return <EmptyState icon={<Icon icon={Notification01Icon} size={20} />} title="No alerts yet" description={`For example: tell me when somebody pays, when the traffic jumps, or when a new ${site.account_noun} has not finished onboarding within two days.`} action={add || undefined} />;
   const [titles, stale, waiting, ways, sent] = await Promise.all([titlesOf(site.id), looking.some(rule => rule.enabled) ? staleSource(site.id) : null, waitingRules(site, looking), waysOf(site), tallies(site.id)]);
   const naming = { titles, currency: site.currency }, usual = placesFor(ways), lost = usual.none && rules.some(rule => rule.enabled && !hasOwn(rule.to_whom));
   // Whoever was chosen can have left the workspace since.
   const why = ways.some(way => way.on) ? manage ? usual.none : "None of the places that are set up can be reached." : hosted() && site.alert_emails.length ? "Nobody who was chosen for these messages is in this workspace any more." : "No place is set up that messages could go to.";
   return <>
-    {stale && <Alert tone="warning" title={`Alerts about ${nouns} are on hold`}>&quot;{stale}&quot; has not been read for two hours, so every {site.account_noun} could look stuck. Messages go out again when it has caught up. {share && <Link className={ui.link} href={`/${site.id}/settings?tab=database`}>See what is wrong</Link>}</Alert>}
-    {lost && <Alert tone="warning" title="Alerts have nowhere to go">{why} Until that changes, they are only listed under Sent. {share ? <Link className={ui.link} href={`/${site.id}/settings?tab=notifications`}>Choose where they go</Link> : hosted() && <AskAdmin workspace={site.workspace_id} />}</Alert>}
+    {stale && <Alert tone="warning" title={`Alerts about ${nouns} are on hold`}>&quot;{stale}&quot; has not been read for two hours, so every {site.account_noun} could look stuck. Messages go out again when it has caught up. {share && <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "database" })}>See what is wrong</Link>}</Alert>}
+    {lost && <Alert tone="warning" title="Alerts have nowhere to go">{why} Until that changes, they are only listed under Sent. {share ? <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "notifications" })}>Choose where they go</Link> : hosted() && <AskAdmin workspace={site.workspace_id} />}</Alert>}
     <div className={ui.group}>{rules.map(rule => {
       const own = hasOwn(rule.to_whom), { places, none } = own ? placesFor(ways, rule.to_whom) : usual, waits = waiting.get(rule.id), accounts = looksAtAccounts(rule) ? rule : null, text = describeRule(rule, site.account_noun, naming);
       return <RuleRow key={rule.id} siteId={site.id} id={rule.id} name={rule.name} text={saysMore(rule.name, text) ? `${text}.` : undefined} enabled={rule.enabled} editable={manage} badge={waits ? "Waiting" : own && none ? "Goes nowhere" : undefined}>
-        {accounts && <span className={ui.hint}><Part instead={busy => busy ?? "Counting…"}>{async () => <Link className={ui.link} href={`/${site.id}/alerts/${rule.id}`}>{matchText(site, await countMatches(site.id, accounts))}</Link>}</Part></span>}
+        {accounts && <span className={ui.hint}><Part instead={busy => busy ?? "Counting…"}>{async () => <Link className={ui.link} href={carry(`/${site.id}/alerts/${rule.id}`, query)}>{matchText(site, await countMatches(site.id, accounts))}</Link>}</Part></span>}
         {waits && <span className={ui.hint}>{waits}</span>}
         {manage && own && <span className={ui.hint}>{none ?? `Only to ${new Intl.ListFormat("en-GB").format(places.map(place => place.name))}.`}</span>}
         <span className={ui.hint}>{tallyText(site, sent.get(rule.id))}</span>
@@ -68,8 +68,8 @@ async function Sent({ site, role, rules, query }: { site: Site; role: Role; rule
 
 export default async function Alerts({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), rules = (await listRules(site.id)).sort(byName), tab = text(query.tab) === "sent" ? "sent" : "alerts";
-  return <Page title="Alerts" lead={`A message when something happens, when somebody pays, when ${an(site.account_noun)} gets stuck, or when the traffic jumps.`} actions={rules.length > 0 && can(member.role, "manage") ? <LinkButton href={`/${site.id}/alerts/new`}>New alert</LinkButton> : undefined}>
+  return <Page title="Alerts" lead={`A message when something happens, when somebody pays, when ${an(site.account_noun)} gets stuck, or when the traffic jumps.`} actions={rules.length > 0 && can(member.role, "manage") ? <LinkButton href={carry(`/${site.id}/alerts/new`, query)}>New alert</LinkButton> : undefined}>
     <div className={ui.tableScroll}><QueryTabs name="tab" label="View" fallback="alerts" value={tab} options={TABS} /></div>
-    {tab === "alerts" ? <Rules site={site} role={member.role} rules={rules} /> : <Sent site={site} role={member.role} rules={rules} query={query} />}
+    {tab === "alerts" ? <Rules site={site} role={member.role} rules={rules} query={query} /> : <Sent site={site} role={member.role} rules={rules} query={query} />}
   </Page>;
 }

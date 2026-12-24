@@ -17,8 +17,8 @@ import { cx, ui } from "./ui";
 const EMPTY = { utm_campaign: "", utm_content: "", utm_term: "" };
 
 /** Writes an address with tags. The channel it will count as is worked out by the same code that sorts the visits. */
-export function LinkBuilder({ siteId, home, rules, editable }: { siteId: string; home: string; rules: ChannelRule[]; editable: boolean }) {
-  const [page, setPage] = useState(home), [place, setPlace] = useState(PLACES[0].value), [name, setName] = useState(""), [tags, setTags] = useState<Record<Tag, string>>({ ...EMPTY, utm_source: PLACES[0].source, utm_medium: PLACES[0].medium });
+export function LinkBuilder({ siteId, home, place: first, rules, editable }: { siteId: string; home: string; /** Where the link will stand, when somebody said so before they came here. */ place?: string; rules: ChannelRule[]; editable: boolean }) {
+  const start = PLACES.find(({ value }) => value === first) ?? PLACES[0], [page, setPage] = useState(home), [place, setPlace] = useState(start.value), [name, setName] = useState(""), [tags, setTags] = useState<Record<Tag, string>>({ ...EMPTY, utm_source: start.source, utm_medium: start.medium });
   const { busy, error, act } = useAct(), toast = useToast(), ads = AD_PLATFORMS.find(platform => platform.place === place);
   const field = (tag: Tag, label: string, description: string, placeholder: string, required = false) => <Input label={label} description={description} placeholder={placeholder} value={tags[tag]} onChange={event => setTags({ ...tags, [tag]: event.target.value })} maxLength={120} autoCapitalize="none" autoComplete="off" spellCheck={false} required={required} />;
   let address = "", problem: string | undefined;

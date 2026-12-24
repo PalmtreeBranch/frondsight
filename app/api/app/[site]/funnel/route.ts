@@ -13,4 +13,4 @@ export const POST = (request: Request, { params }: { params: Promise<{ site: str
   try { funnel = parseShape(input, 1); } catch (error) { return json({ error: (error as Error).message }, 400); }
   const range = await periodOf(site, input?.range ?? {}), { progress, segments: _, ...result } = await runFunnel(site, funnel, range);
   return { ...result, next: funnel.steps.length < 12 ? await doneAfter(site, funnel, reachedStep(progress, funnel.steps.length - 1)) : [] };
-});
+}, { reader: request });

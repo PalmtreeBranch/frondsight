@@ -209,7 +209,7 @@ describe("funnels for an assistant", () => {
     await expect(run("run_funnel", site, {})).rejects.toThrow("Give a funnel_id, or steps.");
     await expect(run("run_funnel", site, { steps: "a,b" })).rejects.toThrow(/written as JSON/);
     await expect(run("run_funnel", site, { funnel_id: "-".repeat(36) })).rejects.toThrow(/not valid/);
-    await expect(run("run_funnel", site, { steps, range: "14d" })).rejects.toThrow(/range must be one of today, .*12m/);
+    await expect(run("run_funnel", site, { steps, range: "14d" })).rejects.toThrow(/range must be one of 30m, today, .*12m/);
     await expect(run("get_overview", site, { from: "2026-12-01" })).rejects.toThrow(/both from and to/);
     await expect(run("get_overview", site, { from: "1/12/2026", to: "2026-12-02" })).rejects.toThrow(/YYYY-MM-DD/);
     await expect(run("get_overview", site, { from: "2026-12-05", to: "2026-12-02" })).rejects.toThrow(/from first/);

@@ -258,6 +258,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   imported: ["dpa", "History from another tool: If you bring it along: how many visitors, visits, page views and bounces there were on each day", "id import_id site_id day kind value rest channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term visitors visits pageviews bounces seconds events"],
   alert_firings: ["dpa", "Alerts: Which rule went off, when and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
   erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
+  segments: ["dpa", "Filters that you give a name, with the values that you chose", "id site_id name filters position created_by created_at"],
   signals: ["dpa", "how your database and your payment providers are read", "site_id kind detail last_at"],
   skipped: ["dpa", "Domains that send something and are not on your list, and the names of properties that were left out, with how often that happened on a day", "site_id day why hits"],
   daily_salts: ["dpa", "is deleted after two days and is in no backup", "day salt"],
@@ -316,6 +317,7 @@ test("every table is told about, and every column of those that keep something a
   const there = tables.map(table => table.name), known = [...Object.keys(TOLD), ...NOBODY];
   expect({ added: there.filter(name => !known.includes(name) && written(name)), gone: known.filter(name => !there.includes(name)) }, "If a new table keeps something about people, annex II in lib/legal/dpa.ts has to name it, or lib/legal/privacy.ts when they are our own customers. Then write it down here.").toEqual({ added: [], gone: [] });
   for (const [name, [text, words]] of Object.entries(TOLD)) expect(plainText(legalText(text)!), name).toContain(words);
+  expect(plainText(legalText("privacy")!), "members.prefs").toContain("how you last looked at each site, such as the period");
   const added = tables.flatMap(({ name, columns }) => (TOLD[name] ? columns.filter(column => !TOLD[name][2].split(" ").includes(column) && named(name, column)).map(column => `${name}.${column}`) : [])).filter(column => !NOT_YET.includes(column));
   expect(added, "These columns are new. If one keeps something about people, the words that stand here for its table have to name it, in lib/legal. Then write it down here.").toEqual([]);
 });
@@ -395,6 +397,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("36d3cf5acf262760d313815fe65fede1036a4643f1fa7bd433ee98e98813c1c9");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("c34c611c58a6e858716aedc194defea92b9fc5386e07cc8577d83997e1d7e792");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

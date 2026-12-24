@@ -25,7 +25,7 @@ const DEMO = "demo";
 const COUNTED = "exists (select 1 from frondsight.accounts a where a.site_id = s.site_id and a.id = s.account_id and not a.excluded)";
 const ask = async (name: string, args: Record<string, unknown> = {}): Promise<any> => reportByName(name)!.run((await siteById(DEMO, true))!, args);
 
-/** The made-up site with what it does not have by itself: somebody on it at this moment, a score for its accounts, a connected database, and an alert that has sent something. */
+/** The made-up site with what it does not have by itself, such as somebody on it at this moment, a score for its accounts, a connected database, and what the reports of today need besides. */
 export async function prepared(): Promise<void> {
   await demo();
   // The latest visits happen now. Whoever has an account among them comes first, and visits of one page say little.
@@ -36,6 +36,7 @@ export async function prepared(): Promise<void> {
   await sql("update frondsight.sites set score = true where id = $1", [DEMO]);
   const learned = await scores.run((await siteById(DEMO, true))!, { state: {}, now: new Date(), signal: new AbortController().signal });
   if (learned?.state) await sql("insert into frondsight.chores (id, site_id, state) values ('scores', $1, $2)", [DEMO, learned.state]);
+  await sql("insert into frondsight.segments (site_id, name, filters, position) values ($1, 'Nordics', '{\"country\":[\"SE\",\"NO\",\"DK\",\"FI\"]}', 1), ($1, 'Paying from search', '{\"channel\":\"Organic search\",\"reached\":\"paid\"}', 2)", [DEMO]);
   await sql("insert into frondsight.sources (site_id, name, url_env, mapping, last_started_at, last_ok_at, warnings) values ($1, 'Product database', 'SOURCE_MAIN_URL', '{}', now() - interval '3 minutes', now() - interval '3 minutes', $2)", [DEMO, JSON.stringify(["accounts: 2 rows have no id, so they were left out."])]);
   // Two payments a while ago, and an alert that is older than both. What it wrote counts as arrived, because there is nobody to send it to.
   const site = (await siteById(DEMO, true))!; await saveRule(site, { name: "Large payments", kind: "payment", config: { which: "all", from: 100 } });
@@ -51,7 +52,7 @@ export async function prepared(): Promise<void> {
     values ($1, 'stats.example.com', 'good', now() + interval '14 days', now() - interval '3 hours', now() + interval '60 days', now() + interval '20 hours', now() - interval '2 minutes')`, [DEMO]);
 }
 /** Without what is only there for an example, such as a database that nobody could read. */
-export const tidied = async () => { for (const gone of ["sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", "alert_rules where site_id = $1 and kind = 'payment'", "site_names where site_id = $1 and name = 'stats.example.com'"]) await sql(`delete from frondsight.${gone}`, [DEMO]); };
+export const tidied = async () => { for (const gone of ["sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", "alert_rules where site_id = $1 and kind = 'payment'", "site_names where site_id = $1 and name = 'stats.example.com'", "segments where site_id = $1"]) await sql(`delete from frondsight.${gone}`, [DEMO]); };
 
 /** The ids that `:visit`, `:funnel` and `:account` stand for: one who did much and paid, and whose visit is over. */
 export async function ids(): Promise<Record<string, string>> {

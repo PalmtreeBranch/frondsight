@@ -12,15 +12,23 @@ Marks above the line are [notes](notes.md). **Add a note** makes one, for exampl
 
 ## Periods
 
-Choose one at the top right, from today and the last 24 hours to the last 12 months and all time, or two dates of your own. The arrows beside it go one period back and forward. "This week" begins on Monday, and all days are days in the time zone of the site.
+Choose one at the top right, from the last 30 minutes and the last 24 hours to the last 12 months and all time, or two dates of your own. The arrows beside it go one period back and forward. "This week" begins on Monday, and all days are days in the time zone of the site.
 
-**Compare with** in the same menu holds everything against the period before, the same days a year ago, or nothing. A period that still goes on is held against as much of the earlier one. At noon on the 10th, this month is compared with the first nine and a half days of last month.
+- **Last 30 minutes** shows each minute and renews itself.
+- **Last 3 months**, 6 and 12 months begin with the first day of a month and count the month that goes on.
+- A star puts a period beside the button, up to five of them.
+- Drag across a chart to look at a part of it. A double click opens one month, one day or one hour. **Reset period** leads back.
+- An address can name moments too: `?from=2026-12-01T09:00Z&to=2026-12-01T11:00Z`. The time needs its zone. What stands in `to` does not count any more.
 
-The line can have a point for each hour, day, week or month, as far as that makes sense for the length of the period. **Compare** draws the earlier period behind it.
+**Compare with** in the same menu holds everything against the period before, the same days a year ago, or nothing. Below the choice stands which days those are. A period that still goes on is held against as much of the earlier one. At noon on the 10th, this month is compared with the first nine and a half days of last month.
+
+The line can have a point for each minute, hour, day, week or month, as far as that makes sense for the length of the period. Minutes go up to three hours. **Compare** draws the earlier period behind it.
+
+Some things are not known by the minute. Bots are counted by the hour and searches at Google by the day, so there the report shows the whole hour or day and says so. What ads cost is known by the day too, and is left out when a period begins or ends within one.
 
 ## Filters
 
-Click a row in a list, and the whole page shows only the visits that fit: those from one country, from one campaign, or those that saw one page. Click it again to take that back. **Filter** has everything that you can narrow a page by, also what no list shows, such as the ad or the search term.
+Click a row in a list, and the whole page shows only the visits that fit: those from one country, from one campaign, or those that saw one page. Click it again to take that back, or a second row to add that one. **Filter** has everything that you can narrow a page by, also what no list shows, such as the ad, the number of visits or the plan of an account. [Filters](filters.md) says what each of them asks.
 
 Several filters work together. "Germany" and "Mobile" are visits from phones in Germany.
 
@@ -34,7 +42,7 @@ The filters and the period stand in the address of the page. Bookmark it, or sen
 | `page.has=/blog` | that saw a page with `/blog` in its address |
 | `page.hasnt=/docs` | that saw no such page |
 
-The names are `channel`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `entry`, `exit`, `page`, `event`, `country`, `region`, `city`, `device`, `browser` and `os`. [The API](api.md#ask-for-a-report) takes the same ones.
+[The API](api.md#filters) takes the same ones, and has a list of all names.
 
 ## Lists
 

@@ -1,0 +1,21 @@
+/* Two columns of periods, each with its star at the end. */
+.columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 4px; }
+.columns > div { display: grid; }
+.row { position: relative; display: flex; min-width: 0; }
+.starred > button:first-child { padding-right: 32px; }
+/* On the smallest phones a name takes two lines rather than lose its end. */
+.row > button:first-child > span { line-height: 1.25; white-space: normal; }
+.star { position: absolute; inset-block: 0; right: 0; display: grid; width: 32px; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--text-secondary); cursor: pointer; opacity: 0; transition: opacity 120ms ease; }
+.star[aria-pressed="true"] { color: var(--foreground); opacity: 1; }
+.star[aria-pressed="true"] path { fill: currentColor; }
+.row:hover .star, .row:focus-within .star { opacity: 1; }
+.star:hover { color: var(--foreground); }
+.star:disabled, .row:hover .star:disabled, .row:focus-within .star:disabled { cursor: default; opacity: .35; }
+/* A finger does not rest on anything, so there the stars are always to be seen. */
+@media (hover: none) { .star { width: 40px; opacity: 1; } .starred > button:first-child { padding-right: 40px; } }
+/* Those with a star, beside the button. */
+.stars { display: inline-flex; gap: 2px; }
+.stars > button[aria-pressed="true"] { background: var(--surface-muted); color: var(--foreground); }
+/* Without room for them they get a line of their own below it. */
+@container screen-main (max-width: 640px) { .stars { order: 1; width: 100%; overflow-x: auto; scrollbar-width: none; } }
+@media (prefers-reduced-motion: reduce) { .star { transition-duration: 0s; } }

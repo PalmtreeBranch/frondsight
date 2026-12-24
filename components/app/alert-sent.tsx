@@ -8,14 +8,16 @@ import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
 import type { Part } from "@/lib/alerts/fill.ts";
+import { carry } from "@/lib/href.ts";
 import { useAct } from "./act";
 import styles from "./alert-sent.module.css";
 import { useToast } from "./providers";
 import { cx, ui } from "./ui";
+import { useQuery } from "./use-query.ts";
 
 export interface SentPlace { id: number; name: string; state: "sent" | "waiting" | "failed"; /** When it arrived, or when it is tried next. */ when: string; why: string | null; tried: boolean; again: boolean }
 export interface SentRow {
-  key: string; when: string; subject: string; /** The alert or the summary behind it. */ from: { name: string; href?: string } | null; held: boolean;
+  key: string; when: string; subject: string; /** The alert or the summary behind it. */ from: { name: string; path?: string } | null; held: boolean;
   /** Undefined once the words are gone. */ words?: { body: Part[]; lines: string[]; footer?: string; href: string }; places: SentPlace[];
 }
 const STATES = { sent: ["success", "Sent"], waiting: [undefined, "Waiting"], failed: ["danger", "Not sent"] } as const;
@@ -42,7 +44,7 @@ function Place({ siteId, place, editable }: { siteId: string; place: SentPlace; 
 
 /** What was sent, the latest first. A line opens with the words as they went out, and with each place. */
 export function SentList({ siteId, rows, editable }: { siteId: string; rows: SentRow[]; editable: boolean }) {
-  const [open, setOpen] = useState<string>();
+  const [open, setOpen] = useState<string>(), { search } = useQuery();
   return <ul className={cx(ui.group, styles.list)}>{rows.map(row => {
     const on = open === row.key, [tone, label] = whole(row), id = `sent-${row.key.replace(/[^\w-]/g, "_")}`;
     return <li key={row.key} className={styles.row}>
@@ -53,7 +55,7 @@ export function SentList({ siteId, rows, editable }: { siteId: string; rows: Sen
       {on && <div id={id} className={styles.open}>
         {row.words ? <div className={styles.words}>{row.words.body.length > 0 && <p>{row.words.body.map((part, i) => <span key={i}>{part.text}</span>)}</p>}
           {row.words.lines.length > 0 && <ul>{row.words.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>}{row.words.footer && <p className={ui.small}>{row.words.footer}</p>}
-          <p className={ui.row} style={{ gap: 16 }}><Link className={ui.link} href={row.words.href}>Open what it is about</Link>{row.from?.href && <Link className={ui.link} href={row.from.href}>Open the alert</Link>}</p></div>
+          <p className={ui.row} style={{ gap: 16 }}><Link className={ui.link} href={row.words.href}>Open what it is about</Link>{row.from?.path && <Link className={ui.link} href={carry(row.from.path, search)}>Open the alert</Link>}</p></div>
           : <Alert tone="info" title="The words are not kept any more">What a message said is kept for 30 days, and that it was sent for 90.</Alert>}
         <ul className={styles.places}>{row.places.map(place => <Place key={place.id} siteId={siteId} place={place} editable={editable} />)}</ul>
       </div>}

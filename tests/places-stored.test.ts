@@ -79,7 +79,8 @@ it("names the file below every list of places, and says nothing below another on
 it("is on every page of the app with a list that can be by country, or with a timeline", () => {
   const pages = globSync("{app,components}/**/*.tsx").filter(file => /\b(SOURCE_BY|SPLITS)\b|\bsplitsOf\(|<Timeline\b|<LiveView\b|key: "region"/.test(readFileSync(file, "utf8")));
   expect(pages.length).toBeGreaterThanOrEqual(9);
-  expect(pages.filter(file => !readFileSync(file, "utf8").includes("<PlacesCredit"))).toEqual([]);
+  // The last one only says "which city it was", and names none.
+  expect(pages.filter(file => !readFileSync(file, "utf8").includes("<PlacesCredit"))).toEqual(["components/app/seen-before.tsx"]);
 });
 it("says where they are from in every answer and table that names one, and in no other", async () => {
   const site = await makeSite("s1", { timezone: "UTC" }), credit = "IP Geolocation by DB-IP (https://db-ip.com)"; signedIn.id = (await makeMember("viewer@example.com", "viewer")).id;

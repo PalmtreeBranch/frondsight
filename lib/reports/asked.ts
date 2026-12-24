@@ -1,6 +1,7 @@
 import { json } from "../api/http.ts";
 import { isBusy } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
+import { whileWaited } from "../core/waits.ts";
 import { isLost } from "../ingest/lines.ts";
 import { isOurs, publicMessage } from "./mcp.ts";
 import type { Report } from "./registry.ts";
@@ -20,9 +21,11 @@ export function askedIn(search: URLSearchParams, report: Report): Record<string,
   return Object.fromEntries(settings);
 }
 
-/** What a program gets for it, whoever asks: the numbers, or what was wrong with the settings. When it went wrong on this side the status says so, and the same question can be asked again. */
-export async function answerTo(report: Report, site: Site, search: URLSearchParams): Promise<Response> {
-  try { return json(await report.run(site, askedIn(search, report))); } catch (error) {
+/** What a program gets for it, whoever asks: the numbers, or what was wrong with the settings. When it went wrong on this side the status says so, and the same question can be asked again. When `signal` ends, nobody waits for it any more, and it is given up. */
+export async function answerTo(report: Report, site: Site, search: URLSearchParams, signal: AbortSignal): Promise<Response> {
+  try { return json(await whileWaited(signal, () => report.run(site, askedIn(search, report)))); } catch (error) {
+    // Nobody reads this answer.
+    if (signal.aborted) return new Response(null, { status: 499 });
     const body = { error: publicMessage(error) };
     return isBusy(error) || isLost(error) ? json(body, 503, { "retry-after": "5" }) : json(body, isOurs(error) ? 400 : 500);
   }

@@ -25,4 +25,4 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   const today = isoDate(new Date(), site.timezone), given = [searchParams.get("from"), searchParams.get("to")].map(value => dayOf(value, today)), [from, to] = given[0] <= given[1] ? given : [given[1], given[0]];
   const [{ notes, next }, strange] = await Promise.all([listNotes(site, { from, to, limit: 50 }, viewer), from === to && from <= today ? unusual(site, from) : null]);
   return { notes, more: next !== null, unusual: strange?.text ?? null };
-});
+}, { reader: request });

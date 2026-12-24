@@ -11,7 +11,8 @@ interface Line { running: number; waiting: Set<() => void>; /** The turn it was 
 /**
  * Lets so many through at once, for one key and in all. The rest waits in line without a connection to the database. A free
  * place goes to the key that was served longest ago, so the long line of one key holds up no other. Whoever finds the line
- * full (`line` for one key, `lineAll` in all) or waits longer than `patience` milliseconds gets `Busy`.
+ * full (`line` for one key, `lineAll` in all) or waits longer than `patience` milliseconds gets `Busy`. When `signal` ends
+ * while something waits, it leaves the line, and the reason of the signal is thrown.
  */
 export class Gate {
   private readonly options: { each: number; all: number; line?: number; lineAll?: number; patience?: number };
@@ -24,26 +25,29 @@ export class Gate {
   private turn = 0;
   constructor(options: { each: number; all: number; line?: number; lineAll?: number; patience?: number }) { this.options = options; }
 
-  async run<T>(key: string, work: () => Promise<T>): Promise<T> {
+  async run<T>(key: string, work: () => Promise<T>, signal?: AbortSignal | null): Promise<T> {
+    signal?.throwIfAborted();
     let line = this.lines.get(key);
     if (!line) this.lines.set(key, (line = { running: 0, waiting: new Set(), served: this.rested.get(key) ?? 0 }));
     try {
       // A place that is free here is free because nobody who waits may take it.
       if (this.running < this.options.all && line.running < this.options.each) this.admit(line);
-      else await this.wait(line);
+      else await this.wait(line, signal);
       try { return await work(); }
       finally { line.running--; this.running--; this.next(); }
     } finally { this.forget(key, line); }
   }
 
   private admit(line: Line) { line.running++; this.running++; line.served = ++this.turn; }
-  private wait(line: Line): Promise<void> {
+  private wait(line: Line, signal?: AbortSignal | null): Promise<void> {
     const { line: most = Infinity, lineAll = Infinity, patience } = this.options;
     if (line.waiting.size >= most || this.waiting >= lineAll) throw new Busy();
     this.waiting++;
     return new Promise((resolve, reject) => {
-      const go = () => { clearTimeout(timer); resolve(); };
-      const timer = patience === undefined ? undefined : setTimeout(() => { line.waiting.delete(go); this.waiting--; reject(new Busy()); }, patience);
+      const over = () => { clearTimeout(timer); signal?.removeEventListener("abort", left); }, out = (error: unknown) => { over(); line.waiting.delete(go); this.waiting--; reject(error); };
+      const go = () => { over(); resolve(); }, left = () => out(signal!.reason);
+      const timer = patience === undefined ? undefined : setTimeout(() => out(new Busy()), patience);
+      signal?.addEventListener("abort", left, { once: true });
       line.waiting.add(go);
     });
   }

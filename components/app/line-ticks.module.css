@@ -1,0 +1,7 @@
+/* A small box with room around it for a finger. The room does not move anything else. */
+.tick { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin: -8px -4px -8px -10px; cursor: pointer; }
+.tick:has(:disabled) { cursor: default; }
+.tick input { width: 16px; height: 16px; margin: 0; accent-color: var(--control-on); cursor: inherit; }
+@container screen-main (max-width: 640px) {
+  .away { margin-left: -12px; }
+}

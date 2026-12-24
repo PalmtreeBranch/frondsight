@@ -23,6 +23,7 @@ Every install has these pages at `/docs`, with a search and its own address in t
 
 - [What the figures mean](figures.md): How each one is counted, and what to look at when a number seems wrong.
 - [Periods, filters and lists](reports.md): What works the same way on every page with numbers.
+- [Filters](filters.md): Everything that a report can be narrowed by, what each one asks, and how to keep a set of them under a name.
 - [Single visits](visits.md): Who came, one visit at a time, under a made-up name.
 - [Live](live.md): Who is there right now, on a map or a globe.
 - [Accounts](accounts.md): Who uses your product, how much, and who has stopped.

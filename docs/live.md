@@ -30,4 +30,4 @@ The strip below the map has one bar for every quarter of an hour. Choose one, dr
 
 ## From outside
 
-`get_live` and `get_live_history` give [Claude](claude.md) and your own code the same figures, with the same filters.
+`get_live` and `get_live_history` give [Claude](claude.md) and your own code the same figures, with the same [filters](filters.md).

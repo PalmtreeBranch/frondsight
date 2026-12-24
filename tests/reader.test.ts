@@ -74,6 +74,10 @@ describe("the funnels", () => {
     // Anything else is a mistake, and belongs to the page for those.
     vi.mocked(funnels.runFunnel).mockRejectedValueOnce(new Error("broken")); await expect(ann.show(Funnels, { site: "s1" })).rejects.toThrow("broken");
   });
+  it("tells of one account in words that fit one", async () => {
+    const { ann } = await open(); await happened("signup", 1, "a"); await happened("live", .5, "a"); const { id } = await funnel("First");
+    for (const said of [await read(ann, Funnels), await read(ann, FunnelPage, { id })]) { expect(said).toContain("1 of 1 account finished"); expect(said).not.toContain("1 accounts"); }
+  });
   it("shows the rest of a funnel when what goes together with it has to wait", async () => {
     const { ann } = await open(); for (const id of ["a", "b"]) await happened("signup", 1, id); await happened("live", .5, "a"); const { id } = await funnel("First");
     vi.mocked(insights.drivers).mockRejectedValueOnce(new Busy()); const said = await read(ann, FunnelPage, { id }); expect(said).toContain(`What goes together with finishing ${BUSY}`); expect(said).toContain("Who gets further"); expect(said).toContain("What they did instead");

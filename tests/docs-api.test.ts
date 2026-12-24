@@ -19,22 +19,23 @@ import { ids, prepared, shortened } from "../scripts/api-docs.ts";
 const STRANGE = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
 /** What else to ask of a report, so that every part of its answer is seen at least once. */
 const MORE: Record<string, Record<string, unknown>[]> = {
-  get_overview: [{ goal: "first_real_call" }, { range: "today", versus: "none" }], get_breakdown: [{ by: "event", goal: "first_real_call" }, { by: "region" }, { by: "city" }],
-  get_visits: [{ limit: 100, range: "90d" }, { account_id: ":account" }], get_sources: [{ by: "utm_campaign", goal: "first_real_call", credit: "linear" }, { by: "entry" }], get_leads: [{ by: "prop:size", range: "90d", limit: 100 }, { by: "kind", versus: "none" }],
-  get_revenue: [{ by: "prop:plan", versus: "none" }, { by: "referrer", range: "12m" }], get_recurring: [{ by: "sub:interval", range: "90d", versus: "none" }, { by: "channel", range: "7d" }], get_event: [{ event: "invoice_paid" }, { event: "signup_clicked", versus: "none" }, { event: "call_answered", by: "prop:minutes" }],
+  get_overview: [{ goal: "first_real_call" }, { range: "today", versus: "none" }], get_breakdown: [{ by: "event", goal: "first_real_call" }, { by: "region" }, { by: "city" }, { by: "whole_link" }],
+  get_visits: [{ limit: 100, range: "90d" }, { account_id: ":account" }], get_sources: [{ by: "utm_campaign", goal: "first_real_call", credit: "linear" }, { by: "entry" }, { by: "whole_link", goal: "first_real_call" }], get_leads: [{ by: "prop:size", range: "90d", limit: 100 }, { by: "kind", versus: "none" }, { by: "whole_link", range: "90d" }],
+  get_revenue: [{ by: "prop:plan", versus: "none" }, { by: "referrer", range: "12m" }, { by: "whole_link" }], get_recurring: [{ by: "sub:interval", range: "90d", versus: "none" }, { by: "channel", range: "7d" }, { by: "whole_link", range: "90d" }], get_event: [{ event: "invoice_paid" }, { event: "signup_clicked", versus: "none" }, { event: "call_answered", by: "prop:minutes" }],
   run_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed", versus: "none" }], explain_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed" }],
-  get_stuck_accounts: [{ funnel_id: ":funnel", step: 1, limit: 50 }], get_retention: [{ entity: "user", period: "month" }], get_journeys: [{ unit: "account", show: "events" }], list_accounts: [{ sort: "revenue" }, { status: "excluded" }],
+  get_stuck_accounts: [{ funnel_id: ":funnel", step: 1, limit: 50 }], get_retention: [{ entity: "user", period: "month" }], get_journeys: [{ unit: "account", show: "events" }, { unit: "account", show: "events", filters: { country: "SE" } }], list_accounts: [{ sort: "revenue" }, { status: "excluded" }],
   get_bots: [{ range: "12m", unconfirmed: true }], get_bot_pages: [{ range: "90d", missing: true }], list_notes: [{ range: "90d" }, { from: STRANGE, to: STRANGE }, { range: "90d", limit: 1 }],
   get_account: [{ account_id: ":left" }], get_visit: [{ visit_id: ":paid" }], get_sent_messages: [{ rule: "summaries" }, { limit: 100 }],
   draft_alert: [{ kind: "stuck", conditions: { until: { event: "first_real_call" }, hours: 48 } }, { kind: "traffic" }, { kind: "event", conditions: { event: { page: "/pricing" } }, text: "é".repeat(1_500) }],
 };
-/** Every report that can be narrowed is asked so too: for a channel, for two things at once, for places where few people live, and for something that nobody has. */
-const NARROWED: Record<string, unknown>[] = [{ channel: "Email" }, { country: "SE", device: "Mobile" }, { region: "SE:Gotland" }, { city: "SE:Stockholm:Vaxholm" }, { channel: "Nowhere" }].map(filters => ({ filters }));
+/** Every report that can be narrowed is asked so too: for a channel, for two things at once, for places where few people live, for something that nobody has, and for a segment. */
+const NARROWED: Record<string, unknown>[] = [...[{ channel: "Email" }, { country: "SE", device: "Mobile" }, { region: "SE:Gotland" }, { city: "SE:Stockholm:Vaxholm" }, { channel: "Nowhere" }].map(filters => ({ filters })), { segment: "nordics" }];
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool",
   "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "draft_alert.traffic.usual": "after some weeks", "get_account.likely.couldBring": "once customers are a year old", "get_account.account.is_user": "in a version that comes",
   "get_domain.names.warning": "while something is in the way of a name",
+  "list_segments.leftOut": "for somebody who may not see customers",
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
 async function lived(): Promise<void> {
@@ -45,6 +46,8 @@ async function lived(): Promise<void> {
   await sql("insert into frondsight.events (site_id, ts, name, source, account_id, revenue, currency, props) select site_id, now() - interval '1 minute', 'invoice_paid', 'stripe', id, 20, 'USD', '{\"reason\":\"renewal\"}' from frondsight.accounts where site_id = 'demo' and id = $1", [known.account]);
   await sql("insert into frondsight.chores (id, state) values ('places', '{\"used\":[\"DBIP-City-Lite\"]}')");
   await sql("update frondsight.accounts set country = 'SE', region = 'Stockholm', device = 'Mobile', browser = 'Safari', os = 'iOS', hostname = 'www.demo.example', made_by = (select id from frondsight.sources where site_id = 'demo') where site_id = 'demo'");
+  // Of some a server told, so nobody knows where they are.
+  await sql("update frondsight.accounts set country = null, region = null where site_id = 'demo' and id <> $1 and hashtext(id) % 3 = 0", [known.account]);
   await sql("update frondsight.accounts set excluded = true, excluded_by = 'manual' where site_id = 'demo' and id = $1", [known.left]);
   await sql("update frondsight.funnels set steps = jsonb_set(steps, '{0,filters}', '[{\"key\":\"plan\",\"op\":\"is_not\",\"value\":\"Free\"}]') where site_id = 'demo' and position = 1");
   // What the generator draws depends on the hour. So one account has been through everything: an ad behind every visit, a call before the first of them, and another question after it had paid.
@@ -99,7 +102,9 @@ describe("the answer of", () => {
     const site = (await siteById("demo", true))!, seen = new Set<string>(), filled = (settings: Record<string, unknown>) => Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, typeof value === "string" && value.startsWith(":") ? known[value.slice(1)] : value]));
     const { ask } = ANSWERS[name], narrowed = "filters" in reportByName(name)!.input.properties ? NARROWED.map(more => ({ ...ask, ...more })) : [];
     for (const settings of [ask, ...(MORE[name] ?? []), ...narrowed]) {
-      const answer = JSON.parse(JSON.stringify(await reportByName(name)!.run(site, filled(settings))));
+      // What an account does not keep, a report about accounts says that it cannot follow.
+      const found = await reportByName(name)!.run(site, filled(settings)).catch((error: Error) => { if (narrowed.includes(settings) && /^This report cannot follow \w+\. /.test(error.message)) return null; throw error; }); if (!found) continue;
+      const answer = JSON.parse(JSON.stringify(found));
       expect(every(answer, name, seen), JSON.stringify(settings)).toEqual([]);
       expect(every(shortened(answer), name, new Set())).toEqual([]);
     }
