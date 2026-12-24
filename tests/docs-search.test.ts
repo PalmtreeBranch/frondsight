@@ -25,6 +25,7 @@ describe("looking something up", () => {
       // What a table or a bold word explains is found there, and not where it is only mentioned.
       "bounce rate": "/docs/figures#visits", "why is my revenue wrong": "/docs/figures#when-a-number-looks-wrong", retention: "/docs/retention", journeys: "/docs/retention", csv: "/docs/reports#downloads", "compare with last year": "/docs/reports#periods", "leave out an account": "/docs/accounts#leave-one-out",
       segment: "/docs/filters#segments", "save a filter": "/docs/filters#segments", audience: "/docs/filters#segments", wildcard: "/docs/filters", "regular expression": "/docs/filters", "filter does not contain": "/docs/filters", "filter is not": "/docs/filters",
+      "filter by url": "/docs/filters#what-you-can-filter-by", "filter by path": "/docs/filters#what-you-can-filter-by", "keyboard shortcuts": "/docs/filters", shortcut: "/docs/filters", hotkey: "/docs/filters", "who visited more than twice": "/docs/filters#what-a-filter-asks", "repeat visitors": "/docs/filters#what-a-filter-asks",
     })) expect(first(question), question).toBe(to);
     expect(places("ad blocker")).toContain("/docs/tracking#through-your-own-site"); expect(places("refunded")).toContain("/docs/figures#accounts-and-money"); expect(places("Réfund")).toEqual(places("refund"));
   });
