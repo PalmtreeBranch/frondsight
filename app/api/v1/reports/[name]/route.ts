@@ -15,7 +15,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ name
   if (!now.reports) return json({ error: lockedText(now) }, 402);
   const report = reportByName((await params).name);
   if (!report) return json({ error: "There is no such report.", reports: reports.map(({ name, description, input }) => ({ name, description, settings: input.properties, ...(input.required ? { required: input.required } : {}) })) }, 404);
-  const { searchParams } = new URL(request.url), args: Record<string, any> = {}, filters: Record<string, string[]> = {};
+  // Without a prototype, so that filter.__proto__ is a name like any other, and refused like any other that does not exist.
+  const { searchParams } = new URL(request.url), args: Record<string, any> = {}, filters: Record<string, string[]> = Object.create(null);
   for (const [key, value] of searchParams) if (!key.startsWith("filter.")) args[key] = value; else filters[key.slice(7)] = searchParams.getAll(key);
   if (Object.keys(filters).length) args.filters = filters;
   try { return json(await whileWaited(request.signal, () => report.run(site, args))); } catch (error) { return isBusy(error) ? json({ error: error.message }, 503, { "retry-after": "5" }) : json({ error: publicMessage(error) }, 400); }

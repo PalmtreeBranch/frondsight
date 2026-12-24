@@ -41,6 +41,13 @@ describe("a filter that cannot be followed", () => {
     await expect(ask("get_journeys", { event: "looked" }, { unit: "account" })).rejects.toThrow("This report cannot follow event."); expect((await ask("get_journeys", { event: "looked" })).total).toBe(4);
     await expect(ask("get_bots", { country: "SE" })).rejects.toThrow("get_bots knows no filters. Bots are not visitors. Use class and bot."); await expect(ask("list_notes", { country: "SE" })).rejects.toThrow("list_notes knows no filters. A note belongs to a day and not to visitors.");
   });
+  it("is refused where it stands among the settings, because nothing reads it there", async () => {
+    await expect(reportByName("get_overview")!.run(site, { ...DAYS, country: "SE" })).rejects.toThrow('country is a filter. Write it as {"filters":{"country":"…"}}, or over HTTP as filter.country=…');
+    for (const address of ["&country=SE", "&country.not=SE", "&account%3Aplan=Pro", "&country=SE&filter.channel=Email"]) expect(await over("get_overview", address), address).toEqual([400, { error: expect.stringContaining(" is a filter. Write it as ") }]);
+    expect(await over("get_data_status", "&country=SE")).toEqual([400, { error: "get_data_status knows no filters. It is about connections and not about visitors." }]);
+    // What a report has as a setting of its own stays one, and a word that is no filter changes nothing.
+    expect(await ask("get_event", {}, { event: "looked" })).toMatchObject({ totals: { count: 4 } }); expect(await ask("list_accounts", {}, { page: 2 })).toMatchObject({ total: 3, accounts: [] }); expect((await over("get_overview", "&_=17"))[1].web.visitors).toBe(3);
+  });
   it("is refused to a key that may not see customers, when it asks about them", async () => {
     const few = keyView(["read"]);
     for (const filters of [{ reached: "paid" }, { reached: "invoice_paid" }, { "reached.not": "signed_up" }, { "account:plan": "Pro" }, { event: "invoice_paid" }, { "event.has": "invoice" }, ...LIFECYCLE.flatMap(name => [{ reached: name }, { event: name }])]) { await expect(narrowedBy(site, { filters }, "visits", few), JSON.stringify(filters)).rejects.toThrow(`This report cannot follow ${Object.keys(filters)[0]}. ${NO_RIGHT}`); await expect(narrowedBy(site, { filters }, "visits", FULL)).resolves.toMatchObject({ any: true }); }
@@ -57,7 +64,7 @@ describe("what an answer says about its filters", () => {
   it("over HTTP every name can be written, and written twice", async () => {
     const visitors = async (address: string) => (await over("get_overview", address))[1].web.visitors;
     expect([await visitors(""), await visitors("&filter.channel="), await visitors("&filter.country=SE&filter.country=NO"), await visitors("&filter.country.not=SE"), await visitors("&filter.account:plan=Pro"), await visitors("&filter.account%3Aplan.not=Pro"), await visitors("&filter.visits.least=2"), await visitors("&filter.reached=paid"), await visitors("&filter.city=Kiruna"), await visitors(`&filters=${encodeURIComponent('{"country":["SE"],"city.not":"Kiruna"}')}`)]).toEqual([3, 3, 2, 1, 1, 0, 1, 1, 1, 1]);
-    expect(await over("get_overview", "&filter.contry=SE")).toEqual([400, { error: expect.stringContaining('There is no filter called "contry"') }]);
+    for (const name of ["contry", "constructor", "__proto__"]) expect(await over("get_overview", `&filter.${name}=SE`)).toEqual([400, { error: expect.stringContaining(`There is no filter called "${name}"`) }]);
     expect(await over("get_recurring", "&filter.city=Kiruna")).toEqual([400, { error: expect.stringContaining("This report cannot follow city. An account keeps") }]);
     expect(await over("get_data_status", "&filter.city=Kiruna")).toEqual([400, { error: "get_data_status knows no filters. It is about connections and not about visitors." }]);
   });

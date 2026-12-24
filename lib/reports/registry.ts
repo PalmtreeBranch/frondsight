@@ -13,7 +13,7 @@ import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
 import { placesNamed } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
-import { alsoFor, DIMENSIONS } from "../query/filters.ts";
+import { alsoFor, DIMENSIONS, isFilterName } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
 import { listNotes } from "../notes/store.ts";
 import { KINDS as NOTE_KINDS } from "../notes/types.ts";
@@ -423,9 +423,13 @@ const every: Report[] = [
 
 /** A report that knows no filters refuses them. An answer about everybody would look like one about those that were asked for. */
 const refuse = ({ name, everybody = "" }: Report) => { throw new Error(`${name} knows no filters. ${everybody}`.trim()); };
+/** A filter that somebody wrote among the settings, as in ?country=SE. Nothing reads it there, so the answer would be about everybody, too. */
+const astray = ({ input }: Report, args: object) => Object.keys(args).find(key => !Object.hasOwn(input.properties, key) && isFilterName(key));
 /** Every report of a period says from which of its days something is missing. */
 export const reports = every.map((report): Report => ({ ...report, run: async (site, args) => {
-  if (!report.input.properties.filters && asksFilters(args)) refuse(report);
+  const stray = astray(report, args);
+  if (!report.input.properties.filters && (stray || asksFilters(args))) refuse(report);
+  if (stray) throw new Error(`${stray} is a filter. Write it as {"filters":{"${stray}":"…"}}, or over HTTP as filter.${stray}=…`);
   if (!report.input.properties.range) return report.run(site, args);
   const answer = await report.run(site, args) as object; return { ...await gapOf(site, await rangeOf(site, args)), ...answer };
 } }));
