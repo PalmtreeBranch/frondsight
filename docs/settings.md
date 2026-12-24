@@ -2,7 +2,7 @@
 
 **Settings** stands at the end of the menu and belongs to one site. An admin or an editor changes what stands there. A viewer sees the script and the way to connect Claude. [Who may do what](people.md#three-roles).
 
-Three fields are worth a look on the first day: the time zone, the currency and the signup event. Every report depends on them.
+Three fields are worth a look on the first day: the time zone, the currency and the signup event. Every report depends on them. The time zone is found by a city or by the country, and the line below it says what time it is there.
 
 ## Site
 

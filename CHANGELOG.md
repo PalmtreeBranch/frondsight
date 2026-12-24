@@ -70,6 +70,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Apps on phones can send their screens and events, up to 100 at once and up to 48 hours later, when a phone had no network. [In an app on a phone](docs/tracking.md#in-an-app-on-a-phone) says how.
 - Seventeen more guides for putting the script on a site, among them Wix, Squarespace, Ghost, Notion, Laravel, Rails and the builders that work by chat.
 - Adding a site takes the address of its website and nothing else. The name, the time zone and the currency are guessed, stand below the field and can be changed there. When there is a site with that domain already, the page says so before it makes a second one.
+- The time zone of a site is found by its country, by a large city in it and by the name of today, such as Kyiv or Kolkata, where browsers go on saying Kiev and Calcutta. The line below the field says what time it is there.
 - When no visit has come for a minute, **Settings → Tracking** lists what usually keeps it away, in the order in which it is worth looking, with your own domains in it. A text to copy lets a coding assistant look for it in your project.
 - Sites with a content security policy find what to add to it, for Next.js, Vercel, Netlify, Nginx, Apache, WordPress and a tag in the page. [Content security policy](docs/policy.md)
 - A page that stays open in the evening turns dark together with your computer, unless you have chosen a theme.

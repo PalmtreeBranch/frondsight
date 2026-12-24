@@ -107,7 +107,8 @@ function Where({ site, query, filters, by, report }: Props & { by: BuyersBy; rep
 
 /** A share of a handful is said with the handful. */
 export const outOf = (some: number, all: number) => (all < 20 ? `${count(some)} of ${count(all)}` : `${hundred(some / all)} of 100`);
-const OFTEN = { 1: "More often", 0: "Makes no difference", [-1]: "Less often" } as const;
+/** Between a few people even 100 and 80 of a hundred can be chance, so nobody says that something makes no difference. */
+const OFTEN = { 1: "More often", 0: "No clear difference", [-1]: "Less often" } as const;
 export const hundred = (share: number) => Math.round(share * 100);
 function Did({ site, query, found: { rows, customers, compared }, nouns }: Props & { found: Awaited<ReturnType<typeof doneBefore>>; nouns: string }) {
   if (!rows.length) return <p className={cx(ui.card, ui.hint)}>{customers ? "Nothing is known of what these customers did before they paid. Let the page say who is signed in, or send events from your server with the account." : "Nobody became a customer in this period."}</p>;
