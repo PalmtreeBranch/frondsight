@@ -6,6 +6,7 @@ import type { Site } from "../core/sites.ts";
 import { countedAll } from "../money/counted.ts";
 import { isOwn, ownPayments } from "../payments/own.ts";
 import { sizeOf, tally, there } from "../usage/meter.ts";
+import { goneAmong } from "./erase.ts";
 import { LIFECYCLE } from "./lifecycle.ts";
 import { looksPersonal, type Props } from "./privacy.ts";
 
@@ -37,9 +38,11 @@ export const tallyStored = async (db: Queryable, siteId: string, key: string, at
  * What is stored of an amount as it was told: in the currency of the site where that is wanted. One that the shop itself sends is
  * left out where only the provider's count, and then what it was stands beside it.
  */
-async function amountOf(db: Queryable, { siteId, source, ts, props, revenue = null, currency = null }: StoredEvent): Promise<[revenue: number | null, currency: string | null, was: number | null, wasCurrency: string | null]> {
+async function amountOf(db: Queryable, { siteId, source, ts, props, dedupe, revenue = null, currency = null }: StoredEvent): Promise<[revenue: number | null, currency: string | null, was: number | null, wasCurrency: string | null]> {
   if (revenue === null || !currency) return [revenue, currency, null, null];
   if (isOwn(source) && (await ownPayments(db, siteId)).leaves) return [null, null, revenue, currency];
+  // Somebody took it out by hand, and the database of the shop still has it. See lib/payments/drop.ts.
+  if (source === "sync" && (await goneAmong(db, siteId, { payment: [dedupe] }))("payment", dedupe)) return [null, null, revenue, currency];
   const [money] = await countedAll(db, siteId, [{ amount: revenue, currency, at: ts, payment: props?.payment }]);
   return [money?.amount ?? revenue, money?.currency ?? currency, money?.was ?? null, money?.wasCurrency ?? null];
 }
@@ -105,4 +108,4 @@ export function tooOld(site: Pick<Site, "retention_months">, event: Pick<StoredE
 }
 
 /** Any id that is safe to keep. A long one, or one that names a person, is replaced by its hash and still tells doubles apart. */
-export const dedupeId = (id: string) => (id.length > 120 || /[\p{Cc}]/u.test(id) || looksPersonal(id, true) ? sha256(id) : id);
+export const dedupeId = (id: string) => (id.length > 120 || /[\p{Cc}]/u.test(id) || !id.isWellFormed() || looksPersonal(id, true) ? sha256(id) : id);

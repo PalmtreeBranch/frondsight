@@ -1,4 +1,4 @@
-import { AskAdmin } from "@/components/app/ask-admin";
+import { AskAdmin, takesOut } from "@/components/app/ask-admin";
 import { LikelyStep } from "@/components/app/likely";
 import { can } from "@/lib/auth/roles.ts";
 import { likelyOf, ratingOf } from "@/lib/insights/shown.ts";
@@ -64,7 +64,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   const paged = payers.filter(payer => payer.page), above = paged.length < 3 && new Set(paged.map(payer => payer.provider)).size === paged.length ? paged : [], below = payers.filter(payer => !above.includes(payer));
   return <Page title={accountName(site, id, account.props)} back={{ href: carry(`/${site.id}/accounts`, query), label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }}
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{id}</span><CopyButton value={id} label="Copy id" iconOnly variant="plain" />{mark && <Badge tone={mark.tone}>{mark.text}</Badge>}{account.excluded && <Badge tone="warning">Left out of reports</Badge>}</span>}
-    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{above.map(payer => <LinkButton key={payer.id} variant="secondary" external href={payer.page!}>Open in {payer.provider}</LinkButton>)}{can(member.role, "manage") && <AccountActions ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
+    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{above.map(payer => <LinkButton key={payer.id} variant="secondary" external href={payer.page!}>Open in {payer.provider}</LinkButton>)}{can(member.role, "manage") && <AccountActions ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} paid={!!path.firstPaid} />}</>}>
     <Stats>
       <Stat label="Last seen" value={ago(account.last_seen_at, now)} /><Stat label="Created" value={account.created_at ? date(account.created_at, site.timezone) : "Unknown"} />
       <Stat label="Active days, 30 days" value={count(account.activeDays)} /><Stat label="Paid" value={money(account.revenue, site.currency)} />
@@ -74,7 +74,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
     </HalfYear>
     {(user || only) && <p className={ui.row} role="status">Only {[user && shortId(user), only && date(`${only}T12:00:00Z`, "UTC")].filter(Boolean).join(" on ")}. {user && <Link className={ui.link} scroll={false} href={narrow({ user: null })}>Show everybody</Link>}{only && <Link className={ui.link} scroll={false} href={narrow({ day: null })}>Show every day</Link>}</p>}
     <div className={ui.split}>
-      <Timeline key={[hide, oldest, user, only].join()} siteId={site.id} timezone={site.timezone} singles={singles} funnels={can(member.role, "manage")} asked={{ account: id, user, day: only, oldest, hide }} first={first} />
+      <Timeline key={[hide, oldest, user, only].join()} siteId={site.id} timezone={site.timezone} singles={singles} funnels={can(member.role, "manage")} takes={takesOut(site, member.role)} asked={{ account: id, user, day: only, oldest, hide }} first={first} />
       {/* On a phone the timeline stands first as well: a press on a day or a user changes it, and that has to be seen. */}
       <div className={cx(ui.stack, ui.aside)} style={{ order: 0 }}>
         {likely && <section className={cx(ui.card, ui.stack)} aria-label="Likely to pay"><h2 className={ui.cardTitle}>Likely to pay</h2><LikelyStep score={likely.score} />

@@ -4,7 +4,7 @@ import { ROWS } from "../workspace/rows.ts";
 import { json, open } from "./http.ts";
 
 /** Every address under /api/v1. A test holds this list against the routes that there are. */
-export const ADDRESSES = ["changes", "changes/{name}", "crawls", "erase", "events", "export/{table}", "identify", "leads", "notes", "openapi.json", "reports", "reports/{name}", "sites", "spend"].map(one => `/api/v1/${one}`);
+export const ADDRESSES = ["changes", "changes/{name}", "crawls", "erase", "events", "export/{table}", "identify", "leads", "notes", "openapi.json", "payments", "reports", "reports/{name}", "sites", "spend", "subscriptions"].map(one => `/api/v1/${one}`);
 /** What somebody may have meant with one word of an address, and where it is: get_live without /reports before it, or visits without /export. */
 const places = (): Map<string, string> => new Map([
   ...Object.keys(ROWS).map(name => [name, `/api/v1/export/${name}`] as const), ...everyReport().map(({ name }) => [name, `/api/v1/reports/${name}`] as const), ...everyChange().map(({ name }) => [name, `/api/v1/changes/${name}`] as const),

@@ -109,7 +109,7 @@ How it is counted:
 
 ## Recurring revenue
 
-**Revenue → Recurring revenue** adds up what every subscription is worth a month. It needs one of your [payment providers](payments.md), the [table where you keep your subscriptions](database.md#subscriptions), or both. A yearly plan counts for a twelfth of its price. Between the start and the end of a period, every change has a name:
+**Revenue → Recurring revenue** adds up what every subscription is worth a month. It needs one of your [payment providers](payments.md), the [table where you keep your subscriptions](database.md#subscriptions), or both. Your server can also [send them](payments.md#subscriptions). A yearly plan counts for a twelfth of its price. Between the start and the end of a period, every change has a name:
 
 | | |
 | --- | --- |

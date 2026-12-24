@@ -39,6 +39,7 @@ import { LOOKS, periodIn } from "@/lib/share/looks.ts";
 import { SHOWS } from "@/lib/share/shows.ts";
 import { listed } from "@/lib/sync/words.ts";
 import { choicesOf, listWidgets } from "@/lib/share/widget.ts";
+import { SpamSettings } from "@/components/settings/spam";
 import { TeamSettings } from "@/components/settings/team";
 import type { Insider } from "@/lib/auth/rights.ts";
 import { CLOSE_DAYS, HISTORY_MONTHS } from "@/lib/billing/plans.ts";
@@ -91,8 +92,9 @@ export default async function Settings({ params, searchParams }: { params: Promi
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span>{!can(member.role, "delete") && <span className={ui.hint}><AskAdmin workspace={site.workspace_id} gone /></span>}</div>{can(member.role, "delete") && <DeleteSite siteId={site.id} name={site.name} left={leftOf((await settledNames([site.id])).map(row => row.name))} />}</div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} member={member} editable={editable} workspace={site.workspace_id} joined={site.joined} own={site.hostnames} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
-    {tab === "payments" && <><MoneyApart site={site} member={member} asks /><PaymentSettings site={site} member={member} origin={origin} open={text(query.open)} /></>}
+    {tab === "payments" && <><MoneyApart site={site} member={member} asks /><PaymentSettings site={site} member={member} origin={origin} open={text(query.open)} account={text(query.account)} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
+    {tab === "exclusions" && <SpamSettings site={site} role={member.role} rush={text(query.rush) === "1"} />}
     {tab === "domain" && <DomainSettings site={site} member={member} origin={origin} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
     {tab === "sharing" && <>{hosted() && can(member.role, "people") && <Section title="Share with an account"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Invite somebody to this site</strong><span className={ui.hint}>For a colleague or a client. They sign in with an account of their own, and see this site and no other, unless you choose more.</span></div><LinkButton href={`/workspace/${site.workspace_id}?tab=people&invite=${encodeURIComponent(site.id)}`} variant="secondary">Invite</LinkButton></div></div></Section>}

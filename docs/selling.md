@@ -219,16 +219,14 @@ The newer checkout, made of blocks, has no form that could carry it. Payments co
 PayPal, Lemon Squeezy, Gumroad, Mollie and the rest have no connection of their own here. They tell your server when somebody paid, mostly with a webhook. Send each payment on from there, and one for an invoice of your own when the money has come in:
 
 ```js
-analytics.track("invoice_paid", {
-  accountId: org.id,
-  revenue: 49,
-  currency: "EUR",
-  id: `invoice:${invoice.id}`,
-  visit,
+await fetch("https://analytics.example.com/api/v1/payments", {
+  method: "POST",
+  headers: { authorization: `Bearer ${process.env.FRONDSIGHT_WRITE_KEY}`, "content-type": "application/json" },
+  body: JSON.stringify({ id: invoice.id, amount: 49, currency: "EUR", accountId: org.id, visit }),
 });
 ```
 
-[Send events from your server](server.md) has the same call for any other language. If payments stand in a table of your own, FrondSight can [read them from there](database.md). Do either only for payments that no connected provider tells of, or they count twice.
+[From your own server](payments.md#from-your-own-server) has refunds, subscriptions, and how to keep the visit until somebody pays. If payments stand in a table of your own, FrondSight can [read them from there](database.md). Do either only for payments that no connected provider tells of, or they count twice.
 
 ## See whether it works
 

@@ -82,7 +82,7 @@ export function facts() {
     region: who?.region ? `Your data ${who.backupDays ? "and its backups are" : "is"} kept in ${who.region}.` : "",
     companies: !who ? "" : who.subprocessors.length ? "The companies that handle your data for us are listed in the data processing agreement." : "No other company handles your data for us.",
     agreement: "The data processing agreement is part of signing up. It holds the standard contractual clauses of the European Commission, word for word.",
-    address: "An IP address is used, in memory, to work out the place and an id for one day, and to leave out visits that you do not want counted. It is not stored with your data.",
+    address: "An IP address is used, in memory, to work out the place and an id for one day, and to leave out visits that you do not want counted. It is not stored with your data. The list of what you leave out can hold addresses that you typed yourself.",
     mistakes: "Emails and phone numbers that arrive by mistake are dropped where we recognise them. That is a safety net, not a guarantee.",
     pages: `These pages set no cookies unless you sign up or sign in, and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
 

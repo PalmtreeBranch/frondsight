@@ -133,6 +133,8 @@ Give everything an `id` of your own when it has one. What comes again under the 
 
 [Send events from your server](server.md) has a small library for JavaScript that does this by itself. It also says which events are worth sending.
 
+Payments that no provider tells of go to `/api/v1/payments`, see [From your own server](payments.md#from-your-own-server). `DELETE` at the same address [takes them out](payments.md#take-payments-out).
+
 ## Sites and keys from a program
 
 These are for a program that sets up a site for each of its customers. `create_site` adds one and answers with its tag. It wants a key that opens every site and may change settings:

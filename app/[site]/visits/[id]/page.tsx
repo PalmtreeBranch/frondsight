@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { takesOut } from "@/components/app/ask-admin";
 import { CopyText } from "@/components/app/copy-text";
 import { StepLine } from "@/components/app/timeline";
 import { Face } from "@/components/app/face";
@@ -25,7 +26,7 @@ export default async function VisitPage({ params, searchParams }: { params: Prom
   const { site, member, query } = await openPage(params, searchParams), viewer = memberView(member.role, member.all), visit = await visitOf(site, viewer, (await params).id);
   if (!visit) notFound();
   const payers = visit.account && visit.paid && viewer.money ? await payersFor(site.id, visit.account.id) : [];
-  const name = visit.account?.name ?? visit.name, facts = visitFacts(site, visit, Date.now()), id = visit.user, funnels = can(member.role, "manage");
+  const name = visit.account?.name ?? visit.name, facts = visitFacts(site, visit, Date.now()), id = visit.user, funnels = can(member.role, "manage"), takes = takesOut(site, member.role);
   const theirs = carry(`/${site.id}/visits`, query, { user: id, range: "all", from: null, to: null }, "time");
   let day = "";
   return <Page back={{ href: carry(`/${site.id}/visits`, query), label: "Visits" }} title={<span className={ui.row} style={{ gap: 12 }}><Face look={visit.look} size={36} />{name}</span>}
@@ -34,7 +35,7 @@ export default async function VisitPage({ params, searchParams }: { params: Prom
     <div className={ui.split}>
       <section className={cx(ui.card, ui.stack)} aria-label="Step by step"><div className={cx(ui.row, ui.between)}><h2 className={ui.cardTitle}>Step by step</h2><CopyText from={`/api/app/${site.id}/timeline?visit=${visit.id}`} /></div>
         {visit.entries.length ? <ul className={ui.timeline}>{visit.entries.flatMap(entry => { const on = date(entry.at, site.timezone), head = on !== day; day = on;
-          return [head && <li key={`d${on}`} className={ui.day}>{on}</li>, <StepLine key={entry.id} siteId={site.id} timezone={site.timezone} singles funnels={funnels} day={on} open={entry.open} step={{ ...entry, amount: entry.amount ?? null, currency: entry.currency ?? null }} />]; })}</ul> : <p className={ui.hint}>Nothing is stored about this visit any more but where it came from.</p>}
+          return [head && <li key={`d${on}`} className={ui.day}>{on}</li>, <StepLine key={entry.id} siteId={site.id} timezone={site.timezone} singles funnels={funnels} takes={takes} day={on} open={entry.open} step={{ ...entry, amount: entry.amount ?? null, currency: entry.currency ?? null }} />]; })}</ul> : <p className={ui.hint}>Nothing is stored about this visit any more but where it came from.</p>}
         {visit.cut && <p className={ui.hint}>The first {count(visit.entries.length)} are shown. There are {count(visit.left)} more.</p>}
       </section>
       <div className={cx(ui.stack, ui.aside)}>

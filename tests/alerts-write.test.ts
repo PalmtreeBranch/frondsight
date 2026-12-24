@@ -168,13 +168,13 @@ describe("the form", () => {
     const { country, source, plan } = await choicesFor(site.id); expect(country).toEqual([{ value: "SE", label: "Sweden", count: 2 }, { value: "NO", label: "Norway", count: 1 }]); expect(plan).toEqual([{ value: "Pro", label: "Pro", count: 1 }]); expect(source.map(one => [one.label, one.count])).toContainEqual(["X", 2]); expect(source.map(one => one.label)).not.toContain("old.example.com");
   });
   it("offers no kind that nothing here could notice, and says what is missing for the others", async () => {
-    const { site } = await shop(), form = await formOf(site, "viewer"); expect(form.kinds).toEqual(["event", "payment", "trial", "traffic", "stuck", "quiet", "broken"]); expect(form).toMatchObject({ paid: false, plans: false, share: false, currency: "EUR" }); expect((await formOf(site, "admin", "likely")).kinds).toContain("likely");
+    const { site } = await shop(), form = await formOf(site, "viewer"); expect(form.kinds).toEqual(["event", "payment", "trial", "traffic", "stuck", "quiet", "shield", "broken"]); expect(form).toMatchObject({ paid: false, plans: false, share: false, currency: "EUR" }); expect((await formOf(site, "admin", "likely")).kinds).toContain("likely");
     await insert("payment_connections", { site_id: "s1", provider: "polar", key_enc: "x", key_end: "1234" }).catch(() => insert("stripe_connections", { site_id: "s1", key_enc: "x", key_end: "1234" })); expect(await formOf(site, "admin")).toMatchObject({ paid: true, plans: true, share: true });
   });
   it("begins with what a link carries, and with nothing that could not be saved", async () => {
     const { site } = await shop(), form = await formOf(site, "admin"), draft = (given: unknown) => readDraft({ draft: typeof given === "string" ? given : JSON.stringify(given) }, form);
     expect(draft({ kind: "event", config: EVERY, text: "Hi {{account}}", where: ["slack", "hook:foreign"] })).toEqual({ draft: { name: "", kind: "event", config: EVERY, subject: "", body: "Hi {{account}}", where: ["slack"] } });
-    expect(draft("{")).toMatchObject({ draft: { kind: "event" }, problem: "The link is not complete." }); expect(draft({ kind: "shield" })).toMatchObject({ problem: "Nothing on this site could notice that yet." }); expect(draft("null").problem).toBe("Choose what the alert is about."); expect(draft({ kind: "event", config: EVERY, subject: "{{nothing}}" }).problem).toMatch(/There is no field/);
+    expect(draft("{")).toMatchObject({ draft: { kind: "event" }, problem: "The link is not complete." }); expect(draft({ kind: "likely" })).toMatchObject({ problem: "Nothing on this site could notice that yet." }); expect(draft("null").problem).toBe("Choose what the alert is about."); expect(draft({ kind: "event", config: EVERY, subject: "{{nothing}}" }).problem).toMatch(/There is no field/);
     expect(readDraft({ kind: "payment" }, form).draft).toMatchObject({ kind: "payment", config: { which: "all" } }); expect(readDraft({ kind: "nonsense" }, form).draft.kind).toBe("event");
   });
   it("calls an alert after what it is about, and begins one's own words with fields that this site knows", () => {

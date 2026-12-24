@@ -318,7 +318,7 @@ async function dropAccounts(db: Queryable, siteId: string, accounts: string[]) {
  * goes who was seen here, signed up, or stands in a database of yours. `source` is the provider that told of them. At Stripe the
  * account can stand on the customer, who is read only once. So a number that is known to be an account goes on being one there.
  */
-export async function dropBuyers(db: Queryable, siteId: string, source: Provider, customers: string[], accounts: string[]): Promise<void> {
+export async function dropBuyers(db: Queryable, siteId: string, source: Provider | "server", customers: string[], accounts: string[]): Promise<void> {
   if (!customers.length && !accounts.length) return;
   const loose = source === "stripe" ? `(c.account_id = c.customer_id or c.account_id ~ '^buyer_[0-9a-f]{12}$' or c.made_by = '${HEARSAY}')` : OURS;
   const { rows: ties } = customers.length ? await db.query(`delete from frondsight.stripe_customers c where c.site_id = $1 and c.customer_id = any($2) and ${OURS} and ${loose} and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.customer_id = c.customer_id)

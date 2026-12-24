@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Switch } from "@/components/arc/switch/switch";
@@ -17,7 +17,7 @@ import { StepMenu } from "./step-menu";
 import { cx, ui } from "./ui";
 import styles from "./way.module.css";
 
-interface Shown { siteId: string; timezone: string; singles: boolean; funnels: boolean }
+interface Shown { siteId: string; timezone: string; singles: boolean; funnels: boolean; takes?: { ask?: ReactNode } }
 /** One line. `day` is what stands above it, so that a visit over midnight says when the next day began. */
 export function StepLine({ step, open = null, day, user, ...shown }: Shown & { step: Omit<Step, "user" | "visit">; /** For how many seconds a page was open. */ open?: number | null; day: string; /** Who it was, where that is not said above. */ user?: string | null }) {
   const props = Object.entries(step.props), on = date(step.at, shown.timezone), page = step.name === "$pageview";
@@ -26,7 +26,7 @@ export function StepLine({ step, open = null, day, user, ...shown }: Shown & { s
       {(props.length > 0 || user) && <p className={ui.props}>{user && <span>user <b>{shortId(user)}</b></span>}{props.map(([key, value]) => <span key={key}>{key} <b>{value}</b></span>)}</p>}
       {step.payer && <p className={ui.props}><PayerLink payer={step.payer} beside /></p>}</div>
     <span className={cx(ui.muted, ui.small)}>{[on !== day && on, page ? open !== null && openFor(open) : step.source !== "browser" && sentBy(step.source)].filter(Boolean).join(", ")}</span>
-    <StepMenu siteId={shown.siteId} step={step} singles={shown.singles} funnels={shown.funnels} />
+    <StepMenu siteId={shown.siteId} step={step} singles={shown.singles} funnels={shown.funnels} takes={shown.takes} />
   </li>;
 }
 

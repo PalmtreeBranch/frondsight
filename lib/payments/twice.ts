@@ -30,6 +30,8 @@ type Place = [at: string, id: string];
 
 /** The clause of the index `events_paid_own`, word for word, so that Postgres can use it. */
 export const OWN_PAID = `e.source in ${OWN} and (e.revenue is not null or e.was is not null)`;
+/** SQL: a person has taken this payment out by hand. The hash is the one of `mark` in lib/ingest/erase.ts. */
+export const MARKED = (row: string) => `exists (select 1 from frondsight.erased x where x.site_id = ${row}.site_id and x.hash = encode(sha256(convert_to(${row}.site_id || ':payment:' || ${row}.dedupe_key, 'UTF8')), 'hex'))`;
 const PAID = "e.source not in ('browser', 'server', 'sync') and e.revenue is not null";
 const COLUMNS = `e.id::text, e.ts, e.source, coalesce(e.was, e.revenue)::float8 as amount, coalesce(e.was_currency, e.currency) as currency, coalesce(e.account_id, e.user_id) as who, e.account_id as account, e.revenue::float8 as counts, e.currency as into,
   exists (select 1 from frondsight.accounts a where a.site_id = e.site_id and a.id = e.account_id and a.excluded) as excluded, e.dedupe_key as key`;
@@ -99,7 +101,7 @@ const save = (site: Site, state: State, work: (db: Queryable) => Promise<State>)
 const takeOff = (db: Queryable, siteId: string, ids: string[]) => db.query(`update frondsight.events e set was = coalesce(e.was, e.revenue), was_currency = coalesce(e.was_currency, e.currency), revenue = null, currency = null where e.site_id = $1 and e.id = any($2::bigint[]) and e.source in ${OWN} and e.revenue is not null`, [siteId, ids]);
 /** And puts them back, counted by the settings and the rates of now. True when there are more. */
 async function putBack(db: Queryable, siteId: string): Promise<boolean> {
-  const { rows } = await db.query(`select e.id::text, e.ts as at, e.was::text as amount, e.was_currency as currency, e.props ->> 'payment' as payment from frondsight.events e where e.site_id = $1 and ${OWN_PAID} and ${leftOut("e")} order by e.ts desc, e.id desc limit ${STEP} for update of e`, [siteId]);
+  const { rows } = await db.query(`select e.id::text, e.ts as at, e.was::text as amount, e.was_currency as currency, e.props ->> 'payment' as payment from frondsight.events e where e.site_id = $1 and ${OWN_PAID} and ${leftOut("e")} and not ${MARKED("e")} order by e.ts desc, e.id desc limit ${STEP} for update of e`, [siteId]);
   if (!rows.length) return false;
   const money = await countedAll(db, siteId, rows as { amount: string; currency: string; at: Date; payment: string | null }[]);
   await db.query("update frondsight.events e set revenue = t.amount, currency = t.currency, was = t.was, was_currency = t.was_currency from unnest($2::bigint[], $3::numeric[], $4::text[], $5::numeric[], $6::text[]) as t (id, amount, currency, was, was_currency) where e.site_id = $1 and e.id = t.id",

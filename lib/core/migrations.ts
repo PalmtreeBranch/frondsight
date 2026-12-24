@@ -1139,4 +1139,11 @@ alter table frondsight.payment_connections add column chosen jsonb, add column s
 alter table frondsight.stripe_connections add column created_by uuid references frondsight.members(id) on delete set null;
 `,
   },
+  {
+    id: "022_server",
+    sql: /* sql */ `
+-- usual: how many visits ten minutes bring in each of the 168 hours of a week in UTC, worked out once a night. removing: visits or events that somebody takes out of the reports, and how far that is.
+alter table frondsight.sites add column usual real[], add column removing jsonb;
+`,
+  },
 ];

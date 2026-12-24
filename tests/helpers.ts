@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import pg from "pg";
-import type { Role } from "../lib/auth/roles.ts";
+import type { Right, Role } from "../lib/auth/roles.ts";
 import type { State } from "../lib/workspace/standing.ts";
 
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -13,6 +13,7 @@ const { hosted } = await import("../lib/core/env.ts");
 const { INDEXES, makeIndexes } = await import("../lib/core/indexes.ts");
 const { siteById, forgetSite } = await import("../lib/core/sites.ts");
 const { limits } = await import("../lib/ingest/ratelimit.ts");
+const { makeKey } = await import("../lib/auth/making.ts");
 const { homeWorkspace } = await import("../lib/workspace/workspaces.ts");
 
 /**
@@ -61,6 +62,12 @@ export async function makeMember(email = "jo@example.com", role: Role = "admin",
   const place = workspace === undefined ? await somewhere() : workspace;
   if (place) await insert("workspace_members", { workspace_id: place, member_id: member.id, role, ...(only ? { only_sites: only } : {}) });
   return { ...member, role, workspace: place! };
+}
+
+/** A key with these rights, made by an admin. What a key may do ends where its maker's own rights end, so one that nobody made can hardly do anything. */
+export async function keyTo(siteId: string, ...rights: Right[]): Promise<string> {
+  const { workspace_id: workspace } = (await siteById(siteId, true))!, { id } = await makeMember(`keys-${siteId}@example.com`, "admin", workspace);
+  return (await makeKey({ person: id, role: "admin", sites: null }, workspace, { name: "Program", rights, sites: [siteId] })).key;
 }
 
 /** So many days from now, before now with a minus. */

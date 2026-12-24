@@ -200,6 +200,30 @@ frondsight("ignored"); // true or false, once the script is there
 
 **Settings → Exclusions** leaves visits out by a list, also for people who cannot change the code of a page: single pages (`/pricing`), everything below one (`/admin/*`), hosts (`staging.example.com`, `*.example.com`), IP addresses and ranges (`203.0.113.0/24`), and countries. It holds from the moment you save it. What was counted before stays, and what comes from your server with a key is never left out. FrondSight keeps how many were left out on a day and why, and nothing else about them.
 
+Pages count as the reports show them. `/orders/:id` is every page of an order, and one with a number in it, such as `/orders/1234`, is not taken, because the reports do not keep the number.
+
+A program changes the lists with `/api/v1/changes/leave_out`, and the report `list_exclusions` says what is on them. [The API](api.md#reports-and-addresses) has both.
+
+## Fake visits in a rush
+
+Sometimes a program opens a site thousands of times in an hour, to get its own address into the list of sources or only to do harm. **Settings → Exclusions → Spam protection** leaves such visits out:
+
+- **Automatic** is how every site begins. The protection goes on by itself when many more visits begin than usual at this hour of the week, nearly all of them from one place, and nobody stays. After six hours it goes off again, or later if the rush goes on. A good day, on which people read, does not set it off.
+- **On** keeps it on until somebody switches it off.
+- **Off** counts everything.
+
+While it is on, a visit counts as soon as somebody really looks at the page: once it was in view for a second, or somebody touched it, clicked or pressed a key. So your visitors notice nothing, and only somebody who leaves within a second is missing. A program that opens your pages in a real browser still gets through. What was held back does not count towards a plan.
+
+The overview says when the protection is on and how much it held back, and an [alert](alerts.md) can tell you. What was counted before it went on can be [removed](#remove-visits-that-were-counted).
+
+## Remove visits that were counted
+
+**Settings → Exclusions → Remove visits** takes out visits that should never have been counted, such as fake ones or your own tests. Say from when until when, and if you like from which source or country, on which page or host, or only those of one page that lasted less than a second. FrondSight counts them first. An admin then writes the name of the site, and they go, a few thousand at a time. You can stop it halfway. What is gone stays gone.
+
+Page views and events of the page go with a visit. Payments, leads and whatever your server sent stay, without the visit, and accounts keep where they came from. The month of a plan does not get the events back.
+
+For one event alone, such as a test, see [Delete one](events.md#delete-one). A program does the same with `/api/v1/changes/remove_visits` and a key that may delete, see [the API](api.md#reports-and-addresses).
+
 ## Through your own site
 
 Some browsers and ad blockers stop whatever comes from another domain. Let the script come from your own, and more visits are counted. **Settings → Custom domain** leads through both ways:
@@ -276,7 +300,7 @@ Put `data-debug="true"` on the script tag and open the console of your browser. 
 
 Look at these in this order. **Settings → Tracking** has the same list below the line that waits for the first visit, with your own domains and addresses in it.
 
-1. **Your browser is left out.** If you once opened your site with `?frondsight=ignore`, open it with `?frondsight=count`. What stands under **Settings → Exclusions** is left out too, and the list says how often that has happened.
+1. **Your browser is left out.** If you once opened your site with `?frondsight=ignore`, open it with `?frondsight=count`. What stands under **Settings → Exclusions** is left out too, and the list says how often that has happened. While the [spam protection](#fake-visits-in-a-rush) is on, your visit counts once the page was in view for a second.
 2. **A blocker stops the script.** EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it. Everywhere else, let the script come [from your own domain](own-domain.md).
 3. **Your banner waits for a yes.** If it loads scripts only after somebody has agreed, agree on your own site first.
 4. **A content security policy forbids it.** The console of the browser names it then. [What to add to it](policy.md), for Next.js, Vercel, Netlify, Nginx, Apache, WordPress and a tag in the page.
@@ -289,6 +313,7 @@ With [`data-debug`](#try-it-out) the console says what became of each message. T
 | Answer | `x-frondsight` | Means |
 | --- | --- | --- |
 | `202` | `ok` | It arrived. Your exclusions answer the same, so nobody can find them out from the page. |
+| `205` | `again` | The [spam protection](#fake-visits-in-a-rush) is on. The script sends the page again when somebody looks at it. |
 | `202` | `bot` | A bot sent it, so it does not count. |
 | `202` | `host` | It comes from a domain that is not on the list. `x-frondsight-why` names it. |
 | `400` | `invalid` | The message is not right, and `x-frondsight-why` says what is wrong with it. |

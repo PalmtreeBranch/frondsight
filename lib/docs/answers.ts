@@ -713,10 +713,14 @@ export const ANSWERS: Record<string, Answered> = {
     },
   },
   list_exclusions: {
-    part: "Everything else", about: "Which pages, countries and sites are left out of every report.", ask: {}, more: "Network addresses are left out too. An address can be a person, so only their number is here.",
+    part: "Everything else", about: "What the site does not count, and what is being removed.", ask: {},
+    more: "[Leave your own visits out](../tracking.md#leave-your-own-visits-out) says what each list does, and [`leave_out`](leave_out.md) changes them.",
     answer: {
-      pages: list("The pages, where `*` stands for anything.", "text"), countries: list("The countries, in two letters.", "text"), referrers: list("The sites whose visits are left out.", "text"), addresses: number("How many network addresses are left out."),
-      leftOut: list("What was left out in the last 30 days, the most first.", { why: text("`page`, `address`, `country` or `host`, which is the site that somebody came from."), hits: number("How many visits and events that was.") }), open: text("The page in the app."),
+      pages: list("The pages on the list. `/admin/*` is `/admin` with everything below it.", "text"), hosts: list("The hosts on it, on which your own pages stand.", "text"), countries: list("The countries on it, in two letters.", "text"), addresses: number("How many addresses and ranges are on it. An address can be a person, so they stand on the page of the settings only."),
+      leftOut: list("What was left out in the last 30 days, the most first.", { why: text("`page`, `host`, `address` or `country` for one of the lists, and `rush` for what the spam protection held back."), hits: number("How many page views and events that was.") }),
+      spamProtection: group("Protection from fake visits that arrive in a rush.", { mode: text("`auto`, `on` or `off`."), on: yes("Whether it holds something back now."), since: sometimes(maybe(moment("Since when it is on, or was the last time. Only while it is on and for a day afterwards."))), until: sometimes(maybe(moment("Until when. Null when somebody switched it on."))) }),
+      removal: maybe(group("Visits, events or payments that are being removed, or were in the last day.", { what: text("What was asked for, in words. Without the right for money it does not say whose payments."), gone: number("How many are gone."), of: maybe(number("Of how many. Null for more than 200,000.")), at: moment("When it began."), over: maybe(moment("When it came to its end. Null while it goes on.")), stopped: sometimes(yes("True when somebody stopped it.")) })),
+      open: text("The page in the app."),
     },
   },
   get_search_terms: {

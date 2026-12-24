@@ -11,6 +11,8 @@ const EVENTS = "[Events](../events.md#name-note-and-colour)", FUNNELS = "[Funnel
 const EVENT: Fields = { event: group("As it is shown now, or as it would be with `dry`.", { name: text("The name that it is sent with. It never changes."), title: maybe(text("What people read. Null while nobody gave it a name.")), note: maybe(text("What people here wrote about it.")), color: maybe(text("The colour of its line in charts. Null leaves the choice to FrondSight.")), hidden: yes("Whether it is out of lists and menus.") }) };
 const SAVED: Fields = { funnel: group("As it is kept, or as it would be with `dry`.", { id: sometimes(text("Its id. A new one that was only tried has none.")), name: text("Its name."), ...FUNNEL, ordering: text("`sequential` when the order of the steps matters, and `any` when it does not."), steps: list("The steps, first to last.", STEP), off: yes("Whether it is switched off.") }) };
 const PRICING = { id: ID, name: "Pricing to payment", counts: "mixed", ordering: "sequential", window_hours: 720, steps: STEPS, off: false };
+const LEAVING = "[Leave your own visits out](../tracking.md#leave-your-own-visits-out)", REMOVING = "[Remove visits that were counted](../tracking.md#remove-visits-that-were-counted)";
+const REMOVED: Fields = { found: text("How much fits."), what: text("What was asked for, in words."), removing: yes("Whether it is going now. [`list_exclusions`](list_exclusions.md) says how far it is. False with `dry`.") };
 const NOTES = "[Notes](../notes.md)", NOTE: Fields = { id: number("Its id."), day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("What it is, such as `release`."), text: text("What it says."), link: sometimes(text("Where it leads.")) }, GIVEN = { link: "https://example.com/changes", id: 12, day: "2026-12-24", at: "2026-12-24T09:30:00.000Z", kind: "release" };
 const SETTINGS: Fields = { name: text("Its name."), domains: list("Its domains.", "text"), timezone: text("Its time zone."), currency: text("Its currency."), convert: yes("Whether amounts in others are converted into it. When not, they are in no sum."), aim: maybe(text("What it is there for.")) };
 const PROGRAM = "../payments.md#from-a-program", DID: Fields = { did: sometimes(text("What was done, in words.")), dry: DRY, would: sometimes(text("With `dry`, what would be done, in words.")) };
@@ -52,6 +54,22 @@ export const CHANGES: Record<string, Changing> = {
   hide_event: {
     about: "Takes an event out of lists and menus, or brings it back.", more: "[Events](../events.md#hide-one) says what goes on with a hidden one.", send: { event: "demo_booked" },
     answer: EVENT, given: { event: { name: "demo_booked", title: "Booked a demo", note: "Sent when the form on /demo is saved", color: "teal", hidden: true } },
+  },
+  leave_out: {
+    about: "Changes which pages, hosts, addresses or countries are not counted.", more: `${LEAVING} says what each list does.`, send: { kind: "pages", add: ["/admin/*"] },
+    answer: { kind: text("The list."), holds: number("How many entries are on it now, or would be with `dry`."), entries: maybe(list("The entries. Null for addresses, which only the page of the settings shows.", "text")) }, given: { kind: "pages", holds: 1, entries: ["/admin/*"] },
+  },
+  remove_visits: {
+    about: "Removes visits that should never have been counted, for good.", more: `${REMOVING} says what goes and what stays.`, send: { from: "2026-05-04", to: "2026-05-04", filters: { service: "spam.example" }, confirm: "Acme" },
+    answer: REMOVED, given: { found: "1 visit with 1 event", what: "Visits, 2026-05-04, source spam.example", removing: true },
+  },
+  delete_events: {
+    about: "Deletes one event between two days, for good.", more: "[Events](../events.md#delete-one) says for which events it is.", send: { from: "2026-05-04", to: "2026-05-04", event: "button_tested", confirm: "button_tested" },
+    answer: REMOVED, given: { found: "1 event", what: "button_tested, 2026-05-04", removing: true },
+  },
+  delete_payments: {
+    about: "Takes one payment out of every number, or many at once, with their refunds.", more: "[Take payments out](../payments.md#take-payments-out) says what becomes of them, and how they count again.", send: { from: "2026-05-04", to: "2026-05-04", source: "server", confirm: "Acme" },
+    answer: REMOVED, given: { found: "1 payment, EUR 20", what: "Payments, 2026-05-04, from your server", removing: true },
   },
   save_funnel: {
     about: "Saves a funnel, or changes one that is there.", more: `${FUNNELS} says what a step can hold.`, send: { name: "Pricing to payment", counts: "mixed", steps: STEPS },

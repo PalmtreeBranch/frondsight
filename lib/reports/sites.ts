@@ -5,9 +5,7 @@ import type { Site } from "../core/sites.ts";
 import { tend } from "../domain/certificate.ts";
 import { addName, nameOf, removeName } from "../domain/names.ts";
 import { domainReport } from "../domain/report.ts";
-import { WHY } from "../ingest/left-out.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
-import { skippedOf } from "../ingest/skipped.ts";
 import { CLOSE_DAYS } from "../billing/plans.ts";
 import { currencyOf, DOMAINS, endSite, hostnamesOf, siteName, storeSite, timezoneOf } from "../workspace/sites.ts";
 import { object } from "./args.ts";
@@ -96,14 +94,6 @@ export const siteReports: Report[] = [
     name: "list_links", title: "Saved links", right: "read", everybody: NOBODY, input: object({}), output: {},
     description: "The links with campaign tags that somebody saved, the newest first. get_breakdown with by=whole_link says what each of them brought.",
     run: async site => (await sql(`select id, name, url, utm_source as source, utm_medium as medium, utm_campaign as campaign, utm_content as content, utm_term as term, created_at as added from frondsight.links where site_id = $1 order by created_at desc, id limit 1000`, [site.id])),
-  },
-  {
-    name: "list_exclusions", title: "What is not counted", right: "read", everybody: NOBODY, input: object({}), output: {},
-    description: "Pages, countries and sites that are left out of every report, and how much that was in the last 30 days. Network addresses are left out too, and only their number is said, because an address can be a person.",
-    async run(site) {
-      const { paths = [], countries = [], hosts = [], addresses = [] } = site.left_out ?? {}, counted = await skippedOf(site.id, 30);
-      return { pages: paths, countries, referrers: hosts, addresses: addresses.length, leftOut: Object.values(WHY).flatMap(why => { const hits = counted.find(row => row.why === why)?.hits; return hits ? [{ why, hits }] : []; }), open: `${publicUrl()}/${site.id}/settings?tab=exclusions` };
-    },
   },
 ];
 export const aimSaid = (aim: string | null): string | null => (aimEvent(aim) ? `The event ${aimEvent(aim)}` : aim && Object.hasOwn(AIMS, aim) ? AIMS[aim as keyof typeof AIMS] : null);

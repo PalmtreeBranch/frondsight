@@ -148,7 +148,8 @@ An assistant that may only read sums gets reports without customers, money and s
 | `get_payment_connections` | [Which payment providers are connected](payments.md), how each is doing, and whether payments count twice. |
 | `get_search_terms` | [What people typed at Google](search-console.md), once whoever connected Search Console has allowed that. |
 | `get_ad_costs` | [What was spent on ads](ads.md), per campaign. |
-| `list_links`, `list_exclusions` | Saved links with campaign tags, and what is left out of every report. |
+| `list_links` | Saved links with campaign tags. |
+| `list_exclusions` | [What the site does not count](tracking.md#leave-your-own-visits-out), how often that was, the spam protection, and how far a removal is. Of addresses it says only how many are on the list. |
 | `whoami`, `list_sites`, `get_plan`, `list_keys` | What the connection may do, its sites, and on a service the plan with what is used of it. |
 | `get_data_status` | Whether databases, payment providers, Search Console and ad accounts are up to date, and whether payments count twice. |
 | `get_domain` | [The names of your own](own-domain.md) that the script loads from: how each one stands, and the record it needs. |

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { MetricBoard } from "@/components/arc-pro/analytics/metric-board";
+import { takesOut } from "@/components/app/ask-admin";
 import { QuerySelect } from "@/components/app/controls";
 import { MoneyApart } from "@/components/app/money-apart";
 import { NothingFits } from "@/components/app/nothing-fits";
@@ -8,6 +9,7 @@ import { PayerLink } from "@/components/app/payer";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
 import { SourceName } from "@/components/app/source-name";
+import { StepMenu } from "@/components/app/step-menu";
 import { resultsOf } from "@/lib/aim.ts";
 import type { Role } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
@@ -41,7 +43,7 @@ const days = (value: number | null) => (value === null ? "Unknown" : value < 1 ?
 
 /** What was paid, and the visits that led to it. */
 export async function Payments({ site, range, query, filters, member }: { site: Site; range: Range; query: Query; filters: Filters; member: { id: string; role: Role } }) {
-  const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`;
+  const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`, takes = takesOut(site, member.role);
   const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:"), renewals = withRenewals(query), asks = text(query.for), only = isListed(asks) ? asks : undefined;
   const [report, twice, called] = await Promise.all([moneyReport(site, range, { by, model, filters, renewals, only, latest: 50 }), doubled(site.id), titles(site.id)]), hidden = notSingly(filters), { totals, previous, timing } = report, latest = await withPayers(site.id, report.recent.map(row => ({ ...row, whose: row.props, props: { customer: row.customer, payment: row.payment } }))), paged = latest.some(row => row.payer), write = (value: number) => money(Math.round(value), site.currency);
@@ -97,8 +99,8 @@ export async function Payments({ site, range, query, filters, member }: { site: 
       </div>}
     </Section>}
     {hidden && (report.recent.length > 0 || only) && <Section title="Latest payments"><p className={ui.card}>{hidden}</p></Section>}
-    {!hidden && (latest.length > 0 || only) && <Section title="Latest payments"><div className={ui.picks}><QuerySelect name="for" label="Show" fallback="all" value={only ?? "all"} options={[{ value: "all", label: "All payments" }, ...Object.entries(LISTED).map(([value, { label }]) => ({ value, label }))]} /></div>{!latest.length ? <p className={ui.card}>None of these in this period.</p> : <Table label="Payments, the latest first" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "What for" }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }, ...(paged ? [{ label: "Who paid" }] : [])]}>
-      {latest.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.whose)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td className={ui.nowrap}>{PAID_FOR[row.kind]}{row.plan && <span className={ui.cellSub}>{row.plan}</span>}</td><td>{eventTitle(row.name, called)}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td><td className={ui.num} title={row.was_currency && row.was !== null ? `Paid as ${money(row.was, row.was_currency)}, and counted by the rate of its day.` : undefined}>{money(row.revenue, site.currency)}{row.was_currency && row.was !== null && <span className={ui.muted}> from {money(row.was, row.was_currency)}</span>}</td>{paged && <td className={ui.nowrap}>{row.payer && <PayerLink payer={row.payer} />}</td>}</tr>)}
+    {!hidden && (latest.length > 0 || only) && <Section title="Latest payments"><div className={ui.picks}><QuerySelect name="for" label="Show" fallback="all" value={only ?? "all"} options={[{ value: "all", label: "All payments" }, ...Object.entries(LISTED).map(([value, { label }]) => ({ value, label }))]} /></div>{!latest.length ? <p className={ui.card}>None of these in this period.</p> : <Table label="Payments, the latest first" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "What for" }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }, ...(paged ? [{ label: "Who paid" }] : []), ...(takes ? [{ label: "" }] : [])]}>
+      {latest.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.whose)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td className={ui.nowrap}>{PAID_FOR[row.kind]}{row.plan && <span className={ui.cellSub}>{row.plan}</span>}</td><td>{eventTitle(row.name, called)}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td><td className={ui.num} title={row.was_currency && row.was !== null ? `Paid as ${money(row.was, row.was_currency)}, and counted by the rate of its day.` : undefined}>{money(row.revenue, site.currency)}{row.was_currency && row.was !== null && <span className={ui.muted}> from {money(row.was, row.was_currency)}</span>}</td>{paged && <td className={ui.nowrap}>{row.payer && <PayerLink payer={row.payer} />}</td>}{takes && <td className={ui.num}><StepMenu siteId={site.id} step={{ id: row.id, name: row.name, title: `${eventTitle(row.name, called)}, ${money(row.revenue, site.currency)}`, path: null, source: row.source, amount: row.revenue, currency: site.currency }} singles funnels takes={takes} /></td>}</tr>)}
     </Table>}</Section>}
   </>;
 }

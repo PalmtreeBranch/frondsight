@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { aimAtEvent, hideEvent, renameEvent } from "@/app/actions/event";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -13,13 +13,14 @@ import type { EventName } from "@/lib/event-names.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { useAct } from "./act";
 import { useWayBack } from "./confirm";
+import { DeleteEvents } from "./event/delete";
 import { useToast } from "./providers";
 import { ui } from "./ui";
 import styles from "./event-lines.module.css";
 
 /** Everything that can be done with an event. Without the right to change something, only the ways to other reports are there. */
-export function EventActions({ siteId, event, ways, manages, aimed }: { siteId: string; event: EventName; /** Links to other reports, with what each is called. */ ways: { label: string; href: string }[]; manages: boolean; /** The overview begins with it already. */ aimed: boolean }) {
-  const [naming, setNaming] = useState(false), { way } = useWayBack(), router = useRouter(), { busy, error, setError, act } = useAct(), toast = useToast(), { name, title, note, color, hidden } = event;
+export function EventActions({ siteId, event, ways, manages, aimed, remove }: { siteId: string; event: EventName; /** Links to other reports, with what each is called. */ ways: { label: string; href: string }[]; manages: boolean; /** The overview begins with it already. */ aimed: boolean; /** The days that are looked at, when it can be deleted at all, and whom to ask for whoever may not. */ remove?: { days: { from: string; to: string }; ask?: ReactNode } }) {
+  const [naming, setNaming] = useState(false), [deleting, setDeleting] = useState(false), { way } = useWayBack(), router = useRouter(), { busy, error, setError, act } = useAct(), toast = useToast(), { name, title, note, color, hidden } = event;
   return <>
     <DropdownMenu label="Actions" items={[
       ...ways.map(({ label, href }) => ({ label, onSelect: () => router.push(href) })),
@@ -27,8 +28,10 @@ export function EventActions({ siteId, event, ways, manages, aimed }: { siteId: 
         { label: aimed ? "This is the main figure of the overview" : "Make it the main figure", disabled: aimed, separatorBefore: true, onSelect: () => act(() => aimAtEvent(siteId, name), () => toast("The overview begins with this event now"), toast) },
         { label: "Rename", onSelect: () => { setError(undefined); setNaming(true); } },
         { label: hidden ? "Show in lists again" : "Hide", onSelect: () => act(() => hideEvent(siteId, name, !hidden), () => (hidden ? toast("Back in the lists and menus") : toast("Hidden", "It is still counted, and funnels, alerts and filters go on with it.")), toast) },
+        ...(remove ? [{ label: "Delete", separatorBefore: true, onSelect: () => setDeleting(true) }] : []),
       ] : []),
     ]} />
+    {remove && <DeleteEvents siteId={siteId} name={name} {...remove} open={deleting} onOpenChange={setDeleting} way={way} />}
     <Dialog open={naming} onOpenChange={next => { setNaming(next); setError(undefined); }}>
       <DialogContent title="Rename this event" description="Everybody who can open this site sees it by this name. What your site sends stays the same." {...way}
         onOpenAutoFocus={event => { way.onOpenAutoFocus(); event.preventDefault(); (event.currentTarget as HTMLElement).querySelector("input")?.focus(); }}>

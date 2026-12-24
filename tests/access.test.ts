@@ -20,6 +20,7 @@ import * as payments from "../app/actions/payments.ts";
 import * as people from "../app/actions/people.ts";
 import * as plan from "../app/actions/plan.ts";
 import * as exclusions from "../app/actions/exclusions.ts";
+import * as removals from "../app/actions/remove-payments.ts";
 import * as search from "../app/actions/search.ts";
 import * as segments from "../app/actions/segments.ts";
 import * as shares from "../app/actions/shares.ts";
@@ -116,6 +117,8 @@ const quiet = { name: "Taken", kind: "quiet", config: { event: { event: "order" 
 const PLAN = Object.fromEntries(Object.entries(plan).map(([name, act]) => [name, (workspace: string) => (act as (...given: unknown[]) => unknown)(workspace, "growth", "month", {})]));
 const GONE = "00000000-0000-4000-8000-000000000000";
 const past = { days: [["2026-01-01", "2026-01-02"]] as [string, string][], mark: "1.2.abc" };
+const PAID = { from: "2026-01-01", to: "2026-01-02", source: "", account: "" };
+const VISITS = { from: "2026-01-01", to: "2026-01-02", service: "", country: "", page: "", host: "", short: false };
 /** Every action about a site, with the ids of things that may belong to another one. */
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   countedAnew: site => sites.countedAnew(site), countIn: site => sites.countIn(site, "EUR"), keepCurrency: site => sites.keepCurrency(site),
@@ -139,6 +142,9 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   joinCosts: site => ads.joinCosts(site, { kind: "source", says: "a", source: null }, "b"), keepCosts: site => ads.keepCosts(site, { kind: "source", says: "a", source: null }), partCosts: site => ads.partCosts(site, "source a"),
   addOwnName: site => names.addOwnName(site, "taken.acme.com"), checkOwnName: site => names.checkOwnName(site, "stats.acme.com"), removeOwnName: site => names.removeOwnName(site, "stats.acme.com"), testPath: site => names.testPath(site, "nginx", ""),
   makeWidget: site => shares.makeWidget(site, { name: "x", look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }), shareSite: site => shares.shareSite(site, { name: "Board", shows: ["web"], password: "", ends: "never" }), changeSharing: site => shares.changeSharing(site, "x", { name: "x", shows: ["web"], password: "", newPassword: false, ends: "same" }), endSharing: site => shares.endSharing(site, "a"),
+  switchShield: site => exclusions.switchShield(site, "on"), countVisits: site => exclusions.countVisits(site, VISITS), removeVisits: site => exclusions.removeVisits(site, VISITS, "Test"), stopRemoving: site => exclusions.stopRemoving(site),
+  countEvents: site => exclusions.countEvents(site, { name: "signup", ...VISITS }), deleteEvents: site => exclusions.deleteEvents(site, { name: "signup", ...VISITS }, "signup"),
+  countPayments: site => removals.countPayments(site, PAID), removePayments: site => removals.removePayments(site, PAID, "Test"), takeOutPayment: site => removals.takeOutPayment(site, "1"), countPaymentAgain: site => removals.countPaymentAgain(site, "1"), countAllPaymentsAgain: site => removals.countAllPaymentsAgain(site),
   saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), takeInSearch: site => search.takeInSearch(site, ["example.com"]), letSearchOut: site => search.letSearchOut(site, true), endSearchConsole: site => search.endSearchConsole(site),
   renameEvent: site => event.renameEvent(site, "signup", { title: "Taken", note: "", color: null }), hideEvent: site => event.hideEvent(site, "signup", true), aimAtEvent: site => event.aimAtEvent(site, "signup"),
   saveSegment: (site, of) => segments.saveSegment(site, { name: "Taken", filters: { device: "Mobile" }, on: of.segment }), editSegment: (site, of) => segments.editSegment(site, of.segment, { name: "Taken" }), shiftSegment: (site, of) => segments.shiftSegment(site, of.segment, 1), removeSegment: (site, of) => segments.removeSegment(site, of.segment),
@@ -147,10 +153,10 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
 /** What each of them needs. Whoever adds an action decides it here once more. */
 const NEEDS: Record<Right, string[]> = {
   read: [], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
-  manage: ["countedAnew", "countIn", "keepCurrency", "rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "switchFunnel", "orderFunnels", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment", "renameEvent", "hideEvent", "aimAtEvent"],
+  manage: ["countedAnew", "countIn", "keepCurrency", "countPayments", "rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "switchFunnel", "orderFunnels", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment", "renameEvent", "hideEvent", "aimAtEvent", "switchShield", "countVisits", "countEvents"],
   share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "readEverythingAgain", "saveProducts", "saveProviderSecret", "countOnlyTheirs", "countBothAgain", "keepBoth",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "changeSharing", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "letSearchOut", "endSearchConsole"],
-  export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: [], plan: [],
+  export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite", "removeVisits", "deleteEvents", "stopRemoving", "removePayments", "takeOutPayment", "countPaymentAgain", "countAllPaymentsAgain"], people: [], keys: [], plan: [],
 };
 const neededFor = (name: string) => (Object.keys(NEEDS) as Right[]).find(right => NEEDS[right].includes(name))!;
 
@@ -160,7 +166,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts, names, segments, event].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, removals, alerts, names, segments, event].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, for whoever is in for another site, for a viewer, or for somebody who is not signed in", async () => {
     const pat = await beside(), before = await everything(ours); expect(Object.values(NEEDS).flat().sort()).toEqual(Object.keys(ACTIONS).sort());

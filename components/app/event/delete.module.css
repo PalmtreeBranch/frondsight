@@ -1,0 +1,2 @@
+/* A field for a day has a width of its own, so on a phone the two stand below each other. */
+.days { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 16px; align-items: start; }

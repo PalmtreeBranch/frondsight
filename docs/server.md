@@ -40,7 +40,7 @@ curl https://analytics.example.com/api/v1/events \
 | `event` | Required. Lowercase words with underscores work best. |
 | `accountId`, `userId` | [Ids from your database](#accounts-and-users). One of accountId, userId and visit is required. |
 | `props` | Text, numbers, true or false. |
-| `revenue`, `currency` | Only for money that no provider tells about. An amount in whole units, so 49 and not 4900. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). A refund is an event of its own with a negative amount. The property `reason` says [what it was for](revenue.md#new-renewals-and-refunds), and `payment`, on both, which payment a refund gives back. Others such as `refunded` or `renewal` change nothing. |
+| `revenue`, `currency` | Only for money that no provider tells about. An amount in whole units, so 49 and not 4900. Without a currency it is that of the site, and another one is [converted or listed apart](payments.md#several-currencies). A refund is an event of its own with a negative amount. The property `reason` says [what it was for](revenue.md#new-renewals-and-refunds), and `payment`, on both, which payment a refund gives back. `renewal: true` is short for the reason `renewal`, and `refunded: true` with an amount above zero is refused. [Payments](payments.md#from-your-own-server) have an address of their own, which needs no account. |
 | `timestamp` | ISO 8601, or a Unix time. The time it arrives, if left out. |
 | `id` | Your own id for the event. The same id is stored once, so a retry is safe. |
 | `visit` | `frondsight.visit` from the page. The event then belongs to that visit, also in filters and funnels. The visit gets neither longer nor another source by it. |

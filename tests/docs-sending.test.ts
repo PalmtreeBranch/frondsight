@@ -3,8 +3,8 @@ import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { before, odd, paths, STEPS } from "./docs-fits.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
-import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
-import { createKey } from "../lib/auth/keys.ts";
+import { insert, keyTo, makeSite, reset, sql, stop } from "./helpers.ts";
+import { OLD_KEYS } from "../lib/auth/roles.ts";
 import { CHANGES } from "../lib/docs/changing.ts";
 import { TAKES } from "../lib/docs/sending.ts";
 import { changes } from "../lib/reports/changes.ts";
@@ -20,7 +20,7 @@ async function send(name: string, body: unknown, query = "") {
   return { status: answer.status, answer: await answer.json() };
 }
 beforeAll(async () => {
-  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await createKey("s1", "Server", "write");
+  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await keyTo("s1", ...OLD_KEYS.write, "manage", "delete");
   for (const id of [VISIT, OTHER]) {
     await insert("sessions", { id, site_id: "s1", visitor_id: id, started_at: new Date(Date.now() - 60_000), last_at: new Date(), pageviews: 1, entry_path: "/pricing", exit_path: "/pricing", channel: id === VISIT ? "Email" : "Paid search", hostname: "example.com" });
     // The script gives each page view its name, and `frondsight.visit` is that name.
@@ -39,6 +39,7 @@ it("has every address that takes data, and no other", () => {
 const MORE: Record<string, unknown[]> = {
   events: [{ events: [{ event: "a", accountId: "x", props: { email: "somebody@example.com" } }, { event: "" }] }], leads: [{ leads: [{ id: "call_81", status: "won" }, {}] }],
   spend: [{ rows: [{ date: "2026-12-01", source: "google", campaign: "spring-launch", campaignId: "21837465910", amount: 0 }, { date: "never", amount: 1 }] }, { from: "2026-11-01", to: "2026-11-30", source: "google", campaign: "autumn", amount: 100 }, { date: "2026-11-03", source: "google", campaign: "autumn", amount: 4 }, { date: "2026-11-04", source: "google", campaign: "autumn", amount: 4, currency: "XXX" }],
+  payments: [{ id: "p1", amount: 1, customer: "9", datafast_visitor_id: "x" }, { id: "p2" }, { id: "p3", amount: 1, email: "somebody@example.com", props: { note: "somebody@example.com" } }], subscriptions: [{ id: "s", status: "on" }, { id: "s", status: "active", accountId: "org_1", monthly: 5, plan: "somebody@example.com", email: "somebody@example.com" }],
   notes: [], crawls: [{ url: "https://example.com/", ua: "Mozilla/5.0" }, "::1 - - [oops"], identify: [{ accountId: "org_1", accountProps: { email: "somebody@example.com" } }, { userId: "user_7", visit: "0a1b2c3d-0000-4000-8000-0000000000ff" }], erase: [{ userId: "nobody" }, { visitorId: "0a1b2c3d-0000-4000-8000-0000000000ff" }],
 };
 /** What needs more than one request to come about. */
@@ -68,11 +69,14 @@ it("makes every change as the reference says, and nothing at all with dry", asyn
     const whole = name === "save_funnel" ? { ...send, steps: STEPS } : name === "switch_funnel" ? { id: (CHANGES.order_funnels.send.ids as string[])[0], on: false } : null; if (whole) { await ready(); expect(odd((await make(name, whole)).answer, fields, name, seen)).toEqual([]); }
     expect(paths(fields, name).filter(path => !seen.has(path) && path !== "delete_note.hidden"), "a sentence without a field").toEqual([]);
   }
+  await sql("delete from frondsight.sessions where visitor_id = 'fake'");
 });
 
 /** One thing with every field that the reference names. */
 const FULL: Record<string, Record<string, unknown>> = {
-  events: { event: "order_paid", accountId: "acme", userId: "ada", id: "order:1", timestamp: new Date(Date.now() - 1_000).toISOString(), props: { plan: "pro" }, revenue: 20, currency: "EUR", path: "/checkout", visit: `fs_visit_${VISIT}` },
+  events: { event: "order_paid", accountId: "acme", userId: "ada", id: "order:1", timestamp: new Date(Date.now() - 1_000).toISOString(), props: { plan: "pro" }, revenue: 20, currency: "EUR", renewal: false, refunded: false, path: "/checkout", visit: `fs_visit_${VISIT}` },
+  payments: { id: "PAY-9", amount: 5, currency: "EUR", visit: `fs_visit_${VISIT}`, accountId: "acme", userId: "ada", customer: "8", renewal: true, refunded: true, of: "PAY-4711", is_free_trial: false, timestamp: new Date(Date.now() - 1_000).toISOString(), plan: "Pro", props: { seats: 3 } },
+  subscriptions: { id: "sub-9", status: "active", accountId: "acme", userId: "ada", customer: "8", visit: `fs_visit_${VISIT}`, monthly: 10, amount: 30, interval: "quarter", currency: "EUR", plan: "Pro", startedAt: "2026-03-01T09:00:00Z", trialEndsAt: "2026-03-15T09:00:00Z", endsAt: "2027-03-01T09:00:00Z", endedAt: undefined, timestamp: new Date(Date.now() - 1_000).toISOString() },
   identify: { accountId: "beta", userId: "bob", accountProps: { plan: "pro" }, userProps: { role: "owner" }, accountCreatedAt: "2026-03-01T09:00:00Z", visit: `fs_visit_${OTHER}`, attribution: { utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: "top", utm_term: "crm", referrer: "https://example.org", landing_path: "/start", channel: "Email" } },
   leads: { id: "form_1", kind: "Demo request", status: "new", visit: `fs_visit_${VISIT}`, accountId: "acme", userId: "ada", timestamp: new Date(Date.now() - 1_000).toISOString(), path: "/demo", props: { size: "10" }, attribution: { utm_source: "facebook", utm_medium: "paid_social", utm_campaign: "autumn", utm_content: "video", utm_term: "crm", referrer: "https://facebook.com", landing_path: "/lp", channel: "Paid social" } },
   spend: { date: "2026-12-02", from: "2026-12-02", to: "2026-12-02", amount: 12, currency: "EUR", source: "bing", campaign: "brand", campaignId: "77", channel: "Paid search", clicks: 3, impressions: 90, id: "row-1" },

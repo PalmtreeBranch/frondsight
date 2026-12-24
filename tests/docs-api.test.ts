@@ -37,6 +37,7 @@ const UNSEEN: Record<string, string> = {
   "get_live.eventsSince": "only with filters on a site with more than 5,000 visits a day",
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool", "get_event.cameWithReadFrom": "for an event that came more than 20,000 times",
   "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "draft_alert.traffic.usual": "after some weeks", "get_account.likely.couldBring": "once customers are a year old", "get_buyers.likely.accounts.couldBring": "the same", "get_buyers.where.largestSharePaid": "when one source did better than chance explains", "list_accounts.accounts.couldBring": "the same", "*.visits.chance.couldBring": "the same", "get_visit.chance.couldBring": "the same", "get_live.people.chance.couldBring": "the same", "get_account.account.is_user": "in a version that comes",
+  "list_exclusions.removal.stopped": "after somebody stopped one",
   "get_domain.names.warning": "while something is in the way of a name",
   "get_payment_connections.providers.key.endsAt": "with a key that ends by itself", "get_payment_connections.providers.webhook.lastMessageAt": "after a message of a webhook",
   ...Object.fromEntries(["first", "all"].flatMap(which => ["payments", "revenue"].map(what => [`get_buyers.when.${which}Payments.${what}`, "where most payments come with a date and no time"]))),

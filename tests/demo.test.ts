@@ -115,7 +115,8 @@ describe("the open demo of a service", () => {
   });
 
   it("shows a stranger all of its reports, and every page and route is either for them or not", async () => {
-    const stranger = await signedIn(), account = (await one<{ id: string }>("select id from frondsight.accounts where site_id = 'demo' order by last_seen_at desc limit 1"))!.id, visit = (await one<{ id: string }>("select id from frondsight.sessions where site_id = 'demo' order by last_at desc limit 1"))!.id;
+    // The team of the made-up shop is left out of every report, and its visits have no page.
+    const stranger = await signedIn(), account = (await one<{ id: string }>("select id from frondsight.accounts where site_id = 'demo' order by last_seen_at desc limit 1"))!.id, visit = (await one<{ id: string }>(`select id from frondsight.sessions s where site_id = 'demo' and not exists (select 1 from frondsight.accounts a where a.site_id = s.site_id and a.id = s.account_id and a.excluded) order by last_at desc limit 1`))!.id;
     const [funnel, rule] = [(await one<{ id: string }>("select id from frondsight.funnels where site_id = 'demo' limit 1"))!.id, (await one<{ id: string }>("select id from frondsight.alert_rules where site_id = 'demo' limit 1"))!.id];
     const CLOSED = ["alerts/[id]/edit", "alerts/new", "funnels/[id]/edit", "funnels/new", "import", "settings"], open: string[] = [];
     for (const path of below("[site]", /(^|\/)page\.tsx$/)) {

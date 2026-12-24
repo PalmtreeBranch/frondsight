@@ -26,6 +26,7 @@ import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath
 import { addressGroup, hitLimit, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { noteAddress } from "./shared.ts";
 import { COMMANDS, type BrowserHit } from "./names.ts";
+import { countHeld, goesOn, heldBack, mayOpen, opened, raiseShield, shieldOn, wentOn } from "./shield.ts";
 import { skip } from "./skipped.ts";
 import { whyApp, whyHost, whyInvalid, whyLeft } from "./why.ts";
 import { byAnother, claimVisits, clickIdsOf, goOn, keepClicks, visitKey, visitOf, visitsOf } from "./visit.ts";
@@ -59,7 +60,7 @@ type Running = Record<"id" | "visitor_id", string> & Record<"user_id" | "account
 const VISIT = 500;
 
 export type { BrowserHit };
-export type HitResult = "ok" | "bot" | "host" | "invalid";
+export type HitResult = "ok" | "bot" | "host" | "invalid" | /** Once more, as soon as somebody looks at the page: AGAIN in lib/ingest/names.ts. */ "again";
 export type HitAnswer = HitResult | "unknown-site" | "site-full" | "busy";
 
 const hitOf = (text: string): (BrowserHit & { s: string }) | undefined => { const hit = parse(text); return hit && typeof hit === "object" && typeof hit.s === "string" && hit.s.length <= 80 ? hit : undefined; };
@@ -78,7 +79,8 @@ const withPath = (given: unknown) => { const path = (given as Record<string, unk
  * is wrong with the message, in sentences for whoever is trying it out.
  */
 export async function takeHit(text: string, headers: Headers, told: string[] = []): Promise<HitAnswer> {
-  const now = new Date();
+  const now = new Date(), early = await beforeTheLine(text, headers, now);
+  if (early) return early;
   if (!hosted()) { const hit = hitOf(text); return hit ? inTurn(whoSends(hit, headers), () => take(hit, headers, told, now)) : "invalid"; }
   const from = senderOf(text, headers);
   if (!from) return "invalid";
@@ -90,6 +92,24 @@ export async function takeHit(text: string, headers: Headers, told: string[] = [
     if (site) missed(site, hitOf(text)!, headers, now);
     return "busy";
   }
+}
+/**
+ * In a rush of made-up visits most of them end here, with what is known of the site, so that they take no turn, no room of the
+ * site and no question to the database from the real ones.
+ */
+async function beforeTheLine(text: string, headers: Headers, now: Date): Promise<HitAnswer | null> {
+  const hit = hitOf(text), site = hit && lastKnown(hit.s);
+  if (!site || !shieldOn(site, now) || hit.g || isApp(hit)) return null;
+  const seen = judge(site, hit, headers);
+  if (seen === "bot") return seen;
+  if (typeof seen === "string" || unwanted(site, hit, seen.hostname, headers)) return null;
+  return heldFor(site, hit, headers, now);
+}
+/** What the shield says of it. A rush that goes on keeps it on. */
+async function heldFor(site: Site, hit: BrowserHit, headers: Headers, now: Date): Promise<"again" | "ok" | null> {
+  const held = heldBack(site, hit, headers, isApp(hit), now);
+  if (held && goesOn(site, now)) await raiseShield(site, now);
+  return held === "drop" ? "ok" : held;
 }
 /** All that is kept in memory next to the text while it waits. Thousands can wait, and 16 kB of text can become a megabyte of objects. */
 function senderOf(text: string, headers: Headers) { const hit = hitOf(text); return hit && { site: hit.s, visitor: whoSends(hit, headers) }; }
@@ -160,20 +180,24 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   // The script gets its usual answer, because nobody on the page has to know what its owner leaves out.
   const why = unwanted(site, hit, hostname, headers);
   if (why) { if (isEvent(name)) countLeftOut(site.id, why, now); return "ok"; }
+  // No reason stands beside it, or whoever sends made-up visits could read how to get through.
+  const held = await heldFor(site, hit, headers, now);
+  if (held) return held;
   if (hosted() && (await patient(() => leftOut(site, name, address, now)))) return "ok";
   if (isEvent(name) || isIdentify) for (const what of [...about.why?.keys() ?? [], ...person.why?.keys() ?? [], ...(user.rejected ? ["userId"] : []), ...(account.rejected ? ["accountId"] : [])]) skip(site.id, `property:${what}`, now);
 
   // Whoever asks not to be recognised, or was erased, is counted by the day like any stranger, also when the script or a program of somebody else sends an id.
   const at = app ? new Date(now.getTime() - ((hit.ago as number | undefined) ?? 0)) : now;
-  const store = (persistent: string | null) => storeHit(site, hit, headers, { name, hostname, ua, address, app, props: about.props, own: person.props, user: user.id, account: account.id, persistent }, at, patient);
+  const rush = { noticed: false }, store = (persistent: string | null) => storeHit(site, hit, headers, { name, hostname, ua, address, app, props: about.props, own: person.props, user: user.id, account: account.id, persistent }, at, patient, rush);
   const lasting = headers.get("sec-gpc") === "1" ? null : lastingId(hit.vid, app && hit.yes !== 1 ? "a" : "p");
   if (!(await store(lasting))) await store(null);
+  if (rush.noticed) await raiseShield(site, now);
   return "ok";
 }
 
 interface Checked { name: string; hostname: string; ua: string; address: string; app: boolean; props: Props; /** What an `identify` says about the person, next to what it says about the account. */ own: Props; user: string | null; account: string | null; persistent: string | null }
 /** Stores what happened at `now`. False when nothing was stored, because the visitor with this id was erased. */
-async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, hostname, ua, address, app, props, own, user: sentUser, account: sentAccount, persistent }: Checked, now: Date, patient: Patience): Promise<boolean> {
+async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, hostname, ua, address, app, props, own, user: sentUser, account: sentAccount, persistent }: Checked, now: Date, patient: Patience, rush: { noticed: boolean }): Promise<boolean> {
   const path = scrubPath(hit.u!), isIdentify = name === "$identify";
   // Whoever tries again has to know later whether it is stored already.
   const dedupe = typeof hit.k === "string" && /^[A-Za-z0-9-]{8,40}$/.test(hit.k) ? `b:${hit.k}` : patient === once ? null : `b:${randomUUID()}`;
@@ -253,6 +277,8 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
     let session = otherPerson || otherCampaign ? undefined : running, sessionId = session?.id ?? randomUUID();
+    if (session) wentOn(site.id, sessionId);
+    else if (name !== "$ping" && shieldOn(site, now) && !mayOpen(site.id, address, now)) { if (name === "$pageview") countHeld(site.id, now); return true; }
     // Inside a product a link leads to a room, a chat or a file, and its address can open it.
     if (name === AWAY && (userId || accountId || session?.user_id || session?.account_id)) delete props.path;
 
@@ -284,6 +310,7 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
 
     const isPage = name === "$pageview";
     if (!session) {
+      rush.noticed = opened(site, sessionId, utm.source ?? outside ?? "", new Date()) || rush.noticed;
       await db.query(
         `insert into frondsight.sessions (id, site_id, visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path, channel, referrer_host,
            utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os, auto_channel, click_id, campaign_id, auto_campaign, hostname, region, city, lat, lon)
@@ -318,11 +345,13 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
 }
 
 export interface ServerEvent extends NamesIds {
-  event?: unknown; timestamp?: unknown; props?: unknown; revenue?: unknown; currency?: unknown; id?: unknown; path?: unknown; visit?: unknown;
+  event?: unknown; timestamp?: unknown; props?: unknown; revenue?: unknown; currency?: unknown; id?: unknown; path?: unknown; visit?: unknown; refunded?: unknown; renewal?: unknown;
 }
 
 export interface ServerResult { accepted: number; duplicates: number; erased: number; /** Events that named a visit which is not here. */ unknownVisits: number; errors: { index: number; message: string }[]; droppedProps: string[]; /** Only there when something had no room: why, and the way out. */ refused?: string }
 
+/** Other tools have a word for what a payment is, beside the event or among its properties. */
+const says = (input: ServerEvent, word: "refunded" | "renewal") => [input[word], (input.props as Record<string, unknown> | null | undefined)?.[word]].some(value => value === true || value === "true");
 const NO_VISIT = "visit is not known here. Send what frondsight.visit says on the page, or an accountId or userId.";
 
 export async function recordServerEvents(site: Site, events: ServerEvent[], now = new Date()): Promise<ServerResult> {
@@ -349,6 +378,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       if (input.currency !== undefined && input.currency !== null && typeof input.currency !== "string") return fail("currency must be a three letter code.");
       currency = (input.currency || site.currency).toUpperCase();
       if (!/^[A-Z]{3}$/.test(currency)) return fail("currency must be a three letter code.");
+      if (revenue > 0 && says(input, "refunded")) return fail(`Send revenue as -${revenue}, or send the refund to /api/v1/payments.`);
     }
     if (tooOld(site, { ts, name, revenue }, now)) return fail("timestamp is older than this site keeps events. An admin can keep them for longer under Settings, Site.");
     const given = input.id;
@@ -356,7 +386,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     const { props, dropped: left } = cleanProps(input.props, site.privacy_guard);
     for (const key of left) { dropped.add(key); skip(site.id, `property:${key}`, now); }
     checked.push({
-      index, siteId: site.id, ts, name, source: "server", accountId: account.id, userId: user.id, props, revenue, currency, visit,
+      index, siteId: site.id, ts, name, source: "server", accountId: account.id, userId: user.id, props: revenue !== null && says(input, "renewal") ? { reason: "renewal", ...props } : props, revenue, currency, visit,
       path: typeof input.path === "string" ? scrubPath(input.path) : null,
       dedupe: given !== undefined && given !== null && given !== "" ? `s:${dedupeId(String(given))}` : null,
     });

@@ -3,6 +3,7 @@ import { parse, readBody } from "@/lib/api/http.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { visitorBehind } from "@/lib/ingest/client.ts";
 import { addressGroup, limits } from "@/lib/ingest/ratelimit.ts";
+import { AGAIN } from "@/lib/ingest/names.ts";
 import { takeHit, type HitAnswer } from "@/lib/ingest/record.ts";
 import { firstSkipped } from "@/lib/ingest/skipped.ts";
 import { whyHeader } from "@/lib/ingest/why.ts";
@@ -15,7 +16,7 @@ import { firstOfAll, written } from "@/lib/usage/meter.ts";
  */
 const done = (status: number, reason: string, told: string[] = []) =>
   new Response(null, { status, headers: { "access-control-allow-origin": "*", "access-control-expose-headers": "x-frondsight, x-frondsight-why", "cache-control": "no-store", "x-frondsight": reason, ...whyHeader(told) } });
-const STATUS: Record<HitAnswer, number> = { ok: 202, bot: 202, host: 202, invalid: 400, "unknown-site": 404, "site-full": 429, busy: 503 };
+const STATUS: Record<HitAnswer, number> = { ok: 202, bot: 202, host: 202, again: AGAIN, invalid: 400, "unknown-site": 404, "site-full": 429, busy: 503 };
 
 /** Visits that a site passes on by itself. Its key says for which site they are, so nobody can write into another one with it. */
 export async function POST(request: Request, { params }: { params: Promise<{ key: string }> }) {

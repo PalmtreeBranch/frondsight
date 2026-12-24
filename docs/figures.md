@@ -26,7 +26,7 @@ These stand in the second row of figures on the overview, and beside each channe
 | --- | --- |
 | Leads | People who asked for something: a form, a call, a booking. [How to count them](tracking.md#leads). |
 | New accounts | Accounts that were created in the period. |
-| New paying accounts | Accounts that paid for the first time in the period. |
+| New paying accounts | Accounts that paid for the first time in the period. One whose first payment your server sent as a renewal had paid before, so it is none. |
 | New recurring | What those new customers pay a month. |
 | Revenue | Everything that was paid in the period, less what was paid back in it. [New payments, renewals, upgrades and refunds](revenue.md#new-renewals-and-refunds) stand apart, and **Without renewals** counts only the new ones. |
 | Payments | How many payments came in. A refund is none. |

@@ -16,9 +16,9 @@ export const ASKS: Record<string, Asks> = {
   get_visits: { wants: ["read", "visits"] }, get_visit: { wants: ["read", "visits"] }, get_live: SUMS, get_live_history: SUMS,
   get_leads: PEOPLE, get_revenue: PEOPLE, get_payments: PEOPLE, get_recurring: PEOPLE, list_accounts: PEOPLE, get_account: { wants: ["read", "money"], visits: ["visits", "timeline", "text"] }, get_stuck_accounts: { wants: ["read", "money"], visits: ["visit"] }, get_buyers: PEOPLE, get_sent_messages: PEOPLE, draft_alert: PEOPLE,
   get_alerts: { money: ["matching", "accounts", "where"] }, list_events: { money: ["revenue"] }, list_funnels: SUMS, suggest_funnels: SUMS, run_funnel: { money: ["revenue", "revenuePerStart"] }, explain_funnel: SUMS, get_retention: SUMS, get_journeys: SUMS,
-  get_bots: SUMS, get_bot_pages: SUMS, list_segments: SUMS, list_notes: SUMS, get_data_status: SUMS, get_payment_connections: PEOPLE, get_domain: SUMS,
+  get_bots: SUMS, get_bot_pages: SUMS, list_segments: SUMS, list_notes: SUMS, get_data_status: SUMS, get_domain: SUMS,
   whoami: { wants: [] }, list_sites: SUMS, get_plan: SUMS, list_keys: { wants: ["keys"] },
-  list_links: SUMS, list_exclusions: SUMS, get_search_terms: SUMS, get_ad_costs: PEOPLE,
+  list_links: SUMS, list_exclusions: SUMS, get_search_terms: SUMS, get_ad_costs: PEOPLE, get_payment_connections: PEOPLE,
 };
 const EVERYTHING: readonly Right[] = ["read", "visits", "money"];
 export const wants = (name: string): readonly Right[] => (Object.hasOwn(ASKS, name) ? ASKS[name].wants ?? ["read"] : EVERYTHING);

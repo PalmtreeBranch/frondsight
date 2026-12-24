@@ -16,6 +16,10 @@ export const INDEXES: { name: string; table: string; on: string; instead?: strin
   { name: "events_paid_account", table: "events", on: "(site_id, account_id, ts) where revenue is not null" },
   // Payments that the shop itself tells of, with those whose amount is left out because a provider tells of them too. OWN_PAID in lib/payments/twice.ts says the same.
   { name: "events_paid_own", table: "events", on: "(site_id, ts, id) where source in ('server', 'sync') and (revenue is not null or was is not null)" },
+  // What went back of a payment that the shop's own server sent, see REFUNDS in lib/payments/server.ts.
+  { name: "events_own_refunds", table: "events", on: "(site_id, (props ->> 'payment')) where name = 'refund' and source = 'server'" },
+  // Payments without their amount: those that somebody took out by hand, and one's own where only the provider's count.
+  { name: "events_paid_off", table: "events", on: "(site_id, ts, id) where revenue is null and was is not null" },
   // What a webhook of Stripe told of the payments of one invoice, see lib/stripe/parts.ts.
   { name: "events_paid_invoice", table: "events", on: "(site_id, (props ->> 'invoice')) where source = 'stripe' and props ->> 'invoice' is not null" },
   // Orders of a shop that went through a Stripe account of its own, by their number over there, see lib/payments/charge.ts.
