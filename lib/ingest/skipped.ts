@@ -1,4 +1,5 @@
 import { sql } from "../core/db.ts";
+import { sleeps } from "../core/env.ts";
 import { siteById } from "../core/sites.ts";
 import { hostAllowed } from "./origin.ts";
 
@@ -84,6 +85,8 @@ export async function skippedWritten(): Promise<void> {
 export function firstSkipped(): (() => Promise<void>) | undefined {
   const own = holder.__frondsightSkipped;
   if (!own?.hits.size || own.waiting.length) return;
+  // Where the process sleeps after each answer it is written at once, because every second that it stays awake costs money there.
+  if (sleeps()) return skippedWritten;
   const { promise, resolve } = Promise.withResolvers<void>();
   own.waiting.push(resolve); own.timer?.ref();
   return () => promise;

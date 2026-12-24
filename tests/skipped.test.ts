@@ -107,6 +107,10 @@ describe("the sums", () => {
     await makeSite("s1"); expect(firstSkipped()).toBeUndefined(); skip("s1", "page"); const first = firstSkipped(); expect(first).toBeTypeOf("function"); expect(firstSkipped()).toBeUndefined(); await Promise.all([first!(), skippedWritten()]); expect(firstSkipped()).toBeUndefined();
     skip("s1", "page"); expect(firstSkipped()).toBeTypeOf("function");
   });
+  it("are written at once where the host puts the process to sleep after each answer", async () => {
+    await makeSite("s1"); skip("s1", "page"); await skippedWritten(); skip("s1", "page"); vi.stubEnv("VERCEL", "1"); const began = performance.now();
+    try { await firstSkipped()!(); } finally { vi.unstubAllEnvs(); } expect(performance.now() - began).toBeLessThan(2_000); expect(await skippedOf("s1")).toEqual([{ why: "page", hits: 2 }]);
+  });
   it("write themselves a second after the first", async () => {
     await makeSite("s1"); skip("s1", "page"); await vi.waitFor(async () => expect(await skippedOf("s1")).toEqual([{ why: "page", hits: 1 }]), { timeout: 3_000, interval: 100 });
   });

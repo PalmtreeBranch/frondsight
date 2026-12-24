@@ -576,7 +576,7 @@ describe("what a server hears back", () => {
     await office("10:00", "$pageview", { k: "visit-01", us: "google", um: "cpc" }); await office("10:05", "$identify", { uid: "u1" }); await office("10:06", "$pageview", { k: "visit-02" });
     expect(await recordIdentify(site, { accountId: "a2", userId: "u2", accountCreatedAt: "2026-12-01T10:07:00Z", visit: "fs_visit_visit-02" }, LATER)).toMatchObject({ account: "a2", user: "u2", visit: "taken" });
     await recordServerEvents(site, [{ event: "payment", accountId: "a2", userId: "u2", revenue: 10, id: "p1", visit: "fs_visit_visit-02", timestamp: "2026-12-01T10:08:00Z" }], LATER);
-    await recordLeads(site, [{ id: "l1", accountId: "a2", userId: "u2", visit: "fs_visit_visit-02", at: "2026-12-01T10:08:00Z" }], LATER); await office("10:10", "$pageview", { uid: "u1" });
+    await recordLeads(site, [{ id: "l1", accountId: "a2", userId: "u2", visit: "fs_visit_visit-02", timestamp: "2026-12-01T10:08:00Z" }], LATER); await office("10:10", "$pageview", { uid: "u1" });
     expect(await whose()).toEqual({ visits: [{ user_id: "u1", account_id: null }], users: [{ id: "u1", account_id: null }, { id: "u2", account_id: "a2" }] });
     // The lead says itself where that visit came from, because the visit does not become its own.
     expect(await sql("select user_id, account_id, channel, utm_source from frondsight.leads")).toEqual([{ user_id: "u2", account_id: "a2", channel: "Paid search", utm_source: "google" }]);
