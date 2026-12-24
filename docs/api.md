@@ -32,9 +32,12 @@ const settings = new URLSearchParams({
   range: "90d",
   "filter.country": "SE",
 });
-const url = `https://analytics.example.com/api/v1/reports/get_breakdown?${settings}`;
+const url =
+  `https://analytics.example.com/api/v1/reports/get_breakdown?${settings}`;
 const response = await fetch(url, {
-  headers: { Authorization: `Bearer ${process.env.FRONDSIGHT_READ_KEY}` },
+  headers: {
+    Authorization: `Bearer ${process.env.FRONDSIGHT_READ_KEY}`,
+  },
 });
 const answer = await response.json();
 if (!response.ok) throw new Error(answer.error);
