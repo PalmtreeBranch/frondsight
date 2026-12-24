@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Browser, signedIn } from "./signed-in.ts";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { judge, makeWorld, type Judge, type World } from "./plain.ts";
@@ -45,6 +45,13 @@ describe("the values of a field", () => {
   it("offer only the words that something stands behind", async () => {
     const site = await makeSite("empty"); expect(await valuesOf(site, ME, "reached")).toEqual({ rows: [], more: false }); expect(await valuesOf(site, ME, "page")).toEqual({ rows: [], more: false }); expect(await valuesOf(site, ME, "visits")).toEqual({ rows: [], more: false });
     await insert("leads", { site_id: "empty", id: "l1", at: new Date(), source: "browser", kind: "Demo", kind_key: "demo", props: "{}" }); forgetKept("empty"); expect((await valuesOf(site, ME, "reached")).rows).toEqual([{ value: "lead", count: null }]);
+  });
+  it("are looked up again soon while they are few, and stay for ten minutes when many rows made them", async () => {
+    await makeSite("new"); const site = { id: "new" }, start = performance.now(), clock = vi.spyOn(performance, "now"), after = (seconds: number) => clock.mockReturnValue(start + seconds * 1_000); after(0);
+    const visit = (n: number, source: string) => sql(`insert into frondsight.sessions (site_id, id, visitor_id, started_at, last_at, entry_path, exit_path, channel, utm_source) select 'new', gen_random_uuid(), 'v' || n, now(), now(), '/', '/', 'Email', $1 from generate_series(1, $2::int) n`, [source, n]), sources = async () => (await valuesOf(site, ME, "utm_source")).rows.map(({ value }) => value);
+    expect([await sources(), await propNames(site, ME)]).toEqual([[], []]);
+    await visit(2, "first"); await sql("insert into frondsight.accounts (site_id, id, props, first_seen_at) values ('new', 'a', '{\"plan\": \"Pro\"}', now())"); after(9); expect([await sources(), await propNames(site, ME)]).toEqual([[], []]); after(11); expect([await sources(), await propNames(site, ME)]).toEqual([["first"], ["plan"]]);
+    await visit(6_000, "many"); after(30); expect(await sources()).toEqual(["many", "first"]); await visit(1, "last"); after(620); expect(await sources()).toEqual(["many", "first"]); after(640); expect(await sources()).toEqual(["many", "first", "last"]); clock.mockRestore();
   });
   it("stop at a thousand, and say so", async () => {
     const site = await makeSite("many"); await sql(`insert into frondsight.accounts (site_id, id, props, first_seen_at, last_seen_at) select 'many', 'a' || n, jsonb_build_object('name', repeat('x', 400) || n, 'team', n, 'deep', jsonb_build_object('a', 1)), now(), now() from generate_series(1, 1200) n`);

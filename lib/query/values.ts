@@ -11,17 +11,19 @@ import { READY } from "./ready.ts";
 
 /**
  * What the menu of filters offers to choose from. The browser looks through these lists itself, so nobody is asked with each
- * key that is pressed. They are the same whatever the page is narrowed to, and ten minutes old at most.
+ * key that is pressed. They are the same whatever the page is narrowed to, and ten minutes old at most. A list that a few
+ * thousand rows made is made again in no time, and somebody who has just begun waits for the first ones to show up in it.
  */
 export interface Choice { value: string; /** Visits, or views for a page, times for an event and accounts for a property. Null for what is not counted. */ count: number | null }
 export interface Choices { rows: Choice[]; /** There is more than the menu can show. */ more: boolean }
-const MOST = 1_000, LATEST = 50_000, FRESH = 600;
+const MOST = 1_000, LATEST = 50_000;
+const good = (rows: { count: number | null }[]) => (rows.reduce((sum, { count }) => sum + (count ?? 0), 0) < 5_000 ? 10 : 600);
 type Who = Pick<Viewer, "accounts">;
 
 /** The names of the properties that accounts have, the most common first. What holds a list or more properties inside has no single value to compare. */
-export const propNames = (site: Pick<Site, "id">, viewer: Who): Promise<string[]> => (!viewer.accounts ? Promise.resolve([]) : kept(site.id, "property names", FRESH, async () => (await ask<{ key: string }>(site.id, `
-  select p.key from (select a.props from frondsight.accounts a where a.site_id = $1 and not a.excluded order by a.last_seen_at desc nulls last limit ${LATEST}) a, jsonb_each(a.props) p
-  where jsonb_typeof(p.value) in ('string', 'number', 'boolean') and length(p.key) <= 100 group by 1 order by count(*) desc, 1 limit 200`, [site.id])).map(row => row.key)));
+export const propNames = async (site: Pick<Site, "id">, viewer: Who): Promise<string[]> => (!viewer.accounts ? [] : (await kept(site.id, "property names", good, () => ask<{ key: string; count: number }>(site.id, `
+  select p.key, count(*) as count from (select a.props from frondsight.accounts a where a.site_id = $1 and not a.excluded order by a.last_seen_at desc nulls last limit ${LATEST}) a, jsonb_each(a.props) p
+  where jsonb_typeof(p.value) in ('string', 'number', 'boolean') and length(p.key) <= 100 group by 1 order by 2 desc, 1 limit 200`, [site.id]))).map(row => row.key));
 
 /** Which words can be asked for on this site. Without a single payment nobody wants to choose between twelve things that customers did. */
 async function wordsOf(siteId: string, names: Set<string>): Promise<Word[]> {
@@ -35,7 +37,7 @@ async function wordsOf(siteId: string, names: Set<string>): Promise<Word[]> {
 export function valuesOf(site: Pick<Site, "id">, viewer: Who, key: FilterKey): Promise<Choices> {
   const prop = propOf(key);
   if (prop !== null && !viewer.accounts) throw new Error(NO_RIGHT);
-  return kept(site.id, `values ${viewer.accounts} ${key}`, FRESH, async () => {
+  return kept(site.id, `values ${viewer.accounts} ${key}`, ({ rows }) => good(rows), async () => {
     if (key === "visits") return { rows: [], more: false };
     if (key === "event" || key === "reached") {
       const events = (await eventNames(site.id)).filter(({ name }) => !name.startsWith("$")), names = new Set(events.map(({ name }) => name)), words: string[] = key === "reached" && viewer.accounts ? await wordsOf(site.id, names) : [];

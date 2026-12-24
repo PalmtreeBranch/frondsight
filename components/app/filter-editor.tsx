@@ -22,8 +22,8 @@ export interface Bar { siteId: string; /** What the page is made of, which decid
 
 /** What the first step of the menu offers besides the fields. */
 interface Offer { props: string[]; ready: string[] }
-/** What is offered comes once and stays for ten minutes, as it does on the server, so a menu that opens again is there at once. */
-const FRESH = 600_000, SHOWN = 100, lists = new Map<string, { at: number; work: Promise<unknown> }>();
+/** What is offered stays for a minute, so a menu that opens again is there at once. The server keeps for longer what takes it long. */
+const FRESH = 60_000, SHOWN = 100, lists = new Map<string, { at: number; work: Promise<unknown> }>();
 function ask<T>({ siteId, accounts }: Bar, by: string): Promise<T> {
   const id = `${siteId} ${accounts} ${by}`, there = lists.get(id);
   if (there && Date.now() - there.at < FRESH) return there.work as Promise<T>;

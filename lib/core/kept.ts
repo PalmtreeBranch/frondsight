@@ -23,8 +23,9 @@ function drop(key: string, only?: Kept) {
  * The answer to `what` about a site, at most so many seconds old. `what` names everything that the answer depends on, also who
  * is asking: a member may see more than somebody with a link. Whether they may ask at all is decided before this.
  * What comes out has been text in between, so a date is a text too. An error is told to all who wait for it and is not kept.
+ * How long it is good for can depend on the answer.
  */
-export async function kept<T>(siteId: string, what: string, seconds: number, work: () => Promise<T>): Promise<T> {
+export async function kept<T>(siteId: string, what: string, good: number | ((answer: T) => number), work: () => Promise<T>): Promise<T> {
   const key = `${siteId}\n${what}`, there = store().answers.get(key);
   if (there?.work) return JSON.parse(await there.work);
   if (there && performance.now() < there.until) return JSON.parse(there.text!);
@@ -34,7 +35,7 @@ export async function kept<T>(siteId: string, what: string, seconds: number, wor
   mine.work = whileWaited(null, work).then(answer => JSON.stringify(answer ?? null));
   store().answers.set(key, mine);
   try {
-    const text = await mine.work;
+    const text = await mine.work, seconds = typeof good === "number" ? good : good(JSON.parse(text));
     // Somebody may have changed the site in the meantime. Then this answer is only for those who asked before.
     if (store().answers.get(key) === mine) {
       if (text.length > ONE || seconds <= 0) drop(key, mine);
