@@ -177,7 +177,7 @@ function values(world: World, key: string): string[][] {
   if (key.startsWith("account:")) return [["Pro"], ["50%_o'ff\\"], ["(none)"], ["Pro", "(none)"], ["x"], ["5", "true"], ["o"], ["%"]];
   const odd = [["%"], ["_"], ["'"], ["\\"], ["nothing like it"]];
   if (key === "page" || key === "entry" || key === "exit") return [["/"], ["/blog"], ["/blog/*"], ["/blog*"], ["/*"], ["/50%"], ["/a_b"], ["/it's", "/back\\slash"], ["BLOG"], ...(key === "page" ? [] : [["(none)"]]), ...odd];
-  if (key === "event") return [["signup"], ["call", "report_made"], ["invoice_paid"], ["paid"], ["a"], ["PAID"], ...odd];
+  if (key === "event") return [["signup"], ["call", "report_made"], ["invoice_paid"], ["paid"], ["lead"], ["a"], ["PAID"], ...odd];
   if (key === "region") return [["SE:Stockholm"], ["stockholm"], ["US:Illinois", "(none)"], ["(none)"], ["ill"], ["SE:stockholm"], ...odd];
   if (key === "city") return [["US:Illinois:Springfield"], ["Springfield"], ["MC::Monaco"], ["(none)"], ["SPRING", "ON"], ["SE:Stockholm:Solna", "berlin"], ...odd];
   const column = DIMENSIONS[key as keyof typeof DIMENSIONS].column, there = column ? [...new Set(world.visits.flatMap(visit => (visit as unknown as Record<string, string | null>)[column] ?? []))] : ["Google", "X", "newsletter", "somewhere.example"];

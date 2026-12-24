@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { reset, sql, stop } from "./helpers.ts";
+import { makeSite, reset, sql, stop } from "./helpers.ts";
 import { filtersOf, judge, KEYS, makeWorld, mixed, singles, twice, type Judge, type Wanted, type World } from "./plain.ts";
-import { Params } from "../lib/core/db.ts";
+import { getToKnow, Params } from "../lib/core/db.ts";
 import { accountsWhere, eventsIn, linkedSql, sessionWhere, testsOf, userSql, type Filters } from "../lib/query/filters.ts";
 import { whom } from "../lib/query/whom.ts";
 
@@ -70,3 +70,12 @@ describe("the same filter gives the same people everywhere", () => {
     }
   }, 120_000);
 });
+
+it("lets everybody through who fits, also when they are too many to go along with each question", async () => {
+  await makeSite("s2"); const many = 30_001;
+  await sql("insert into frondsight.accounts (site_id, id, first_seen_at, created_at, props) select 's2', 'c' || i, $2, $2, '{\"plan\":\"Many\"}' from generate_series(1, $1::int) i", [many, FROM]);
+  await sql("insert into frondsight.sessions (id, site_id, visitor_id, account_id, started_at, last_at) select gen_random_uuid(), 's2', 'p' || i, 'c' || i, $2, $2 from generate_series(1, $1::int) i", [many, FROM]);
+  await getToKnow("s2");
+  const count = async (filters: Filters) => { const params = new Params(), where = sessionWhere(params, "s2", FROM, TO, await whom({ id: "s2" }, ALL, filters)); return Number((await sql(`select count(*) as n from frondsight.sessions s where ${where}`, params.values))[0].n); };
+  expect([await count({ "account:plan": "Many" }), await count({ "account:plan.not": "Many" })]).toEqual([many, 0]);
+}, 60_000);
