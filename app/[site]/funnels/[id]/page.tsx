@@ -90,7 +90,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
   return <Page title={funnel.name} back={{ href: carry(`/${site.id}/funnels`, query), label: "Funnels" }}
-    lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : !unsaid && `No ${names.many}${any ? " that fit your filters" : ""} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
+    lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {noun(entered)} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : !unsaid && `No ${names.many}${any ? " that fit your filters" : ""} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{editable && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     <FilterBar {...bar} />
     <UnknownAccounts silent={silent} noun={one} empty={blank} />

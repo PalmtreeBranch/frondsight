@@ -37,7 +37,7 @@ export default async function Funnels({ params, searchParams }: { params: Promis
           const one = entityNoun(site, funnel), many = plural(one), [{ steps, entered, completed, small, silent }, past] = await Promise.all([runFunnel(site, funnel, range, undefined, now, filters), runBefore(site, funnel, range, now, filters)]);
           // Of none of them it is known whether they fit, so there is no number, not even a zero.
           if (allSilent(silent)) return card(<>{silentWords(silent, one)} {span(funnel.window_hours)} to finish.</>);
-          return card(<>{entered ? `${count(completed)} of ${count(entered)} ${many} finished${small ? "" : `, ${percent(completed / entered)}`}` : `No ${many}${any ? " that fit your filters" : ""} started in this period`}{!small && past.entered >= SMALL_BASE && <> <Delta range={range} share value={completed / entered} previous={past.completed / past.entered} /></>}. {span(funnel.window_hours)} to finish.{silent && ` ${silentWords(silent, one)}`}</>, steps);
+          return card(<>{entered ? `${count(completed)} of ${count(entered)} ${entered === 1 ? one : many} finished${small ? "" : `, ${percent(completed / entered)}`}` : `No ${many}${any ? " that fit your filters" : ""} started in this period`}{!small && past.entered >= SMALL_BASE && <> <Delta range={range} share value={completed / entered} previous={past.completed / past.entered} /></>}. {span(funnel.window_hours)} to finish.{silent && ` ${silentWords(silent, one)}`}</>, steps);
         }}</Part>
       </Link>;
     })}</div>
