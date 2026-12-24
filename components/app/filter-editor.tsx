@@ -146,13 +146,17 @@ const offered = (key: FilterKey) => testsFor(key).filter(test => !((key === "cou
 const partly = (test: Test) => test === "has" || test === "hasnt", single = (test: Test) => test === "least" || test === "most";
 /** The name of a place without where it lies, for a filter that looks into the name. */
 const bare = (key: FilterKey, value: string) => (key === "region" || key === "city" ? value.slice(value.lastIndexOf(":") + 1) : value);
+/** Of a country and of a device the list names all there are. Any other word would be a filter that finds nobody. */
+const typeable = (key: FilterKey) => key !== "country" && key !== "device";
+/** The value that somebody typed instead of choosing one. */
+export const asTyped = (key: FilterKey, test: Test, text: string) => (text && (typeable(key) || partly(test)) ? cleanValue({ key, test }, text) : undefined);
 const TIMES = Array.from({ length: 10 }, (_, n) => ({ value: String(n + 1), count: null }));
 
 /** The second step: how to compare, and with what. */
 function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar; start: Pick<FilterTest, "key" | "test" | "values">; /** What the page is narrowed to. */ tests: FilterTest[]; /** One filter is changed here. Otherwise every way to compare is a filter of its own. */ chip: boolean; onBack?: () => void; onApply: (test: Test, values: string[]) => void }) {
   const { key } = start, [test, setTest] = useState(start.test), [given, setGiven] = useState(start.values), [picked, setPicked] = useState(start.values), [top, setTop] = useState(start.values), [text, setText] = useState(""), [full, setFull] = useState(false);
   const { data, failed, again } = useOffered<Choices & { places?: PlacesTold | null }>(bar, key === "visits" ? null : key), offer = key === "visits" ? { rows: TIMES, more: true } : data, part = partly(test), wanted = text.trim(), low = loose(wanted);
-  const labelOf = (value: string) => (part ? `“${value}”` : key === "visits" ? several(Number(value), "visit") : choiceLabel(key, value)), counted = COUNTED(key), typed = wanted ? cleanValue({ key, test }, wanted) : undefined;
+  const labelOf = (value: string) => (part ? `“${value}”` : key === "visits" ? several(Number(value), "visit") : choiceLabel(key, value)), counted = COUNTED(key), typed = asTyped(key, test, wanted);
   const tests = offered(key).filter(item => !whyNot(bar.subject, { key, test: item }) || item === start.test), barred = offered(key).map(item => whyNot(bar.subject, { key, test: item })).find(Boolean);
 
   const change = (next: Test) => {
@@ -175,23 +179,22 @@ function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar;
   if (low) { const near = (row: Choice) => { const names = [loose(labelOf(row.value)), loose(row.value)]; return names.includes(low) ? 0 : names.some(name => name.startsWith(low)) ? 1 : 2; }; hits.sort((a, b) => near(a) - near(b)); }
   const known = new Map((offer?.rows ?? []).map(row => [row.value, row.count])), above = top.filter(value => !low || includes(labelOf(value), low) || includes(value, low)), shown = [...above.map(value => ({ value, count: part ? null : known.get(value) ?? null })), ...hits.slice(0, SHOWN)];
   // Without the list, or with more in it than it holds, whatever is typed can be meant as it stands.
-  const same = (value: string) => value === typed || (value.toLowerCase() === typed?.toLowerCase() && !offer?.more), free = typed !== undefined && key !== "country" && !shown.some(row => same(row.value));
+  const same = (value: string) => value === typed || (value.toLowerCase() === typed?.toLowerCase() && !offer?.more), free = typed !== undefined && !shown.some(row => same(row.value));
   const option = ({ value, count: number }: Choice): Option => ({ id: value, label: labelOf(value), flag: flagOf(key, value), on: picked.includes(value), hint: key === "reached" ? meaning(value)?.hint : undefined, side: number === null || !number ? undefined : count(number), said: number ? several(number, counted.one) : undefined });
   const options = shown.map(option), own: Option[] = free ? [{ id: typed!, label: labelOf(typed!), on: picked.includes(typed!), hint: part ? undefined : key === "visits" ? undefined : (key === "region" || key === "city") && !typed!.includes(":") ? "Every place called that" : typed === wanted ? "As typed" : undefined }] : [];
   // For "contains", what is typed counts without being added first.
   const values = part && typed !== undefined && !picked.includes(typed) ? [...picked, typed] : picked, near = part ? values.length ? (offer?.rows ?? []).filter(row => row.value !== NONE && values.some(value => (key === "event" ? row.value : bare(key, row.value)).toLowerCase().includes(value.toLowerCase()))) : [] : [];
   const apply = () => { if (values.length || given.length) onApply(test, values.slice(0, MOST_VALUES)); };
-  const typeable = key !== "country" && key !== "visits" && key !== "device";
   return <form className={styles.menu} onSubmit={event => { event.preventDefault(); apply(); }}>
     <div className={styles.step}>{onBack && <Button type="button" variant="ghost" size="sm" iconOnly aria-label="Back to all fields" onClick={onBack}><Icon icon={ArrowLeft01Icon} /></Button>}<p className={ui.legend}>{nameOf(bar, key)}</p></div>
     {ABOUT[key] && <p className={ui.hint}>{ABOUT[key]}</p>}
     <Select label="Compare" value={test} onValueChange={value => change(value as Test)} options={tests.map(item => ({ value: item, label: key === "reached" ? (item === "not" ? "never reached" : "reached") : TESTS[item] }))} />
     <Choose label={part ? "Part of the name" : key === "visits" ? "How many" : "Find a value"} text={text} onText={next => { setText(next); setFull(false); }} many busy={!offer && !failed} onPick={toggle} onEnter={apply}
-      groups={[{ options: part || (low && !options.length) ? [...own, ...options] : [...options, ...own], empty: part ? undefined : failed ? <>The values could not be read. Type the whole value, or <button type="button" className={styles.again} onClick={again}>try again</button>.</> : !offer ? "Loading values…" : low ? "Nothing here is called that." : "Nothing was recorded yet." }]}>
+      groups={[{ options: part || (low && !options.length) ? [...own, ...options] : [...options, ...own], empty: part ? undefined : failed ? <>The values could not be read. {typeable(key) && "Type the whole value, or "}<button type="button" className={styles.again} onClick={again}>{typeable(key) ? "try again" : "Try again"}</button>.</> : !offer ? "Loading values…" : low ? "Nothing here is called that." : "Nothing was recorded yet." }]}>
       {full && <p className={ui.hint} role="status">Fifty values are the most.</p>}
       {part ? near.length > 0 && <p className={ui.hint}>Finds {list.format([...near.slice(0, 3).map(row => choiceLabel(key, row.value)), ...(near.length > 3 ? [`${count(near.length - 3)} more`] : [])])}.</p>
         : <>{hits.length > SHOWN && <p className={ui.hint}>And {count(hits.length - SHOWN)} more. Type to find them.</p>}
-          {!!offer?.rows.some(row => row.count) && <p className={ui.hint}>{counted.note}{typeable && " Not there? Type the whole value."}</p>}</>}
+          {!!offer?.rows.some(row => row.count) && <p className={ui.hint}>{counted.note}{typeable(key) && " Not there? Type the whole value."}</p>}</>}
       {(key === "page" || key === "entry" || key === "exit") && !part && <p className={ui.hint}>{BELOW}</p>}
       {barred && <p className={ui.hint}>{barred}</p>}
       <Places told={data?.places} />

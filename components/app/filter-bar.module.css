@@ -24,7 +24,9 @@ button.words { cursor: pointer; }
 .foot { position: sticky; z-index: 1; bottom: 0; display: grid; margin: -8px -1rem -1rem; padding: 8px 1rem 1rem; background: var(--surface-raised); }
 .step { display: flex; min-height: 32px; align-items: center; gap: 4px; }
 .step p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu > .list { display: grid; max-height: 300px; flex: 0 1 auto; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; overflow-y: auto; overscroll-behavior: contain; }
+/* A line at an edge says that the list goes on there, because a phone shows no bar. What hides the line moves with the list, so it is gone at either end. */
+.menu > .list { --line: linear-gradient(var(--border-strong), var(--border-strong)); --cover: linear-gradient(var(--surface-raised), var(--surface-raised)); display: grid; max-height: max(300px, 44dvh); flex: 0 1 auto; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--cover) top / 100% 2px no-repeat local, var(--cover) bottom / 100% 2px no-repeat local, var(--line) top / 100% 1px no-repeat, var(--line) bottom / 100% 1px no-repeat; }
 .menu > .list[data-long] { min-height: 132px; }
 .menu > .list:not([data-long]) { flex: none; }
 .group { display: grid; grid-template-columns: minmax(0, 1fr); }

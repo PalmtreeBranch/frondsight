@@ -15,7 +15,7 @@ import Sources from "../app/[site]/sources/page.tsx";
 import Visits from "../app/[site]/visits/page.tsx";
 import { GET as LIST } from "../app/api/app/[site]/breakdown/route.ts";
 import { GET as TABLE } from "../app/api/app/[site]/export/route.ts";
-import { applied } from "../components/app/filter-editor.tsx";
+import { applied, asTyped } from "../components/app/filter-editor.tsx";
 import { changed } from "../components/app/use-query.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { filterWords, loose } from "../lib/labels.ts";
@@ -131,6 +131,14 @@ describe("what somebody types to find a name", () => {
     const finds = (typed: string, name: string) => loose(name).includes(loose(typed));
     for (const [typed, name] of [["malmo", "Malmö"], ["Zürich", "zurich"], ["company size", "company_size"], ["my post", "/blog/my-post"], ["team_size", "Team size"], ["  PLAN ", "plan"], ["two  words", "two words"]]) expect(finds(typed, name), `${typed} in ${name}`).toBe(true);
     for (const [typed, name] of [["companysize", "company_size"], ["malmo", "Molnlycke"], ["%", "plan"], ["a_b", "aXb"]]) expect(finds(typed, name), `${typed} in ${name}`).toBe(false);
+  });
+});
+
+describe("a value that somebody typed", () => {
+  it("counts as it stands, but not where the list names all there are", () => {
+    expect([asTyped("page", "is", "/new"), asTyped("browser", "not", "Vivaldi"), asTyped("visits", "least", "12"), asTyped("visits", "is", "many"), asTyped("channel", "is", "")]).toEqual(["/new", "Vivaldi", "12", undefined, undefined]);
+    // "pho" is no device, and neither is "phone": the lists say Mobile. A part of a name can come out of an address, and is one all the same.
+    expect([asTyped("device", "is", "pho"), asTyped("device", "not", "Mobile"), asTyped("country", "is", "Swe"), asTyped("device", "has", "tab")]).toEqual([undefined, undefined, undefined, "tab"]);
   });
 });
 
