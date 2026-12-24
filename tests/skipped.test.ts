@@ -93,6 +93,11 @@ describe("the sums", () => {
     expect(Object.keys(found).filter(why => why.startsWith("refused:"))).toHaveLength(20);
     for (let i = 0; i < 3; i++) skip("s1", `property:c${i}`, new Date(day.getTime() - 86_400_000)); expect(Object.keys(await sums())).toHaveLength(46);
   });
+  it("take no more room in memory than that until they are written, however many names strangers make up, and for however many sites", async () => {
+    const kept = () => (globalThis as any).__frondsightSkipped.hits.size as number;
+    for (let i = 0; i < 500; i++) skip("s1", `refused:h${i}.example.org`); expect(kept()).toBe(20); for (let i = 0; i < 500; i++) skip("s1", `property:p${i}`); expect(kept()).toBe(40);
+    for (let i = 0; i < 12_000; i++) skip(`x${i}`, "page"); expect(kept()).toBe(10_000); skip("s1", "refused:h3.example.org"); expect(kept()).toBe(10_000);
+  });
   it("write names with line breaks, sites that are gone and odd letters without holding up the rest", async () => {
     await makeSite("s1"); await makeSite("s2");
     skip("s1", "property:a\nb\tc"); skip("gone", "property:x"); skip("s2", "refused:shop.example.org"); skip("s1", "page"); skip("s1", "page");

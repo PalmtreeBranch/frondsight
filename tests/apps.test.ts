@@ -3,6 +3,7 @@ import { from, hostedOn, makeSite, reset, sql, stop, workspaceIn } from "./helpe
 import { POST } from "../app/api/e/route.ts";
 import { eraseVisitor } from "../lib/ingest/erase.ts";
 import { inHitLine } from "../lib/ingest/lines.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
 import { skippedWritten } from "../lib/ingest/skipped.ts";
 import { usageOf, written } from "../lib/usage/meter.ts";
@@ -140,6 +141,12 @@ describe("a list of messages", () => {
     expect(await sql("select count(*)::int as n from frondsight.events where site_id = 's1'")).toEqual([{ n: 400 }]);
     // Somebody else is not held up by it.
     expect((await send(list(), from("198.51.100.7", PHONE))).status).toBe(202);
+  });
+  it("costs a site as much of what it may send in a minute as its messages would, whoever sends it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); await app(); (limits.siteHits as any).buckets.set("s1", { tokens: 150, at: Date.now() });
+    const list = () => Array.from({ length: 100 }, () => screen("/"));
+    expect((await send(list())).status).toBe(202); expect(await send(list(), from("198.51.100.7", PHONE))).toMatchObject({ status: 429, word: "site-full", answers: undefined });
+    expect(await sql("select count(*)::int as n from frondsight.events where site_id = 's1'")).toEqual([{ n: 100 }]); expect((await send(screen("/"))).status).toBe(202);
   });
 
   it("is counted by its events on the service, and waits in line with the room that its text takes", async () => {
