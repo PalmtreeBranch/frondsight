@@ -174,7 +174,7 @@ export async function follow(site: Site, until: Map<string, number>, by: Asked, 
   if (accounts.length) {
     const params = new Params(), where = `a.site_id = ${params.add(site.id)} and a.id = any(${params.add(accounts.map(([who]) => who.slice(2)))})`, own = ownSql(params, "a", by, filters);
     const rows = await ask(site.id,
-      `select a.id, ${epoch("a.created_at")} as born, coalesce(${epoch("coalesce(a.created_at, a.first_seen_at)")}, 0) as at, a.channel, ${own}, ${prop === null ? "null::text" : `a.props ->> ${params.add(prop)}`} as fixed, a.attributed_by
+      `select a.id, ${epoch("a.created_at")} as born, coalesce(${epoch(`coalesce(a.created_at, a.first_seen_at, ${FIRST_VISIT}, a.last_seen_at)`)}, 0) as at, a.channel, ${own}, ${prop === null ? "null::text" : `a.props ->> ${params.add(prop)}`} as fixed, a.attributed_by
        from frondsight.accounts a where ${where}`, params.values);
     for (const row of rows) {
       const person = people.get(`a:${row.id}`)!;
@@ -214,6 +214,8 @@ export async function follow(site: Site, until: Map<string, number>, by: Asked, 
   }));
   return { people, truncated };
 }
+/** SQL, for an account a that nobody has named: when it came to the site. Whoever pays at once by a link in a mail comes a moment after the payment, so no visit stands before it. */
+const FIRST_VISIT = "(select min(v.started_at) from frondsight.sessions v where v.site_id = a.site_id and v.account_id = a.id)";
 /** The account got its source from a step of its path, so that step says the same. Anything else is what your own signup or database recorded. */
 const fromPath = (by: string | null) => by === "visit" || by === "lead";
 
@@ -348,9 +350,9 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
   const took: number[] = [], needed: number[] = [];
   const route = (path: Step[]) => { const steps = collapse(path.map(step => step.channel)), key = steps.join("\n"); return byPath.get(key) ?? byPath.set(key, { steps, customers: 0, revenue: 0, days: [] }).get(key)!; };
   for (const { who, at } of customers) {
-    const person = people.get(who), path = person ? pathOf(person, at) : [], days = path.length ? (at - path[0].at) / DAY : 0;
+    const person = people.get(who), path = person ? pathOf(person, at) : [], days = path[0]?.at ? Math.max(0, (at - path[0].at) / DAY) : null;
     share(person, path, model, false, (value, part) => { row(value).customers += part; });
-    if (path.length) { took.push(days); needed.push(path.length); const entry = route(path); entry.customers++; entry.days.push(days); }
+    if (path.length) { needed.push(path.length); const entry = route(path); entry.customers++; if (days !== null) { took.push(days); entry.days.push(days); } }
   }
   let unknown = 0, earned = 0;
   for (const payment of payments) {
@@ -376,7 +378,7 @@ export interface PathStep { at: Date; channel: string; source: string | null; me
 /** The way one account took until it became a customer, or until today when it has not. */
 export async function accountPath(site: Site, accountId: string): Promise<{ steps: PathStep[]; more: number; born: Date | null; firstPaid: Date | null }> {
   const [account] = await ask(site.id,
-    `select a.created_at, a.first_seen_at, a.channel, a.referrer_host, a.utm_source, a.utm_medium, a.utm_campaign, a.landing_path, a.attributed_by,
+    `select a.created_at, coalesce(a.first_seen_at, ${FIRST_VISIT}, a.last_seen_at) as first_seen_at, a.channel, a.referrer_host, a.utm_source, a.utm_medium, a.utm_campaign, a.landing_path, a.attributed_by,
        least((select min(ts) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and e.revenue > 0),
          (select min(c.at) from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id where s.site_id = a.site_id and s.account_id = a.id and c.monthly > 0 and c.how <> 'planned' and c.at <= now())) as first_paid
      from frondsight.accounts a where a.site_id = $1 and a.id = $2`, [site.id, accountId]);
@@ -392,7 +394,7 @@ export async function accountPath(site: Site, accountId: string): Promise<{ step
     const near = steps.reduce((best, step, i) => { const gap = Math.abs(step.at.getTime() - born.getTime()); return gap <= DAY && (best < 0 || gap <= Math.abs(steps[best].at.getTime() - born.getTime())) ? i : best; }, -1);
     if (near >= 0) steps[near] = { ...steps[near], ...own, page: own.page ?? steps[near].page, recorded: true };
     else steps = [...steps, { ...own, at: born, recorded: true, day: false, lead: null }].sort((a, b) => a.at.getTime() - b.at.getTime());
-  } else if (!steps.length && account.channel) steps = [{ ...own, at: born ?? account.first_seen_at ?? new Date(0), recorded: true, day: false, lead: null }];
+  } else if (!steps.length && account.channel) steps = [{ ...own, at: born ?? account.first_seen_at ?? new Date(0), recorded: !fromPath(account.attributed_by), day: false, lead: null }];
   const shares = Object.fromEntries((Object.keys(MODELS) as Model[]).map(model => [model, credit(steps.map(step => ({ at: step.at.getTime(), direct: step.channel === "Direct" })), model)]));
   return { steps: steps.map((step, i) => ({ ...step, shares: Object.fromEntries(Object.entries(shares).map(([model, list]) => [model, list[i]])) as Record<Model, number> })), more: Math.max(0, (visits[0]?.total ?? 0) - visits.length), born, firstPaid: account.first_paid };
 }
