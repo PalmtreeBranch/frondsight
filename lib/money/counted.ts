@@ -1,8 +1,11 @@
 import { one, type Queryable } from "../core/db.ts";
 import { forgetKept } from "../core/kept.ts";
+import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
+import { tallyEvents, toCount } from "../ingest/event.ts";
 import { toldBy, type Fact, type Subscription } from "../ingest/subscriptions.ts";
-import { ask, step } from "../query/ask.ts";
+import { alone, ask } from "../query/ask.ts";
+import { storing } from "../usage/meter.ts";
 import { dayOf, FIRST, plusDays, ratesFor, ratesHere, type Found } from "./rates.ts";
 
 /**
@@ -193,16 +196,17 @@ async function countSubs(db: Queryable, siteId: string, site: Settings, { after,
     });
     if (differs(worth, row)) subs.push({ id: row.id, now: worth });
     const sub: Subscription = { ...row, monthly: worth.amount, currency: worth.currency };
-    for (const { key, name, props } of toldBy(sub, told, now)) if (name !== "trial_started" && name !== "subscription_canceled") events.push({ key, name, monthly: (props.monthly as number | undefined) ?? null, before: (props.before as number | undefined) ?? null });
+    for (const { key, name, props } of toldBy(sub, told, now)) if ("monthly" in props || "before" in props) events.push({ key, name, monthly: (props.monthly as number | undefined) ?? null, before: (props.before as number | undefined) ?? null });
   }
   if (subs.length) await db.query("update frondsight.subscriptions s set monthly = t.amount, currency = t.currency, was_monthly = t.was, was_currency = t.was_currency from unnest($2::text[], $3::numeric[], $4::text[], $5::numeric[], $6::text[]) as t (id, amount, currency, was, was_currency) where s.site_id = $1 and s.id = t.id",
     [siteId, subs.map(({ id }) => id), subs.map(({ now }) => now.amount), subs.map(({ now }) => now.currency), subs.map(({ now }) => now.was), subs.map(({ now }) => now.wasCurrency)]);
   if (changes.length) await db.query("update frondsight.subscription_changes c set monthly = t.amount, was_monthly = t.was, was_currency = t.was_currency from unnest($2::text[], $3::timestamptz[], $4::numeric[], $5::numeric[], $6::text[]) as t (id, at, amount, was, was_currency) where c.site_id = $1 and c.subscription_id = t.id and c.at = t.at",
     [siteId, changes.map(({ id }) => id), changes.map(({ key }) => key), changes.map(({ now }) => now.amount), changes.map(({ now }) => now.was), changes.map(({ now }) => now.wasCurrency)]);
-  if (events.length) await db.query(
+  // What stands in them can be longer or shorter than before.
+  if (events.length) tallyEvents(db, (await db.query(
     `update frondsight.events e set props = (e.props - '{monthly,before}'::text[]) || t.props from (select key, name, jsonb_strip_nulls(jsonb_build_object('monthly', monthly, 'before', before)) as props from unnest($2::text[], $3::text[], $4::numeric[], $5::numeric[]) as u (key, name, monthly, before)) t
-     where e.site_id = $1 and e.dedupe_key = t.key and e.name = t.name and e.props is distinct from (e.props - '{monthly,before}'::text[]) || t.props`,
-    [siteId, events.map(({ key }) => key), events.map(({ name }) => name), events.map(({ monthly }) => monthly), events.map(({ before }) => before)]);
+     where e.site_id = $1 and e.dedupe_key = t.key and e.name = t.name and e.props is distinct from (e.props - '{monthly,before}'::text[]) || t.props ${toCount("e", true)}`,
+    [siteId, events.map(({ key }) => key), events.map(({ name }) => name), events.map(({ monthly }) => monthly), events.map(({ before }) => before)])).rows);
   return { seen: page.length, changed: new Set([...subs, ...changes].map(({ id }) => id)).size, after: last };
 }
 /** Counts some subscriptions again, for whoever has written down something about their past in the currency that they came with. */
@@ -277,16 +281,16 @@ async function advance(db: Queryable, siteId: string, at: Counting, now: Date): 
  * currency was changed calls it as well, so that a small site is right at once.
  */
 export async function countAgain(siteId: string, { now = new Date(), signal, forMs = 12_000 }: { now?: Date; signal?: AbortSignal; forMs?: number } = {}): Promise<{ again?: number }> {
-  const until = performance.now() + forMs;
+  const until = performance.now() + forMs, site = { id: siteId, workspace_id: hosted() ? (await one<{ id: string }>("select workspace_id as id from frondsight.sites where id = $1", [siteId]))?.id ?? "" : "" };
   let wrote = 0;
   try {
     for (;;) {
-      const turn = await step(siteId, async db => {
+      const turn = await alone(siteId, () => storing(site, async db => {
         await db.query("insert into frondsight.chores (id, site_id) select 'money', id from frondsight.sites where id = $1 on conflict (id, coalesce(site_id, '')) do nothing", [siteId]);
         const [row] = (await db.query("select state from frondsight.chores where id = 'money' and site_id = $1 for update", [siteId])).rows, turn = await advance(db, siteId, row?.state ?? {}, now);
         await db.query("update frondsight.chores set state = $2 where id = 'money' and site_id = $1 and state is distinct from $2", [siteId, turn.at]);
         return turn;
-      });
+      }));
       wrote += turn.wrote;
       if (!turn.at.part) return {};
       if (turn.at.twice && !turn.at.began) return { again: 1 };

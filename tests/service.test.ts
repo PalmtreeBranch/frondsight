@@ -103,7 +103,11 @@ const rows = (table: string, count: number, since: string, minutes: number) => i
 /** Stripe tells us everything that it has not told us yet. */
 async function news() { while (told < stripe.events.length) { const { body, headers } = stripe.sent(stripe.events[told++]); expect((await openBilling(new Request(`${HERE}/api/billing/webhook`, { method: "POST", body, headers }))).status).toBe(200); } }
 /** The work in the background goes round once, all of it. */
-async function round() { const { sites } = await (await openCron(new Request(`${HERE}/api/cron`, { headers: { authorization: "Bearer around" } }))).json(); expect(sites.flatMap((site: { errors: string[] }) => site.errors)).toEqual([]); }
+async function round() {
+  const { sites } = await (await openCron(new Request(`${HERE}/api/cron`, { headers: { authorization: "Bearer around" } }))).json(); expect(sites.flatMap((site: { errors: string[] }) => site.errors)).toEqual([]);
+  // It answers after five seconds, whether a read has come to its end or not. On a busy machine it has not.
+  const running = globalThis as unknown as Record<string, Map<string, { done: Promise<void> }> | undefined>; await Promise.all(["__frondsightReads", "__frondsightStripe"].flatMap(name => [...(running[name]?.values() ?? [])]).map(read => read.done));
+}
 /** Why an amount for a part of a month may be off by one. */
 const CENT = "It is counted to the second, and on a slow machine a cent of it is gone by then";
 /** Ten in the morning of that day. Whatever is due by then has happened: at Stripe, and here. */
@@ -159,11 +163,11 @@ describe("a customer, from the first day to the last", () => {
     };
     expect(await look(acme)).toEqual({ ...trial, month: "0 of 1,000,000 events this month.", mails: ["anna@example.com: Finish signing up for FrondSight"] });
 
-    // A colleague comes in, and two years of orders and two payments of before.
+    // A colleague comes in, and two years of orders and two payments of before. The payment that knocked at the door is unknown to that account, so somebody has said what becomes of it.
     await on("2026-01-11"); await done(anna.run(() => invite(id, { email: "berit@example.com", role: "viewer", sites: null }))); const berit = await signedIn(); expect(await berit.run(() => joinWorkspace(null, form({ token: tokenFor("berit@example.com"), password: PASSWORD })))).toBe(`/${site}`);
     await rows("orders", 729, "2024-01-11T08:00:00Z", 1_440); const database = await connect(acme, orders()); shop.add("/v1/products", { id: "prod_pro", object: "product", name: "Pro", created: seconds("2025-01-01") });
     const pro = shop.add("/v1/prices", price(10_000, { product: "prod_pro" })), plan = shop.add("/v1/subscriptions", subscription(shop.add("/v1/customers", customer("2025-12-01", { account_id: "acme" })), [[pro]], "2025-12-05"));
-    shop.add("/v1/invoices", ...[["2025-12-05", "2026-01-05"], ["2026-01-05", "2026-02-05"]].map(([start, end]) => invoice(plan, [{ amount: 10_000, from: start, to: end, price: pro }]))); await done(anna.run(() => linkStripe(site, form({ key: KEY }))));
+    shop.add("/v1/invoices", ...[["2025-12-05", "2026-01-05"], ["2026-01-05", "2026-02-05"]].map(([start, end]) => invoice(plan, [{ amount: 10_000, from: start, to: end, price: pro }]))); expect(await anna.run(() => linkStripe(site, form({ key: KEY })))).toMatchObject({ ok: true, others: 1 }); await done(anna.run(() => linkStripe(site, form({ key: KEY, old: "keep" }))));
     await round(); expect((await listSources(site)).map(source => [source.doing, source.warnings])).toEqual([["read", []]]); expect(await stripeState(site)).toMatchObject({ error: null, payments: 3, subscriptions: 1, left: 0 });
     // What happened before the first day uses up nothing of the month.
     expect(await look(acme)).toEqual({ ...trial, month: "4 of 1,000,000 events this month.", mails: ["berit@example.com: You are invited to a workspace on FrondSight"] });
@@ -211,7 +215,7 @@ describe("a customer, from the first day to the last", () => {
     // Leaves for good. What is paid at Stripe ends with it, and nobody can tell from outside that there was ever anything here.
     await on("2026-05-02"); await closeWorkspace(id, "anna@example.com"); expect([...stripe.subscriptions.values()].map(sub => [sub.status, sub.cancel_at_period_end])).toEqual([["canceled", true], ["active", true]]);
     const [write, read] = ["write", "read"].map(kind => `401 Send a ${kind} key: "Authorization: Bearer fs_${kind}_...". Keys are made under Settings.`);
-    expect(await look(acme)).toEqual({ ...QUIET, state: "closed", title: "This workspace no longer exists.", facts: [], mails: ['anna@example.com: The workspace "Acme AB" was deleted'], doors: { script: "404 not counted", payments: "404 Stripe is not connected for this site.", key: write, erase: write, reports: read, claude: "401", stored: 0 } });
+    expect(await look(acme)).toEqual({ ...QUIET, state: "closed", title: "This workspace no longer exists.", facts: [], mails: ['anna@example.com: The workspace "Acme AB" was deleted'], doors: { script: "404 not counted", payments: "400 The signature does not match.", key: write, erase: write, reports: read, claude: "401", stored: 0 } });
     await on("2026-05-10"); expect(mail()).toEqual(['anna@example.com: The workspace "Acme AB" is deleted']); expect(charged()).toEqual([]); expect([...stripe.subscriptions.values()].map(sub => sub.status)).toEqual(["canceled", "canceled"]);
     // What is kept: what was agreed on, who had a trial, what was deleted, and two people who can still sign in. The rest is about this install.
     // The note about the launch names nobody, and goes by itself after a while.

@@ -47,6 +47,8 @@ it.each(Object.keys(FAKES) as Other[])("%s: pastes a key, reads everything, and 
   await read(); expect(await total()).toMatchObject({ n: 7 });
   await askProviderSoon("s1", provider); await read(); expect(await total()).toEqual({ n: 9, sum: 95 }); expect(await state(provider)).toMatchObject({ payments: 8, refunds: 1 });
   await disconnectProvider("s1", provider); expect(await state(provider)).toBeUndefined(); expect(await total()).toEqual({ n: 9, sum: 95 });
+  // A tab that was left open still offers the button.
+  await expect(askProviderSoon("s1", provider)).rejects.toThrow("is not connected any more.");
   // The same again counts nothing twice.
   await connect(provider, shop.given); await read(); expect(await total()).toEqual({ n: 9, sum: 95 });
   expect(said.join("\n")).not.toMatch(/buyer\d|example\.com/i);
@@ -75,10 +77,11 @@ describe("a connection", () => {
   });
   it("can be seen and made in the settings, by admins", async () => {
     const shop = await start(new FakePolar(false)); shop.sell(2, Date.now() - DAY); const { workspace_id } = (await siteById("s1"))!, admin = await signedIn(await makeMember("bo@example.com", "admin", workspace_id)), viewer = await signedIn(await makeMember("vic@example.com", "viewer", workspace_id));
-    const page = async () => String(await admin.show(Settings, { site: "s1" }, { tab: "stripe" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); expect(await page()).toContain("Other payment providers");
+    const page = async () => String(await admin.show(Settings, { site: "s1" }, { tab: "payments", open: "polar" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); expect(await page()).toMatch(/Payment providers.*Polar Not connected.*Make a token.*Connect Polar/);
     expect(await viewer.run(() => linkProvider("s1", "polar", form(shop.given)))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "nobody", form(shop.given)))).toEqual({ ok: false, error: "There is no payment provider by that name." });
     expect(await admin.run(() => linkProvider("s1", "polar", form({ key: "sk_live_x" })))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "polar", form(shop.given)))).toEqual({ ok: true });
-    expect(await page()).toContain("Reading everything since your first day. 0 payments so far"); await read(); const now = await page(); expect(now).toContain("2 payments, 0 running and 0 ended subscriptions. Asked"); expect(now).toContain("To know at once when somebody pays"); expect(now).not.toContain(shop.given.key);
+    expect(await sql("select m.email from frondsight.payment_connections c join frondsight.members m on m.id = c.created_by")).toEqual([{ email: "bo@example.com" }]);
+    expect(await page()).toContain("Reading everything since your first day. No payment so far."); await read(); const now = await page(); expect(now).toContain("2 payments. Asked"); expect(now).toContain("Set up a webhook"); expect(now).not.toContain(shop.given.key);
   });
 });
 

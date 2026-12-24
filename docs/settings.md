@@ -1,6 +1,6 @@
 # Settings
 
-**Settings** stands at the end of the menu and belongs to one site. An admin or an editor changes what stands there. A viewer sees the script and the way to connect Claude. [Who may do what](people.md#three-roles).
+**Settings** stands at the end of the menu and belongs to one site. An admin or an editor changes what stands there. A viewer sees the script, how the payments are doing and the way to connect Claude. [Who may do what](people.md#three-roles).
 
 Three fields are worth a look on the first day: the time zone, the currency and the signup event. Every report depends on them. The time zone is found by a city or by the country, and the line below it says what time it is there.
 
@@ -31,7 +31,7 @@ Below the form you switch [the score](score.md) and [single visits](visits.md) o
 | Tracking | Copy the script, read [the guide for your platform](install.md), and make keys that can only send. |
 | Custom domain | Let the script come from [a name of your own](own-domain.md), so that fewer blockers stop it. |
 | Database | Connect [your own Postgres](database.md). |
-| Payments | Connect [Stripe](server.md#stripe) or [another provider](payments.md). |
+| Payments | Connect [Stripe](server.md#stripe) or [another provider](payments.md), and choose [which products count](payments.md#one-account-for-several-sites) when several sites share an account. |
 | Exclusions | Leave out [your office, your test pages or a country](tracking.md#leave-your-own-visits-out). |
 | Bots | Let your server tell [which bots read your pages](bots.md), and [leave out or hide](bots.md#what-is-counted) the ones that do not matter to you. |
 | Sharing | Make [a link for people without an account](sharing.md), or a figure for your own website. |

@@ -512,6 +512,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `search-revoke` | Tells Google that a permission has ended, when somebody disconnects or leaves. | The permission stays at Google until the person takes it back. |
 | `notes-words` | Looks for the domains and names of customers on Hacker News and Bluesky, every word once an hour. | No new mentions from there. |
 | `payments` | Reads payments and subscriptions from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. | Nothing new comes in from them. It goes on where it stopped. |
+| `twice` | Looks once a day whether a payment stands there twice, from a customer's own server and from the company that took the money. It takes nothing away. A person says which of the two counts. | Nobody hears that a payment counts twice. |
 | `icon` | Fetches the picture of each site from its first domain, as a browser does for its tabs. A new site is asked every day, one without a picture once a month after that, and one with a picture every three months. | New sites show the first letter of their name. |
 | `places` | Fetches the file from which regions and cities are read, once a month, from `download.db-ip.com`. | The one from before goes on, and more and more places are wrong. A server that never had one knows only countries. |
 | `brought` | Writes the country, the device and the browser of the visit that brought an account beside it, for accounts that do not have them yet. | Reports by country or device leave out older accounts. |

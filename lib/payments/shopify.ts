@@ -8,7 +8,7 @@
  */
 import { sha256 } from "../core/secret.ts";
 import { signedBy } from "../core/signature.ts";
-import { ask, askForLess, because, jsonOf, lineFor, PaymentProblem, rest, sizeFor, type Question } from "./ask.ts";
+import { ask, askForLess, because, jsonOf, later, lineFor, PaymentProblem, rest, sizeFor, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, round, textOf, thing, timeOf, visitFrom, whoseOf, wholeOf } from "./common.ts";
 import { keptPlace, reading } from "./reading.ts";
 import { nothing, type Asking, type Link, type Page, type PaymentProvider, type Reason, type Told } from "./types.ts";
@@ -33,8 +33,10 @@ export function readShopOrder(told: Told, order: any) {
   // Shopify never says that an order renews a subscription. These are the signs of one, and the second is for when the word changes.
   const again = String(order.sourceName).startsWith("subscription_contract") || (order.sourceName !== "web" && (index ?? 0) > 1 && lines.some(line => line.sellingPlan)), reason: Reason | null = again || (index ?? 0) > 1 ? "renewal" : index === 1 ? "new" : null;
   const whose = { ...whoseOf(idIn(thing(order.customer).id), []), ...visitsOf(order) }, checkout = typeof order.checkoutToken === "string" && order.checkoutToken ? sha256(order.checkoutToken) : null, name = textOf(lines[0]?.title), moves = listOf(order.transactions).map(thing).filter(move => move.status === "SUCCESS" && !NO_MONEY.has(move.gateway));
+  // It names the company that took the money, and never its number over there. A card can be checked first and charged days later, and at Stripe that is one payment.
+  const stripeOf = (move: any) => { const own = (one: any) => /stripe/i.test(String(one.gateway)), held = move.kind === "CAPTURE" ? timeOf(moves.find(one => one.kind === "AUTHORIZATION" && own(one))?.processedAt) : null; return own(move) ? { stripe: { ids: [], ...(held ? { held } : {}) } } : {}; };
   const read = (move: any) => { const { amount, currencyCode } = thing(thing(move.amountSet).shopMoney); return { id: must(idIn(move.id), "A payment on it has no id."), at: must(timeOf(move.processedAt) ?? timeOf(move.createdAt), "A payment on it has no date."), amount: round(must(wholeOf(amount), "A payment on it has no amount.")), currency: must(currencyOf(currencyCode), "A payment on it has no currency."), test: order.test === true || move.test === true }; };
-  const payments = moves.filter(move => PAID.has(move.kind)).map(read).filter(({ amount }) => amount > 0), refunds = moves.filter(move => move.kind === "REFUND").map(read).filter(({ amount }) => amount > 0);
+  const payments = moves.filter(move => PAID.has(move.kind)).map(move => ({ ...read(move), ...stripeOf(move) })).filter(({ amount }) => amount > 0), refunds = moves.filter(move => move.kind === "REFUND").map(read).filter(({ amount }) => amount > 0);
   for (const payment of payments) told.payments.push({ ...whose, ...payment, reason, subscription: null, products: name ? [{ id: null, name }] : [], checkout });
   for (const refund of refunds) told.refunds.push({ ...refund, payment: payments[0]?.id ?? id, customer: whose.customer, state: "done" });
   // The order says that the bank took the money back, and not how much of it. That is all that was left, as a rule. Where nothing is left, a refund says it already.
@@ -91,7 +93,7 @@ async function graph(link: At, query: string, variables: Record<string, unknown>
     // It says no in three ways with the same status, so its own words have to say which one it is.
     if (answer.status === 403) throw new PaymentProblem("rights", `Shopify does not let the app in. When the app was paused, press Reactivate API access in its settings in the Dev Dashboard. When it has an IP allowlist, add our address there.${words ? ` Its words: ${words}` : ""}`);
     if (codes.has("THROTTLED")) {
-      if (attempt >= 8) throw new PaymentProblem("busy", "Shopify got too many questions at once. It goes on by itself in a few minutes.");
+      if (attempt >= 8) throw new PaymentProblem("busy", `Shopify got too many questions at once. ${question.soon ? later(true) : "It goes on by itself in a few minutes."}`);
       const { requestedQueryCost, throttleStatus } = thing(thing(said.extensions).cost), { currentlyAvailable, restoreRate } = thing(throttleStatus);
       await rest(Math.min(30_000, Math.max(1_000, (Number(requestedQueryCost) - Number(currentlyAvailable)) / Number(restoreRate) * 1000 || 0)), question.signal);
       continue;
@@ -149,7 +151,7 @@ async function list(link: Link, text: string | null, { since = null, now = new D
 
 const TOPICS = ["ORDERS_PAID", "REFUNDS_CREATE"];
 export const shopify: PaymentProvider = {
-  id: "shopify", name: "Shopify", rights: ["read_orders", "read_all_orders", "read_customers"],
+  id: "shopify", name: "Shopify", rights: ["read_orders", "read_all_orders", "read_customers"], subscriptions: false,
   fields: [{ name: "shop", label: "Address of the shop", example: "acme.myshopify.com", secret: false }, { name: "client", label: "Client ID", example: "0123456789abcdef0123456789abcdef", secret: false }, { name: "key", label: "Client secret", example: "shpss_…", secret: true }],
   steps: () => [
     "In the admin of your shop, open Settings, Apps, Develop apps, and then the Dev Dashboard. If you have several organizations, choose the one of the shop at the top.",
@@ -203,6 +205,8 @@ export const shopify: PaymentProvider = {
     },
     async drop(link, id) { for (const one of id.split("-")) await graph(link, UNHOOK, { id: `gid://shopify/WebhookSubscription/${one}` }, { soon: true }); },
   },
-  linkTo: (customer, { settings }) => (settings.shop && /^\d+$/.test(customer) ? `https://${settings.shop}/admin/customers/${customer}` : null),
+  // Without the right to all orders nobody can tell about one that is older than sixty days, and then nobody is asked about it either.
+  knows: async (link, { id, at }, { signal } = {}) => !!thing((await graph(link, "query FrondSightKnows($id: ID!) { node(id: $id) { id } }", { id: `gid://shopify/OrderTransaction/${id}` }, { signal, soon: true })).node).id
+    || (at.getTime() < Date.now() - 59 * DAY && !(await tokenFor(link, { signal, soon: true })).scopes.some(scope => /_all_orders$/.test(scope))),
   visitIn: order => visitsOf(thing(order)),
 };

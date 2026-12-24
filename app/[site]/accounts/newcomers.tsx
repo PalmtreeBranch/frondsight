@@ -42,7 +42,7 @@ export async function Newcomers({ opened: { site, member, range, query }, asked 
         {rows.map(one => <tr key={one.account ?? `user ${one.user}`}>
           <td>{one.account !== null ? <Link className={ui.rowLink} href={carry(`${path}/${encodeURIComponent(one.account)}`, query)}>{accountName(site, one.account, one.known?.props)}</Link> : <span>{shortId(one.user!)}<span className={ui.cellSub}>Paid without {/^[aeiou]/i.test(site.account_noun) ? "an" : "a"} {site.account_noun}</span></span>}</td>
           <td className={ui.nowrap}>{date(new Date(one.at), site.timezone)}</td>{shared && <td className={ui.num}>{percent(one.part)}</td>}
-          <td className={ui.nowrap}>{one.known ? ago(one.known.last_seen_at, now) : ""}</td><td className={ui.num}>{one.revenue ? money(one.revenue, site.currency) : ""}</td><td>{one.channel ?? <span className={ui.muted}>Unknown</span>}</td>
+          <td className={ui.nowrap}>{one.known ? ago(one.known.last_seen_at, now) : ""}</td><td className={ui.num}>{one.revenue ? money(one.revenue, site.currency) : ""}</td><td className={ui.nowrap}>{one.channel ?? <span className={ui.muted}>{one.known?.firstVisit ? "Unknown" : "No known visit"}</span>}</td>
         </tr>)}
       </Table>}
     {shared && <p className={ui.hint}>These {count(people.length)} count as {part(sum)}. When several visits led to one of them, only the visits that fit have a share in it.</p>}

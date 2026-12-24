@@ -57,7 +57,7 @@ A setting that a report does not know is passed over, so look at the spelling wh
 - The names are `channel`, `service`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `entry`, `exit`, `host`, `country`, `region`, `city`, `device`, `browser`, `os`, `page`, `event`, `reached` and `visits`. A property of your accounts is `account:` with its name, as in `filter.account:plan=Pro`.
 - `filter.channel.not` leaves a value out, `filter.page.has` looks for a part of the text and `filter.page.hasnt` for none of it. `filter.visits.least=2` is everybody who came at least twice, and `filter.visits.most` is the other way round.
 - Capital letters do not matter in the names of channels, countries, devices, browsers and systems. A country is written `SE` or `Sweden`, a page `/pricing` or as its whole address, a region `SE:Stockholm` and a city `US:Illinois:Springfield`. A region or a city by its name alone is every place that is called that. `(none)` is what has no value, and `/blog/*` every page below `/blog`.
-- `reached` takes the name of an event, or `signed_up`, `lead`, `paid`, `renewed`, `refunded`, `trial_started`, `subscription_started`, `subscription_resumed`, `subscription_upgraded`, `subscription_downgraded`, `subscription_canceled` or `subscription_ended`.
+- `reached` takes the name of an event, or `signed_up`, `lead`, `paid`, `renewed`, `refunded`, `trial_started`, `subscription_started`, `subscription_resumed`, `subscription_upgraded`, `subscription_downgraded`, `subscription_canceled`, `subscription_ended` or `subscription_kept`.
 
 `segment` takes the name or the id of a [segment](filters.md#segments), as in `segment=Nordics`. Filters beside it narrow further, and the answer says which segment it was.
 

@@ -5,6 +5,7 @@ import { dedupeId, readTime } from "../ingest/event.ts";
 import type { Subscription } from "../ingest/subscriptions.ts";
 import { cleanId, cleanName, looksPersonal, scrubPath, type Props } from "../ingest/privacy.ts";
 import { visitKey } from "../ingest/visit.ts";
+import { customerIn, subscriptionName } from "../payments/theirs.ts";
 import { monthsIn } from "../stripe/amounts.ts";
 import { priceColumn, type AccountStream, type Attributed, type EventStream, type LeadStream, type Line, type SubscriptionStream } from "./mapping.ts";
 import { accountOf, columnOf, condition, FUTURE, iso, propsOf, short, shortAddress } from "./rows.ts";
@@ -40,7 +41,7 @@ function happened(name: string, value: string | null, now: Date, warnings: Warni
 
 /* Accounts */
 
-export interface Known { id: string; props: Props; createdAt: Date | null; excluded: boolean | null; source: From | null; customer: string | null }
+export interface Known { id: string; props: Props; createdAt: Date | null; excluded: boolean | null; source: From | null; /** What a payment provider calls them. */ customer: string | null }
 
 export function accountReader(site: Site, stream: AccountStream, types: Types, warnings: Warnings): RowReader<Known> {
   const props = propsOf(site, stream, types, warnings), given = asked(stream.attribution), params: unknown[] = [];
@@ -91,14 +92,9 @@ export function eventReader(site: Site, stream: EventStream, types: Types, warni
 
 /* Subscriptions */
 
-const customerIn = (value: unknown) => (typeof value === "string" && /^cus_[A-Za-z0-9]{1,100}$/.test(value.trim()) ? value.trim() : null);
-/** The subscription in Stripe that a row is about: a column says so, or the row goes by its id. */
-export const stripeIn = (stream: SubscriptionStream, row: Row): string | null => [row.si, row.__id].find(value => typeof value === "string" && /^sub_[A-Za-z0-9]{1,100}$/.test(value.trim()))?.trim() ?? null;
-const stripeSelect = (stream: SubscriptionStream) => (stream.stripe_subscription ? [`${short(q(stream.stripe_subscription))} as si`] : []);
-
 export interface SubscriptionRow {
-  /** The row itself, its subscription in Stripe, and who pays for it there. */
-  id: string; stripe: string | null; customer: string | null; account: string | null;
+  /** The row itself, the name of its subscription at a payment provider if a column says it or the row goes by that id, and what the provider calls whoever pays. */
+  id: string; named: string | null; customer: string | null; account: string | null;
   /** Nothing when there is none, such as after a checkout that nobody finished. An ended one without a date ended at some time nobody knows. */
   sub: Pick<Subscription, "plan" | "status" | "currency" | "monthly" | "startedAt" | "trialEndsAt" | "canceledAt" | "endsAt" | "endedAt" | "byDates" | "props"> | null;
   /** Nobody ever paid for it, and only the last change of the row says when it ended. */
@@ -127,7 +123,7 @@ export function subscriptionReader(site: Site, stream: SubscriptionStream, types
   const currencyColumn = typeof stream.currency === "object" ? stream.currency.column : null, asked = typeof interval === "object" ? interval : null, price = priceColumn(stream), column = (name: string) => short(columnOf(stream, name));
   const select = [`${short(accountOf(stream))} as a`, ...DATES.flatMap(([key, name]) => (stream[name] ? [`${iso(q(stream[name]))} as d_${key}`] : [])), ...(status ? [`${short(q(status.column))} as st`] : []), ...(stream.plan ? [`${column(stream.plan)} as pl`] : []),
     ...(price ? [`${column(price)} as r`] : []), ...(stream.quantity ? [`${short(q(stream.quantity))} as n`] : []), ...(currencyColumn ? [`${column(currencyColumn)} as cur`] : []), ...(asked ? [`${column(asked.column)} as iv`] : []),
-    ...stripeSelect(stream), ...(stream.stripe_customer ? [`${short(q(stream.stripe_customer))} as sc`] : []), ...props.select];
+    ...(stream.stripe_subscription ? [`${short(q(stream.stripe_subscription))} as si`] : []), ...(stream.stripe_customer ? [`${short(q(stream.stripe_customer))} as sc`] : []), ...props.select];
 
   /** What it is worth a month, and how long one period is. Nothing when nobody can tell, and "none" when it is not paid again and again. */
   function worth(row: Row, plan: string | null): { monthly: number; interval?: string; quantity: number } | "none" | null {
@@ -151,7 +147,7 @@ export function subscriptionReader(site: Site, stream: SubscriptionStream, types
   const read = (row: Row, now: Date): SubscriptionRow | null => {
     const { account, rejected } = whose(site, stream.name, row, warnings), plan = row.pl ? cleanName(row.pl) : null;
     if (!account && !rejected) note("some rows lead to no account. They count, but nobody can see whose they are.");
-    const base = { id: dedupeId(String(row.__id)), stripe: stripeIn(stream, row), customer: customerIn(row.sc), account, unpaid: false, guessed: false, touched: row.__cursor ? dateIn(row.__cursor) : null }, none: SubscriptionRow = { ...base, sub: null };
+    const base = { id: dedupeId(String(row.__id)), named: subscriptionName(row.si) ?? subscriptionName(row.__id, true), customer: customerIn(row.sc), account, unpaid: false, guessed: false, touched: row.__cursor ? dateIn(row.__cursor) : null }, none: SubscriptionRow = { ...base, sub: null };
     const word = String(row.st ?? "").trim(), means = word ? statusIn(word, status!.means) : null;
     if (means === undefined) { note(UNKNOWN.status(word)); return null; }
     if (means === "skip") return none;

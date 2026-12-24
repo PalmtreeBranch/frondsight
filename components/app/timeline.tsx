@@ -12,6 +12,7 @@ import { openFor } from "@/lib/story.ts";
 import { blocksOf, sentBy, type Head, type Step, type Way } from "@/lib/way.ts";
 import { QueryTabs, useQuery } from "./controls";
 import { CopyText } from "./copy-text";
+import { PayerLink } from "./payer";
 import { StepMenu } from "./step-menu";
 import { cx, ui } from "./ui";
 import styles from "./way.module.css";
@@ -22,7 +23,8 @@ export function StepLine({ step, open = null, day, user, ...shown }: Shown & { s
   const props = Object.entries(step.props), on = date(step.at, shown.timezone), page = step.name === "$pageview";
   return <li className={cx(ui.event, styles.step)}><time dateTime={step.at}>{clock(step.at, shown.timezone)}</time>
     <div><strong className={ui.breakAll}>{step.title}</strong>{step.amount !== null && step.currency && <> {money(step.amount, step.currency)}</>}
-      {(props.length > 0 || user) && <p className={ui.props}>{user && <span>user <b>{shortId(user)}</b></span>}{props.map(([key, value]) => <span key={key}>{key} <b>{value}</b></span>)}</p>}</div>
+      {(props.length > 0 || user) && <p className={ui.props}>{user && <span>user <b>{shortId(user)}</b></span>}{props.map(([key, value]) => <span key={key}>{key} <b>{value}</b></span>)}</p>}
+      {step.payer && <p className={ui.props}><PayerLink payer={step.payer} beside /></p>}</div>
     <span className={cx(ui.muted, ui.small)}>{[on !== day && on, page ? open !== null && openFor(open) : step.source !== "browser" && sentBy(step.source)].filter(Boolean).join(", ")}</span>
     <StepMenu siteId={shown.siteId} step={step} singles={shown.singles} funnels={shown.funnels} />
   </li>;

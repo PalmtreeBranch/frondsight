@@ -46,10 +46,14 @@ export const count = (script: Tag | null) => {
     return /@/.test(text) ? ":redacted" : /^([\da-f]{8}-?([\da-f]{4}-?){3}[\da-f]{12}|(?!(19|20)..$)\d{4,}|[\da-f]{16,}(-\d+)?|[^-_.]{20,})$/i.test(text) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
   }).join("/");
 
+  /**
+   * The address with the campaign and the number of a checkout. For the first page view it is the one where the visitor arrived: an app can
+   * have moved on, or tidied up its address, before this script was there, and the browser still knows it, with what stands behind #.
+   */
+  const where = () => tried(() => last || at !== location ? "" : performance.getEntriesByType("navigation")[0].name) || at!.href;
   /** The site that linked here, and the campaign in the address. */
   const arrival = () => {
-    // An app can have moved on, or tidied up its address, before this script was there. The browser still knows where the visitor arrived.
-    const query = new URLSearchParams((at === location ? tried(() => new URL(performance.getEntriesByType("navigation")[0].name).search) : undefined) ?? at!.search), tag = (key: string) => query.get(key) || undefined;
+    const query = new URL(where()).searchParams, tag = (key: string) => query.get(key) || undefined;
     // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
     const mark = [...query.keys()].filter(key => /^((g|y|tt|tw|fb)clid|[gw]braid|gad_source|msclkid|li_fat_id|rdt_cid|sccid|epik)$/i.test(key)).pop();
     return {
@@ -91,12 +95,14 @@ export const count = (script: Tag | null) => {
     const now = here();
     if (now === last && !again) return;
     entry = last ? {} : arrival();
+    // The number of the checkout that somebody comes back from. Nothing else looks like one of these three, and whatever else stands there stays here. The server takes the name off.
+    entry.co = (/(checkout_id=[\da-f]{8}-|_ptxn=txn_|=cs_(live|test)_)[\w-]+/.exec(where()) || "")[0];
     last = now;
     const key = id();
     // Names this page view. Send it along with a signup or a payment, and the visit behind it is credited.
     api.visit = visit = `fs_visit_${key}`;
     send("$pageview", undefined, key);
-    over = undefined;
+    over = entry.co = undefined;
     more(Tell.View);
   };
 
@@ -110,6 +116,8 @@ export const count = (script: Tag | null) => {
   const MARK = "[data-frondsight-lead]", asked = (element: HTMLElement) => lead(element.dataset.frondsightLead, details(element));
   const forget = () => { justAgreed = undefined; store("id", ""); };
 
+  /** What went into links here. By the next click it can be somebody else who is signed in. */
+  const wrote: Record<string, unknown> = {};
   const calls: Record<string, (...args: any[]) => unknown> = {
     track: (name, props) => send(name, props),
     lead,
@@ -139,6 +147,13 @@ export const count = (script: Tag | null) => {
     ignore() { store("ignore", "1"); forget(); },
     count() { store("ignore", ""); },
     ignored: () => !!store("ignore"),
+    // A link to a checkout takes along who comes, at Polar under another name than at Stripe. An id of the shop's own stays. Stripe
+    // drops an id with other signs than these, or a longer one, without a word. Then the visit goes along, which knows whose it is.
+    pay: (link, whose) => tried(() => {
+      const url = new URL(link), name = /polar$|\.polar\.sh$/.test(whose || url.hostname) ? "reference_id" : "client_reference_id", who = /^[\w-]{1,200}$/.test(aid) ? aid : visit, before = url.searchParams.get(name);
+      if (who && (wrote[before!] || !before || /^fs_visit_/.test(before))) url.searchParams.set(name, wrote[who] = who);
+      return url.href;
+    }) || link,
   };
   // What this file does not know, the second one may.
   const run = (command: string, ...args: any[]) => (calls[command] ? calls[command](...args) : more(command, ...args));
@@ -166,7 +181,7 @@ export const count = (script: Tag | null) => {
 
   const clicked = (event: MouseEvent) => {
     if (event.button > 1) return;
-    const target = event.target as Element, near = (what: string) => (target.closest && target.closest(what)) as HTMLElement | null, marked = near("[data-frondsight-event]"), link = near("a[href]") as HTMLAnchorElement | null;
+    const near = (what: string) => tried(() => (event.target as Element).closest(what)) as HTMLElement | null, marked = near("[data-frondsight-event]"), link = near("a[href]") as HTMLAnchorElement | null;
     if (!event.button) {
       // A form counts when it is sent.
       if (marked && !marked.matches("form")) send(marked.dataset.frondsightEvent!, details(marked));
@@ -175,13 +190,8 @@ export const count = (script: Tag | null) => {
       if (wish) { if (near("a,button,input") && !wish.matches("form") && !wish.querySelector("form,iframe")) asked(wish); }
       else if (way && wants("leads")) lead(way[1] ? "Email" : "Phone");
     }
-    if (!link || !/^http/.test(link.protocol)) return;
-    const polar = link.hostname === "buy.polar.sh";
-    if (on("payments") && (polar || link.hostname === "buy.stripe.com" || "frondsightPay" in link.dataset) && (aid || visit)) {
-      const url = new URL(link.href), given = url.searchParams, name = (polar ? "" : "client_") + "reference_id";
-      // An id of the shop's own stays.
-      if (/^(fs_visit_|$)/.test(given.get(name) || "")) { given.set(name, aid || visit); link.href = url.href; }
-    }
+    if (!link || !/^http/.test(link.href)) return;
+    if (on("payments") && (link.dataset.frondsightPay != null || /^buy\.stripe\.com$|\.polar\.sh$/.test(link.hostname))) link.href = calls.pay(link.href, link.dataset.frondsightPay) as string;
     // Inside a product a link leads to a room, a chat or a file, and its address can open it. So with somebody signed in only the host is told.
     if (more(Tell.Away, link) && link.hostname !== location.hostname && wants("outbound")) send("outbound_link_clicked", { to: link.hostname, path: uid || aid ? undefined : scrub(link.pathname) });
   };
@@ -197,7 +207,7 @@ export const count = (script: Tag | null) => {
   // and HubSpot meetings; then HubSpot forms, Typeform and Tally. A newer form of HubSpot has no frame, and an event of its own.
   const heard = (event: MessageEvent) => {
     const told = event.data || {}, source = event.source;
-    const said = /calendly\.event_scheduled|bookingSuccessful|,,,true$|(^hs|onFormSubmitted|form-submit|Tally\.FormSubmitted)/.exec(event.type + (typeof told === "string" ? told : [told.event, told.eventName, told.type, told.meetingBookSucceeded]));
+    const said = /,,,true$|\.event_scheduled|bookingSuccessful|(form-submit|^hs|FormSubmitted)/.exec(event.type + (typeof told === "string" ? told : [told.event, told.eventName, told.type, told.meetingBookSucceeded]));
     if (!said) return;
     const wish = [...document.querySelectorAll<HTMLElement>(MARK)].find(wish => (source ? [...wish.querySelectorAll("iframe")].some(frame => frame.contentWindow === source) : wish.querySelector("[data-form-id]")));
     if (wish) asked(wish); else if (wants("leads")) lead(said[1] ? "Form" : "Booking");
@@ -224,11 +234,11 @@ export const count = (script: Tag | null) => {
   // The id of a visitor who comes from another host of the site. It leaves the address right here, because most pages read what stands behind # after this script. The second file has the rest.
   const [address, handed] = location.href.split(HANDED);
   if (handed) history.replaceState(history.state, "", address);
-  let asking: Promise<unknown> | undefined, planned: any = 0;
+  let asking: Promise<unknown> | undefined, planned: any;
   // In this order for good: a browser can keep an older file of the two for a day.
   const load = () => WHOLE || (asking ||= import(beside("f-more.js")).then(file => { more = file.default(send, data, scrub, details, local, handed); }, () => {}));
-  // Much of a page often arrives after this script, and all sites with such a mark need the second file.
-  const seek = () => { planned = 0; if (document.querySelector("[data-frondsight-seen]")) load(); more(Tell.Look); };
+  // Much of a page often arrives after this script. All sites with such a mark need the second file, and so do buttons, tables and forms that open a checkout.
+  const seek = () => { planned = 0; if (document.querySelector("[data-frondsight-seen]") || on("payments") && document.querySelector("[data-polar-checkout],.paddle_button,form,[publishable-key]")) load(); more(Tell.Look); };
   if (WHOLE) more = second(send, data, scrub, details, local, handed);
   new MutationObserver(() => { planned ||= setTimeout(seek, 500); }).observe(document, { childList: true, subtree: true });
   seek();

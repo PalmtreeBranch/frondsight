@@ -3,7 +3,7 @@ import { tx, type Queryable } from "../core/db.ts";
 import { forgetKept } from "../core/kept.ts";
 import { forgetMessages, tellErased } from "../alerts/forget.ts";
 
-export type Kind = "account" | "user" | "customer" | "lead" | "visitor";
+export type Kind = "account" | "user" | "customer" | "lead" | "payment" | "visitor";
 /** What is left of an erased id: enough to recognise it when it is sent again, and nothing that says whose it was. */
 export const mark = (siteId: string, kind: Kind, id: string) => sha256(`${siteId}:${kind}:${id}`);
 
@@ -28,6 +28,19 @@ async function dropLeads(db: Queryable, siteId: string, where: string, values: u
   await forget(db, siteId, "lead", rows.filter(lead => lead.source !== "browser").map(lead => lead.id));
 }
 
+/**
+ * What a provider told of their payments. Many buyers have no number there, so it would bring the same payment again, as that of
+ * nobody. One can be told of under several keys: its own, that of the payment behind an invoice, and that at Stripe behind an
+ * order of a shop. `where` is about its event.
+ */
+async function forgetPayments(db: Queryable, siteId: string, where: string, values: unknown[]) {
+  const { rows } = await db.query(`select dedupe_key as key, source, props ->> 'payment' as payment, props ->> 'charge' as charge from frondsight.events where site_id = $1 and ${where} and revenue is not null and source not in ('browser', 'server', 'sync')`, [siteId, ...values]);
+  await forget(db, siteId, "payment", [...new Set(rows.flatMap(({ key, source, payment, charge }) => [key, payment && source === "stripe" ? `st:${payment}` : payment, charge?.includes("_") ? `st:${charge}` : null]).filter(Boolean))] as string[]);
+}
+
+/** Which payment a visit came back from is only kept for days, and goes with the visit or with whoever paid. `named` is about them as `c`, and `seen` about the page view as `e`. */
+const dropCheckouts = (db: Queryable, siteId: string, named: string, seen: string, values: unknown[]) => db.query(`delete from frondsight.checkouts c where c.site_id = $1 and (${named} or exists (select 1 from frondsight.events e where e.site_id = $1 and e.dedupe_key = 'b:' || c.visit and (${seen})))`, [siteId, ...values]);
+
 /** Answers that are kept for some minutes, such as who reached a step of a funnel, still name whoever was in them. */
 const erasing = async <T>(siteId: string, work: (db: Queryable) => Promise<T>): Promise<T> => { const done = await tx(work, { slow: true }); forgetKept(siteId); return done; };
 
@@ -43,6 +56,8 @@ async function dropAccount(db: Queryable, siteId: string, accountId: string, peo
   await forget(db, siteId, "account", [accountId]);
   await forget(db, siteId, "user", people);
   await forget(db, siteId, "customer", customers);
+  await dropCheckouts(db, siteId, "c.customer_id = any($2) or c.user_id = any($3)", "e.account_id = $4 or (e.account_id is null and e.user_id = any($3))", [customers, people, accountId]);
+  await forgetPayments(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
   const events = await db.query("delete from frondsight.events where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
   await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
   await dropLeads(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
@@ -70,6 +85,8 @@ export async function eraseUser(siteId: string, userId: string): Promise<Erased>
     if (!alone && !(await holds(db, siteId, "users", "user_id", userId))) return NOTHING;
     const paid = alone ? await dropAccount(db, siteId, userId, [userId]) : 0;
     await forget(db, siteId, "user", [userId]);
+    await dropCheckouts(db, siteId, "c.user_id = $2", "e.user_id = $2", [userId]);
+    await forgetPayments(db, siteId, "user_id = $2", [userId]);
     const events = await db.query("delete from frondsight.events where site_id = $1 and user_id = $2", [siteId, userId]);
     await db.query("delete from frondsight.sessions where site_id = $1 and user_id = $2", [siteId, userId]);
     await dropLeads(db, siteId, "user_id = $2", [userId]);
@@ -105,6 +122,7 @@ export async function eraseVisitor(siteId: string, given: string): Promise<Erase
     for (const id of found) await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${siteId}:${id}`]);
     // A phone goes on with its id under either letter.
     await forget(db, siteId, "visitor", [...new Set(found.flatMap(id => [`p${id.slice(1)}`, `a${id.slice(1)}`]))]);
+    await dropCheckouts(db, siteId, "false", "e.visitor_id = any($2)", [found]);
     await dropLeads(db, siteId, `visitor_id = any($2) and ${SEEN}`, [found]);
     const events = await db.query(`delete ${own.replace("$", "events t")} and ${SEEN_EVENTS}`, [siteId, found]);
     for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = null, session_id = null where site_id = $1 and visitor_id = any($2)`, [siteId, found]);

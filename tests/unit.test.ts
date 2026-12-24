@@ -11,6 +11,7 @@ import { verifyStripe } from "../lib/stripe/record.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
 import { before, beside, byTheClock, chartPeriod, farther, isoDate, localMidnight, namesPeriod, RANGE_OPTIONS, resolveRange, slotsOf, wholeDays, wholeHours } from "../lib/query/range.ts";
 import { narrow } from "../lib/narrow.ts";
+import { accountName } from "../lib/names.ts";
 import { UNKNOWN } from "../lib/query/attribution.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
 import { decrypt, encrypt, hashPassword, verifyPassword } from "../lib/core/secret.ts";
@@ -360,6 +361,17 @@ describe("funnels", () => {
     expect(walk(rows, 3, 100, all)[0].reached).toBe(1);
   });
   it("keeps entities apart", () => { expect(walk([row("a", 1, 0), row("b", 2, 1), row("b", 3, 0)], 2, 100, all).map(item => [item.entity, item.reached])).toEqual([["a", 1], ["b", 1]]); });
+});
+
+describe("the name of an account", () => {
+  const name = (id: string, label: string | null = null) => accountName({ account_label_prop: label && "org" }, id, { org: label });
+  it("keeps the part of a long id that tells one from the next", () => {
+    expect(["acme", "org_12345", "3f2b8c1e-1111-4222-8333-abcdefabcdef"].map(id => name(id))).toEqual(["acme", "org_12345", "3f2b8c1e"]); expect(name("3f2b8c1e-1111-4222-8333-abcdefabcdef", "Acme")).toBe("Acme (3f2b8c1e)");
+    expect(["cus_NffrFeUfNV2Hib", "user_2abcdEFGHijklMNOP", "polar:3f2b8c1e-1111-4222-8333-abcdefabcdef", "paddle:ctm_01h8abcdefghijkl", "dodo:cus_AbCdEfGhIjKlMn", "creem:cust_1a2b3c4d5e6f"].map(id => name(id))).toEqual(["cus_NffrFeUf", "user_2abcdEFG", "polar:3f2b8c1e", "paddle:ctm_01h8abcd", "dodo:cus_AbCdEfGh", "creem:cust_1a2b3c4d"]);
+    // Two who bought on the same day at the same shop.
+    expect(["shopify_7654321098765", "shopify_7654321098799", "wc_order_12345678"].map(id => name(id))).toEqual(["shopify_7654321098765", "shopify_7654321098799", "wc_order_12345678"]);
+    expect(name("acme_industries_international")).toBe("acme_industri"); expect(name("x".repeat(200))).toBe("xxxxxxxx"); expect(name(`${"a:".repeat(50)}b`)).toHaveLength(8);
+  });
 });
 
 describe("a click on a row", () => {

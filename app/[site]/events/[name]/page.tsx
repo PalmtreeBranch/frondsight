@@ -24,10 +24,12 @@ import { carry, withQuery } from "@/lib/href.ts";
 import { ORIGINS } from "@/lib/labels.ts";
 import { accountName, shortId } from "@/lib/names.ts";
 import { fromAddress, itemTitle, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { isProvider } from "@/lib/payments/names.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { eventTitle, humanEvent } from "@/lib/query/conditions.ts";
 import { eventAccounts, eventProps, eventReport, everybody, isEventBy, latestEvents, shareOf, silentEvents, splitEvent, splitLabel, splitsOf, whoOf, type EventTotals } from "@/lib/query/events.ts";
 import { knownProps } from "@/lib/query/known.ts";
+import { HIDDEN } from "@/lib/query/live.ts";
 import { aboutMoney, isWord } from "@/lib/query/meaning.ts";
 import { chartPeriod } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
@@ -38,15 +40,17 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   const { site, name } = await params, asked = fromAddress(name);
   return itemTitle(site, async () => eventTitle(asked, await titles(site)), humanEvent(asked));
 }
-const PLACE = { browser: "your website", server: "your server", sync: "your database", stripe: "Stripe" };
+const PLACE = { ...ORIGINS, browser: "your website", server: "your server", sync: "your database" }, LIST = new Intl.ListFormat("en-GB");
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 export default async function EventPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { address, site, member, range, query } = await openPage(params, searchParams), name = fromAddress((await params).name);
   if (name === "$pageview") redirect(carry(`/${site.id}`, query));
-  const { filters, bar, any, viewer } = await narrowed(site, member, query, "events"), hidden = notSingly(filters), [report, who, props, theirs, named, names, all] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id), nameOfEvent(site.id, name), titles(site.id), everybody(site, range, filters)]);
+  const { filters, bar, any, viewer } = await narrowed(site, member, query, "events"), hidden = notSingly(filters), [report, who, known, theirs, named, names, all] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id), nameOfEvent(site.id, name), titles(site.id), everybody(site, range, filters)]);
   if (!report) notFound();
   const { totals, previous, origins } = report, nouns = plural(site.account_noun), path = `/${site.id}/events/${encodeURIComponent(name)}`, human = eventTitle(name, names), now = Date.now(), people = who === "account" ? nouns : "visitors";
+  // The ids that a payment company gives are another one each time, and how its visit was found is a note of our own: neither is worth a list.
+  const paid = origins.some(isProvider), telling = <P extends { key: string }>(list: P[]) => list.filter(({ key }) => !paid || !HIDDEN.has(key)), props = telling(known);
   // A property that only events of long ago had is not among the known ones, and yet stands in the list of this period.
   const asked = text(query.by), splits = splitsOf({ props: [...new Set([...props.map(prop => prop.key), ...(isEventBy(asked) && asked.startsWith("prop:") ? [asked.slice(5)] : [])])], accountProps: who === "account" ? theirs : [], origins, noun: site.account_noun }), usual = (splits.find(split => !split.value.startsWith("prop:")) ?? splits[0]).value, by = splits.find(split => split.value === asked)?.value ?? usual, whole = text(query.values) === "all";
   const silent = await silentEvents(site, range, filters, name), money$ = (value: number) => money(value, site.currency);
@@ -64,7 +68,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   const values = (row?: EventTotals): Record<string, number> => ({ count: row?.count ?? 0, accounts: row?.accounts ?? 0, visitors: row?.visitors ?? 0, revenue: row?.revenue ?? 0 });
   const nothing = !totals.count && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" event={name} none="It did not happen in this period. Choose a longer one to see more." silent={silent} />;
   return <Page title={human} back={{ href: carry(`/${site.id}/events`, query), label: "Events" }}
-    lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{name}</span><CopyButton value={name} label="Copy name" iconOnly variant="plain" /><span>{origins.length > 0 && `Sent from ${origins.map(origin => PLACE[origin]).join(" and ")}. `}Last seen {ago(report.last, now).toLowerCase()}.</span></span>}
+    lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{name}</span><CopyButton value={name} label="Copy name" iconOnly variant="plain" /><span>{origins.length > 0 && `Sent from ${LIST.format(origins.map(origin => PLACE[origin]))}. `}Last seen {ago(report.last, now).toLowerCase()}.</span></span>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />
       <EventAlert site={site} role={member.role} name={name} query={query} />
       <EventActions siteId={site.id} event={named} ways={ways} manages={can(member.role, "manage")} aimed={aimEvent(site.aim) === name} /></>}>
@@ -77,9 +81,9 @@ export default async function EventPage({ params, searchParams }: { params: Para
     {!(any && nothing && !previous.count) && <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
       points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />}
     {nothing ? !any && nothing : <Part key={carry(path, query)} address={address} instead={busy => <Section title="In more detail">{busy ? <p className={ui.hint}>{busy}</p> : <div className={ui.card}><Skeleton label="Loading the details" lines={6} /></div>}</Section>}>{async () => {
-      const [split, everything, visits, accounts, latest] = await Promise.all([splitEvent(site, range, name, by, who, whole ? 1_000 : 100, filters), eventProps(site, range, name, who, filters), hidden ? null : listVisits(site, viewer, range, { ...filters, event: name }, { limit: 8 }), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 20, filters)]), { numbers } = split, amount = (value: number) => decimal(value);
+      const [split, everything, visits, accounts, latest] = await Promise.all([splitEvent(site, range, name, by, who, whole ? 1_000 : 100, filters), eventProps(site, range, name, who, filters), hidden ? null : listVisits(site, viewer, range, { ...filters, event: name }, { limit: 8 }), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 20, filters)]), { numbers } = split, amount = (value: number) => decimal(value), came = telling(everything.props);
       return <>
-      {everything.props.length > 0 && <Section title="What it came with" hint={everything.more ? `From the latest ${count(everything.read)} events.` : undefined}><div className={lines.props}>{everything.props.map(prop => <section key={prop.key} className={cx(ui.card, lines.prop)} aria-label={prop.key}>
+      {came.length > 0 && <Section title="What it came with" hint={everything.more ? `From the latest ${count(everything.read)} events.` : undefined}><div className={lines.props}>{came.map(prop => <section key={prop.key} className={cx(ui.card, lines.prop)} aria-label={prop.key}>
         <header><h3>{prop.key}</h3><Link className={cx(ui.link, ui.small)} href={`${withQuery(path, query, { by: `prop:${prop.key}`, values: null })}#split`} aria-label={`${prop.key} in more detail`}>{prop.values > prop.top.length ? `${count(prop.values)} values` : "Details"}</Link></header>
         <ul>{prop.top.map(({ value, count: times }) => <li key={value}><span title={value ?? undefined}>{value === "" ? "Empty" : value}</span><span>{count(times)}</span><span className={ui.track} aria-hidden="true"><i style={{ width: `${(times / everything.read) * 100}%` }} /></span></li>)}</ul>
       </section>)}</div></Section>}

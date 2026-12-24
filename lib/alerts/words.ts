@@ -3,6 +3,7 @@ import { plural, type Site } from "../core/sites.ts";
 import { country, money } from "../format.ts";
 import type { Message } from "../mail.ts";
 import { accountName } from "../names.ts";
+import { payerLine } from "../payments/payer.ts";
 import { placeOf } from "../places/show.ts";
 import { bare, humanEvent } from "../query/conditions.ts";
 import type { Part, Values } from "./fill.ts";
@@ -88,13 +89,13 @@ export function sayHappened(site: Site, rule: Pick<Head, "id" | "name" | "kind" 
   const path = `/${encodeURIComponent(site.id)}${it.account_id ? `/accounts/${encodeURIComponent(it.account_id)}` : open && it.session_id ? `/visits/${it.session_id}` : rule.kind === "event" && it.name !== "$pageview" ? `/events/${encodeURIComponent(it.name)}` : ""}`;
   const all = `/${encodeURIComponent(site.id)}${rule.kind === "payment" ? "/revenue" : trial ? "/revenue?view=recurring" : it.name === "$pageview" ? viewsOf((rule.config as EventConfig).event.page ?? "") : `/events/${encodeURIComponent(it.name)}`}`;
   const facts = {
-    rule: { id: rule.id, name: rule.name }, event: it.name, at: it.ts.toISOString(), account: it.account_id, user: it.user_id, amount, currency: amount !== null ? currency : null, plan: it.plan,
+    rule: { id: rule.id, name: rule.name }, event: it.name, at: it.ts.toISOString(), account: it.account_id, user: it.user_id, amount, currency: amount !== null ? currency : null, plan: it.plan, payer: it.payer,
     ...(open ? { source: raw, channel: it.channel, medium: it.utm_medium, campaign: it.utm_campaign, content: it.utm_content, term: it.utm_term, country: it.country, device: it.device, browser: it.browser, os: it.os, page: it.path, first_visit: it.first_visit?.toISOString(), properties: Object.keys(props).length ? props : null } : {}),
     ...(until ? { until: until.toISOString() } : {}), link: publicUrl() ? publicUrl() + path : null,
   };
   return {
     ...Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null && value !== undefined && value !== "")), type: `alert.${rule.kind}`, path, all, facts: Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== null && value !== undefined)),
-    ...(it.account_id ? { accounts: [it.account_id] } : {}), ids: Object.fromEntries(Object.entries({ user: it.user_id, visitor: it.visitor_id, visit: it.session_id }).filter(([, id]) => id)), words: { subject, body: lines.join("\n") },
+    ...(it.payer ? { lines: [payerLine(it.payer)] } : {}), ...(it.account_id ? { accounts: [it.account_id] } : {}), ids: Object.fromEntries(Object.entries({ user: it.user_id, visitor: it.visitor_id, visit: it.session_id }).filter(([, id]) => id)), words: { subject, body: lines.join("\n") },
   };
 }
 

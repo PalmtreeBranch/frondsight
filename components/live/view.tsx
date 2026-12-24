@@ -90,7 +90,7 @@ export function LiveView({ siteName, timezone, currency, signup, credit, wallCre
     </div> : <div className={ui.split}>
       <div className={ui.stack}>
         {data.people && <People people={data.people} visitors={data.visitors} at={data.at} narrowed={narrowed} currency={currency} onPick={only} />}
-        {data.events && <Log {...log} events={data.events} since={data.since} at={data.at} one={false} onPick={only} />}
+        {data.events && <Log {...log} events={data.events} paid={data.paid} since={data.since} at={data.at} one={false} onPick={only} />}
       </div>
       <div className={ui.stack}>{lists}</div>
     </div>}

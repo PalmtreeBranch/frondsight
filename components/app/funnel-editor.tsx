@@ -26,7 +26,7 @@ import styles from "./funnels.module.css";
 
 interface Item { key: number; step: Step }
 type Preview = Pick<FunnelResult, "steps" | "entered" | "completed" | "small" | "truncated"> & { next: Followed[]; /** Steps that no visitor can reach, and why. */ beyond: { step: number; text: string }[] };
-const filled = ({ step }: Item) => !!(step.page || step.event);
+const filled = ({ step }: Item) => !!(step.page || step.event), LIST = new Intl.ListFormat("en-GB");
 
 /** The numbers of the funnel as it stands, asked for again a moment after the last change. Steps that cannot be counted have none, and not those of the steps before. */
 export function usePreview(siteId: string, body: string | null) {
@@ -96,7 +96,7 @@ export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: 
       </Reorder.Group>
       <span className={ui.unseen} role="status">{moved}</span>
       {fresh && form.entity === "visitor" && !!result?.beyond.length && <Notice tone="warning" title={result.beyond[0].text} action={<Button variant="secondary" size="sm" onClick={() => setForm({ ...form, entity: "mixed" })}>Follow visitors into the {noun} they create</Button>}>
-        {result.beyond.length > 1 ? `This is so for the steps ${result.beyond.map(({ step }) => items.indexOf(ready[step]) + 1).join(" and ")}.` : `This is step ${items.indexOf(ready[result.beyond[0].step]) + 1}.`} Follow visitors into the {noun} they create, and it can be counted.</Notice>}
+        {result.beyond.length > 1 ? `This is so for the steps ${LIST.format(result.beyond.map(({ step }) => String(items.indexOf(ready[step]) + 1)))}.` : `This is step ${items.indexOf(ready[result.beyond[0].step]) + 1}.`} Follow visitors into the {noun} they create, and it can be counted.</Notice>}
       {items.length < 12 && <div className={ui.stack} style={{ gap: 10 }}>
         <div><Button variant="secondary" size="sm" onClick={() => add()}><Icon icon={PlusSignIcon} />Add a step</Button></div>
         {!!result?.next.length && ready.length === result.steps.length && <div className={ui.row} role="group" aria-label="What usually comes next"><span className={ui.hint}>Usually next:</span>{result.next.map(item => <button key={item.label} type="button" className={ui.chip} style={{ paddingRight: 12 }} onClick={() => add(item.step)}><span>{item.label}</span><i>{percent(item.share)}</i></button>)}</div>}

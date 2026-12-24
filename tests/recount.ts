@@ -13,6 +13,12 @@ export async function recount(workspace: string) {
   return found;
 }
 
+/** The meter gets the numbers of what is there right now, for a test that changed rows behind its back. */
+export async function asItIs(workspace: string, day = new Date()) {
+  await written(true); await sql("delete from frondsight.usage where workspace_id = $1", [workspace]); const { events, browser, bytes } = await recount(workspace);
+  await sql("insert into frondsight.usage (workspace_id, day, events, browser, bytes) values ($1, $2, $3, $4, $5)", [workspace, day, events, browser, bytes]);
+}
+
 /** The one rule about counting: what `usage` says is what is there. `all` adds up every day, so events of any month may be there. */
 export async function expectCounted(workspace: string) {
   await written(true);

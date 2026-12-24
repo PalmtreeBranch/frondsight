@@ -17,6 +17,7 @@ import {
 import type { InputHTMLAttributes, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { motionTokensV2 as motionTokens } from "../lib/motion-tokens";
 import styles from "./combobox.module.css";
+import { matching } from "./matching";
 
 export interface ComboboxOption {
   value: string;
@@ -109,11 +110,8 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   }, [selectedValue, reduceMotion, open]);
 
   const filteredOptions = useMemo(() => {
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-    if (!normalizedQuery) return options;
-    const found = options.filter((option) =>
-      [option.label, ...(option.keywords ?? [])].some((term) => term.toLocaleLowerCase().includes(normalizedQuery)),
-    );
+    const found = matching(options, query);
+    if (!query.trim()) return found;
     const typed = create?.(query.trim());
     return typed && !options.some((option) => option.value === typed.value) ? [...found, typed] : found;
   }, [options, query, create]);

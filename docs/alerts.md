@@ -21,12 +21,14 @@ Open **Alerts → New alert**. Say when it comes, what it says and where it goes
 
 The first three can have up to five more conditions: the country is Sweden, the plan contains "pro", or a property of the event is at least 10. An amount in a currency that nobody knows a rate for cannot be held against yours, so it is always told.
 
+Below a message about a payment stands **Open in Stripe**, or the name of whoever else took it. It leads to the customer over there, because FrondSight knows no names. Dodo Payments, Creem and guests of a shop have no page that can be linked to, so the number to look for stands there instead.
+
 There are shorter ways too: **Tell me when this happens** stands on the page of each event and beside each step of a funnel, and fills the form in for you.
 
 ### When it comes
 
 - What your website or your server sends arrives in a message within a minute.
-- Payments and trials from Stripe and other providers are read every five minutes while an alert waits for them.
+- Payments and trials from Stripe and other providers are read every five minutes while an alert waits for them. On a hosted service, those from Paddle are read every 30 minutes.
 - A message about something that happened more than 15 minutes ago says when it was. What is older than a day sends none, so a long history can be read or imported without a flood. A payment that a bank took back after a dispute sends none either when that took longer than a day, because it counts on the day on which the dispute began.
 - A stuck account is reported once, and a quiet one each time it goes quiet again. Accounts that matched before you made the alert stand on its page and are not sent.
 - Who is likely to pay is worked out at night. All accounts that came up in one night stand in one message, each with what speaks for it. An account is reported once.

@@ -16,6 +16,7 @@ import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { beyondText, beyondVisitors, entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, revenueOf, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
+import { payersFor } from "../payments/payer.ts";
 import { placesNamed } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
 import { alsoFor, DIMENSIONS, isFilterName } from "../query/filters.ts";
@@ -58,6 +59,7 @@ import { BUYERS_BY } from "../query/buyers.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unknownIn } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import { calledIn } from "./events.ts";
+import { getPaymentConnections, paymentStatus } from "./payments.ts";
 import { listSegments } from "./segments.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
@@ -226,7 +228,7 @@ const every: Report[] = [
       if (!site.single_visits) throw new Error(NO_VISITS);
       const visit = await visitOf(site, FULL, String(args.visit_id));
       if (!visit) throw new Error("No visit has that id.");
-      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain), ...(args.text ? { text: await visitText(site, FULL, visit.id) } : {}), ...(visit.place ? await placesNamed() : {}) };
+      return { ...plain(visit), entries: visit.entries.map(({ payer: _, ...entry }) => entry), story: visit.story.join(" "), others: visit.others.map(plain), ...(args.text ? { text: await visitText(site, FULL, visit.id) } : {}), ...(visit.place ? await placesNamed() : {}) };
     },
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },
@@ -321,13 +323,13 @@ const every: Report[] = [
   },
   {
     name: "get_account", title: "One account", input: object({ account_id: { type: "string" }, user_id: { type: "string", description: "Only what this one of its users did, in the timeline and the days." }, limit: { type: "integer", minimum: 1, maximum: 300 }, text: { type: "boolean", description: "Also as Markdown: what is known and the latest 2,000 steps, day by day and visit by visit." } }, ["account_id"]), everybody: "It is about one account.",
-    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events, its users with their own properties, its latest 50 visits and its latest timeline. totals counts all visits and page views, and toSignup and toPayment say how many days and visits it took from the first visit. source says what the credit stands on. A step of the path with day true is an earlier visit that day from the same browser and network, so it can have been somebody else. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on.",
+    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events, its users with their own properties, its latest 50 visits and its latest timeline. totals counts all visits and page views, and toSignup and toPayment say how many days and visits it took from the first visit. source says what the credit stands on. A step of the path with day true is an earlier visit that day from the same browser and network, so it can have been somebody else. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on. payers says who it is at each payment provider: the number of the customer over there, and page, which opens it, or null where the provider has none that can be linked to.",
     async run(site, args) {
       const id = String(args.account_id), user = args.user_id ? String(args.user_id) : undefined, detail = await accountDetail(site, id, user);
       if (!detail) throw new Error("No account has that id.");
-      const [timeline, path, leads] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300), user }), accountPath(site, id), accountLeads(site.id, id)]), { score, score_why, ...account } = detail.account as typeof detail.account & { score: number | null; score_why: string[] | null }, likely = await likelyOf(site, await ratingOf(site), { score, score_why });
+      const [timeline, path, leads, payers] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300), user }), accountPath(site, id), accountLeads(site.id, id), payersFor(site.id, id)]), { score, score_why, ...account } = detail.account as typeof detail.account & { score: number | null; score_why: string[] | null }, likely = await likelyOf(site, await ratingOf(site), { score, score_why });
       const [seen, { visits }, text] = await Promise.all([accountVisits(site, id, path), listVisits(site, FULL, { from: new Date(0), to: new Date() }, {}, { account: id, user, limit: 50 }), args.text ? accountText(site, id, { user }) : null]);
-      return { ...detail, days: detail.days.slice(-90).map(({ date, events, pages }) => ({ date, events: events + pages })), account, likely, totals: { visits: seen.visits, pageviews: seen.pageviews, paid: account.revenue }, toSignup: seen.toSignup, toPayment: seen.toPayment, source: creditWords(account.attributed_by, { first: seen.first ?? path.steps[0]?.at ?? null, seen: account.first_seen_at, timezone: site.timezone }), ...(visits ? { visits: visits.map(plain) } : {}), ...(text ? { text } : {}), path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, leads: leads.map(leadOf), timeline };
+      return { ...detail, days: detail.days.slice(-90).map(({ date, events, pages }) => ({ date, events: events + pages })), account, likely, totals: { visits: seen.visits, pageviews: seen.pageviews, paid: account.revenue }, toSignup: seen.toSignup, toPayment: seen.toPayment, source: creditWords(account.attributed_by, { first: seen.first ?? path.steps[0]?.at ?? null, seen: account.first_seen_at, timezone: site.timezone }), ...(visits ? { visits: visits.map(plain) } : {}), ...(text ? { text } : {}), path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, leads: leads.map(leadOf), payers, timeline };
     },
   },
   {
@@ -442,14 +444,14 @@ const every: Report[] = [
       return { period: { from, to }, ...(from === to ? { unusual: strange?.text ?? null } : {}), notes: notes.map(({ day, at, kind, text, link, service, source, word }) => ({ day, ...(at ? { at } : {}), kind, text, ...(link ? { link, where: service } : {}), ...(source ? { from: source } : {}), ...(word ? { found_by: word } : {}) })), ...(next ? { more: true } : {}) };
     },
   },
+  { ...getPaymentConnections, everybody: "It is about connections and not about visitors.", run: (site, args) => getPaymentConnections.run(site, args, FULL) },
   {
-    name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}), everybody: "It is about connections and not about visitors.",
+    name: "get_data_status", title: "Data status", description: "Whether the synced databases and every connected payment provider are up to date, and whether payments count twice. Check it when a number looks too low or too high.", input: object({}), everybody: "It is about connections and not about visitors.",
     async run(site) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, stripe, known, names] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
-        from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90)), namesStatus(site)]);
+      const [databases, payments, known, names] = await Promise.all([listSources(site.id), paymentStatus(site), gapOf(site, back(90)), namesStatus(site)]);
       const warnings = Object.values(known);
-      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe, ...names];
+      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...payments, ...names];
     },
   },
   {

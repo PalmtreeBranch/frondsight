@@ -2,7 +2,9 @@ import type { BuildOptions } from "esbuild";
 import { fileURLToPath } from "node:url";
 
 const script = (entry: string, format: "esm" | "iife", whole = false): BuildOptions => ({
-  entryPoints: [fileURLToPath(new URL(entry, import.meta.url))], bundle: true, minify: true, target: "es2019", format, legalComments: "none", banner: { js: "/* FrondSight, MIT */" }, define: { WHOLE: String(whole) },
+  entryPoints: [fileURLToPath(new URL(entry, import.meta.url))], bundle: true, minify: true, target: "es2019", format, legalComments: "none", banner: { js: "/* FrondSight, MIT */;" }, define: { WHOLE: String(whole) },
+  // Without the settings of this project, which put "use strict" in front. Some pages lock what we want to hear from, such as history.pushState. With that word the script would stop there and count nothing.
+  tsconfigRaw: "{}",
 });
 /** How each file of the script is built. scripts/build-tracker.mjs and the tests take it from here, so both speak of the same bytes. */
 export const SCRIPTS = {
@@ -14,5 +16,5 @@ export const SCRIPTS = {
   // For pages that were written for DataFast. They ask for it with a line of its own.
   "f-moved.js": script("moved.ts", "iife"),
 };
-/** What /f.js may weigh with brotli. The first 120 of these bytes that a new part needs are kept for links to a checkout. */
+/** What /f.js may weigh with brotli. Where a new part does not fit, it belongs into more.ts, or something else has to go there. */
 export const ROOM = 3_072;

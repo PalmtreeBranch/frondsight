@@ -12,7 +12,7 @@ export const MARKED = ["data-frondsight-event", "data-frondsight-lead", "data-fr
 /** The marks of DataFast that /f-moved.js reads as they stand. What is added to the first two with a dash is a detail. */
 export const MOVED = ["data-fast-goal", "data-fast-scroll", "data-fast-scroll-threshold", "data-fast-scroll-delay"] as const;
 /** What the code of a page can say, such as frondsight("track", "report_exported"). */
-export const CALLS = ["track", "lead", "identify", "reset", "page", "consent", "ignore", "count", "ignored", "link"] as const;
+export const CALLS = ["track", "lead", "identify", "reset", "page", "consent", "ignore", "count", "ignored", "link", "pay"] as const;
 
 /**
  * Names that a message can have and no event: a page view, who is signed in, that they signed out, and that the page is still
@@ -33,7 +33,7 @@ export const AGAIN = 205;
 export interface BrowserHit {
   s?: string; n?: string; u?: string; r?: string; p?: unknown; up?: unknown; uid?: unknown; aid?: unknown; vid?: unknown; vn?: number; k?: string; end?: number; g?: number; tz?: string; w?: number;
   us?: string; um?: string; uc?: string; ut?: string; ux?: string; ci?: string; ui?: string; ids?: unknown;
-  ago?: unknown; yes?: number;
+  ago?: unknown; yes?: number; co?: unknown;
 }
 export const FIELDS: Record<keyof BrowserHit, string> = {
   s: "The id of the site.",
@@ -56,5 +56,6 @@ export const FIELDS: Record<keyof BrowserHit, string> = {
   ui: "The number of the campaign.",
   ids: "What the marks of an ad say, by their names, and only from a visitor who agreed: with the page they arrived on, or with the message in which they agree there. It is kept when the site is set to it.",
   ago: "Only from an app: how many milliseconds ago it happened, 48 hours at most, because a phone is often without a network.",
+  co: "The number of the checkout, on the page that a buyer comes back to. The name that it has in the address may stand before it, as in checkout_id=...",
   yes: "Only from an app: 1 when the visitor agreed to be recognised. Without it, vid is an id that the app keeps in memory and makes anew at every start.",
 };

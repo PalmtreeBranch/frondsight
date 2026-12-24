@@ -3,13 +3,14 @@ import type { Site } from "../core/sites.ts";
 import { titles } from "../event-names.ts";
 import { several } from "../format.ts";
 import { isProvider } from "../payments/names.ts";
+import { withPayers } from "../payments/payer.ts";
 import { placeOf } from "../places/show.ts";
 import type { Head, Step, Way } from "../way.ts";
 import { ask, askOne } from "./ask.ts";
 import { eventTitle, type Titles } from "./conditions.ts";
 import { isActivity, meanwhile } from "./filters.ts";
 import { aimEvent } from "../aim.ts";
-import { called } from "./live.ts";
+import { called, HIDDEN } from "./live.ts";
 
 export interface WayQuestion { /** Only what this person did. */ user?: string | null; /** Only this day, by the clock of the site. */ day?: string | null; oldest?: boolean; hidePages?: boolean; /** The step after which it goes on. */ after?: number; limit?: number }
 /** Nobody stays longer, and without an end Postgres would look at every visit there ever was. */
@@ -32,24 +33,23 @@ export async function countSteps(site: Site, accountId: string, asked: WayQuesti
 /**
  * What one account did, step by step, each with its visit. What a server, a database or a payment provider told of it stands in
  * the visit into which it fell, by the same rule as on the page of a visit. When two fit, the one that began last has it.
+ * Beside a payment stands who paid, because whoever may see an account may see its money.
  */
 export async function accountWay(site: Site, accountId: string, { user, day, oldest = false, hidePages, after, limit = 100 }: WayQuestion = {}): Promise<Way> {
   const params = new Params(), tests = wanted(params, site, accountId, { user, day, hidePages }), way = oldest ? "asc" : "desc";
   if (after) tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id from frondsight.events where id = ${params.add(after)} and site_id = $1)`);
-  const rows = await ask<Record<string, any>>(site.id, `select e.*, coalesce(e.session_id, (select s.id from frondsight.sessions s where ${meanwhile("e", "s")} and s.started_at > e.ts - interval '${LONGEST}' order by s.started_at desc limit 1)) as visit
+  const rows = await ask<Record<string, any> & { source: string }>(site.id, `select e.*, coalesce(e.session_id, (select s.id from frondsight.sessions s where ${meanwhile("e", "s")} and s.started_at > e.ts - interval '${LONGEST}' order by s.started_at desc limit 1)) as visit
     from (select e.id, e.ts, e.site_id, e.account_id, e.session_id, e.name, e.source, e.path, e.props, e.user_id, e.revenue, e.currency from frondsight.events e where ${tests.join(" and ")} order by e.ts ${way}, e.id ${way} limit ${limit + 1}) e order by e.ts ${way}, e.id ${way}`, params.values);
   const named = await titles(site.id), shown = rows.slice(0, limit), more = rows.length > limit;
   // Without its pages a visit may have nothing to show. It still says that somebody was there.
   const quiet = hidePages && (!after || shown.length > 0), edge = quiet && after ? await askOne<{ at: string }>(site.id, "select ts::text as at from frondsight.events where id = $1 and site_id = $2", [after, site.id]) : undefined, end = more ? shown[shown.length - 1].ts : null;
-  return { steps: shown.map(row => toStep(row, named)), visits: await headsOf(site, accountId, [...new Set(shown.flatMap(row => row.visit ?? []))], quiet ? { user, day, from: (oldest ? edge?.at : end) ?? null, to: (oldest ? end : edge?.at) ?? null } : null), more };
+  return { steps: (await withPayers(site.id, shown)).map(row => toStep(row, named)), visits: await headsOf(site, accountId, [...new Set(shown.flatMap(row => row.visit ?? []))], quiet ? { user, day, from: (oldest ? edge?.at : end) ?? null, to: (oldest ? end : edge?.at) ?? null } : null), more };
 }
 
 const word = (value: unknown) => (typeof value === "object" && value !== null ? JSON.stringify(value) : String(value));
-/** Ids that only the provider knows say nothing to whoever reads along. */
-const HIDDEN = new Set(["customer", "payment", "subscription"]);
 export const toStep = (row: Record<string, any>, named: Titles): Step => ({
   id: row.id, at: new Date(row.ts).toISOString(), name: row.name, title: row.name === "$pageview" ? row.path ?? "/" : eventTitle(row.name, named), path: row.path, source: row.source, user: row.user_id ?? null, visit: row.visit ?? null,
-  props: Object.fromEntries(Object.entries((row.props ?? {}) as Record<string, unknown>).filter(([key]) => !isProvider(row.source) || !HIDDEN.has(key)).map(([key, value]) => [key, word(value)])), amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency,
+  props: Object.fromEntries(Object.entries((row.props ?? {}) as Record<string, unknown>).filter(([key]) => !isProvider(row.source) || !HIDDEN.has(key)).map(([key, value]) => [key, word(value)])), amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency, ...(row.payer ? { payer: row.payer } : {}),
 });
 
 type Between = { user?: string | null; day?: string | null; from: Date | string | null; to: Date | string | null };
@@ -82,12 +82,13 @@ export const accountDays = (site: Site, accountId: string, user?: string | null)
 
 export interface Until { days: number; visits: number }
 export interface AccountVisits { visits: number; pageviews: number; first: Date | null; /** From the first visit to the signup, and to the first payment. Null while nobody knows, or when it did not happen. */ toSignup: Until | null; toPayment: Until | null }
-/** How much there was, and how long it took. `path` is what `accountPath` says. */
+/** How much there was, and how long it took. `path` is what `accountPath` says. Whoever pays by a link in a mail comes to the site a moment later. That visit has the credit, so they paid in it. */
 export async function accountVisits(site: Site, accountId: string, { born, firstPaid }: { born: Date | null; firstPaid: Date | null }): Promise<AccountVisits> {
-  const row = (await askOne<{ visits: number; pageviews: number; first: Date | null; born: number; paid: number }>(site.id, `select count(*)::int as visits, coalesce(sum(pageviews), 0)::int as pageviews, min(started_at) as first, count(*) filter (where started_at <= $3::timestamptz)::int as born, count(*) filter (where started_at <= $4::timestamptz)::int as paid
-    from frondsight.sessions where site_id = $1 and account_id = $2`, [site.id, accountId, born, firstPaid]))!;
-  const until = (at: Date | null, visits: number): Until | null => (at && row.first && visits ? { days: Math.floor((at.getTime() - row.first.getTime()) / 86_400_000), visits } : null);
-  return { visits: row.visits, pageviews: row.pageviews, first: row.first, toSignup: until(born, row.born), toPayment: until(firstPaid, row.paid) };
+  const row = (await askOne<{ visits: number; pageviews: number; first: Date | null; born: number; paid: number; brought: boolean | null }>(site.id, `select count(*)::int as visits, coalesce(sum(pageviews), 0)::int as pageviews, min(started_at) as first, count(*) filter (where started_at <= $3::timestamptz)::int as born, count(*) filter (where started_at <= $4::timestamptz)::int as paid,
+    (select attributed_by = 'visit' from frondsight.accounts where site_id = $1 and id = $2) as brought from frondsight.sessions where site_id = $1 and account_id = $2`, [site.id, accountId, born, firstPaid]))!;
+  const days = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 86_400_000, inIt = firstPaid && row.first && row.brought && !row.paid && days(firstPaid, row.first) < 1;
+  const until = (at: Date | null, visits: number): Until | null => (at && row.first && visits ? { days: Math.floor(days(row.first, at)), visits } : null);
+  return { visits: row.visits, pageviews: row.pageviews, first: row.first, toSignup: until(born, row.born), toPayment: inIt ? { days: 0, visits: 1 } : until(firstPaid, row.paid) };
 }
 /** "From the first visit to the signup: 3 days, 2 visits." */
 export const untilWords = (until: Until | null, what: string): string | null => until && `From the first visit to ${what}: ${until.days ? several(until.days, "day") : "the same day"}, ${several(until.visits, "visit")}.`;

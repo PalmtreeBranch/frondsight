@@ -9,16 +9,20 @@
  *   payment "wc:<order>", refund "wc:<order>:refund:<refund>", customer "wc_<number of the customer in the shop>"
  *
  * Somebody who orders without an account has the number 0. Such an order stands for itself and belongs to its visit.
+ *
+ * Many shops take cards with a plugin that uses a Stripe account of their own. Such an order knows its number over there, so
+ * that it counts once where Stripe is connected here as well, see charge.ts.
  */
 import { signedBy } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
 import { ask, askForLess, because, jsonOf, lineFor, PaymentProblem, sizeFor, type Question } from "./ask.ts";
+import { numbersIn } from "./charge.ts";
 import { currencyOf, idOf, listOf, must, periodOf, productOf, round, thing, timeOf, visitFrom, whoseOf, wholeOf } from "./common.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Link, type Page, type PaymentProvider, type Told } from "./types.ts";
 
-const DAY = 86_400_000, VISIT = "_frondsight_visit", RENEWAL = "_subscription_renewal", SWITCH = "_subscription_switch";
-const ORDER = "id,status,currency,date_created_gmt,date_modified_gmt,date_paid_gmt,total,customer_id,refunds,meta_data", VISITS = `${VISIT},datafast_visitor_id,_datafast_visitor_id`, META = `${VISITS},${RENEWAL},${SWITCH}`;
+const DAY = 86_400_000, VISIT = "_frondsight_visit", RENEWAL = "_subscription_renewal", SWITCH = "_subscription_switch", /** Where the two plugins for Stripe keep the number of a payment. */ INTENTS = ["_stripe_intent_id", "_payment_intent_id"];
+const ORDER = "id,status,currency,date_created_gmt,date_modified_gmt,date_paid_gmt,total,customer_id,payment_method,transaction_id,refunds,meta_data", VISITS = `${VISIT},datafast_visitor_id,_datafast_visitor_id`, META = [VISITS, RENEWAL, SWITCH, ...INTENTS].join();
 const SUBSCRIPTION = "id,parent_id,status,currency,date_created_gmt,date_modified_gmt,start_date_gmt,trial_end_date_gmt,cancelled_date_gmt,end_date_gmt,billing_period,billing_interval,total,total_tax,customer_id,line_items,meta_data";
 /** After so long without the money, nobody who was on hold is a customer who is late. WooCommerce itself never ends such a subscription. */
 const LATE = 30 * DAY;
@@ -29,6 +33,11 @@ const LATE = 30 * DAY;
 const metaOf = (object: any, name: string): unknown => listOf(object.meta_data).find(entry => entry?.key === name)?.value;
 const visitsOf = (object: any) => ({ frondsight_visit: metaOf(object, VISIT), datafast_visitor_id: metaOf(object, "datafast_visitor_id") ?? metaOf(object, "_datafast_visitor_id") });
 const whoseIs = (object: any) => whoseOf(object.customer_id, [visitsOf(object)]);
+/** Whether a Stripe account of the shop itself took the money, and which payment that is over there. The one behind WooPayments belongs to WooCommerce, and nobody can connect it. */
+function stripeOf(object: any): { stripe?: { ids: string[] } } {
+  const way = String(object.payment_method ?? ""), ids = numbersIn(...INTENTS.map(name => metaOf(object, name)), object.transaction_id);
+  return !way.startsWith("woocommerce_payments") && (/stripe/i.test(way) || numbersIn(object.transaction_id).length) ? { stripe: { ids } } : {};
+}
 const soldIn = (object: any) => listOf(object.line_items).map(thing).sort((a, b) => (wholeOf(b.total) ?? 0) - (wholeOf(a.total) ?? 0)).flatMap(line => productOf(line.product_id, line.name));
 
 /** `dates` says when a refund was made. The order names its refunds without that. */
@@ -40,7 +49,7 @@ export function readOrder(told: Told, object: any, dates?: ReadonlyMap<string, D
   if (amount <= 0) { told.people.push({ ...whose, at }); return; }
   const currency = must(currencyOf(object.currency), "It has no currency."), renewed = idOf(metaOf(object, RENEWAL)), switched = idOf(metaOf(object, SWITCH)), refunds = listOf(object.refunds).map(thing).filter(refund => idOf(refund.id));
   // A renewal is a copy of the first order with everything that stood on it, so its own mark is looked at first.
-  told.payments.push({ ...whose, id, at, amount: round(amount), currency, reason: renewed ? "renewal" : switched ? "change" : null, subscription: renewed ?? switched, products: soldIn(object), checkout: id, back: refunds.map(refund => `${id}:refund:${refund.id}`), test: false });
+  told.payments.push({ ...whose, id, at, amount: round(amount), currency, reason: renewed ? "renewal" : switched ? "change" : null, subscription: renewed ?? switched, products: soldIn(object), checkout: id, back: refunds.map(refund => `${id}:refund:${refund.id}`), ...stripeOf(object), test: false });
   for (const refund of refunds) {
     const exact = dates?.get(String(refund.id)), back = Math.abs(wholeOf(refund.total) ?? 0);
     if (back) told.refunds.push({ id: `${id}:refund:${refund.id}`, at: exact ?? changed ?? at, ...(exact ? {} : { rough: true }), amount: round(back), currency, payment: id, customer: whose.customer, state: "done", test: false });
@@ -116,6 +125,13 @@ async function datesFor(link: Link, orders: any[], question: Question, old = fal
   return dates;
 }
 
+/** The orders that changed since then, with a second question where money went back. When there are more than fit in one answer, the older ones wait for the next round. */
+async function newest(link: Link, place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const told = nothing(), question = { signal }, { old = false } = keptPlace<Place>(place) ?? {}, items = await listAt(link, "orders", [["per_page", String(sizeFor(lineFor("woocommerce", link.settings.shop), old ? 10 : 100))], ["page", "1"], ["orderby", "modified"], ["order", "desc"], ["dates_are_gmt", "true"], ["modified_after", plain(since.getTime())], ["include_meta", META], ["_fields", ORDER]], question), dates = await datesFor(link, items, question, old);
+  for (const item of items.reverse()) reading(told, "payment", item, () => readOrder(told, item, dates));
+  return { told };
+}
+
 async function list(link: Link, text: string | null, { since = null, now = new Date(), signal }: Asking = {}): Promise<Page> {
   const place = keptPlace<Place>(text) ?? begin(now), told = nothing(), { past } = place, question = { signal, past }, line = lineFor("woocommerce", link.settings.shop);
   /** A server that cannot manage a hundred at once gets asked for fewer, from the same moment on. */
@@ -180,13 +196,15 @@ export const woocommerce: PaymentProvider = {
     if (/^subscription\./.test(headers.get("x-wc-webhook-topic") ?? "")) reading(told, "subscription", said, () => readSubscription(told, said, new Date()));
     else reading(told, "payment", said, () => readOrder(told, said));
   }),
-  list,
+  list, newest,
   hook: {
     events: ["Order updated"], ours: true,
     words: address => ["In WordPress, open WooCommerce, Settings, Advanced, Webhooks, and press Add webhook.", "Give it a name, set Status to Active and Topic to Order updated.", `Paste this address as the Delivery URL: ${address}`, "Paste the secret that stands here, leave the API version as it is, and press Save webhook."],
     greets: ({ body }) => /^webhook_id=\d{1,12}$/.test(body.trim()),
   },
-  linkTo: (customer, { settings }) => (settings.shop && /^\d+$/.test(customer) ? `${settings.shop}/wp-admin/user-edit.php?user_id=${customer}` : null),
+  // Another shop has an order with the same number, so it has to be paid at the same time as well.
+  knows: async (link, { id, at }, { signal } = {}) => (await listAt(link, "orders", [["include", id], ["_fields", "id,date_paid_gmt"]], { signal, soon: true })).some(order => idOf(thing(order).id) === id && Math.abs((timeOf(order.date_paid_gmt)?.getTime() ?? 0) - at.getTime()) < 60_000),
+  mixes: true,
   visitIn: object => visitFrom(visitsOf(thing(object))),
 };
 

@@ -4,6 +4,7 @@ import { QuerySelect } from "@/components/app/controls";
 import { MoneyApart } from "@/components/app/money-apart";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { PayerLink } from "@/components/app/payer";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { SourceName } from "@/components/app/source-name";
 import type { Role } from "@/lib/auth/roles.ts";
@@ -16,6 +17,9 @@ import type { Tag } from "@/lib/links.ts";
 import { accountName } from "@/lib/names.ts";
 import { narrow } from "@/lib/narrow.ts";
 import { text, type Query } from "@/lib/page.ts";
+import { withPayers } from "@/lib/payments/payer.ts";
+import { doubled } from "@/lib/payments/twice.ts";
+import { twiceWords } from "@/lib/payments/words.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, moneyReport, SOURCE_BY, type MoneyBy, type MoneyTotals } from "@/lib/query/attribution.ts";
@@ -33,7 +37,7 @@ export async function Payments({ site, range, query, filters, member }: { site: 
   const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`;
   const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:");
-  const called = await titles(site.id), report = await moneyReport(site, range, { by, model, filters }), hidden = notSingly(filters), { totals, previous, timing } = report, write = (value: number) => money(Math.round(value), site.currency);
+  const [report, twice, called] = await Promise.all([moneyReport(site, range, { by, model, filters }), doubled(site.id), titles(site.id)]), hidden = notSingly(filters), { totals, previous, timing } = report, latest = await withPayers(site.id, report.recent.map(row => ({ ...row, whose: row.props, props: { customer: row.customer, payment: row.payment } }))), paged = latest.some(row => row.payer), write = (value: number) => money(Math.round(value), site.currency);
   const values = (row: Pick<MoneyTotals, "revenue" | "fresh" | "repeat">) => ({ revenue: row.revenue, fresh: row.fresh, repeat: row.repeat });
   const points: BoardPoint[] = report.series.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: {} }));
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost);
@@ -65,7 +69,8 @@ export async function Payments({ site, range, query, filters, member }: { site: 
       {shown.length > 0 && <PlacesCredit by={by} />}
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "install" })}>let the page say who is signed in</Link>.</p>}
       {report.untold >= .5 && <p className={ui.hint}>{write(report.untold)} more came without a recorded visit. Nobody knows whether that fits your filters, so it is left out.</p>}
-      {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "stripe" })}>Tie payments to {nouns}</Link>.</p>}
+      {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "payments" })}>Tie payments to {nouns}</Link>.</p>}
+      {twice && <p className={ui.hint}>{twiceWords(twice).title}. {twiceWords(twice).text} <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "payments" })}>Say which of the two counts</Link>.</p>}
       {!report.ads && !owned && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/sources`, query, { view: "spend" })}>Add what you spend on ads</Link> to see what a new {noun} costs and what you get back.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow. Choose a shorter one for exact numbers.</p>}
     </Section>
@@ -82,8 +87,8 @@ export async function Payments({ site, range, query, filters, member }: { site: 
       </div>}
     </Section>}
     {hidden && report.recent.length > 0 && <Section title="Latest payments"><p className={ui.card}>{hidden}</p></Section>}
-    {!hidden && report.recent.length > 0 && <Section title="Latest payments"><Table label="Payments, the latest first" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }]}>
-      {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{eventTitle(row.name, called)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td><td className={ui.num} title={row.was_currency && row.was !== null ? `Paid as ${money(row.was, row.was_currency)}, and counted by the rate of its day.` : undefined}>{money(row.revenue, site.currency)}{row.was_currency && row.was !== null && <span className={ui.muted}> from {money(row.was, row.was_currency)}</span>}</td></tr>)}
+    {!hidden && latest.length > 0 && <Section title="Latest payments"><Table label="Payments, the latest first" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }, ...(paged ? [{ label: "Who paid" }] : [])]}>
+      {latest.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.whose)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{eventTitle(row.name, called)}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td><td className={ui.num} title={row.was_currency && row.was !== null ? `Paid as ${money(row.was, row.was_currency)}, and counted by the rate of its day.` : undefined}>{money(row.revenue, site.currency)}{row.was_currency && row.was !== null && <span className={ui.muted}> from {money(row.was, row.was_currency)}</span>}</td>{paged && <td className={ui.nowrap}>{row.payer && <PayerLink payer={row.payer} />}</td>}</tr>)}
     </Table></Section>}
   </>;
 }

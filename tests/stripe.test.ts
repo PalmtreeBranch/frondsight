@@ -48,7 +48,7 @@ describe("connecting", () => {
     expect(await refused("rk_live_12")).toMatch(/not complete/);
     expect(await refused("hello")).toMatch(/not a key from Stripe/);
     expect(await refused("rk_live_unknown1234567890")).toBe("Stripe does not know this key. Check that you copied all of it.");
-    expect(shop.asked.length).toBeLessThanOrEqual(8);
+    expect(shop.asked.length).toBeLessThanOrEqual(9);
     shop.denied.add("invoice_read").add("plan_read");
     expect(await refused(KEY)).toBe("The key may not read Invoices and Prices yet. Open it in Stripe, set those to Read, and connect again with the same key.");
     expect(await stripeState("s1")).toBeUndefined();
@@ -125,11 +125,11 @@ describe("the past", () => {
     expect(await worth(third.id)).toEqual(["2026-05-10 0 Basic bill", "2026-05-24 299 Basic bill", "2026-09-24 0 Basic seen"]);
     expect(await worth(fourth.id)).toEqual(["2026-12-15 0 Pro start"]);
     expect(await told(first.id)).toEqual([`2026-03-10 subscription_started {"plan":"Basic","monthly":299,"interval":"month"}`, `2026-07-20 subscription_upgraded {"plan":"Pro","before":299,"monthly":599,"interval":"month"}`]);
-    expect(await told(third.id)).toEqual([`2026-05-10 trial_started {"plan":"Basic","interval":"month"}`, `2026-05-24 subscription_started {"plan":"Basic","monthly":299,"interval":"month"}`, `2026-09-02 subscription_canceled {"plan":"Basic"}`, `2026-09-24 subscription_ended {"plan":"Basic","before":299}`]);
+    expect(await told(third.id)).toEqual([`2026-05-10 trial_started {"plan":"Basic","interval":"month"}`, `2026-05-24 subscription_started {"plan":"Basic","trial":true,"monthly":299,"interval":"month"}`, `2026-09-02 subscription_canceled {"plan":"Basic"}`, `2026-09-24 subscription_ended {"plan":"Basic","before":299}`]);
     expect(await sql("select id, status, account_id, plan, monthly from frondsight.subscriptions order by started_at")).toEqual([
       { id: `st:${first.id}`, status: "active", account_id: "org_a", plan: "Pro", monthly: 599 }, { id: `st:${second.id}`, status: "active", account_id: "org_b", plan: "Pro", monthly: 1000 },
       { id: `st:${third.id}`, status: "ended", account_id: "org_c", plan: "Basic", monthly: 299 }, { id: `st:${fourth.id}`, status: "trial", account_id: "org_d", plan: "Pro", monthly: 599 }]);
-    expect(await stripeState("s1")).toMatchObject({ stage: null, error: null, payments: 17, alone: 0, subscriptions: 3, currencies: ["SEK"], counts: { customers: 4, subscriptions: 5, checkouts: 1, charges: 18, refunds: 2 } });
+    expect(await stripeState("s1")).toMatchObject({ stage: null, error: null, payments: 17, subscriptions: 3, currencies: ["SEK"], counts: { customers: 4, subscriptions: 5, checkouts: 1, charges: 18, refunds: 2 } });
 
     // Nothing about a person is kept, and reading it all again changes nothing.
     const all = async () => JSON.stringify([await sql("select ts, name, account_id, props, revenue, dedupe_key from frondsight.events order by dedupe_key"), await sql("select * from frondsight.subscriptions order by id"), await sql("select * from frondsight.subscription_changes order by subscription_id, at"), await sql("select id, props from frondsight.accounts order by id")]), before = await all();
@@ -160,8 +160,8 @@ describe("the past", () => {
 
   it("goes on after the last thing that has a name, and then tells Postgres how much there is", async () => {
     await makeSite(); await connect(); const looked = async () => (await sql("select analyze_count::int as n from pg_stat_user_tables where schemaname = 'frondsight' and relname = 'stripe_customers'"))[0].n as number, before = await looked(), [one, two] = [customer("2026-01-02"), customer("2026-01-01")]; shop.add("/v1/customers", one, two);
-    shop.trouble.push({ status: 200, text: JSON.stringify({ object: "list", has_more: true, data: [one, { ...two, id: null }, 7] }) }); expect(await read()).toEqual({ more: false });
-    expect(shop.asked.slice(0, 2)).toEqual(["/v1/customers?limit=100", `/v1/customers?limit=100&starting_after=${one.id}`]); await vi.waitFor(async () => expect(await looked()).toBeGreaterThan(before));
+    shop.before = path => { if (path !== "/v1/customers") return; shop.before = undefined; shop.trouble.push({ status: 200, text: JSON.stringify({ object: "list", has_more: true, data: [one, { ...two, id: null }, 7] }) }); }; expect(await read()).toEqual({ more: false });
+    expect(shop.asked.slice(0, 3)).toEqual(["/v1/products?limit=100&active=true", "/v1/customers?limit=100", `/v1/customers?limit=100&starting_after=${one.id}`]); await vi.waitFor(async () => expect(await looked()).toBeGreaterThan(before));
   });
 
   it("counts an invoice that was paid in two parts, and one that was paid outside Stripe", async () => {
@@ -227,9 +227,11 @@ describe("what is new", () => {
     expect((await told(sub.id)).at(-1)).toBe(`2027-01-01 subscription_canceled {"plan":"Pro"}`);
     later(60); change({ cancel_at_period_end: false, cancel_at: null, canceled_at: null }); later(30); await read();
     expect((await worth(sub.id)).at(-1)).toBe("2026-12-22 599 Pro seen");
-    expect(await told(sub.id)).toHaveLength(2);
+    // The day on which they said no stays, and so does the one on which they changed their mind.
+    expect((await told(sub.id)).slice(2)).toEqual([`2027-01-01 subscription_canceled {"plan":"Pro"}`, `2027-01-01 subscription_kept {"plan":"Pro"}`]);
     later(60); change({ cancel_at_period_end: true, cancel_at: seconds("2027-02-01"), canceled_at: seconds(new Date()) }); later(30); await read();
     vi.setSystemTime(new Date("2027-02-01T00:20:00Z")); change({ status: "canceled", ended_at: seconds("2027-02-01T00:00:10Z") }, "customer.subscription.deleted"); later(30); await read();
+    expect((await told(sub.id)).slice(2).map(line => line.split(" ")[1])).toEqual(["subscription_canceled", "subscription_kept", "subscription_canceled", "subscription_ended"]);
     expect((await told(sub.id)).at(-1)).toBe(`2027-02-01 subscription_ended {"plan":"Pro","before":599}`);
     expect(await sql("select status, ends_at, ended_at from frondsight.subscriptions")).toEqual([{ status: "ended", ends_at: new Date("2027-02-01T00:00:00Z"), ended_at: new Date("2027-02-01T00:00:10Z") }]);
   });
@@ -382,8 +384,9 @@ describe("the key", () => {
     expect(await stripeState("s1")).toMatchObject({ stage: null });
     await read(); expect(shop.asked).toHaveLength(1);
     shop.lists.set("/v1/invoices", []);
-    await connect();
-    expect(await stripeState("s1")).toMatchObject({ stage: "customers", counts: {} });
+    expect(await connectStripe("s1", KEY, quick)).toEqual({ others: 3, mixes: false }); expect(await stripeState("s1")).toMatchObject({ stage: null });
+    await connectStripe("s1", KEY, quick, "keep");
+    expect(await stripeState("s1")).toMatchObject({ stage: "customers", counts: {}, payments: 3 });
   });
 
   it("says what is wrong, never repeats the key, and works again by itself", async () => {

@@ -4,7 +4,8 @@ import { hosted } from "../core/env.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { countedAll } from "../money/counted.ts";
-import { sizeOf, tally } from "../usage/meter.ts";
+import { isOwn, ownPayments } from "../payments/own.ts";
+import { sizeOf, tally, there } from "../usage/meter.ts";
 import { LIFECYCLE } from "./lifecycle.ts";
 import { looksPersonal, type Props } from "./privacy.ts";
 
@@ -21,7 +22,7 @@ interface Written { day: string; browser: boolean; bytes: number; /** The day an
 const day = (row: string) => `(${row}.ts at time zone 'UTC')::date::text`, counted = (row: string) => `${day(row)} as day, ${row}.source = 'browser' as browser, ${sizeOf("events", row)} as bytes`;
 /** The end of a statement that writes events, for `tallyEvents`. With `replaces` it can also change one, and the question inside still sees that one as it was before. A self-hosted install counts nothing, so it is not asked. */
 export const toCount = (row: string, replaces: boolean) => (hosted() ? `returning ${counted(row)}${replaces ? `,
-     (select jsonb_build_array(${day("before")}, ${sizeOf("events", "before")}) from frondsight.events before where before.site_id = ${row}.site_id and before.dedupe_key = ${row}.dedupe_key) as before` : ""}` : "");
+     coalesce((select jsonb_build_array(${day("before")}, ${sizeOf("events", "before")}) from frondsight.events before where before.site_id = ${row}.site_id and before.dedupe_key = ${row}.dedupe_key), case when ${there(row)} then jsonb_build_array(${day(row)}, ${sizeOf("events", row)}) end) as before` : ""}` : "");
 /** Counts what such a statement did. One that was only changed is no new event. */
 export function tallyEvents(db: Queryable, rows: Written[]) {
   const count = ({ day, browser }: Written, bytes: number, sign: 1 | -1) => tally(db, new Date(day), browser ? { events: 1, bytes, browser: 1, browserBytes: bytes } : { events: 1, bytes }, sign);
@@ -32,15 +33,26 @@ export function tallyEvents(db: Queryable, rows: Written[]) {
 export const tallyStored = async (db: Queryable, siteId: string, key: string, at: Date) =>
   tallyEvents(db, (await db.query(`select ${counted("e")} from frondsight.events e where e.site_id = $1 and e.dedupe_key = $2 and e.ts = $3`, [siteId, key, at])).rows);
 
-/** Channel is copied from the session, so a breakdown never needs a join. An amount goes in as it was told, and stands in the currency of the site where that is wanted. `replace` is for a better record of the same thing. */
+/**
+ * What is stored of an amount as it was told: in the currency of the site where that is wanted. One that the shop itself sends is
+ * left out where only the provider's count, and then what it was stands beside it.
+ */
+async function amountOf(db: Queryable, { siteId, source, ts, props, revenue = null, currency = null }: StoredEvent): Promise<[revenue: number | null, currency: string | null, was: number | null, wasCurrency: string | null]> {
+  if (revenue === null || !currency) return [revenue, currency, null, null];
+  if (isOwn(source) && (await ownPayments(db, siteId)).leaves) return [null, null, revenue, currency];
+  const [money] = await countedAll(db, siteId, [{ amount: revenue, currency, at: ts, payment: props?.payment }]);
+  return [money?.amount ?? revenue, money?.currency ?? currency, money?.was ?? null, money?.wasCurrency ?? null];
+}
+
+/** Channel is copied from the session, so a breakdown never needs a join. An amount goes in as it was told. `replace` is for a better record of the same thing. */
 export async function insertEvent(db: Queryable, event: StoredEvent, replace = false): Promise<boolean> {
-  const [money] = (event.revenue ?? null) !== null && event.currency ? await countedAll(db, event.siteId, [{ amount: event.revenue!, currency: event.currency, at: event.ts, payment: event.props?.payment }]) : [];
+  const [revenue, currency, was, wasCurrency] = await amountOf(db, event);
   const result = await db.query(
     `insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, user_id, account_id, path, hostname, channel, country, device, props, revenue, currency, dedupe_key, was, was_currency)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11, (select channel from frondsight.sessions where site_id = $1 and id = $6)),$12,$13,$14,$15,$16,$17,$18,$19)
      on conflict (site_id, dedupe_key) where dedupe_key is not null do ${replace ? REPLACE : "nothing"} ${toCount("events", replace)}`,
     [event.siteId, event.ts, event.name, event.source, event.visitorId ?? null, event.sessionId ?? null, event.userId ?? null, event.accountId ?? null, event.path ?? null,
-      event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, money?.amount ?? event.revenue ?? null, money?.currency ?? event.currency ?? null, event.dedupe ?? null, money?.was ?? null, money?.wasCurrency ?? null]);
+      event.hostname ?? null, event.channel ?? null, event.country ?? null, event.device ?? null, event.props ?? {}, revenue, currency, event.dedupe ?? null, was, wasCurrency]);
   tallyEvents(db, result.rows);
   if (result.rowCount) await waits(db, event);
   return (result.rowCount ?? 0) > 0;

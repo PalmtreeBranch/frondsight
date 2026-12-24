@@ -121,7 +121,7 @@ describe("leads for an assistant and in the weekly message", () => {
   it("come with what became of them, without the ids only FrondSight knows", async () => {
     const site = await story(), answer = await ask(site, { by: "kind", limit: 3 });
     expect(answer.totals).toEqual({ leads: 5, accounts: 2, customers: 2, revenue: 1000, recurring: 990, daysToCustomer: expect.closeTo(4.5, 1), alreadyCustomers: 1 });
-    expect(answer.rows.map((row: any) => [row.value, row.leads])).toEqual([["Demo request", 2], ["Phone call", 2], ["Callback", 1]]); expect(answer).toMatchObject({ details: ["size"], kinds: [{ kind: expect.stringMatching(/demo request/i), everRecorded: 2 }, { kind: "Phone call" }, { kind: "Callback" }] });
+    expect(answer.rows.map((row: any) => [row.value, row.leads])).toEqual([[expect.stringMatching(/demo request/i), 2], ["Phone call", 2], ["Callback", 1]]); expect(answer).toMatchObject({ details: ["size"], kinds: [{ kind: expect.stringMatching(/demo request/i), everRecorded: 2 }, { kind: "Phone call" }, { kind: "Callback" }] });
     expect(answer.latest.map((lead: any) => [lead.id, lead.kind, lead.account, lead.customer])).toEqual([["call2", "Phone call", null, null], ["back", "Callback", "org3", "before this lead"], ["call1", "Phone call", "org2", "after 4 days"]]);
     expect((await ask(site, { limit: 5 })).latest.map((lead: any) => "id" in lead)).toEqual([true, true, true, false, false]);
     expect((await ask(site, { kind: "phone CALL", by: "status" })).rows.map((row: any) => [row.value, row.leads])).toEqual([["won", 1], ["(none)", 1]]);

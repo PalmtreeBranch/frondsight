@@ -20,6 +20,11 @@ export class PaymentProblem extends Error {
 }
 
 export const because = (error: unknown, why: Trouble): boolean => error instanceof PaymentProblem && error.why === why;
+/** After a question about one thing by its number: it is not there. Whatever else went wrong goes on. */
+export function notThere(error: unknown): false { if (error instanceof PaymentProblem && error.status === 404) return false; throw error; }
+
+/** What becomes of a question that nobody answered. Whoever waits in front of a page has nothing here yet that would ask by itself. */
+export const later = (soon = false) => (soon ? "Try again in a few minutes." : "It is asked again by itself.");
 
 interface Line { next: number; held: number }
 const lines = (): Map<string, Line> => ((globalThis as unknown as { __frondsightTurns?: Map<string, Line> }).__frondsightTurns ??= new Map());
@@ -85,8 +90,8 @@ export async function ask(service: Service, address: string, { method = "GET", b
     if (problem instanceof OutsideProblem && !["silent", "strange"].includes(problem.why)) throw new PaymentProblem(service.hosts ? "down" : "shop", problem.message);
     if (problem && !(problem instanceof OutsideProblem)) throw problem;
     if (attempt >= tries || (asked ?? 0) > (soon ? 5_000 : LONG)) {
-      if (answer?.status === 429) throw new PaymentProblem("busy", `${service.name} got too many questions at once. It goes on by itself in a few minutes.`, asked ?? null);
-      throw new PaymentProblem("down", answer ? `${service.name} has trouble of its own at the moment (${answer.status}). It is asked again by itself.` : `${service.name} could not be reached. It is asked again by itself.`, asked ?? null, answer?.status ?? null);
+      if (answer?.status === 429) throw new PaymentProblem("busy", `${service.name} got too many questions at once. ${soon ? later(true) : "It goes on by itself in a few minutes."}`, asked ?? null);
+      throw new PaymentProblem("down", answer ? `${service.name} has trouble of its own at the moment (${answer.status}). ${later(soon)}` : `${service.name} could not be reached. ${later(soon)}`, asked ?? null, answer?.status ?? null);
     }
     await rest(asked ?? own, signal);
   }

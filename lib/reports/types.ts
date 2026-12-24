@@ -19,15 +19,16 @@ export interface Report extends Told {
 /** About all sites of a workspace that the asker may see. */
 export interface WorkspaceReport extends Omit<Report, "scope" | "run"> { scope: "workspace"; run(place: Place, args: Record<string, unknown>, viewer: Viewer): Promise<unknown> }
 
+/** With `dry` a change says what would happen, and does nothing. `may` says what whoever asks can do beside the right of the change, for the few things that need more, such as to delete for good. Where nobody passes it on, they cannot. */
+export interface How { dry: boolean; may?: (right: Right) => boolean }
 /** Who makes a change, for the list of changes. */
 export interface By { kind: "member" | "key" | "app"; id: string; name: string }
 export interface Change extends Told {
   right: Right;
   /** Something is gone afterwards, so an assistant asks first. */ destroys?: true;
   scope?: undefined;
-  /** With `dry` it says what would happen, and does nothing. */
-  run(site: Site, args: Record<string, unknown>, by: By, how: { dry: boolean }): Promise<unknown>;
+  run(site: Site, args: Record<string, unknown>, by: By, how: How): Promise<unknown>;
 }
-export interface WorkspaceChange extends Omit<Change, "scope" | "run"> { scope: "workspace"; run(place: Place, args: Record<string, unknown>, by: By, how: { dry: boolean }): Promise<unknown> }
+export interface WorkspaceChange extends Omit<Change, "scope" | "run"> { scope: "workspace"; run(place: Place, args: Record<string, unknown>, by: By, how: How): Promise<unknown> }
 /** A workspace, as far as somebody may see it: `sites` are the ids that they may open. */
 export interface Place { workspaceId: string; sites: string[] }

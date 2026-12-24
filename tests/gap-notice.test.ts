@@ -45,7 +45,7 @@ describe("the notice about days on which something was not counted", () => {
   });
 
   it("is quiet where nothing is counted, and where an alert says it itself", () => {
-    for (const page of ["settings", "settings?tab=stripe", "alerts", "alerts/1", "sources?view=rules", "sources?view=spend"]) expect(above(`/s1/${page}`, [gap("2026-12-22")]), page).toBe("");
+    for (const page of ["settings", "settings?tab=payments", "alerts", "alerts/1", "sources?view=rules", "sources?view=spend"]) expect(above(`/s1/${page}`, [gap("2026-12-22")]), page).toBe("");
     // An event can have any name, and `view` means something else on other pages.
     for (const page of ["events/settings", "events/new?range=7d", "revenue?view=rules"]) expect(above(`/s1/${page}`, [gap("2026-12-22"), gap("2026-12-12")]), page).toContain("2 events");
   });

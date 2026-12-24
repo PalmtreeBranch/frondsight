@@ -28,7 +28,7 @@ import { asLeft } from "@/lib/remember.ts";
 export const metadata: Metadata = { title: "Events" };
 
 /** The columns that the list can be put in order by, besides how often. */
-const SORTS = ["name", "change", "accounts", "visitors", "revenue", "last"] as const;
+const SORTS = ["name", "change", "accounts", "visitors", "revenue", "last"] as const, LIST = new Intl.ListFormat("en-GB");
 
 export default async function Events({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const opened = await openPage(params, searchParams), { site, member, range, query } = opened, path = `/${site.id}/events`, now = Date.now(), nouns = plural(site.account_noun), { filters, bar, any, viewer } = await narrowed(site, member, query, "events");
@@ -53,7 +53,7 @@ export default async function Events({ params, searchParams }: { params: Promise
   const list = listed.length ? <Table label="Events" head={head}>{listed.map(row => {
     const most = Math.max(...row.trend, 1);
     return <tr key={row.name}>
-      <td><span className={lined.name}><LineTick name={row.name} title={title(row.name)} /><span className={ui.itemText}><Link className={ui.rowLink} href={to(row.name)}>{title(row.name)}</Link><span className={ui.cellSub}><span className={ui.code}>{row.name}</span>{from.length > 1 && `, ${row.origins.map(item => ORIGINS[item]).join(" and ")}`}</span></span></span></td>
+      <td><span className={lined.name}><LineTick name={row.name} title={title(row.name)} /><span className={ui.itemText}><Link className={ui.rowLink} href={to(row.name)}>{title(row.name)}</Link><span className={ui.cellSub}><span className={ui.code}>{row.name}</span>{from.length > 1 && `, ${LIST.format(row.origins.map(item => ORIGINS[item]))}`}</span></span></span></td>
       <td className={ui.num}>{count(row.count)}</td>{range.versus !== "none" && <td className={ui.num}><Delta range={range} value={row.count} previous={row.previous} /></td>}
       {has.visitors && <td className={ui.num}>{row.visitors ? count(row.visitors) : ""}{share(row.visitors, all.visitors, "of all")}</td>}{has.accounts && <td className={ui.num}>{row.accounts ? count(row.accounts) : ""}{row.activity && share(row.accounts, all.accounts, "of active")}</td>}
       {has.revenue && <td className={ui.num}>{row.revenue ? money(row.revenue, site.currency) : ""}</td>}

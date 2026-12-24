@@ -11,7 +11,7 @@ For this, every payment has to find the visit that led to it. That is where coun
 ## What you need
 
 - [The script](/docs/tracking) on your website. It notes where each visit came from.
-- One line after the sign-in that says [who is signed in](/docs/tracking#say-who-is-signed-in). It ties the visits to the account.
+- One line after the sign-in that says [who is signed in](/docs/tracking#say-who-is-signed-in). It ties the visits to the account. Where nobody signs in, as in most shops, [the checkout can take the visit along](/docs/selling).
 - Your payments, from [Stripe](/docs/server#stripe), from [another provider](/docs/payments) or from [your own server](/docs/server).
 - [Tags](/docs/tracking#campaign-tags) on every link that you put into a newsletter, a podcast or an app. Such programs do not say where a click came from, so without tags it counts as direct.
 

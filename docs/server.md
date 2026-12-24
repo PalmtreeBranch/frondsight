@@ -21,6 +21,8 @@ await analytics.flush(); // before a serverless function returns
 
 `url` is the address where you read the reports, and `visit` is `frondsight.visit` from the page where the person signed up. [How to send it along](tracking.md#tie-a-signup-or-a-payment-to-its-visit). Payments come from [Stripe](#stripe) or [another provider](payments.md), so leave them out here, or they count twice.
 
+Leave the amount out when Stripe or another [payment provider](payments.md) is connected. The same payment from both [counts twice](attribution.md#counted-twice).
+
 `track` returns at once and sends in the background, 20 events at a time or every two seconds. If FrondSight is down, your app carries on, up to 10,000 events wait, and `onError` is called. Without a key every call does nothing, which suits tests and local work.
 
 ## Any other language
@@ -141,38 +143,63 @@ The last one is for a call to a number that stands only in one ad. When the call
 
 ## Stripe
 
-**Settings → Payments** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new. On an install of your own, `STRIPE_EVERY_MINUTES` in `.env` changes that.
+**Settings → Payments** asks for a key that can only read. The button there opens the page in Stripe where you make one, with its permissions ticked. Paste the key back. FrondSight reads every payment, refund and subscription since your first day, and then asks every 30 minutes what is new, and every minute while somebody looks at [Live](live.md). On an install of your own, `PAYMENTS_EVERY_MINUTES` in `.env` changes the 30 minutes.
 
 A key that could change something in Stripe is refused, and the one you paste is stored encrypted. FrondSight asks Stripe and not the other way around, so this also works with an install on your own computer.
 
-For Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify, read [Payments from other providers](payments.md).
+What is the same for every provider stands under [Payment providers](payments.md): how to read everything again, what the page after paying can do, and what counts.
 
 If some of your customers pay by invoice instead, read their subscriptions [from your database](database.md#subscriptions) at the same time.
 
-If nothing is ticked when the page opens, set eight permissions to Read by hand, and leave the rest at None.
-These are the permissions: Charges and refunds, Checkout Sessions, Customers, Events, Invoices, Prices, Products and Subscriptions.
+If nothing is ticked when the page opens, set nine permissions to Read by hand, and leave the rest at None.
+These are the permissions: Charges and refunds, Checkout Sessions, Customers, Events, Invoices, Prices, Products, Subscriptions and Payment Disputes.
+
+It also works without two of them. A key without Payment Disputes leaves lost disputes in the revenue, and one without Customers does not see what your system wrote on a customer. The settings say so, and once you tick them, what was missed is read by itself.
 
 ### How a payment finds its account
 
-- **Your own id.** Put it in the metadata of the customer, the subscription or the checkout, as `account_id`, or as `user_id` for the account that this user is in. If the customer already carries an id that FrondSight knows, under any name, that works too. An id you add later also counts for the payments before it.
-- **The visit.** With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit). Somebody who buys without an account in your product then becomes one, under their Stripe customer id.
+Payment links, Stripe's buy button and its pricing table need no code. With `data-payments` on the script tag they carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit) by themselves. A checkout that your server makes can say two things about itself in its metadata, one of them or both:
 
-Payments of which nobody knows whose they are still count as revenue. The settings page says how many there are.
+- **`account_id`**, your own id of the account: whose it is. It counts on the checkout, the subscription, the payment and the customer. `org_id` and `organization_id` work as well, and `user_id` stands for the account that this user is in. With both, the user belongs to that account from then on, together with what they did and paid before, unless they are in another one already. If the customer already carries an id that FrondSight knows, under any name, that works too.
+- **`frondsight_visit`**, the visit that led to it: where they came from. It stands in `frondsight.visit` in the browser, and counts on the checkout, the subscription and the payment.
+
+```js
+// On your server. `visit` is what your page sent along with the request. Without one, leave the line out.
+await stripe.checkout.sessions.create({
+  mode: "subscription", line_items, metadata: { account_id: org.id, frondsight_visit: visit },
+  success_url: "https://example.com/welcome?session_id={CHECKOUT_SESSION_ID}",
+});
+```
+
+Stripe writes the number of the checkout into that address, and the script on the page passes it on. So the payment finds its visit there too, also when nothing stands in the metadata. [More about it](payments.md#the-page-after-paying-says-it).
+
+For a payment form of your own, the same two lines go into the metadata of the PaymentIntent:
+
+```js
+await stripe.paymentIntents.create({ amount: 4900, currency: "eur", customer, metadata: { account_id: org.id, frondsight_visit: visit } });
+```
+
+If you put an id of your own into the `client_reference_id` of a link instead, use letters, digits, `-` and `_`, and at most 200 of them. Stripe drops any other id without a word. Such an id has no name, so it counts as that of an account, or of the user who was signed in on the page. When you count both your accounts and your users 1, 2, 3, write the id into the metadata instead, under its name.
+
+Whoever pays without any of this is a customer all the same, under the number they have at Stripe. Nobody counts that as a signup. Once their account is known, also much later, their earlier payments go over to it. When a user moves from one account to another, what they paid until then stays with the former one. The settings say how many payments have no known visit.
 
 ### What counts
 
 - Paid invoices, checkouts, payments through a form of your own, and refunds. An invoice that you marked as paid outside Stripe counts as well.
 - Payments are what came in, VAT included. What a subscription is worth a month, for [recurring revenue](attribution.md#recurring-revenue), is counted the way Stripe does it: without tax, trials and usage, and after discounts that never end.
-- A dispute is not subtracted, not even a lost one.
+- The first payment of a subscription counts as new, also after a trial or a free month. Every later one is a renewal, and what is paid for a larger plan in the middle of a month is a change.
+- A dispute that you lost counts as a refund, on the day on which it was opened. One that is still open, or that you won, takes nothing off.
 - Amounts, currencies, ids, plan names and dates are stored. Names, emails and card details are not.
 
 A key from a sandbox works too, to try it out. Its payments leave again when you connect the real one.
 
 ### A webhook, to know at once
 
-When half an hour is too long to wait for a payment, open **Set up a webhook** on the same page. It has the address to add in Stripe and the events to select. Take **Snapshot** as the payload format there. Stripe suggests Thin, which holds no amounts. Stripe has to be able to reach your FrondSight, so this does not work with an install on your own computer.
+When half an hour is too long to wait for a payment, open **Set up a webhook** in the row of Stripe. It has the address to add in Stripe and the events to select. Take **Snapshot** as the payload format there. Stripe suggests Thin, which holds no amounts. Stripe has to be able to reach your FrondSight, so this does not work with an install on your own computer.
 
-Next to the key, nothing counts twice. On its own, a webhook knows only payments from then on, and nothing about recurring revenue. It also leaves out payments from a form of your own, with a PaymentIntent and no invoice: what Stripe sends about them does not say whether they belong to an invoice.
+Next to the key, nothing counts twice. On its own, a webhook knows only payments from then on, and nothing about recurring revenue.
+
+It counts payments from a form of your own too, as long as `payment_intent.succeeded` and `invoice_payment.paid` are ticked. Stripe tells of one payment in several messages, and a payment, its invoice and its checkout count once, whichever comes first. A webhook from before this goes on as it was, and the settings name the events that it misses.
 
 ## Ad spend
 

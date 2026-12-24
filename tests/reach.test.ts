@@ -27,6 +27,7 @@ import { GET as back } from "../app/api/google/search/callback/route.ts";
 import { MetaAds, type MetaRow } from "../components/app/ad-sources.tsx";
 import { Providers } from "../components/app/providers.tsx";
 import { metaState } from "../lib/ads/meta.ts";
+import { can } from "../lib/auth/roles.ts";
 import { noteChores } from "../lib/chores/notes.ts";
 import { searchChores } from "../lib/chores/search.ts";
 import type { Outside } from "../lib/core/outside.ts";
@@ -134,6 +135,8 @@ describe("the own network of an install", () => {
     for (const who of [eve, max]) expect(await who.run(() => linkProvider("s1", "woocommerce", form({ shop: "https://inside.example.org/shop", ...key })))).toEqual({ ok: false, error: INSIDE });
     // Twice in one form: the one that is looked at is the one that is called.
     const twice = form({ shop: "https://blog.example.org", ...key }); twice.append("shop", "https://inside.example.org"); expect(await eve.run(() => linkProvider("s1", "woocommerce", twice))).toEqual({ ok: false, error: INSIDE });
+    // Nor for a key that an editor has made.
+    const { connectPayments } = await import("../lib/reports/payments.ts"), site = (await siteById("s1"))!; for (const role of ["editor", undefined] as const) await expect(connectPayments.run(site, { provider: "woocommerce", shop: "https://inside.example.org/shop", ...key }, { kind: "key", id: "1", name: "Server" }, { dry: true, may: role && (right => can(role, right)) })).rejects.toThrow(INSIDE);
     expect(called).toEqual([]); open();
     const asked = await kim.run(() => linkProvider("s1", "woocommerce", form({ shop: "https://inside.example.org/shop", ...key }))); expect(asked).toMatchObject({ ok: false, error: expect.not.stringContaining("network") }); expect(called[0]).toContain("https://inside.example.org/shop/wp-json/wc/v3/orders");
   });

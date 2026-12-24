@@ -118,6 +118,7 @@ export const LONG: [table: string, key: string][] = [
   ["events", "ts"], ["sessions", "started_at"], ["leads", "at"], ["subscription_changes", "subscription_id"], ["subscriptions", "id"], ["users", "id"], ["accounts", "id"],
   ["stripe_customers", "customer_id"], ["spend", "first_day"], ["alert_firings", "fired_at"], ["erased", "hash"], ["campaigns", "id"],
   ["imported", "kind"], ["crawls", "span"], ["crawl_ids", "id"], ["notes", "id"], ["seen_hosts", "host"], ["sent", "at"], ["alert_queue", "id"],
+  ["checkouts", "key"],
 ];
 /** False when the time was over before the end. Each step goes on where the last one stopped, because the way there leads past everything that was deleted already. */
 async function empty(siteId: string, end: number): Promise<boolean> {

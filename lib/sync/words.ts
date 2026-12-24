@@ -60,6 +60,6 @@ export function sayOnce(notes: string[], mapping?: Mapping): string[] {
 /** What a table adds to what is known about a customer. */
 export function describeAccount(stream: AccountStream): string {
   // Postgres stores the shortest first. Said in that order, the words are the same before and after a save.
-  const keys = Object.keys(stream.props ?? {}).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+  const keys = [...Object.keys(stream.props ?? {}).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)), ...(stream.stripe_customer ? [`who pays (${stream.stripe_customer})`] : [])];
   return stream.attribution && Object.keys(stream.attribution).length ? `Where they came from${keys.length ? `, and ${listed(keys, "and")}` : ""}` : keys.length ? capital(listed(keys, "and")) : "Nothing yet";
 }

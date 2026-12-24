@@ -4,6 +4,9 @@ import { hosted } from "../core/env.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { dedupeId, keptSince as kept } from "../ingest/event.ts";
+import { whoIs } from "../payments/common.ts";
+import { customersOf, numberIn } from "../payments/theirs.ts";
+import type { Other } from "../payments/types.ts";
 import { linkCustomers } from "../stripe/owner.ts";
 import { refusal, storing, tally } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
@@ -23,7 +26,7 @@ export interface Source extends Placed {
 /** How many events are new, and how many subscriptions and leads are new or have changed. */
 export interface News { events: number; subscriptions: number; leads: number }
 /** One read of one database. `news` grows with every page, so it is right for one that stops as well. */
-export interface Reading { reader: Reader; site: Site; source: Source; warnings: Set<string>; news: News; growth: Growth; /** The accounts come from a table of people, so each of them is a user. */ people: boolean; /** Whether it had its share and others come first. It then stops at the end of a page. */ enough(): boolean }
+export interface Reading { reader: Reader; site: Site; source: Source; warnings: Set<string>; news: News; growth: Growth; /** The payment providers that are connected, apart from Stripe. */ providers: ReadonlySet<Other>; /** The accounts come from a table of people, so each of them is a user. */ people: boolean; /** Whether it had its share and others come first. It then stops at the end of a page. */ enough(): boolean }
 
 /** The mapping was changed or removed while it was being read. Whoever changed it starts a new read. */
 export class Changed extends Error {}
@@ -142,15 +145,19 @@ export class Growth {
 /** What a row said the last time, so that one that says the same again costs nothing. */
 export const markOf = (value: unknown) => sha256(JSON.stringify(value)).slice(0, 24);
 
-/** Whose the customers in Stripe are, as the rows of one line say it. A row that only names a subscription says it too, because Stripe knows who pays for that. */
+/** Who a customer is here that a row names the way its payment provider does. */
+export const payersOf = ({ providers }: Reading, customer: string | null) => customersOf(customer, providers);
+/** Whose the customers of payment providers are, as the rows of one line say it. A row that only names a subscription says it too, because the provider knows who pays for that. */
 export async function linkPayers(db: Queryable, { reader, site, source, warnings }: Reading, { stream }: Line<"accounts"> | Line<"subscriptions">, pairs: [customer: string, account: string][]) {
   const table = relationOf(stream.table).sql, named = async (column: string, values: string[]) => (await reader.read(`select distinct ${table}.${q(column)}::text as value, ${short(accountOf(stream))} as account from ${table} where ${table}.${q(column)}::text = any($1)`, [values])) as { value: string; account: string }[];
   const others = await linkCustomers(db, site.id, pairs, source.id, async customers => {
-    const paid = "stripe_subscription" in stream && stream.stripe_subscription ? new Map((await db.query("select substr(id, 4) as id, customer_id as customer from frondsight.subscriptions where site_id = $1 and source = 'stripe' and customer_id = any($2)", [site.id, customers])).rows.map(row => [row.id as string, row.customer as string])) : new Map<string, string>();
+    // A table writes them as the provider does, and two providers can have the same number.
+    const written = customers.map(customer => [whoIs(customer)?.id ?? customer, customer] as const), of = (value: string) => written.filter(([id]) => id === value).map(([, customer]) => customer);
+    const paid = "stripe_subscription" in stream && stream.stripe_subscription ? new Map((await db.query("select id, customer_id as customer from frondsight.subscriptions where site_id = $1 and source not in ('sync', 'server') and customer_id = any($2)", [site.id, customers])).rows.map(row => [numberIn(row.id), row.customer as string])) : new Map<string, string>();
     return [
-      ...(stream.stripe_customer ? await named(stream.stripe_customer, customers) : []).map((row): [string, string] => [row.value, row.account]),
+      ...(stream.stripe_customer ? await named(stream.stripe_customer, written.map(([id]) => id)) : []).flatMap(row => of(row.value).map((customer): [string, string] => [customer, row.account])),
       ...("stripe_subscription" in stream && stream.stripe_subscription && paid.size ? await named(stream.stripe_subscription, [...paid.keys()]) : []).map((row): [string, string] => [paid.get(row.value)!, row.account]),
     ];
   });
-  if (others) warnings.add(`${stream.name}: some customers in Stripe already belong to another account, and stay there.`);
+  if (others) warnings.add(`${stream.name}: some customers of your payment provider already belong to another account, and stay there.`);
 }

@@ -6,8 +6,9 @@
 import { isFresh, signedBy } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
 import { fromMinor } from "../stripe/amounts.ts";
-import { ask, because, jsonOf, PaymentProblem, type Question } from "./ask.ts";
+import { ask, because, jsonOf, notThere, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
+import { paddleAt } from "./marks.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Bill, type Dispute, type Link, type Page, type PaymentProvider, type Reason, type Refund, type Told } from "./types.ts";
 
@@ -18,7 +19,6 @@ const REASON = new Map<unknown, Reason>([["web", "new"], ["api", "new"], ["subsc
 const REFUND = new Map<unknown, Refund["state"]>([["approved", "done"], ["pending_approval", "open"], ["rejected", "off"], ["reversed", "off"]]);
 /** What a bank took back. A warning moves the money as well, and only one of the two comes. What Paddle wins back is an entry of its own, and the first one is `reversed` then. */
 const DISPUTE = new Map<unknown, Dispute["state"]>([["chargeback", "lost"], ["chargeback_warning", "lost"], ["chargeback_reverse", "won"], ["chargeback_warning_reverse", "won"]]);
-const page = (test: boolean) => `https://${test ? "sandbox-" : ""}vendors.paddle.com`;
 
 // ---- What the objects say ----
 
@@ -48,7 +48,7 @@ function readTransaction(told: Told, object: any, test: boolean) {
   // `payments` holds the tries that failed as well, and the name on the card. No more than the time is taken from it.
   const at = must(timeOf(listOf(object.payments).find(payment => payment?.status === "captured")?.captured_at) ?? timeOf(object.billed_at) ?? timeOf(object.created_at), "It has no date."), whose = whoseOf(object.customer_id, [object.custom_data]);
   if (subscription) told.bills.push(...bills(object, subscription, currency));
-  if (!minor) { told.people.push({ ...whose, at }); return; }
+  if (!minor) { told.people.push({ ...whose, at, checkout: id }); return; }
   told.payments.push({ ...whose, id, at, amount: fromMinor(minor, currency), currency, reason: subscription ? REASON.get(object.origin) ?? "manual" : null, subscription, products: nameOf(listOf(details.line_items).map(thing)), checkout: id, test });
 }
 
@@ -104,7 +104,7 @@ async function get(link: Pick<Link, "key" | "test">, path: string, params: Param
   // A key that is not known gets 403 here, and so does one that may not read something.
   if (answer.status === 403 && code === "forbidden") throw new PaymentProblem("rights", `The key may not read ${path.split("/")[0]}. Make a new one in Paddle that may read ${RIGHTS.join(", ")}, and paste it here.`);
   if (answer.status === 401 || answer.status === 403) throw new PaymentProblem("key", "Paddle does not know this key any more. It has expired, or was revoked over there. Make a new one without an expiry date and paste it here.");
-  throw new PaymentProblem("strange", `Paddle answered with ${answer.status}.`);
+  throw new PaymentProblem("strange", `Paddle answered with ${answer.status}.`, null, answer.status);
 }
 async function pageOf(link: Pick<Link, "key" | "test">, path: string, params: Params, question: Question): Promise<{ items: any[]; after: string | null }> {
   const said = await get(link, path, params, question), next = thing(thing(said.meta).pagination);
@@ -175,14 +175,21 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   return { told, place: JSON.stringify(done ? begin(now, place) : place), done, past, at };
 }
 
+/** What was paid since then. When there is more than fits in one answer, the older ones wait for the next round. */
+async function newest(link: Link, _place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const told = nothing(), { items } = await pageOf(link, "transactions", [["status", "completed"], ["order_by", "updated_at[DESC]"], ["updated_at[GTE]", since.toISOString()], ["per_page", "30"]], { signal });
+  for (const item of items.reverse()) reading(told, "payment", item, () => readTransaction(told, item, link.test));
+  return { told };
+}
+
 export const paddle: PaymentProvider = {
-  id: "paddle", name: "Paddle", rights: RIGHTS,
+  id: "paddle", name: "Paddle", rights: RIGHTS, names: true,
   fields: [{ name: "key", label: "API key", example: "pdl_live_apikey_…", secret: true }],
   steps: (test = false) => [
-    `Open ${page(test).slice(8)}, go to My account, Settings, Authentication, and open the tab API keys.`, "Press New API key and give it a name, such as FrondSight.", "Empty the expiry date. Paddle sets 90 days, and the connection would end with them. Leave Rotatable off.",
+    `Open ${paddleAt(test).slice(8)}, go to My account, Settings, Authentication, and open the tab API keys.`, "Press New API key and give it a name, such as FrondSight.", "Empty the expiry date. Paddle sets 90 days, and the connection would end with them. Leave Rotatable off.",
     `Tick ${RIGHTS.join(", ")}, and nothing that ends in write.`, "Press Save, copy the key and paste it here. Paddle shows it once.",
   ],
-  keyPage: (test = false) => `${page(test)}/settings/authentication`,
+  keyPage: (test = false) => `${paddleAt(test)}/settings/authentication`,
   wrong(given) {
     const key = given.key?.trim() ?? "";
     if (KEY.test(key)) return null;
@@ -214,11 +221,11 @@ export const paddle: PaymentProvider = {
     if (what === "subscription") reading(told, "subscription", data, () => readSubscription(told, data, test));
     if (what === "adjustment") reading(told, "refund", data, () => readAdjustment(told, data, test));
   }),
-  list,
+  list, newest,
   hook: {
     events: ["transaction.completed", "subscription.created", "subscription.updated", "subscription.canceled", "subscription.imported", "adjustment.created", "adjustment.updated"],
-    words: (address, test = false) => [`Open ${page(test).slice(8)}, go to Events, Notifications, and press New destination. Ten of them can be active.`, `Leave the type on URL, and paste this address: ${address}`, "Tick the events that stand here, and press Save destination.", "Open the menu of the new destination, press Edit destination, copy the secret key and paste it here."],
+    words: (address, test = false) => [`Open ${paddleAt(test).slice(8)}, go to Events, Notifications, and press New destination. Ten of them can be active.`, `Leave the type on URL, and paste this address: ${address}`, "Tick the events that stand here, and press Save destination.", "Open the menu of the new destination, press Edit destination, copy the secret key and paste it here."],
   },
-  linkTo: (customer, { test }) => `${page(test)}/customers-v2/${encodeURIComponent(customer)}`,
+  knows: (link, { id }, { signal } = {}) => get(link, `transactions/${id}`, [], { signal, soon: true }).then(() => true, notThere),
   visitIn: object => { const { data, custom_data, customData } = thing(object); return visitFrom(thing(data).custom_data, custom_data, customData); },
 };

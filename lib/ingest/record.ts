@@ -6,6 +6,8 @@ import { isBusy } from "../core/gate.ts";
 import { forgetSite, lastKnown, siteById, type Site } from "../core/sites.ts";
 import { isOpenDemo } from "../demo/open.ts";
 import { MARKS, markOf } from "../links.ts";
+import { checkoutNumber, keepCheckout } from "../payments/checkouts.ts";
+import { comeForward, onlyNumber } from "../payments/owner.ts";
 import { launching } from "../usage/launch.ts";
 import { countUsage, overPlan, refusal, refusals, storing, tally, tallyRoom, type Amount } from "../usage/meter.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
@@ -15,7 +17,7 @@ import { countryOfZone } from "../places/names.ts";
 import { clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong, mark } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
-import { attributeAccounts, creditFirst, isUnique, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
+import { attributeAccounts, creditFirst, isUnique, itself, KNOWN, lockOf, looking, markCreated, standing, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
 import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, isOwn, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
@@ -26,7 +28,7 @@ import { noteAddress } from "./shared.ts";
 import { COMMANDS, type BrowserHit } from "./names.ts";
 import { skip } from "./skipped.ts";
 import { whyApp, whyHost, whyInvalid, whyLeft } from "./why.ts";
-import { claimVisits, clickIdsOf, goOn, keepClicks, visitKey, visitOf, visitsOf } from "./visit.ts";
+import { byAnother, claimVisits, clickIdsOf, goOn, keepClicks, visitKey, visitOf, visitsOf } from "./visit.ts";
 
 const SESSION_GAP = "30 minutes";
 /** So much earlier than the visit itself a message can have been sent that belongs to it. Where several processes take them in, one can overtake the other. */
@@ -49,9 +51,9 @@ const ERASED = (hash: string) => `exists (select 1 from frondsight.erased where 
 /** Others behind the same address can have the same id for the day. So what stands under the other ids in $2 belongs to this visitor only while there is no visit at all under the first: they just agreed, or an id came a moment after their page was counted. */
 const FIRST = (statement: string) => statement.replace("visitor_id = any($2)", "visitor_id = any($2) and (visitor_id = ($2::text[])[1] or not exists (select 1 from frondsight.sessions where site_id = $1 and visitor_id = ($2::text[])[1]))");
 const RUNNING_ERASED = `select v.*, ${ERASED("$4")} from (values (1)) as one (n) left join lateral (${FIRST(RUNNING)}) v on true`, SIGNED_IN_ERASED = FIRST(SIGNED_IN).replace(" from (values", `, ${ERASED("$6")} from (values`);
-/** Ends the visit of the one who signed out, or of whoever was signed in last when the page does not know any more who that was. For strangers it does nothing. */
+/** Ends the visit of the one who signed out, or of whoever was signed in last when the page does not know any more who that was. For strangers it does nothing, also when they paid: many pages say it at every load. */
 const SIGN_OUT = `update frondsight.sessions set ended = true, last_at = greatest(last_at, $3) where site_id = $1 and id = (
-       select id ${VISITS} and started_at <= $3 and not ended and coalesce(user_id, account_id) is not null and (coalesce($4::text, $5::text) is null or (${THEIRS})) ${LAST})`;
+       select id ${VISITS} and started_at <= $3 and not ended and coalesce(user_id, account_id) is not null and (coalesce($4::text, $5::text) is null or (${THEIRS})) and (user_id is not null or not ${standing("sessions.account_id")}) ${LAST})`;
 type Running = Record<"id" | "visitor_id", string> & Record<"user_id" | "account_id" | (typeof CAME)[number], string | null> & { ended: boolean };
 /** About how many bytes a visit takes. The room of its events is large enough for it, so it counts only where no event comes along. */
 const VISIT = 500;
@@ -193,13 +195,13 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
   const { os, browser, device } = { ...parseUa(ua, typeof hit.w === "number" ? hit.w : undefined), ...(app && { browser: "App" }) };
   const clicks = persistent?.startsWith("p") && site.keep_click_ids ? clickIdsOf(hit.ids) : null;
 
-  return patient(again => storing(site, async (db): Promise<boolean> => {
+  const stored = await patient(again => storing(site, async (db): Promise<boolean> => {
     const gone = await goneAmong(db, site.id, { account: [sentAccount, sentUser], user: [sentUser] });
     // Someone from an erased account who is still signed in is counted like any stranger.
     const userId = gone("account", sentAccount) || gone("user", sentUser) || (!site.own_accounts && gone("account", sentUser)) ? null : sentUser, named = gone("account", sentAccount) ? null : sentAccount;
     if ((isIdentify || (name === "$reset" && (sentUser || sentAccount))) && !userId && !named) return true;
-    // Two beacons from one page can arrive together; without the lock each would open a session. An id that is new here takes over what stands under that of the day.
-    const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended(id, 0)) from unnest($1::text[]) as id", [[visitorId, ...(persistent && daily ? [daily.today] : [])].map(id => `${site.id}:${id}`)]);
+    // Two beacons from one page can arrive together; without the lock each would open a session. An id that is new here takes over what stands under that of the day. And nobody else says in this moment who is signed in there, see `holdPeople`.
+    const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended(id, 0)) from unnest($1::text[]) as id", [[...[visitorId, ...(persistent && daily ? [daily.today] : [])].map(id => `${site.id}:${id}`), ...(userId ? [lockOf(site.id, userId)] : [])]]);
     if (name === "$reset") {
       await alone();
       if (persistent && (await goneAmong(db, site.id, { visitor: [persistent] }))("visitor", persistent)) return false;
@@ -216,26 +218,37 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     const isOther = (visit: Running, account: string | null) => !!((account && visit.account_id && visit.account_id !== account) || (userId && visit.user_id && visit.user_id !== userId));
     const theirs: Running | undefined = found?.theirs ? undefined : next;
     let running: Running | undefined = found?.id ? found : undefined;
+    let home: string | null = named ?? found?.home ?? null;
+    // An account that the page names itself is one of yours, also when somebody in there goes by the same number.
+    let stays = false;
+    const made = (account: string) => ((!named || stays) && account === userId) || undefined;
+    // Somebody who was an account by themself until now is in one from here on. That is no other person. A company can go by the very same number, and only a long id says by itself that it is them.
+    if (named && userId && found.alone && (named !== userId || !isUnique(named))) {
+      if (await join(db, site.id, userId, named, false)) { for (const visit of [running, theirs]) if (visit?.account_id === userId) visit.account_id = named; }
+      // Whoever paid stays where they are, until somebody of yours says the same.
+      else { home = userId; stays = true; }
+    }
+    const before = running?.account_id ?? null;
+    // Many pay first and sign up after that. Until then a number stands in for their account, and it gives way as soon as they say who they are. A colleague under the same id for the day has a visit of their own.
+    const another = byAnother({ userId: running?.user_id ?? null }, userId);
+    let stands = !!before && before !== home && !another && (!!signedIn && (!!persistent || !theirs) || (hit.end === 1 && !signedIn && !running!.user_id)) && (await onlyNumber(db, site.id, before));
+    const real = home ?? (userId && (stands || !before) ? itself(site, userId, found) : null);
+    if (real && (stands || (persistent && before !== real)) && (await comeForward(db, site.id, { accountId: another ? null : before, visitorId }, real, { user: made(real), who: userId }))) { running!.account_id = real; stands = false; }
     // A colleague can have the same id for the day. Each of them goes on with a visit of their own.
-    if (theirs && isOther(running!, named)) running = theirs;
+    if (theirs && isOther(running!, home)) { running = theirs; stands = false; }
     // Whoever signed out left the visit behind. What follows is another one, until the same person signs in again.
     else if (running?.ended && !found.theirs) running = undefined;
-    else if (running && hit.end === 1 && !signedIn && (running.user_id || running.account_id)) {
+    else if (running && hit.end === 1 && !signedIn && !stands && (running.user_id || running.account_id)) {
       // It ended a moment before this page, or two visits would be the last one.
       await db.query(SIGN_OUT, [site.id, [running.visitor_id], new Date(now.getTime() - 1), running.user_id, running.account_id]); running = undefined;
     }
     // Many pages say "reset" at every load, and a moment later who is there. So whoever signs in again without having come from anywhere goes on where they were.
-    else if (theirs?.ended && name !== "$ping" && !CAME.some(column => running![column])) { await goOn(db, site.id, running!.id, theirs.id); running = theirs; }
+    else if (theirs?.ended && name !== "$ping" && !CAME.some(column => running![column])) { await goOn(db, site.id, running!.id, theirs.id); running = theirs; stands = false; }
 
-    let accountId: string | null = named ?? found?.home ?? null;
-    // Somebody who was an account by themself until now is in one from here on. That is no other person. A company can go by the very same number, and only a long id says by itself that it is them.
-    const single: string | null = userId ? (found.alone ? userId : null) : running?.account_id ?? null;
-    if (named && single && (named !== single || (userId && !isUnique(named)))) {
-      if (!(await join(db, site.id, single, named, false))) { if (userId) accountId = single; }
-      else if (running?.account_id === single) running.account_id = named;
-    }
+    let accountId = home;
+    if (named && !userId && !stands && running?.account_id && running.account_id !== named && (await join(db, site.id, running.account_id, named, false))) running.account_id = named;
     // The page may have named the account before. Else the user is one, where people do not share accounts.
-    if (userId && !accountId) accountId = ((running?.user_id ?? userId) === userId && running?.account_id) || itself(site, userId, found);
+    if (userId && !accountId) accountId = (!stands && (running?.user_id ?? userId) === userId && running?.account_id) || itself(site, userId, found);
     const otherPerson = running && isOther(running, accountId);
     // Clicking a newsletter or an ad in the middle of a visit starts a new one, or that click would never be credited.
     const otherCampaign = running && name === "$pageview" && ([[utm.source, running.utm_source], [utm.medium, running.utm_medium], [campaign.name, running.utm_campaign], [clickId, running.click_id]].some(([now, before]) => now && now !== before));
@@ -278,18 +291,19 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
         [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, campaign.name, utm.content, utm.term, country, device, browser, os, autoChannel, clickId, campaign.id, campaign.auto, hostname, place.region, place.city, place.lat, place.lon]);
       if (isIdentify) tallyRoom(db, VISIT, true);
     } else {
-      await db.query(
+      const { rows: [visit] } = await db.query(
         `update frondsight.sessions set ended = false, started_at = least(started_at, $3), last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = case when last_at <= $3 then $6 else exit_path end,
-           user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2`,
+           user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2 returning account_id as "accountId"`,
         [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
+      // A payment was written down in this very moment, and named the visit.
+      if (accountId && visit && visit.accountId !== accountId) await comeForward(db, site.id, { accountId: visit.accountId, visitorId }, accountId, { user: made(accountId), who: userId });
     }
     if (clicks) await keepClicks(db, site.id, sessionId, clicks);
 
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
 
     if (userId || accountId) {
-      // An account that the page names itself is one of yours, also when somebody in there goes by the same number.
-      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? own : {}), ...props } : {}, trusted: false, user: (!named && accountId === userId) || undefined });
+      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? own : {}), ...props } : {}, trusted: false, user: made(accountId) });
       if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, props: own, trusted: false });
       if (!session?.account_id || !session.user_id) await claimVisits(db, site.id, { sessionId, visitorId }, userId, accountId);
     }
@@ -297,6 +311,10 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     if (accountId && (!session?.account_id || name === site.signup_event)) await attributeAccounts(db, site.id, accountId);
     return true;
   }));
+  // After that and on its own, because a payment that is just written down may need the same rows.
+  const checkout = stored && name === "$pageview" && dedupe ? checkoutNumber(hit.co) : null;
+  if (checkout) await patient(() => keepCheckout(site, checkout, dedupe!.slice(2)));
+  return stored;
 }
 
 export interface ServerEvent extends NamesIds {
@@ -360,7 +378,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       const sent = event.accountId ?? event.userId, visit = event.visit ? visits.get(event.visit) : undefined, lead = isLead(event);
       if (who.erased(event.accountId, event.userId) || (lead && who.gone("lead", event.dedupe))) { erased++; continue; }
       const userId = (sent ? !who.gone("user", event.userId) && event.userId : visit?.userId) || null;
-      let accountId = who.of(event.accountId, sent ? userId : null, accountFrom(visit, userId));
+      let accountId = who.of(event.accountId, sent ? userId : null, accountFrom(visit, userId, sent));
       if (event.visit !== null && !visit) unknownVisits++;
       // A lead can be about a visit that its page could not tell of.
       if (!sent && !visit && !(lead && event.visit)) { strange.push({ index: event.index, message: NO_VISIT }); continue; }
@@ -378,7 +396,9 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       else { touches.add(accountId, null, event.ts); touches.add(null, userId, event.ts); }
       if (accountId && event.name === site.signup_event) { const known = created.get(accountId); created.set(accountId, known && known < event.ts ? known : event.ts); }
     }
-    await touches.save(db, site.id);
+    // A number that stands in for whoever paid gives way as soon as they say who they are.
+    const numbers = new Set([...visits.values()].flatMap(({ stands, accountId }) => (stands && accountId ? accountId : [])));
+    await touches.save(db, site.id, { there: account => who.there(account) || numbers.has(account) });
     for (const [accountId, at] of created) { await markCreated(db, site.id, accountId, at); await attributeAccounts(db, site.id, accountId); }
     for (const [accountId, named] of leads) await attributeAccounts(db, site.id, accountId, { named });
     for (const credit of credits) await creditVisit(db, site.id, ...credit);
@@ -415,7 +435,7 @@ export async function recordIdentify(site: Site, input: IdentifyInput, now = new
     let created = false; news = who.news;
     if (accountId) {
       // Whoever is an account by themself is described by both.
-      created = await touchAccount(db, site.id, { id: accountId, props: accountId === userId ? { ...u.props, ...a.props } : a.props, createdAt, trusted: true, user: who.made(account.id, accountId, userId) });
+      created = await touchAccount(db, site.id, { id: accountId, props: accountId === userId ? { ...u.props, ...a.props } : a.props, createdAt, trusted: true, user: who.made(account.id, accountId, userId), there: who.there(accountId) });
       if (input.attribution && typeof input.attribution === "object") await setAttribution(db, site, accountId, input.attribution as Attribution, "api");
       else if (createdAt) await attributeAccounts(db, site.id, accountId);
     }

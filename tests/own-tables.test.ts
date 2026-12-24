@@ -1,12 +1,20 @@
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { customer as buyer, event, invoice, price, subscription } from "./fake-stripe.ts";
 import { admin, from, makeSite, reset, sql, stop, UA } from "./helpers.ts";
 import { tx } from "../lib/core/db.ts";
+import { migrations } from "../lib/core/migrations.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
 import { saveSubscription, settlePlanned } from "../lib/ingest/subscriptions.ts";
+import { customerOf, keyOf } from "../lib/payments/common.ts";
+import { disconnectProvider } from "../lib/payments/connect.ts";
+import { save } from "../lib/payments/keep.ts";
+import type { Other, Payment, Subscribed, Told } from "../lib/payments/types.ts";
 import { disconnectStripe } from "../lib/stripe/connect.ts";
 import { linkCustomer } from "../lib/stripe/owner.ts";
+import { recordStripe } from "../lib/stripe/record.ts";
+import { readPayersAgain } from "../lib/sync/again.ts";
 import { addSource, changeSource, formerMapping, removeSource } from "../lib/sync/change.ts";
 import { checkSource } from "../lib/sync/check.ts";
 import { openSource } from "../lib/sync/connection.ts";
@@ -338,9 +346,19 @@ describe("next to Stripe", () => {
     await put({ id: "a", stripe_id: "sub_1", state: "canceled", canceled_at: days(-40), updated_at: days(-40), price: 5 });
     await put({ id: "b", stripe_id: "sub_1", created_at: days(-39), updated_at: days(-39), price: 9 });
     const id = await connect(mapping());
-    expect((await read(id)).warnings).toEqual([expect.stringMatching(/several rows name the same subscription in Stripe/)]);
+    expect((await read(id)).warnings).toEqual([expect.stringMatching(/several rows name the same subscription at your payment provider/)]);
     await read(id);
     expect(await subs()).toMatchObject([{ id: "st:sub_1", status: "active", monthly: 9 }]);
+  });
+
+  it("knows from your table whose a payment is when only the messages of Stripe come, and follows it from there", async () => {
+    const day = (count: number) => days(count).toISOString(), cost = price(50_000), plan = subscription(buyer(day(-50)), [[cost]], day(-50)), site = (await siteById("s1", true))!;
+    const pays = (count: number, reason: string) => recordStripe(site, event("invoice.paid", invoice(plan, [{ amount: 50_000, from: day(count), to: day(count + 30), price: cost }], { billing_reason: reason }), days(count)));
+    const whose = () => sql("select e.account_id as account, c.account_id as customer, c.made_by::text as by from frondsight.events e join frondsight.stripe_customers c on c.site_id = e.site_id and c.customer_id = e.props ->> 'customer' where e.revenue is not null order by e.ts");
+    await put({ id: "a", stripe_id: plan.id }); const id = await connect(mapping()); await read(id);
+    await pays(-50, "subscription_create"); await pays(-20, "subscription_cycle"); expect(await whose()).toEqual([{ account: "o_a", customer: "o_a", by: id }, { account: "o_a", customer: "o_a", by: id }]);
+    // Nobody but the table said so. What Stripe says itself counts more.
+    await recordStripe(site, event("customer.updated", { id: plan.customer, object: "customer", metadata: { account_id: "theirs" } }, days(0))); expect((await whose()).map(row => [row.account, row.by])).toEqual([["theirs", null], ["theirs", null]]);
   });
 
   it("asks your table whose a customer is, also when it only names the subscription", async () => {
@@ -387,6 +405,121 @@ describe("next to Stripe", () => {
     expect(await subs()).toMatchObject([{ id: "st:sub_1", account_id: "o1" }]);
     expect((await sql("select id from frondsight.accounts")).map(row => row.id)).toEqual(["o1"]);
     expect(await sql("select 1 from frondsight.stripe_customers")).toEqual([]);
+  });
+});
+
+/* The ids are made up, in the form that each of them writes. */
+describe.each<[Other, string, string]>([
+  ["polar", "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", "1b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"], ["paddle", "sub_01hv8x29kz0t586xy6zn1a62ny", "ctm_01hv6y1jedq4p1n0yqn5ba3ky4"], ["dodo", "sub_Iuaq622bbmmfOGrVTqdXv", "cus_TV52uJWWXt2yIoBBxpjaa"],
+  ["creem", "sub_6pC2lNB6joCRQIZ1aMrTpi", "cust_1OcIK1GEuVvXZwD19tjq2z"], ["woocommerce", "4711", "26"],
+])("next to %s", (provider, number, customer) => {
+  const who = { customer, account: null, user: null, external: null, hints: [], visit: null, datafast: null }, pro = [{ id: "p1", name: "Pro" }], other = number.replace(/.$/, last => (last === "9" ? "8" : "9"));
+  const sub = (more: Partial<Subscribed> = {}): Subscribed => ({ ...who, id: number, at: days(-1), status: "active", products: pro, currency: "SEK", monthly: 500, interval: "month", quantity: null, startedAt: days(-50), trialEndsAt: null, canceledAt: null, endsAt: null, endedAt: null, pausedAt: null, why: null, lasting: [], before: null, test: false, ...more }) as Subscribed;
+  const paid = (id: string, more: Partial<Payment> = {}): Payment => ({ ...who, id, at: days(-50), amount: 500, currency: "SEK", reason: null, subscription: number, products: pro, checkout: null, test: false, ...more }) as Payment;
+  const tell = async (more: Partial<Told>, sure = true) => save((await siteById("s1", true))!, provider, { payments: [], refunds: [], disputes: [], subscriptions: [], bills: [], people: [], unread: [], ...more }, sure ? { sure: true, whole: true } : { whole: false });
+  const mapping = (more: Record<string, unknown> = {}) => mappingOf({ stripe_subscription: "stripe_id", ...more }), key = keyOf(provider, number), payer = customerOf(provider, customer);
+  const all = async () => (await subs()).map(row => [row.source, row.account_id, row.monthly, row.status]).sort((a, b) => (a[1]! < b[1]! ? -1 : 1)), money = async () => (await sql("select account_id from frondsight.events where revenue is not null order by dedupe_key")).map(row => row.account_id);
+  const once = [[provider, "o_a", 500, "active"], ["sync", "o_b", 8, "active"]];
+  beforeEach(async () => { await sql("insert into frondsight.payment_connections (site_id, provider, key_enc, key_end) values ('s1', $1, '', 'test')", [provider]); });
+
+  it("never counts one twice, and lets your table say whose it is", async () => {
+    await tell({ subscriptions: [sub()], payments: [paid("1001")] }); expect(await money()).toEqual([payer]);
+    await put({ id: "a", stripe_id: ` ${number} `, price: 7 }); await put({ id: "b", stripe_id: other, price: 8 }); await put({ id: "c", stripe_id: null, price: 9 });
+    const id = await connect(mapping()), now = [[provider, "o_a", 500, "active"], ["sync", "o_b", 8, "active"], ["sync", "o_c", 9, "active"]];
+    await read(id); expect(await all()).toEqual(now); await read(id); expect(await all()).toEqual(now);
+    expect(await sql("select customer_id, account_id, made_by is not null as own from frondsight.stripe_customers")).toEqual([{ customer_id: payer, account_id: "o_a", own: true }]); expect(await money()).toEqual(["o_a"]); expect(await sql("select 1 from frondsight.accounts where id = $1", [payer])).toEqual([]);
+    // What comes later goes there at once.
+    await tell({ subscriptions: [sub({ at: days(0), monthly: 600 })], payments: [paid("1002", { at: days(0), amount: 600 })] }, false); expect(await money()).toEqual(["o_a", "o_a"]); expect((await all())[0]).toEqual([provider, "o_a", 600, "active"]);
+    expect((await told("o_a")).map(([name]) => name).sort()).toEqual(["invoice_paid", "invoice_paid", "subscription_started", "subscription_upgraded"]);
+  });
+
+  it("hands one over when it is connected later, and takes it back when that ends", async () => {
+    await put({ id: "a", stripe_id: number, price: 7 });
+    const id = await connect(mapping()); await read(id); expect(await all()).toEqual([["sync", "o_a", 7, "active"]]);
+    // The payment is told of first, and it can already say whose it is.
+    await tell({ payments: [paid("1001")] }, false); expect(await money()).toEqual(["o_a"]); expect(await all()).toEqual([["sync", "o_a", 7, "active"]]);
+    await tell({ subscriptions: [sub()], bills: [{ subscription: number, at: days(-50), monthly: 500, plan: "Pro", currency: "SEK" }] } as Partial<Told>, false);
+    expect(await all()).toEqual([[provider, "o_a", 500, "active"]]); expect(await course(number)).toEqual([[-50, 500, "bill"]]); expect((await told("o_a")).filter(([name]) => name !== "invoice_paid")).toEqual([["subscription_started", -50]]);
+    await read(id); expect(await all()).toEqual([[provider, "o_a", 500, "active"]]);
+    await disconnectProvider("s1", provider); expect(await all()).toEqual([]); expect(await money()).toEqual(["o_a"]);
+    await read(id); expect(await all()).toEqual([["sync", "o_a", 7, "active"]]);
+  });
+
+  it.each(["your table", "the provider"])("moves what was paid along when your table gives it to another account, and %s told of it first", async first => {
+    await put({ id: "a", stripe_id: number, price: 7 }); const id = await connect(mapping()), tells = (sure: boolean) => tell({ subscriptions: [sub()], payments: [paid("1001")] }, sure);
+    if (first === "your table") { await read(id); await tells(false); } else { await tells(true); await read(id); }
+    expect(await money()).toEqual(["o_a"]); expect(await all()).toEqual([[provider, "o_a", 500, "active"]]); expect(await sql("select customer_id as customer, account_id as account, made_by::text as by from frondsight.stripe_customers")).toEqual([{ customer: payer, account: "o_a", by: id }]);
+    await put({ id: "a", stripe_id: number, org_id: "o_b", price: 7, updated_at: days(-1) }); expect((await read(id)).warnings).toEqual([]); expect(await money()).toEqual(["o_b"]); expect(await all()).toEqual([[provider, "o_b", 500, "active"]]);
+    // Reading everything there once more changes nothing about it.
+    await tells(true); expect(await money()).toEqual(["o_b"]); expect(await all()).toEqual([[provider, "o_b", 500, "active"]]);
+  });
+
+  it("counts it once when both are written at the same moment", async () => {
+    await put({ id: "a", stripe_id: number, price: 7 }); const id = await connect(mapping()), client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect();
+    const waits = (count: number) => vi.waitFor(async () => expect(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(count), { timeout: 20_000, interval: 50 });
+    for (const first of ["table", "provider"]) {
+      // Somebody else holds what both of them need first. They come in line behind that, in this order.
+      await client.query("begin"); await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`s1 ${provider}`]);
+      const run = first === "table" ? read(id) : tell({ subscriptions: [sub()] }, false); await waits(1); const next = first === "table" ? tell({ subscriptions: [sub()] }, false) : read(id); await waits(2);
+      await client.query("commit"); await Promise.all([run, next]); expect(await all()).toEqual([[provider, "o_a", 500, "active"]]);
+      await disconnectProvider("s1", provider); await sql("insert into frondsight.payment_connections (site_id, provider, key_enc, key_end) values ('s1', $1, '', 'test')", [provider]);
+    }
+    await client.end();
+  });
+
+  it("follows a row that says only later what the provider calls it", async () => {
+    // A trial, and nobody has written down when it ends.
+    await put({ id: "a", stripe_id: null, state: "trialing", updated_at: days(-90) }); const id = await connect(mapping()); await read(id); expect(await all()).toEqual([["sync", "o_a", 100, "trial"]]);
+    await put({ id: "a", stripe_id: number, state: "active", updated_at: days(-10) }); await read(id);
+    expect(await all()).toEqual([["sync", "o_a", 100, "active"]]); expect(await told("o_a")).toEqual([["trial_started", -100], ["subscription_started", -10]]); await read(id); expect((await told("o_a")).length).toBe(2);
+  });
+
+  it("follows the row that runs when several name the same one, and ends it with the last of them", async () => {
+    await put({ id: "a", stripe_id: number, state: "canceled", canceled_at: days(-40), updated_at: days(-40), price: 5 }); await put({ id: "b", stripe_id: number.toUpperCase().replace(/^SUB_.*/, number), created_at: days(-39), updated_at: days(-39), price: 9 });
+    const id = await connect(mapping()); expect((await read(id)).warnings).toEqual([expect.stringMatching(/several rows name the same subscription at your payment provider/)]); await read(id); expect(await all()).toEqual([["sync", "o_b", 9, "active"]]);
+    await admin("delete from own.subs where id = 'b'"); await read(id); expect((await all())[0][3]).toBe("active"); await admin("delete from own.subs"); await read(id); expect((await all())[0][3]).toBe("ended");
+  });
+
+  /** The way it stood here before anybody understood that column: once as the provider tells it, and once more as the table does. Its row was read long ago, so it does not come again by itself. */
+  const twice = async (as = "a", more: Record<string, unknown> = {}) => {
+    await tell({ subscriptions: [sub()], payments: [paid("1001")] }); await put({ id: "a", stripe_id: "none yet", price: 7, updated_at: days(-90) }); await put({ id: "b", price: 8, updated_at: days(-2) }); const id = await connect(mapping()); await read(id); await put({ id: "a", stripe_id: number, price: 7, updated_at: days(-90), ...more });
+    if (as !== "a") await sql("with s as (update frondsight.subscriptions set id = $1 where id = $2) update frondsight.subscription_changes set subscription_id = $1 where subscription_id = $2", [as, `y:${id}:subs:a`]);
+    expect((await all()).filter(row => row[1] !== "o_b").sort((a, b) => a[2]! - b[2]!)).toEqual([["sync", "o_a", 7, "active"], [provider, payer, 500, "active"]]); return id;
+  };
+
+  it.runIf(!number.startsWith("sub_"))("reads the ids from there in the type that such a column has", async () => {
+    const type = provider === "polar" ? "uuid" : "bigint"; await put({ id: "a", stripe_id: number, payer: customer, price: 7 }); await put({ id: "b", price: 8 }); await tell({ subscriptions: [sub()], payments: [paid("1001")] });
+    await admin(`create view own.typed as select id, org_id, plan, price, currency, every, seats, state, created_at, trial_ends_at, canceled_at, ends_at, ended_at, updated_at, stripe_id::${type} as number, payer::${type} as who from own.subs`);
+    try { const id = await connect(mapping({ table: "own.typed", stripe_subscription: "number", stripe_customer: "who" })); for (let i = 0; i < 2; i++) { await read(id); expect(await all()).toEqual(once); } expect(await money()).toEqual(["o_a"]); } finally { await admin("drop view own.typed"); }
+  });
+
+  it("puts right what counted twice, with one more look at the table from its start", async () => {
+    const id = await twice(), place = async () => (await sql("select cursor_ts is null as begins, (select version from frondsight.sources) as version from frondsight.source_cursors"))[0];
+    await read(id); expect(await place()).toMatchObject({ begins: true }); await read(id); expect(await all()).toEqual(once); expect(await place()).toMatchObject({ begins: false });
+    expect((await told("o_a")).filter(([name]) => name === "subscription_started")).toEqual([["subscription_started", -50]]); expect(await money()).toEqual(["o_a"]);
+    // The update does the same for every site with such a provider, and only there.
+    const sentences = migrations.find(item => /^\d+_payments$/.test(item.id))!.sql, update = sentences.slice(sentences.indexOf("update frondsight.sources s set version")), before = await place(); await sql("delete from frondsight.payment_connections"); await admin(update); expect(await place()).toEqual(before);
+    await sql("insert into frondsight.payment_connections (site_id, provider, key_enc, key_end) values ('s1', $1, '', 'test')", [provider]); await admin(update); expect(await place()).toEqual({ begins: true, version: before.version + 1 });
+  });
+
+  it("does not begin again and again for a row that nobody can read any more", async () => {
+    const id = await twice("a", { state: "on the moon" }), begins = async () => (await sql("select cursor_ts is null as begins from frondsight.source_cursors"))[0].begins;
+    await read(id); expect(await begins()).toBe(true); for (let i = 0; i < 2; i++) { expect((await read(id)).warnings).toEqual(i ? [] : [expect.stringMatching(/on the moon/)]); expect(await begins()).toBe(false); }
+  });
+
+  it.runIf(number.startsWith("sub_"))("puts right what counted twice as soon as the provider tells of it again", async () => {
+    await twice(`st:${number}`); await tell({ subscriptions: [sub()] }); expect(await all()).toEqual(once); expect(await money()).toEqual(["o_a"]);
+  });
+
+  it("finds out who pays from a column with the customer there, once it is connected", async () => {
+    await sql("delete from frondsight.payment_connections"); await put({ id: "o1", payer: customer, created_at: days(-9) }, "orgs"); await put({ id: "o2", payer: "not one", created_at: days(-8) }, "orgs"); await put({ id: "o3", payer: null, created_at: days(-1) }, "orgs");
+    const id = await connect(parseMapping({ accounts: [{ name: "orgs", table: "own.orgs", id: "id", account: "id", cursor: "created_at", created_at: "created_at", stripe_customer: "payer" }] })), who = () => sql("select customer_id as customer, account_id as account from frondsight.stripe_customers where customer_id <> $1 order by 1", [customer]);
+    await read(id); expect(await who()).toEqual([]);
+    await sql("insert into frondsight.payment_connections (site_id, provider, key_enc, key_end) values ('s1', $1, '', 'test')", [provider]); await tell({ payments: [paid("1001", { subscription: null })] });
+    // Rows that were read once do not come again by themselves. Whoever connects a provider has them read from the start.
+    await read(id); expect(await money()).toEqual([payer]); await tx(db => readPayersAgain(db, "s1")); await read(id); expect(await who()).toEqual([{ customer: payer, account: "o1" }]); expect(await money()).toEqual(["o1"]);
+    // Your database takes back what it said itself.
+    await put({ id: "o1", payer: null }, "orgs"); await put({ id: "o2", payer: customer }, "orgs"); await tx(db => readPayersAgain(db, "s1")); await read(id); expect(await money()).toEqual(["o2"]);
   });
 });
 

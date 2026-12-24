@@ -361,6 +361,28 @@ export const ANSWERS: Record<string, Answered> = {
       latestPayments: maybe(list("The latest ten. Null when `notListed` is there.", { ts: moment("When it was paid."), account_id: maybe(text("Who paid.")), name: text("The event that came with it."), revenue: number("How much. Below zero for a refund."), channel: maybe(text("The channel that brought the account.")) })),
     },
   },
+  get_payment_connections: {
+    part: "Customers and money", about: "Which payment providers are connected, how each is doing, and whether payments count twice.", ask: {},
+    more: "[Payments](../payments.md) says how to connect each of them, and [Counted twice?](../attribution.md#counted-twice) what to do when revenue is too high.",
+    answer: {
+      open: text("The page where somebody connects a provider or gives it another key."),
+      providers: list("Every provider that can be connected, also those that are not.", {
+        provider: text("Its short name, such as `stripe`."), name: text("Its name."), state: text("`not_connected`, `up_to_date`, `reading` while the past is still being read, `failing`, `waiting` while your workspace takes nothing in, or `webhook_only` when only new payments are told of."), says: text("The same in a sentence, or the reason why it does not work."),
+        warnings: list("What is missing although it works.", "text"), key: maybe(group("Its key, as far as it may be shown. Null without one.", { endsWith: text("The last four signs."), endsAt: maybe(moment("When it ends by itself.")), sandbox: yes("Whether it is one of a sandbox.") })),
+        askedAt: maybe(moment("When it was last asked.")), readUntil: maybe(moment("Until when everything is here.")), webhook: group("What it tells by itself, at once.", { state: text("`none`, `works`, `quiet` when nothing came in the last seven days, or `broken`."), lastMessageAt: maybe(moment("When it last told of something.")) }),
+        subscriptions: maybe(group("Null where only a key could tell of them.", { running: number("How many run."), ended: number("How many have ended.") })), payments: number("How many payments of it are here, also from before it was disconnected."), lastPaymentAt: maybe(moment("The latest of them.")),
+        refunds: number("How many refunds of it are here."), withoutVisit: number("Payments of buyers of whom no visit and no account is known."),
+        paidThroughStripe: number("Payments of a shop that takes cards through a Stripe account of its own. They count here, and `payments` of Stripe leaves them out."),
+      }),
+      ownPayments: group("Payments that your server sends or your database holds.", {
+        count: yes("Whether their amounts count beside those of the providers."), leftOut: number("How many amounts are left out."), onlyYours: maybe(group("Those that no provider knows, although one was connected. Null as long as nobody has looked.", { payments: number("How many."), amounts: free("What they came to, by currency.") })),
+      }),
+      countedTwice: maybe(group("Payments that a provider and you both tell of. Null as long as nobody has looked, which happens once a day.", {
+        payments: number("How many. 0 when nothing counts twice."), tooHighBy: free("By how much revenue is too high for that, by currency."), yours: list("Who tells of them on your side: `server` or `database`.", "text"), providers: list("Which providers tell of them.", "text"),
+        daysLookedAt: number("How many days it went back."), checkedAt: moment("When it looked."), says: text("The same in a sentence or two."),
+      })),
+    },
+  },
   get_recurring: {
     part: "Customers and money", about: "What subscriptions bring in a month: new, upgraded, downgraded and lost.", ask: { by: "plan", range: "30d", limit: "2" },
     more: "[Recurring revenue](../attribution.md#recurring-revenue) says what counts and what does not.",
@@ -498,7 +520,7 @@ export const ANSWERS: Record<string, Answered> = {
         id: text("Your own id for it."), props: PROPS, created_at: maybe(moment("When it was created, as you told it.")), first_seen_at: maybe(moment("When something was heard of it for the first time.")), last_seen_at: maybe(moment("And for the last.")), excluded: yes("Whether it is left out of all reports."),
         channel: maybe(text("The channel that brought it.")), events: number("What it did in the last 30 days."), activeDays: number("On how many of those days."), users: number("How many people it has."), revenue: number("What it has paid in all, less what was paid back."),
         country: maybe(text("Two letters, such as `SE`. This and the next three are of the visit that brought it.")), device: maybe(text("`Desktop`, `Mobile` or `Tablet`.")), browser: maybe(text("The browser.")), os: maybe(text("The operating system.")),
-        firstPaid: maybe(moment("When it paid for the first time.")), firstVisit: maybe(moment("When its first visit began, as far as we know.")), trialEnds: maybe(moment("When the trial ends that it is on.")), canceled: maybe(moment("When it cancelled the last subscription that it paid for.")), runsUntil: maybe(moment("Until when it has what it cancelled.")),
+        firstPaid: maybe(moment("When it paid for the first time.")), firstVisit: maybe(moment("When its first visit began, as far as we know. Null when none is known, so nobody can say where they came from.")), trialEnds: maybe(moment("When the trial ends that it is on.")), canceled: maybe(moment("When it cancelled the last subscription that it paid for.")), runsUntil: maybe(moment("Until when it has what it cancelled.")),
         user: sometimes(text("The person in it whom the search is about.")),
         likely: maybe(number("How likely it is to pay, from 1 to 5. Null for whoever has paid, and when that is switched off.")), signs: list("What speaks for that and against it, in sentences.", "text"), couldBring: maybe(number("What an account like that brings in its first year, on average. Null while too few customers are that old.")),
       })),
@@ -536,6 +558,7 @@ export const ANSWERS: Record<string, Answered> = {
         more: number("How many other visits there were."), born: maybe(moment("When the account was created.")), firstPaid: maybe(moment("When it paid for the first time.")),
       }),
       leads: list("The leads it came from.", LEAD),
+      payers: list("Who it is at each payment provider, because no names are stored here. Empty when no provider knows it.", { provider: text("The name of the provider."), what: text("`customer`, or `order` or `payment` where nobody can name a customer."), id: text("The number, the way it is written over there."), page: maybe(text("The page that opens it. Null where there is none that can be linked to, as at Dodo Payments and Creem.")) }),
       timeline: list("What happened, the latest first.", {
         id: number("The event."), ts: moment("When."), name: text("The name of the event. A page view is `$pageview`."), source: text("Who told of it: `browser`, `server`, `sync` for a database, or the company that takes your payments."), path: maybe(text("The page it happened on.")), props: free("What the event came with."),
         user_id: maybe(text("Which person did it.")), revenue: maybe(number("What was paid.")), currency: maybe(text("The currency of `revenue`.")), device: maybe(text("The device.")), country: maybe(text("Two letters, such as `SE`.")),
@@ -550,7 +573,7 @@ export const ANSWERS: Record<string, Answered> = {
       ...GAP, ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN, ...NOT_LISTED, funnel: text("The name of the funnel, or `Not saved`."), total: number("How many stopped there."), waiting: number("How many of them still have time."),
       accounts: maybe(list("The latest of them. Null when `notListed` is there.", {
         entity: text("The account, the person or the visitor, whichever the funnel counts."), accountId: maybe(text("The account behind it.")), since: moment("When they did this step."), deadline: moment("Until when they have time for the next."), waiting: yes("Whether that is still to come."), out: sometimes(yes("True for whoever did what must not happen, and so cannot go on.")),
-        lastSeen: maybe(moment("When they did something last.")), props: PROPS, channel: maybe(text("The channel that brought the account.")), visit: maybe(text("The visit in which somebody without an account came so far. Null for an account.")),
+        lastSeen: maybe(moment("When they did something last.")), props: PROPS, visited: yes("False when no visit of theirs is known, so nobody can say where they came from."), channel: maybe(text("The channel that brought the account.")), visit: maybe(text("The visit in which somebody without an account came so far. Null for an account.")),
       })),
     },
   },

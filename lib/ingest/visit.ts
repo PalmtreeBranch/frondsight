@@ -1,6 +1,6 @@
 import type { Queryable } from "../core/db.ts";
 import { tallyRoom } from "../usage/meter.ts";
-import { attributeAccounts, creditAnew } from "./identity.ts";
+import { creditAnew, standing } from "./identity.ts";
 import { CLICK_IDS } from "./names.ts";
 
 /** The tracker names every page view, as window.frondsight.visit. Whoever holds the name can say whose visit it was. */
@@ -27,18 +27,20 @@ export async function claimVisits(db: Queryable, siteId: string, visit: { sessio
   if (rows.length) await creditAnew(db, siteId, rows.map(row => row.id));
 }
 
-export interface Visit { sessionId: string; visitorId: string; accountId: string | null; userId: string | null; /** The page that was open. */ path?: string | null; country?: string | null; device?: string | null; hostname?: string | null }
-const VISIT_COLUMNS = `s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId", s.country, s.device, s.hostname`;
+export interface Visit { sessionId: string; visitorId: string; accountId: string | null; userId: string | null; /** Its account is only the number of whoever paid in it. */ stands?: boolean; /** The page that was open. */ path?: string | null; country?: string | null; device?: string | null; hostname?: string | null }
+const VISIT_COLUMNS = `s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId", s.country, s.device, s.hostname, ${standing("s.account_id")} as stands`;
 
+/** Whether somebody else is signed in there. */
+export const byAnother = (visit: Pick<Visit, "userId">, userId: string | null | undefined) => !!(userId && visit.userId && visit.userId !== userId);
 /** Whether a visit belongs to another account, or to somebody else of whom nobody has said yet which account they are in. */
-export const isTaken = (visit: Pick<Visit, "accountId" | "userId">, accountId: string | null, userId: string | null | undefined) => (visit.accountId ? visit.accountId !== accountId : !!(userId && visit.userId && visit.userId !== userId));
+export const isTaken = (visit: Pick<Visit, "accountId" | "userId">, accountId: string | null, userId: string | null | undefined) => (visit.accountId ? visit.accountId !== accountId : byAnother(visit, userId));
 
-/** The visits with these keys, as far as they are here. */
-export async function visitsOf(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Visit>> {
-  const { rows } = keys.length ? await db.query(`select e.dedupe_key as key, ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = any($2)`, [siteId, keys.map(key => `b:${key}`)]) : { rows: [] };
+/** The visits with these keys, as far as they are here. With `hold` nobody else gives them to an account from here on. */
+export async function visitsOf(db: Queryable, siteId: string, keys: string[], hold = false): Promise<Map<string, Visit>> {
+  const { rows } = keys.length ? await db.query(`select e.dedupe_key as key, ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = any($2)${hold ? " order by s.id for update of s" : ""}`, [siteId, keys.map(key => `b:${key}`)]) : { rows: [] };
   return new Map(rows.map(({ key, ...visit }) => [key.slice(2), visit]));
 }
-export const visitOf = async (db: Queryable, siteId: string, key: string): Promise<Visit | null> => (await visitsOf(db, siteId, [key])).get(key) ?? null;
+export const visitOf = async (db: Queryable, siteId: string, key: string, hold = false): Promise<Visit | null> => (await visitsOf(db, siteId, [key], hold)).get(key) ?? null;
 /** The same visit later on, when somebody may have been found to be behind it. */
 export const visitNow = async (db: Queryable, siteId: string, sessionId: string): Promise<Visit | null> => (await db.query(`select ${VISIT_COLUMNS} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [siteId, sessionId])).rows[0] ?? null;
 
@@ -60,12 +62,4 @@ export async function goOn(db: Queryable, siteId: string, id: string, into: stri
   await db.query("update frondsight.events e set session_id = s.id, visitor_id = s.visitor_id, channel = s.channel from frondsight.sessions s where e.site_id = $1 and e.session_id = $2 and s.site_id = $1 and s.id = $3", [siteId, id, into]);
   await db.query("update frondsight.leads l set session_id = s.id, visitor_id = s.visitor_id from frondsight.sessions s where l.site_id = $1 and l.session_id = $2 and s.site_id = $1 and s.id = $3", [siteId, id, into]);
   await db.query("delete from frondsight.sessions where site_id = $1 and id = $2", [siteId, id]);
-}
-
-/** Credits an account with the visit that led to it. The visit keeps its owner when it already has one. `named` is for a payment, which says so itself. */
-export async function linkVisit(db: Queryable, siteId: string, key: string, accountId: string, userId: string | null = null, named = false) {
-  const visit = await visitOf(db, siteId, key);
-  if (!visit || isTaken(visit, accountId, userId)) return;
-  await claimVisits(db, siteId, visit, userId, accountId);
-  await attributeAccounts(db, siteId, accountId, { named });
 }

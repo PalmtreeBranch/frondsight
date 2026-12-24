@@ -65,7 +65,7 @@ async function fill(id: string, workspace: string, email: string) {
   await recordBrowserHit(site, { n: "$pageview", u: "https://acme.com/", us: "newsletter", aid: "acme", uid: "jo" }, from()); await recordServerEvents(site, [{ event: "order", accountId: "acme", revenue: 50 }]);
   await of("campaigns", { id: "1200001", name: "Spring" }); await of("spend", { first_day: "2026-12-01", last_day: "2026-12-01", channel: "Email", auto_channel: "Email", utm_source: "newsletter", utm_campaign: "Spring", campaign_id: "1200001", amount: 5 }); await of("channel_rules", { field: "utm_source", op: "is", value: "newsletter", channel: "Email" });
   await of("leads", { id: "lead", source: "server", at: now, kind: "Demo", kind_key: "demo" }); await of("subscriptions", { id: "sub", source: "server", account_id: "acme", status: "active", currency: "SEK", monthly: 5, started_at: now });
-  await of("signals", { kind: "host", detail: "acme.app" }); await of("stripe_connections", { key_enc: "x", key_end: "1234", heard_at: now, asked_at: now }); await sql("insert into frondsight.oauth_clients (id, name, redirect_uris) values ('app', 'Claude', '{https://claude.ai/cb}') on conflict do nothing");
+  await of("signals", { kind: "host", detail: "acme.app" }); await of("stripe_connections", { key_enc: "x", key_end: "1234", heard_at: now, asked_at: now, ok_at: now }); await sql("insert into frondsight.oauth_clients (id, name, redirect_uris) values ('app', 'Claude', '{https://claude.ai/cb}') on conflict do nothing");
   await insert("site_names", { site_id, name: "stats.acme.com", created_by: admin.id });
   await sql("update frondsight.sites set hostnames = '{acme.com}', stripe_secret_enc = 'x', alert_emails = $2 where id = $1", [id, [email]]); forgetSite(id);
   return {
@@ -128,7 +128,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   saveLink: site => growth.saveLink(site, { name: "Taken", url: "https://acme.com/", tags: { utm_source: "taken" } as never }), deleteLink: (site, of) => growth.deleteLink(site, of.link), previewSpend: site => growth.previewSpend(site, paste, defaults), importSpend: site => growth.importSpend(site, paste, defaults), addSpend: site => growth.addSpend(site, row, true), removeSpend: site => growth.removeSpend(site, { channel: "Email", source: "newsletter", campaign: "Spring" }),
   nameCampaign: site => growth.nameCampaign(site, "1200001", "Taken"), saveChannelRules: site => growth.saveChannelRules(site, []), leadAccounts: site => growth.leadAccounts(site), tieLead: site => growth.tieLead(site, "lead", "acme"), removeLead: site => growth.removeLead(site, "lead"),
   addAddress: site => hooks.addAddress(site, form({ name: "Taken", address: "https://hooks.example.com/in" })), saveAddress: (site, of) => hooks.saveAddress(site, of.hook, form({ name: "Taken" })), switchAddress: (site, of) => hooks.switchAddress(site, of.hook, false), testAddress: (site, of) => hooks.testAddress(site, of.hook), newSecretFor: (site, of) => hooks.newSecretFor(site, of.hook), removeAddress: (site, of) => hooks.removeAddress(site, of.hook),
-  linkProvider: site => payments.linkProvider(site, "polar", form({ key: "x" })), askProvider: site => payments.askProvider(site, "polar"), unlinkProvider: site => payments.unlinkProvider(site, "polar"), saveProviderSecret: site => payments.saveProviderSecret(site, "polar", form({ secret: "long-enough" })),
+  linkProvider: site => payments.linkProvider(site, "polar", form({ key: "x" })), askProvider: site => payments.askProvider(site, "polar"), unlinkProvider: site => payments.unlinkProvider(site, "polar"), readEverythingAgain: site => payments.readEverythingAgain(site, "polar"), saveProducts: site => payments.saveProducts(site, "polar", { shown: ["taken"], ticked: [], nameless: true }), countOnlyTheirs: site => payments.countOnlyTheirs(site, true), countBothAgain: site => payments.countBothAgain(site), keepBoth: site => payments.keepBoth(site), saveProviderSecret: site => payments.saveProviderSecret(site, "polar", form({ secret: "long-enough" })),
   beginUpload: site => imports.beginUpload(site, "csv", past), finishUpload: site => imports.finishUpload(site, 1, 1), lookAtTool: site => imports.lookAtTool(site, "datafast", "x", ""), readTool: site => imports.readTool(site, "datafast", "x", "", past), goOnImport: site => imports.goOnImport(site, 1), countImport: site => imports.countImport(site, 1), undoImport: site => imports.undoImport(site, 1),
   saveNote: site => notes.saveNote(site, null, { text: "Taken", link: "", day: "2026-12-01", time: "" }), showNote: site => notes.showNote(site, 1, false), removeNote: site => notes.removeNote(site, 1),
   addNoteSource: site => notes.addNoteSource(site, "github", {}), changeNoteSource: site => notes.changeNoteSource(site, GONE, { enabled: false }), showConnection: site => notes.showConnection(site, GONE), removeNoteSource: site => notes.removeNoteSource(site, GONE, true),
@@ -148,7 +148,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
 const NEEDS: Record<Right, string[]> = {
   read: [], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
   manage: ["countedAnew", "countIn", "keepCurrency", "rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "switchFunnel", "orderFunnels", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment", "renameEvent", "hideEvent", "aimAtEvent"],
-  share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "saveProviderSecret",
+  share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "readEverythingAgain", "saveProducts", "saveProviderSecret", "countOnlyTheirs", "countBothAgain", "keepBoth",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "changeSharing", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "endSearchConsole"],
   export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: ["createKey", "deleteKey"], plan: [],
 };
@@ -187,6 +187,10 @@ describe("an action about a site", () => {
     // So it is with numbers of another tool: what does not count yet may go, and what stands in the reports is for an admin.
     const [counts, waits] = [await history(true), await history(false)]; expect(await eve.run(() => imports.undoImport("ours", counts))).toEqual(only("delete")); expect(await eve.run(() => imports.undoImport("ours", waits))).toEqual({ ok: true }); expect(await left("imports")).toBe(1);
     expect(await ann.run(() => imports.undoImport("ours", counts))).toEqual({ ok: true }); expect(await left("imports")).toBe(0);
+    // And with payments of an account that somebody has left. Nobody is asked anything over there before that.
+    for (const link of [(fields: Record<string, string>) => payments.linkStripe("ours", form(fields)), (fields: Record<string, string>) => payments.linkProvider("ours", "polar", form(fields))]) {
+      expect(await eve.run(() => link({ key: "short", old: "drop" }))).toEqual(only("delete")); for (const [who, old] of [[eve, "keep"], [eve, "x"], [ann, "drop"]] as const) expect((await who.run(() => link({ key: "short", old }))).error).toMatch(/key|token/i);
+    }
   });
   it("leaves how long data is kept to whoever looks after the plan", async () => {
     const saved = async () => (await sql("select name, retention_months, privacy_guard from frondsight.sites where id = 'ours'"))[0], fields = { name: "Shop", currency: "SEK", timezone: "Europe/Stockholm", hostnames: "acme.com" }; await sql("update frondsight.sites set retention_months = 12 where id = 'ours'"); forgetSite("ours");
@@ -306,7 +310,7 @@ describe("a page", () => {
     expect(there).toBeGreaterThan(15);
   });
   it("does not tell whoever is in for some sites who else did something there", async () => {
-    const who = await busy(ours), tabs = ["site", "install", "database", "stripe", "exclusions", "bots", "sharing", "claude", "notifications"], { default: Page } = await pages["settings/page.tsx"].load();
+    const who = await busy(ours), tabs = ["site", "install", "database", "payments", "exclusions", "bots", "sharing", "claude", "notifications"], { default: Page } = await pages["settings/page.tsx"].load();
     // To show that all of it is there: whoever is in for every site reads who wrote the note.
     expect(named(await see(vic, "notes/page.tsx", "ours", ours))).toEqual(["eve"]); expect(named(await vic.show(Page, { site: "ours" }, { tab: "install" }))).toEqual(["eve"]);
     for (const me of ["cleo", "pam"] as const) {
@@ -333,15 +337,21 @@ describe("a page", () => {
     const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => String(await who.show((await load()).default, { site: "ours" }, { tab }));
     for (const tab of ["site", "team", "server"]) { const shown = await open(ann, tab); expect(shown).toContain("Delete this site"); expect(shown).not.toMatch(/>(Team|Server|This server|People)</); expect(shown).not.toContain("Drop values that look personal"); }
     process.env.SOURCE_MAIN_URL = "postgres://reader:secret@127.0.0.1:1/x"; try { expect(await open(ann, "database")).not.toContain("SOURCE_OTHER_URL"); } finally { delete process.env.SOURCE_MAIN_URL; }
-    for (const tab of ["", "team", "server", "nonsense", "site", "database", "stripe", "exclusions", "bots", "sharing", "notifications"]) {
-      const shown = await open(vic, tab), barred = ["site", "database", "stripe", "exclusions", "bots", "sharing", "notifications"].includes(tab); expect(shown, tab).toMatch(/>Tracking</); expect(shown, tab).not.toMatch(/Delete this site|>(Site|Database|Stripe|Notifications|Team|Server)</);
+    for (const tab of ["", "team", "server", "nonsense", "site", "database", "exclusions", "bots", "sharing", "notifications"]) {
+      const shown = await open(vic, tab), barred = ["site", "database", "exclusions", "bots", "sharing", "notifications"].includes(tab); expect(shown, tab).toMatch(/>Tracking</); expect(shown, tab).not.toMatch(/Delete this site|>(Site|Database|Stripe|Notifications|Team|Server)</);
       expect(text(shown).includes(`${onlyFor("share")} Ask ann@example.com.`), tab).toBe(barred); expect(shown.includes("On your website"), tab).toBe(!barred);
     }
+  });
+  it("shows whoever only reads how the payments come in, and nothing that connects them", async () => {
+    const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => text(String(await who.show((await load()).default, { site: "ours" }, { tab, open: "stripe" })));
+    // The tab had another name once, and links to that still lead to it.
+    for (const tab of ["payments", "stripe"]) { const shown = await open(vic, tab); expect(shown).toContain("Payment providers"); expect(shown).toMatch(/StripeOn.*Asked just now\./); expect(shown).toContain(`${onlyFor("share")} Ask ann@example.com.`); expect(shown).not.toMatch(/1234|Manage|Connect|Disconnect|Set up a webhook|igning secret|\/api\/stripe|Not connected/); }
+    const shown = await open(eve, "payments"); expect(shown).toMatch(/with the key that ends in 1234.*Read everything again.*Disconnect.*webhook.*PolarOn/s); expect(shown).not.toMatch(/Only an |has to do this/);
   });
   it("offers an editor what editors may do, and says who does the rest", async () => {
     const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => String(await who.show((await load()).default, { site: "ours" }, { tab })), told = "An admin has to do this. Ask ann@example.com.";
     const site = await open(eve, "site"); expect(site).toContain("Save changes"); expect(site).toContain("Delete this site"); expect(text(site)).toContain(told); expect(site).not.toContain(">Delete site<"); expect(site).not.toContain('name="retention_months"'); expect(text(site)).toContain("Keep visits and events"); expect(await open(ann, "site")).toContain(">Delete site<");
-    for (const tab of ["database", "stripe", "exclusions", "bots", "sharing", "notifications"]) expect(text(await open(eve, tab)), tab).not.toMatch(/Only an |has to do this/);
+    for (const tab of ["database", "payments", "exclusions", "bots", "sharing", "notifications"]) expect(text(await open(eve, tab)), tab).not.toMatch(/Only an |has to do this/);
     // Apps and keys of others are for whoever manages keys.
     expect(await open(eve, "claude")).toContain("The apps that you connected."); expect(await open(ann, "claude")).toContain("You see all of them.");
   });

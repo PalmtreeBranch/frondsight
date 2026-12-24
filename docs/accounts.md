@@ -50,7 +50,7 @@ The page of an account puts everything about it in one place:
 - **Funnels:** which ones it finished, and where it stands in the others.
 - **Most used, and its users:** the events it has most often, and the people in it, with what you send as [`userProps`](server.md#accounts-and-users). Click one to see only what that person did.
 
-**Open in your app** leads to the same account in your own admin, once you have given the address.
+**Open in your app** leads to the same account in your own admin, once you have given the address. **Open in Stripe**, or in whatever else takes the payments, leads to [whoever paid](payments.md#see-who-paid), and so does each payment in the timeline.
 
 ## Leave one out
 

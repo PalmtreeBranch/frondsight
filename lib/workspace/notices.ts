@@ -71,7 +71,7 @@ const backups = (at: Date) => { const days = operator()?.backupDays; return days
 
 /** For whoever has made a workspace and gone no further. The first two show something at once, so they come before the script. */
 const doors = (workspaceId: string, site: string | null): Line[] => (site === null ? [{ text: "Add your site. That takes a minute.", url: `${publicUrl()}/new?workspace=${workspaceId}` }] : [
-  { text: "Connect your payments. That takes 5 minutes, and you see everything since your first sale.", url: `${publicUrl()}/${site}/settings?tab=stripe` },
+  { text: "Connect your payments. That takes 5 minutes, and you see everything since your first sale.", url: `${publicUrl()}/${site}/settings?tab=payments` },
   { text: "Bring your history from another tool or from a file. That takes 5 minutes, and the rest happens in the background.", url: `${publicUrl()}/${site}/import` },
   { text: "Put the script on your site. That takes 10 minutes, and you see visits from then on.", url: `${publicUrl()}/${site}/settings?tab=install` },
 ]);

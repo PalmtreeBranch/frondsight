@@ -24,7 +24,7 @@ import { ago, count, dateTime, duration, money, percent, pointLabels, span } fro
 import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName, shortId } from "@/lib/names.ts";
-import { itemTitle, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { itemTitle, narrowed, openPage, rangeProps, text, timeOf, type Search } from "@/lib/page.ts";
 import { allSilent, propKeys } from "@/lib/query/accounts.ts";
 import type { Titles } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, type Dimension, type Filters } from "@/lib/query/filters.ts";
@@ -133,7 +133,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
       {there > 0 && <div className={listable && who === "stopped" ? ui.split : undefined}>
         {listable && (hidden ? <p className={ui.card}>{hidden}</p> : <div className={ui.stack}><Table label={`${who === "reached" ? "Reached" : "Stopped after"} ${steps[step].label}`} head={[{ label: capital(names.one) }, { label: steps[step].absent ? "Certain since" : "Reached this step" }, ...(last ? [] : [{ label: "Status" }]), ...(owned ? (named ? [{ label: "Last seen" }] : []) : [{ label: "First page" }])]}>
           {listed.map(row => <tr key={row.entity}>
-            <td className={ui.nowrap}>{row.accountId ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : row.visit && visits ? <Link className={ui.rowLink} href={carry(`/${site.id}/visits/${row.visit.id}`, query)}>{funnel.entity === "user" ? `User ${shortId(row.entity)}` : "Anonymous visitor"}</Link> : <span className={ui.muted}>{funnel.entity === "user" ? "User without an account" : "Anonymous visitor"}</span>}<span className={ui.cellSub}>{row.channel ?? "Unknown channel"}{!owned && row.visit?.country && `, ${valueLabel("country", row.visit.country)}`}{owned && row.visit?.entry && `, came in on ${row.visit.entry.length > 40 ? `${row.visit.entry.slice(0, 39)}…` : row.visit.entry}`}</span></td>
+            <td className={ui.nowrap}>{row.accountId ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : row.visit && visits ? <Link className={ui.rowLink} href={carry(`/${site.id}/visits/${row.visit.id}`, query)}>{funnel.entity === "user" ? `User ${shortId(row.entity)}` : "Anonymous visitor"}</Link> : <span className={ui.muted}>{funnel.entity === "user" ? "User without an account" : "Anonymous visitor"}</span>}<span className={ui.cellSub}>{row.channel ?? (row.visited ? "Unknown channel" : "No known visit")}{!owned && row.visit?.country && `, ${valueLabel("country", row.visit.country)}`}{owned && row.visit?.entry && `, came in on ${row.visit.entry.length > 40 ? `${row.visit.entry.slice(0, 39)}…` : row.visit.entry}`}</span></td>
             <td className={ui.nowrap}>{dateTime(row.since, site.timezone)}</td>{!last && <td>{row.wentOn ? <Badge tone="success">Went on</Badge> : row.waiting ? <Badge tone="info">Until {dateTime(row.deadline, site.timezone)}</Badge> : <Badge tone="warning">{funnel.steps[step + 1].absent && row.out ? "Did what the next step rules out" : "Time ran out"}</Badge>}</td>}
             {owned ? named && <td className={ui.nowrap}>{row.accountId ? ago(row.lastSeen, now.getTime()) : ""}</td> : <td className={ui.breakAll}>{row.visit?.entry ?? "Unknown"}</td>}
           </tr>)}
@@ -149,7 +149,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
 
     {entered > 0 && <Section title="Who gets further" hint={by.startsWith("prop:") ? `By what each account has as its ${splitLabel} now.` : "By the first visit, or the first one that is known."} action={<div style={{ minWidth: 200 }}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={[...SPLITS.map(value => ({ value, label: DIMENSIONS[value].label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))]} /></div>}>
       {segments.length > 0 && <Table label="Funnel split" head={[{ label: splitLabel }, ...steps.map((row, i) => ({ label: `${i + 1}. ${row.label}`, num: true })), { label: "Finished", num: true }]}>
-        {segments.map(segment => <tr key={segment.value}><td>{segment.value === "(none)" && by === "channel" ? "Unknown" : valueLabel(by, segment.value)}</td>{segment.counts.map((n, i) => <td key={i} className={ui.num}>{count(n)}</td>)}<td className={ui.num}>{segment.counts[0] >= SMALL_BASE ? percent(segment.counts[segment.counts.length - 1] / segment.counts[0]) : `${segment.counts[segment.counts.length - 1]} of ${segment.counts[0]}`}</td></tr>)}
+        {segments.map(segment => <tr key={segment.value}><td>{valueLabel(by, segment.value)}</td>{segment.counts.map((n, i) => <td key={i} className={ui.num}>{count(n)}</td>)}<td className={ui.num}>{segment.counts[0] >= SMALL_BASE ? percent(segment.counts[segment.counts.length - 1] / segment.counts[0]) : `${segment.counts[segment.counts.length - 1]} of ${segment.counts[0]}`}</td></tr>)}
       </Table>}
       {segments.length > 0 && <PlacesCredit by={by} />}
     </Section>}

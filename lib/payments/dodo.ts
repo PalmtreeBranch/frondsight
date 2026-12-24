@@ -9,7 +9,7 @@
 import { standardId, standardKey } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
 import { monthsBetween } from "../stripe/amounts.ts";
-import { ask, because, jsonOf, lineFor, PaymentProblem, type Question } from "./ask.ts";
+import { ask, because, jsonOf, lineFor, notThere, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, round, textOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Bill, type Brand, type Dispute, type Link, type Page, type PaymentProvider, type Reason, type Refund, type Told, type Why } from "./types.ts";
@@ -226,6 +226,13 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   return { told, place: JSON.stringify(done ? begin(now, place) : place), done, past, at };
 }
 
+/** The payments since then. The newest come first when no order is asked for. When there are more than fit in one answer, the older ones wait for the next round. */
+async function newest(link: Link, _place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const told = nothing(), items = await itemsOf(link, "payments", [...(link.settings.brand ? [["brand_id", link.settings.brand]] : []) as Params, ["status", "succeeded"], ["created_at_gte", since.toISOString()], ["page_size", String(SIZE)], ["page_number", "0"]], { signal });
+  for (const item of items.reverse().map(thing)) reading(told, "payment", { id: item.payment_id, ...item }, () => readPayment(told, item, link.test));
+  return { told };
+}
+
 const EVENTS = ["payment.succeeded", "refund.succeeded", "refund.failed", "subscription.active", "subscription.updated", "subscription.renewed", "subscription.plan_changed", "subscription.on_hold", "subscription.past_due", "subscription.paused", "subscription.unpaused", "subscription.cancelled", "subscription.expired", "dispute.won", "dispute.lost", "dispute.accepted", "dispute.expired", "dispute.cancelled"];
 export const dodo: PaymentProvider = {
   id: "dodo", name: "Dodo Payments", rights: ["payments:read", "subscriptions:read", "refunds:read"],
@@ -246,7 +253,7 @@ export const dodo: PaymentProvider = {
     const look = async (path: string, params: Params): Promise<any[] | string> => { try { return await itemsOf({ key, test }, path, params, question); } catch (error) { if (because(error, "rights") && error instanceof PaymentProblem && !error.message.includes("IP Allowlist")) return path; throw error; } }, one: Params = [["page_size", "1"], ["page_number", "0"]];
     const payments = await look("payments", [["page_size", String(SIZE)], ["page_number", "0"]]), others = [await look("subscriptions", one), await look("refunds", one)], disputes = await look("disputes", one), brands = await look("brands", []);
     const missing = [payments, ...others].filter(found => typeof found === "string");
-    if (missing.length) throw new PaymentProblem("rights", `The key may not read everything that is needed. In Dodo Payments, open it under Developer, API Keys, choose Edit Permissions, and allow it to read ${new Intl.ListFormat("en").format(missing as string[])}. Then paste it here again.`);
+    if (missing.length) throw new PaymentProblem("rights", `The key may not read everything that is needed. In Dodo Payments, open it under Developer, API Keys, choose Edit Permissions, and allow it to read ${new Intl.ListFormat("en-GB").format(missing as string[])}. Then paste it here again.`);
     const { credential, business_id, business_name } = thing(said), scopes = listOf(thing(credential).scopes).filter(scope => typeof scope === "string"), several: Brand[] = Array.isArray(brands) ? brands.map(thing).filter(brand => !brand.archived_at).flatMap(brand => productOf(brand.brand_id, brand.name)) : [...new Set((payments as any[]).map(payment => idOf(payment?.brand_id)))].flatMap(id => productOf(id, null));
     return {
       link: { key, secret: null, settings: {}, test }, name: textOf(business_name), shop: idOf(business_id), until: timeOf(thing(credential).expires_at), writes: scopes.length ? scopes.some(scope => /:write$|^\*$/.test(scope)) : null,
@@ -268,12 +275,12 @@ export const dodo: PaymentProvider = {
     if (what === "subscription") reading(told, "subscription", { id: data.subscription_id, ...data }, () => readSubscription(told, data, test, at));
     if (what === "dispute") reading(told, "dispute", { id: data.dispute_id, ...data }, () => readDispute(told, data, test));
   }),
-  list,
+  list, newest,
   hook: {
     events: EVENTS,
     words: (address, test = false) => [`Open app.dodopayments.com in ${test ? "Test Mode" : "Live Mode"}, go to Developer, Webhooks, and press Add endpoint.`, `Paste this address: ${address}`, "Choose the events that stand here. When none is chosen, all of them come, and that works too.", "Press Create endpoint. The signing secret stands on the tab Overview. Copy it and paste it here."],
   },
   // Its documentation names the page of a payment, and none for a customer.
-  linkTo: () => null,
+  knows: (link, { id }, { signal } = {}) => get(link, `payments/${id}`, [], { signal, soon: true }).then(() => true, notThere),
   visitIn: object => { const { data, metadata } = thing(object); return visitFrom(thing(data).metadata, metadata); },
 };

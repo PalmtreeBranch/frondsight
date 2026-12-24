@@ -3,29 +3,16 @@
  * be looked at. A provider sends whatever its shop and its buyers typed. So nothing here trusts a type, and what does not
  * have the right shape is as good as missing.
  */
-import { cleanId, cleanText, looksPersonal, namesPerson } from "../ingest/privacy.ts";
+import { isUnique } from "../ingest/identity.ts";
+import { cleanId, cleanProps, cleanText, looksPersonal, namesPerson } from "../ingest/privacy.ts";
 import { visitKey } from "../ingest/visit.ts";
-import type { Brand, Other, Whose } from "./types.ts";
+import type { Brand, Whose } from "./types.ts";
+
+export { customerOf, keyOf, numberOf, whoIs } from "./marks.ts";
 
 export const listOf = (value: unknown): any[] => (Array.isArray(value) ? value : []);
 /** An object to look into, for a value that can be anything. */
 export const thing = (value: unknown): any => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
-
-/** What stands before the ids of a provider, so that two of them never mean the same thing by accident. */
-const MARKS = {
-  polar: { customer: "polar:", payment: "po:" }, paddle: { customer: "paddle:", payment: "pa:" }, dodo: { customer: "dodo:", payment: "dodo:" }, creem: { customer: "creem:", payment: "creem:" },
-  // The plugin for WordPress sends the same orders over the usual address, where every id gets "s:". So both write one line.
-  woocommerce: { customer: "wc_", payment: "s:wc:" }, shopify: { customer: "shopify_", payment: "sh:" },
-} as const satisfies Record<Other, { customer: string; payment: string }>;
-/** Who a customer is here, as long as nobody knows their account: in the props of a payment, in `stripe_customers` and as an account of their own. */
-export const customerOf = (provider: Other, id: string) => `${MARKS[provider].customer}${id}`;
-/** And back: which provider knows this customer, and by what id. */
-export function whoIs(customer: string): { provider: Other; id: string } | null {
-  for (const [provider, { customer: mark }] of Object.entries(MARKS)) if (customer.startsWith(mark) && customer.length > mark.length) return { provider: provider as Other, id: customer.slice(mark.length) };
-  return null;
-}
-/** The key of a payment, a refund or a subscription, under which it is stored once. */
-export const keyOf = (provider: Other, id: string) => `${MARKS[provider].payment}${id}`;
 
 /** An id as a provider makes them: a uuid, `txn_01h…`, or a number. */
 export function idOf(value: unknown): string | null {
@@ -35,6 +22,8 @@ export function idOf(value: unknown): string | null {
 export const currencyOf = (value: unknown): string | null => (typeof value === "string" && /^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : null);
 /** The name of a product, as the shop wrote it. */
 export const textOf = (value: unknown): string | null => (typeof value === "string" ? cleanText(value.trim(), 200).trim() || null : null);
+/** What it is called here, as far as that says nothing about a person. It is looked at as a plan: under the word "name" nothing would be let through. A long one is cut, because a number of the provider would tell nobody what it is. */
+export const nameFor = (name: unknown, guard: boolean): string | null => { const { plan } = cleanProps({ plan: textOf(name) }, guard).props; return typeof plan === "string" ? plan : null; };
 export const productOf = (id: unknown, name: unknown): Brand[] => { const known = idOf(id); return known ? [{ id: known, name: textOf(name) }] : []; };
 
 /** Far more than anybody pays at once, and less than a column can hold. */
@@ -64,8 +53,8 @@ export function timeOf(value: unknown): Date | null {
 const ACCOUNT = ["account_id", "accountId", "org_id", "orgId", "organization_id", "organizationId"], USER = ["user_id", "userId"];
 /** Ours, and the one that a checkout of Stripe or Polar has room for in its address. */
 const VISIT = ["frondsight_visit", "reference_id"], DATAFAST = "datafast_visitor_id";
-/** An id of the shop's own, under a name that says so. */
-const own = (value: unknown): string | null => (visitKey(value) ? null : cleanId(value).id);
+/** An id of the shop's own, under a name that says so. `guard` is the setting of a site that keeps out what looks like a person. */
+const own = (value: unknown, guard = true): string | null => (visitKey(value) ? null : cleanId(value, guard).id);
 const first = (all: any[], names: string[], read: (value: unknown) => string | null) => { for (const data of all) for (const name of names) { const found = read(data[name]); if (found) return found; } return null; };
 
 /** Our key of the visit, and the visitor of DataFast, out of what the shop wrote to a checkout. */
@@ -79,14 +68,15 @@ export function visitFrom(...metadata: unknown[]): { visit: string | null; dataf
  * customer. A name, a mail address and a text are never looked at: only names under which an account or a user stands are
  * read, and from everything else no more than what can be an id.
  */
-export function whoseOf(customer: unknown, metadata: unknown[], external?: unknown): Whose {
+export function whoseOf(customer: unknown, metadata: unknown[], external?: unknown, guard = true): Whose {
   const all = metadata.map(thing), hints = new Set<string>(), named = new Set([...ACCOUNT, ...USER, ...VISIT, DATAFAST]);
   // Whatever else stands there can be a number of anything, so a short one is left alone. A text with a space is no id.
-  const hint = (value: unknown) => { const id = typeof value === "string" && value.length >= 8 && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
-  const beside = all.map(data => data.reference_id).find(value => value && !visitKey(value));
-  if (beside) hint(beside);
+  const hint = (value: unknown) => { const id = typeof value === "string" && isUnique(value) && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
+  // Our script writes the account there when somebody is signed in, and that can be as short as "1523". It counts when it is known here.
+  const beside = own(all.map(data => data.reference_id).find(value => value && !visitKey(value)));
+  if (beside) hints.add(beside);
   for (const data of all) for (const [name, value] of Object.entries(data).slice(0, 60)) if (!named.has(name) && !namesPerson(name)) hint(value);
-  return { customer: idOf(customer), account: first(all, ACCOUNT, own), user: first(all, USER, own), external: /[\s@]/.test(String(external)) ? null : own(external), hints: [...hints], ...visitFrom(...all) };
+  return { customer: idOf(customer), account: first(all, ACCOUNT, value => own(value, guard)), user: first(all, USER, value => own(value, guard)), external: /[\s@]/.test(String(external)) ? null : own(external), hints: [...hints], ...visitFrom(...all) };
 }
 
 const LENGTH = new Map([["day", 1 / 30.4375], ["week", 7 / 30.4375], ["month", 1], ["year", 12]]);

@@ -37,7 +37,7 @@ A click on the head of a column sorts by it.
 
 A click on an event shows it over time, as times, accounts, visitors or the money it brought. **Actions** leads to everybody who did it, to the overview with only those, to what people do before and after and to a funnel that begins with it, and makes it the main figure of the overview. You can also [be told](alerts.md) each time it happens.
 
-**What it came with** has every property with its five most common values, from the latest 20,000 events of the period.
+**What it came with** has every property with its five most common values, from the latest 20,000 events of the period. The ids of a payment and of its customer are left out, because nearly every payment has its own. **Latest** shows them.
 
 **In more detail** splits it by one of its properties, or by something else such as the channel or the country, with up to 1,000 values. `report_exported` with a `format` shows how many were PDF and how many CSV. For a property that is a number, such as an amount or a duration, it says what half of them stay below, the average, the smallest, the largest and the sum.
 

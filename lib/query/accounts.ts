@@ -5,7 +5,7 @@ import { titles } from "../event-names.ts";
 import { count } from "../format.ts";
 import { ask, askOne } from "./ask.ts";
 import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, silentTests, type FilterKey, type Filters } from "./filters.ts";
-import { gapsOf, isWaiting, listFunnels, stepLabel } from "./funnels.ts";
+import { doneAt, gapsOf, isWaiting, listFunnels, stepLabel } from "./funnels.ts";
 import { accountDays, type ActiveDay } from "./timeline.ts";
 
 export interface AccountRow {
@@ -13,7 +13,7 @@ export interface AccountRow {
   events: number; activeDays: number; users: number; revenue: number;
   /** How likely it is to pay, from 1 to 5. Null for whoever paid, and while nobody knows. */ score: number | null;
   /** Where the visit was that brought it, and on what. */ country: string | null; device: string | null; browser: string | null; os: string | null;
-  /** When it paid first, and when it was seen first in a visit. */ firstPaid: Date | null; firstVisit: Date | null; trialEnds: Date | null; canceled: Date | null; /** Until when it has what it cancelled. */ runsUntil: Date | null;
+  /** When it paid first, and when it was seen first in a visit. Without a source it never was, or only long after it began. */ firstPaid: Date | null; firstVisit: Date | null; trialEnds: Date | null; canceled: Date | null; /** Until when it has what it cancelled. */ runsUntil: Date | null;
   /** The one of its users whom the search is about. */ user: string | null;
 }
 export type AccountStatus = "all" | "active" | "quiet" | "inactive" | "excluded";
@@ -132,7 +132,7 @@ async function accountFunnels(site: Site, accountId: string): Promise<AccountDet
   const called = await titles(site.id);
   return (await Promise.all(funnels.map(async funnel => {
     const params = new Params(), tests = funnel.steps.map(step => conditionSql(step, params));
-    const rows = await ask(site.id, `select 'x' as entity, (extract(epoch from e.ts) * 1000)::float8 as at, (${tests.map((test, i) => `(case when ${test} then ${1 << i} else 0 end)`).join(" + ")})::int as mask
+    const rows = await ask(site.id, `select 'x' as entity, (extract(epoch from ${doneAt("e")}) * 1000)::float8 as at, (${tests.map((test, i) => `(case when ${test} then ${1 << i} else 0 end)`).join(" + ")})::int as mask
       from frondsight.events e where e.site_id = ${params.add(site.id)} and e.account_id = ${params.add(accountId)} and (${tests.join(" or ")}) order by e.ts, 3`, params.values);
     const lowest = (mask: number) => mask & -mask;
     rows.sort((a, b) => a.at - b.at || lowest(a.mask) - lowest(b.mask));

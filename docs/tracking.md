@@ -36,7 +36,22 @@ Your server passes it on:
 analytics.track("signup_completed", { accountId: org.id, userId: user.id, visit });
 ```
 
-For Stripe and Polar there is no code to write. With `data-payments` on the script tag, links to `buy.stripe.com` and `buy.polar.sh` carry the visit by themselves. [Other providers](payments.md#how-a-payment-finds-its-visit) take it along in the checkout. Give any other link to a payment page the attribute `data-frondsight-pay`. For a pricing table, set its `client-reference-id` to `frondsight.visit`.
+Links and buttons that open a checkout of Stripe, Polar or Paddle need no code. With `data-payments="true"` on the script tag they take the visit along by themselves, or the account when somebody is signed in:
+
+- links to `buy.stripe.com` and `buy.polar.sh`, and forms that lead there,
+- Stripe's buy button and pricing table,
+- the buttons of Polar and Paddle that open a window over your page.
+
+An id of your own that already stands there stays. So does everything else on a page: nobody waits for the script, and who has a blocker buys as before.
+
+A Stripe payment link on a domain of your own takes the attribute `data-frondsight-pay`. On a checkout of your own domain at Polar, say whose it is: `data-frondsight-pay="polar"`. A button that opens the payment page by script asks for the address first:
+
+```js
+const link = "https://buy.stripe.com/your-link";
+location.href = window.frondsight?.("pay", link) ?? link;
+```
+
+Without the script it gets the address back as it was. For a page of Polar on your own domain it is `frondsight("pay", link, "polar")`. [Other providers](payments.md#how-a-payment-finds-its-visit), and checkouts that your server makes, need the visit in the checkout.
 
 ## Leads
 
@@ -108,7 +123,7 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | --- | --- |
 | `data-site` | The site id. Required. |
 | `data-track="leads outbound downloads forms"` | Counts [leads](#leads), clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. A link to another host of your own, one on the list under **Settings → Site**, does not lead away. What was written in a form is never read. |
-| `data-payments="true"` | Ties payment links of Stripe and Polar to the visit. |
+| `data-payments="true"` | Ties what opens a checkout of Stripe, Polar or Paddle to the visit: links, buttons, pricing tables and forms. |
 | `data-consent="given"` | For a banner that loads the script only after a yes. It says that the visitor [agreed to be recognised](#returning-visitors). |
 | `data-hosts="example.com example.org"` | Knows a visitor who agreed on [several of your domains](#one-visitor-on-several-domains). |
 | `data-hash="true"` | For apps with addresses such as `/#/orders`. With `data-hash="all"`, an address such as `/#pricing` counts as a page of its own too. Only a name of letters, digits, dashes, dots and slashes does. Anything else behind the `#` can hold a secret and is never sent. |
