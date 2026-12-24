@@ -14,7 +14,7 @@ import { connectStripe } from "../lib/stripe/connect.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 import { readStripe } from "../lib/stripe/run.ts";
 import { openChats } from "./chat-services.ts";
-import { customer, event, FakeStripe, invoice, price, subscription } from "./fake-stripe.ts";
+import { charge, customer, event, FakeStripe, invoice, price, refund, subscription } from "./fake-stripe.ts";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
 
 const holder = globalThis as unknown as { __frondsightOutside?: Outside };
@@ -25,16 +25,22 @@ afterAll(async () => { vi.unstubAllEnvs(); delete holder.__frondsightOutside; aw
 
 const DAY = 86_400_000, KEY = "rk_live_working1234567890", client = (key: string) => stripeClient(key, async () => {}), iso = (days: number) => new Date(Date.now() - days * DAY).toISOString(), seconds = (days: number) => Math.floor((Date.now() - days * DAY) / 1000);
 /** One alert of each kind that has to do with somebody who pays after a trial. */
-async function shop() {
+async function shop(alerts: readonly (readonly [name: string, kind: string, config: object])[] = [["Every payment", "payment", { which: "all" }], ["First payments only", "payment", { which: "first" }], ["Won", "trial", { what: "won" }]]) {
   const slack = chats.slack(); await makeSite("s1", { name: "Shop", currency: "EUR", slack_webhook_enc: encrypt(slack.url) });
-  for (const [name, kind, config] of [["Every payment", "payment", { which: "all" }], ["First payments only", "payment", { which: "first" }], ["Won", "trial", { what: "won" }]] as const) { const rule = parseRule({ name, kind, config }); await insert("alert_rules", { site_id: "s1", name, kind, config: JSON.stringify(rule.config), awaits: awaitsOf(rule), created_at: new Date(Date.now() - DAY) }); }
+  for (const [name, kind, config] of alerts) { const rule = parseRule({ name, kind, config }); await insert("alert_rules", { site_id: "s1", name, kind, config: JSON.stringify(rule.config), awaits: awaitsOf(rule), created_at: new Date(Date.now() - DAY) }); }
   forgetSite("s1"); const site = (await siteById("s1", true))!;
   const buyer = customer(iso(14), { account_id: "org_1" }), plan = price(4900, { currency: "eur", nickname: "Growth" }), trial = subscription(buyer, [[plan]], iso(14), { currency: "eur", status: "trialing", trial_start: seconds(14), trial_end: seconds(0) });
   const bill = (amount: number, billing_reason: string, days = 0) => invoice(trial, [{ amount, from: iso(days), to: iso(days - 30), price: plan }], { billing_reason, currency: "eur", paid_at: iso(days) });
   const heard = async () => { slack.seen.length = 0; await tellWhatHappened(); await sendDue(async () => {}); return slack.seen.map(message => message.text.split("\n")[0]).sort(); };
   /** A month goes by, so that nothing is held back because it came right after the last one. */
   const month = async () => { await sql("update frondsight.events set ts = ts - interval '30 days'"); await sql("delete from frondsight.sent"); };
-  return { site, buyer, plan, trial, bill, heard, month };
+  const read = async () => { await sql("update frondsight.stripe_connections set asked_at = null"); for (let turn = 0; turn < 20; turn++) await readStripe("s1", { client }); };
+  /** From now on a key reads Stripe, where the trial began two weeks ago. */
+  const connect = async () => {
+    stripe.add("/v1/products", { id: plan.product, object: "product", name: "Growth", created: seconds(30) }); stripe.add("/v1/customers", buyer); const sub = stripe.add("/v1/subscriptions", trial); stripe.add("/v1/invoices", bill(0, "subscription_create", 14));
+    await connectStripe("s1", KEY, client); await sql("update frondsight.stripe_connections set connected_at = date_trunc('second', now()) - interval '1 hour'"); await read(); return sub;
+  };
+  return { site, buyer, plan, trial, bill, heard, month, read, connect };
 }
 
 describe("somebody who pays after a trial", () => {
@@ -45,13 +51,22 @@ describe("somebody who pays after a trial", () => {
     await month(); await recordStripe(site, event("invoice.paid", bill(4900, "subscription_cycle"), new Date())); expect(await heard()).toEqual(["Payment: EUR 49 from org_1"]);
   });
   it("is the same where a key reads Stripe, which also hears that the trial became a customer", async () => {
-    const { buyer, plan, trial, bill, heard, month } = await shop(), read = async () => { await sql("update frondsight.stripe_connections set asked_at = null"); for (let turn = 0; turn < 20; turn++) await readStripe("s1", { client }); };
-    stripe.add("/v1/products", { id: plan.product, object: "product", name: "Growth", created: seconds(30) }); stripe.add("/v1/customers", buyer); const sub = stripe.add("/v1/subscriptions", trial); stripe.add("/v1/invoices", bill(0, "subscription_create", 14));
-    await connectStripe("s1", KEY, client); await sql("update frondsight.stripe_connections set connected_at = date_trunc('second', now()) - interval '1 hour'"); await read(); expect(await heard()).toEqual([]);
+    const { bill, heard, month, read, connect } = await shop(), sub = await connect(); expect(await heard()).toEqual([]);
     const pays = (made = stripe.add("/v1/invoices", bill(4900, "subscription_cycle"))) => stripe.add("/v1/events", event("invoice.paid", made, new Date()));
     sub.status = "active"; stripe.add("/v1/events", event("customer.subscription.updated", sub, new Date(), { status: "trialing" })); pays(); await read();
     expect(await heard()).toEqual(["New customer after a trial: org_1", "New customer: EUR 49 from org_1", "New customer: EUR 49 from org_1"]);
     await month(); pays(); await read(); expect(await heard()).toEqual(["Payment: EUR 49 from org_1"]);
+  });
+});
+
+describe("an alert about a word such as Paid", () => {
+  it.each([
+    ["paid", ["Paid: EUR 49 from org_1", "Paid: EUR 49 from org_1"]], ["renewed", ["Renewed: EUR 49 from org_1"]], ["refunded", ["Refunded: EUR 20 from org_1"]], ["trial_converted", ["Trial went on to pay: org_1"]], ["invoice_paid", ["Invoice paid: EUR 49 from org_1", "Invoice paid: EUR 49 from org_1"]], ["nothing_like_it", []],
+  ])("hears of it, whatever the provider calls it: %s", async (word, said) => {
+    const { bill, heard, month, read, connect } = await shop([[word, "event", { event: { event: word } }]]), sub = await connect(), all: string[] = [], tell = async (type: string, object: object, before?: object) => { stripe.add("/v1/events", event(type, object, new Date(), before)); await read(); all.push(...await heard()); };
+    sub.status = "active"; await tell("customer.subscription.updated", sub, { status: "trialing" }); await tell("invoice.paid", stripe.add("/v1/invoices", bill(4900, "subscription_cycle"))); await month();
+    const second = stripe.add("/v1/invoices", bill(4900, "subscription_cycle")); await tell("invoice.paid", second); const pays = stripe.add("/v1/charges", { ...charge(4900, iso(0), { currency: "eur", customer: second.customer }), payment_intent: second.payments.data[0].payment.payment_intent });
+    await tell("refund.created", stripe.add("/v1/refunds", refund(pays, 2000, iso(0)))); expect(all).toEqual(said);
   });
 });
 

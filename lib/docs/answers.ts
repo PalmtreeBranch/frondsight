@@ -130,7 +130,7 @@ const DONE: Fields = {
 const VISITORS = number("Visitors.");
 const NAMED = (name: string, says: string): Fields => ({ [name]: text(says), visitors: VISITORS });
 
-const PLAIN_STEP: Fields = { event: sometimes(text("The name of an event. `paid`, `renewed` and `refunded` stand for every payment of that kind.")), page: sometimes(text("Or a page. `/blog/*` is every page under it.")), label: sometimes(text("What the step is called, when it has a name of its own.")) };
+const PLAIN_STEP: Fields = { event: sometimes(text("The name of an event. `paid`, `renewed` and `refunded` stand for every payment of that kind, and `trial_converted` for a trial that went on to pay.")), page: sometimes(text("Or a page. `/blog/*` is every page under it.")), label: sometimes(text("What the step is called, when it has a name of its own.")) };
 export const STEP: Fields = {
   ...PLAIN_STEP, match: sometimes(text("How the page is compared: `is`, `not`, `has` or `ends`. Without it, it is this page.")), host: sometimes(text("The host that the page has to be on.")), absent: sometimes(yes("True for something that must not happen.")),
   filters: sometimes(list("What the event has to come with.", { key: text("The property."), op: text("`is`, `is_not`, `contains`, `gt`, `lt`, `exists` or `not_exists`."), value: sometimes(text("What it is held against.")) })),

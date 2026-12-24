@@ -1,7 +1,7 @@
 import type { Site } from "../core/sites.ts";
 import { hiddenEvents, titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
-import { bare, conditionLabel, isMoneyWord, type Condition, type Step } from "./conditions.ts";
+import { among, bare, conditionLabel, type Condition, type Step } from "./conditions.ts";
 import { apart, type FunnelProgress } from "./funnel-math.ts";
 import { isWaiting, lastDone, type Entity, type FunnelShape } from "./funnels.ts";
 import { aboutMoney } from "./meaning.ts";
@@ -13,7 +13,7 @@ const LEAST = 10;
 
 /** Whether a step is this event or this page already. On which host a page was seen is not asked. */
 function covers({ page, event, match = "is" }: Condition, name: string, path: string | null): boolean {
-  if (page === undefined) return event === name || (isMoneyWord(event) && aboutMoney(name));
+  if (page === undefined) { const one = among(event ?? ""); return event === name || (one === null ? aboutMoney(name) : one === name); }
   if (path === null) return false;
   if (match === "has") return path.toLowerCase().includes(page.toLowerCase());
   if (match === "ends") return path.toLowerCase().endsWith(bare(page).toLowerCase());

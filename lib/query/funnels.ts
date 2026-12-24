@@ -6,7 +6,7 @@ import { fromProvider } from "../payments/names.ts";
 import { ask, askOne, workOut } from "./ask.ts";
 import { UNKNOWN } from "./attribution-math.ts";
 import { moneySql } from "./attribution.ts";
-import { conditionSql, isMoneyWord, parseCondition, stepLabel, type Step } from "./conditions.ts";
+import { among, conditionSql, isMoneyWord, parseCondition, stepLabel, type Step } from "./conditions.ts";
 import { median, walk, type FunnelProgress, type FunnelRow, type Gaps } from "./funnel-math.ts";
 import { aboutMoney } from "./meaning.ts";
 import type { Silent } from "./accounts.ts";
@@ -250,7 +250,7 @@ export async function beyondVisitors(site: Site, { entity, steps }: Pick<FunnelS
   if (entity !== "visitor") return [];
   const found = await Promise.all(steps.map(async ({ event }, step) => {
     if (!event) return null;
-    const money = isMoneyWord(event), [row] = await ask<{ many: number; seen: number }>(site.id, `select count(*) as many, count(visitor_id) as seen from (select e.visitor_id from frondsight.events e where e.site_id = $1 and ${money ? "e.revenue is not null" : "e.name = $2"} order by e.ts desc limit 300) x`, money ? [site.id] : [site.id, event]);
+    const money = isMoneyWord(event), name = among(event), [row] = await ask<{ many: number; seen: number }>(site.id, `select count(*) as many, count(visitor_id) as seen from (select e.visitor_id from frondsight.events e where e.site_id = $1 and ${name === null ? "e.revenue is not null" : "e.name = $2"} order by e.ts desc limit 300) x`, name === null ? [site.id] : [site.id, name]);
     return !row.seen && (row.many || aboutMoney(event) || money) ? { step, money: money || aboutMoney(event) } : null;
   }));
   return found.filter(row => row !== null);

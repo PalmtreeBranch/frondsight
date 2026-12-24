@@ -28,9 +28,10 @@ export const propNames = async (site: Pick<Site, "id">, viewer: Who): Promise<st
 
 /** Which words can be asked for on this site. Without a single payment nobody wants to choose between twelve things that customers did. */
 async function wordsOf(siteId: string, names: Set<string>): Promise<Word[]> {
-  const has = await askOne<Record<"signed_up" | "lead" | "paid" | "renewed" | "refunded", boolean>>(siteId, `select exists (select 1 from frondsight.accounts where site_id = $1) as signed_up, exists (select 1 from frondsight.leads where site_id = $1) as lead,
+  const has = await askOne<Record<"signed_up" | "lead" | "paid" | "renewed" | "refunded" | "trial_converted", boolean>>(siteId, `select exists (select 1 from frondsight.accounts where site_id = $1) as signed_up, exists (select 1 from frondsight.leads where site_id = $1) as lead,
     exists (select 1 from frondsight.events where site_id = $1 and revenue is not null and revenue > 0) or exists (select 1 from frondsight.subscriptions where site_id = $1) as paid,
-    exists (select 1 from frondsight.events where site_id = $1 and revenue is not null and revenue > 0 and props ->> 'reason' = 'renewal') as renewed, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null and revenue < 0) as refunded`, [siteId]);
+    exists (select 1 from frondsight.events where site_id = $1 and revenue is not null and revenue > 0 and props ->> 'reason' = 'renewal') as renewed, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null and revenue < 0) as refunded,
+    exists (select 1 from frondsight.events e where e.site_id = $1 and ${MEANINGS.trial_converted.event("e")}) as trial_converted`, [siteId]);
   return (Object.keys(MEANINGS) as Word[]).filter(word => (word in has! ? has![word as "paid"] : names.has(word)));
 }
 

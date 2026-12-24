@@ -31,7 +31,7 @@ In the list of pages, `/blog/*` is every page under `/blog` and that page itself
 
 ### Payments
 
-**Paid**, **Renewed** and **Refunded** stand for every payment of that kind, whichever company sent it.
+**Paid**, **Renewed** and **Refunded** stand for every payment of that kind, whichever company sent it. **Trial went on to pay** is a subscription that began to cost something once its trial was over.
 
 Payments usually arrive from a payment provider and belong to an account, so somebody without an account cannot be seen to pay. A funnel of website visitors says so beside the step. **Follow visitors into the account they create** changes the funnel so that the payment is found.
 

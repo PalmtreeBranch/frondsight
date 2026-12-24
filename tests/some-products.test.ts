@@ -12,7 +12,7 @@ import type { Other } from "../lib/payments/types.ts";
 import { freshWords } from "../lib/payments/words.ts";
 import { FAKES, FakePolar, type FakeProvider } from "./fake-providers.ts";
 import { from, hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
-import { expectCounted } from "./recount.ts";
+import { asItIs, expectCounted } from "./recount.ts";
 
 /* "Only some products": one account sells for several sites, and each of them counts its own. */
 
@@ -83,6 +83,11 @@ describe.each(["polar", "paddle"] as const)("%s", provider => {
     // Nothing more goes with the next rounds, and nothing comes back.
     shop = mine; await readAgain("s1", provider, new Date(Date.now() + 2 * HOUR)); await read("s1", new Date(Date.now() + 2 * HOUR)); expect(await all()).toEqual(after);
     await everything(new Date(Date.now() + 4 * HOUR)); await read("s1", new Date(Date.now() + 4 * HOUR)); expect(await all()).toEqual(before); expect((await state()).choice).toMatchObject({ all: true, due: null });
+  });
+
+  it.each([["a table of yours holds it", "made_by = gen_random_uuid()"], ["something is known about it", `props = '{"seats": 3}'`], ["it is known when they signed up", "created_at = now() - interval '1 year'"]])("leaves an account here that is known from elsewhere: %s", async (_, known) => {
+    (await open(provider)).sell(4, Date.parse("2026-11-20T08:00:00Z"), DAY); await connect(provider); await sql(`update frondsight.accounts set ${known} where id = any($1)`, [gone]); await asItIs(workspace); await tick([...keep]); await read();
+    const { accounts, lines } = await all(); expect(accounts.map(({ id }) => id)).toEqual(expect.arrayContaining([...gone])); expect(lines.filter(({ account_id }) => (gone as readonly string[]).includes(account_id))).toEqual([]);
   });
 
   it("puts a second change right when the hour is over, and what comes in goes by it at once", async () => {

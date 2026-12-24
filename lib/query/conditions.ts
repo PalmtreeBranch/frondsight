@@ -72,6 +72,7 @@ export function stepLabel(step: Step, titles?: Titles): string {
 /** "onb_call_succeeded" reads as "Onb call succeeded"; the raw name stays available next to it. */
 export function humanEvent(name: string): string {
   if (name === "$pageview") return "Page view";
+  if (isMoneyWord(name)) return meaning(name)!.label;
   const words = name.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -80,16 +81,19 @@ export function humanEvent(name: string): string {
 export const bare = (page: string) => page.replace(/(.)\/+$/, "$1");
 
 /**
- * Whether a row is this event. Paid, renewed and refunded are words for what several events say, whatever a payment company
+ * Whether a row is this event. Paid, renewed and the others are words for what several events say, whatever a payment company
  * calls it. An event of the site with the same name goes on counting, so what was saved before the words finds what it found.
  */
 function eventIs(name: string | undefined, params: Params, alias: string): string {
   const same = `${alias}.name = ${params.add(name)}`, said = isMoneyWord(name) ? meaning(name!)!.event!(alias) : null;
   return said ? `((${said}) or ${same})` : same;
 }
-/** The words for money, in the order in which menus offer them. */
-export const MONEY_WORDS: readonly string[] = ["paid", "renewed", "refunded"];
-export const isMoneyWord = (name: string | undefined): boolean => MONEY_WORDS.includes(name ?? "");
+/** The words for money, in the order in which menus offer them, and what each of them is a case of: null is everything with an amount. */
+const CASES: Readonly<Record<string, string | null>> = { paid: null, renewed: null, refunded: null, trial_converted: "subscription_started" };
+export const MONEY_WORDS: readonly string[] = Object.keys(CASES);
+export const isMoneyWord = (name: string | undefined): boolean => Object.hasOwn(CASES, name ?? "");
+/** The event to look among for a name that somebody chose: null for all that have an amount. Whatever is no such word is an event itself. */
+export const among = (name: string): string | null => (isMoneyWord(name) ? CASES[name] : name);
 
 export function conditionSql(condition: Condition, params: Params, alias = "e"): string {
   const parts: string[] = [];
