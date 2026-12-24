@@ -130,6 +130,8 @@ const ABLE = /\b(?:(?:do|does|will|can) (?:you|it|this|they|frondsight)(?: also)
 export function search(asks: string, limit = 10): Found[] {
   const typed = asks.slice(0, LONGEST).replace(/\be-mail/gi, "email"), about = typed.replace(ABLE, " "), question = namesIn(about).some(word => !small(word)) ? about : typed;
   const all = index(), things = thingsIn(question, all), worth = new Map<number, { score: number; things: number }>(); if (normal(question).replace(/[^\p{L}\p{N}]/gu, "").length < 2) return [];
+  // "Add a site" is what a person does, and also what a page of the API is called. That one is meant by whoever writes add_site.
+  const forPrograms = (at: number) => all.places[at].sheet.above === "api" && !typed.includes("_");
   for (const ways of things) {
     const best = new Map<number, number>();
     for (const { words, phrase, whole } of ways) {
@@ -138,13 +140,13 @@ export function search(asks: string, limit = 10): Found[] {
         const here = new Map<number, number>(); for (const [name, sure] of word) for (const [at, weight] of all.words.get(name)!) here.set(at, Math.max(here.get(at) ?? 0, weight * sure));
         const before = together; together = before ? new Map([...here].flatMap(([at, score]) => (before.has(at) ? [[at, before.get(at)! + score] as const] : []))) : here;
       }
-      for (const [at, score] of together ?? []) { const side = phrase && beside(all.places[at].said, phrase); if (side || !whole) best.set(at, Math.max(best.get(at) ?? 0, score / words.length * (!side ? 1 : all.places[at].called === phrase ? 3 : 2))); }
+      for (const [at, score] of together ?? []) { const side = phrase && beside(all.places[at].said, phrase); if (side || !whole) best.set(at, Math.max(best.get(at) ?? 0, score / words.length * (!side || forPrograms(at) ? 1 : all.places[at].called === phrase ? 3 : 2))); }
     }
     for (const [at, score] of best) { const now = worth.get(at) ?? { score: 0, things: 0 }; worth.set(at, { score: now.score + score, things: now.things + 1 }); }
   }
   // The label of a button or a figure is often typed as it stands there.
   const label = namesIn(question).slice(0, MOST); while (label.length && small(label[0])) label.shift(); while (label.length && small(label.at(-1)!)) label.pop();
-  const phrase = phraseOf(label); if (phrase) for (const [at, one] of worth) if (beside(all.places[at].said, phrase)) one.score *= 2;
+  const phrase = phraseOf(label); if (phrase) for (const [at, one] of worth) if (!forPrograms(at) && beside(all.places[at].said, phrase)) one.score *= 2;
   // When no place has everything, those that have most of it are better than none. Less than half of a question is another question.
   const whole = Math.max(0, ...[...worth.values()].map(one => one.things)), many = new Map<Sheet, number>(); if (whole * 2 < things.length) return [];
   // For the line, what was typed counts beside what it means: "cancel my plan" is about the plan, and one line there is about cancelling.
