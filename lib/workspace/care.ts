@@ -74,7 +74,8 @@ async function due(row: WorkspaceRow, now: Date): Promise<[kind: string, period:
     if (all >= most && !(await launchWaits(row, stands, now))) list.push(["usage-full", `${month}/${most}`]);
     else {
       if (all >= others && most > others) list.push(["usage-launch", month]);
-      else if (events >= limit * 0.8) list.push([events >= limit ? "usage-100" : "usage-80", `${month}/${limit}`]);
+      // Whoever reads that nothing more comes in from their servers has read that the plan is used up.
+      else if (servers < others && events >= limit * 0.8) list.push([events >= limit ? "usage-100" : "usage-80", `${month}/${limit}`]);
       if (servers >= others) list.push(["usage-servers", `${month}/${others}`]);
     }
     // Visits of bots have as much room again, beside the events.

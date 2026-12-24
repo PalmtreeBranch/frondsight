@@ -89,7 +89,9 @@ function StepDialog({ workspaceId, does, label, asks }: Asked & { workspaceId: s
 export function PlanOffers({ workspaceId, offers, costs, needed, children }: { workspaceId: string; offers: Offer[]; costs: ReactNode; /** What there is now does not do any more. */ needed: boolean; /** What holds for every price. */ children: ReactNode }) {
   const { busy, error, setError, act } = useAnswer(), [leaving, leave] = useLeave(), { support } = useService(), now = offers.find(offer => offer.current), can = (does: Offer["does"]) => offers.some(offer => offer.does === does);
   const [interval, choose] = useState<Interval>(now?.interval ?? "month"), [pressed, setPressed] = useState<Offer>(), [asked, setAsked] = useState<{ turn: number; offer: Offer; label: string }>();
-  const shown = offers.filter(offer => offer.interval === interval), open = shown.filter(offer => offer.does && offer.does !== "write"), notes = new Set(open.map(offer => offer.note)), [same] = notes.size === 1 ? notes : [];
+  const shown = offers.filter(offer => offer.interval === interval), open = shown.filter(offer => offer.does && offer.does !== "write");
+  // What holds for every size that is not theirs stands once, above the table. On a phone it would push the buttons out of sight.
+  const notes = new Set(shown.filter(offer => !offer.current && offer.does !== "write").map(offer => offer.note)), [same] = notes.size === 1 ? notes : [];
   // One button stands out: the smallest size that is enough.
   const fits = can("buy") || needed ? open.find(offer => !offer.small) : undefined;
   const press = (offer: Offer, label: string) => {
@@ -109,7 +111,7 @@ export function PlanOffers({ workspaceId, offers, costs, needed, children }: { w
             <td>{current ? costs : <Price text={`${money(offer.price, "EUR")} a ${interval}`} />}</td>
             <td>{current ? "Your plan" : does === "write" ? <a href={`mailto:${support}`}>Write to us</a>
               : does ? <Button variant={offer === fits ? "primary" : "secondary"} loading={going && mine} disabled={going && !mine} aria-label={label} onClick={() => press(offer, label)}>{does === "buy" ? "Choose" : plan === now?.plan ? label : "Change"}</Button>
-              : <span className={ui.hint}>{note}</span>}</td>
+              : note !== same && <span className={ui.hint}>{note}</span>}</td>
           </tr>; })}</tbody>
       </table></div>
       {children}

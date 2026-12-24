@@ -41,7 +41,7 @@ async function Prices() {
   return <div className={styles.table}>
     <Figures label="Plans and prices" className={styles.prices}>
       <thead><tr><th scope="col">Events a month</th><th scope="col">By the month</th><th scope="col">By the year</th></tr></thead>
-      <tbody>{[...plans, ...larger].map(plan => <tr key={plan.id}><th scope="row">{count(plan.events)}{larger.includes(plan) && <> <a href={`mailto:${email}`}>Write to us</a></>}</th><td>€{plan.month}</td><td>€{plan.year}</td></tr>)}</tbody>
+      <tbody>{[...plans, ...larger].map(plan => <tr key={plan.id}><th scope="row">{larger.includes(plan) ? <><span>{count(plan.events)}</span> <a href={`mailto:${email}`}>Write to us</a></> : count(plan.events)}</th><td>€{plan.month}</td><td>€{plan.year}</td></tr>)}</tbody>
     </Figures>
     {below && <p>{below}</p>}
   </div>;

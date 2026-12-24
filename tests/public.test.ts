@@ -151,7 +151,7 @@ describe.each(Object.keys(SERVICES))("the pages of a service %s", name => {
 });
 
 describe("the prices", () => {
-  const table = (html: string) => [...html.matchAll(/<tr><th scope="row">([\d,]+)( <a href="mailto:[^"]*">Write to us<\/a>)?<\/th><td>€([^<]*)<\/td><td>€([^<]*)<\/td><\/tr>/g)].map(([, events, write, ...prices]) => [events, !!write, ...prices]);
+  const table = (html: string) => [...html.matchAll(/<tr><th scope="row">(?:<span>)?([\d,]+)(<\/span> <a href="mailto:[^"]*">Write to us<\/a>)?<\/th><td>€([^<]*)<\/td><td>€([^<]*)<\/td><\/tr>/g)].map(([, events, write, ...prices]) => [events, !!write, ...prices]);
   it("are the ones that are charged, on both pages", async () => {
     service();
     // Whoever grows reads what the sizes will cost that nobody can buy yet, and whom to ask for them.

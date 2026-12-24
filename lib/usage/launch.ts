@@ -3,7 +3,7 @@ import { one, sql } from "../core/db.ts";
 import { disks } from "../core/disks.ts";
 import { hosted } from "../core/env.ts";
 import { count } from "../format.ts";
-import { printable, tellOperator } from "../operator-notes.ts";
+import { tellOperator } from "../operator-notes.ts";
 import { ceilingIn, launchRoom, monthOfDay, standing, type Standing } from "../workspace/standing.ts";
 import type { Workspace } from "../workspace/workspaces.ts";
 
@@ -40,8 +40,9 @@ export const launchWaits = async (workspace: Pick<Workspace, "id" | "trial_ends_
 
 async function make(workspaceId: string, limit: number): Promise<boolean> {
   if (!(await roomy())) return false;
-  const now = new Date(), [made] = await sql<{ name: string }>(`update frondsight.workspaces w set self_lifted_at = $2 where ${MAY} returning w.name`, values(workspaceId, now));
-  if (made) await tellOperator(`launch ${workspaceId}`, `"${printable(made.name)}" (${workspaceId}) went far beyond its plan in ${monthOfDay(now)}, so visits to its sites are counted up to ${count(launchRoom(limit))} events in that month. This happens by itself once a year, and there is nothing to do unless the visits look made up.`);
+  const now = new Date(), [made] = await sql(`update frondsight.workspaces w set self_lifted_at = $2 where ${MAY} returning w.id`, values(workspaceId, now));
+  // Without its name, because the note can stay for longer than the workspace.
+  if (made) await tellOperator(`launch ${workspaceId}`, `Workspace ${workspaceId} went far beyond its plan in ${monthOfDay(now)}, so visits to its sites are counted up to ${count(launchRoom(limit))} events in that month. This happens by itself once a year, and there is nothing to do unless the visits look made up.`);
   return true;
 }
 

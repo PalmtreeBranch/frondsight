@@ -5,7 +5,7 @@ import { publicMetadata } from "@/components/public/metadata.ts";
 import { Figures, Offer, Start } from "@/components/public/offer";
 import page from "@/components/public/page.module.css";
 import styles from "@/components/public/pricing.module.css";
-import { CEILING, LARGER, plans } from "@/lib/billing/plans.ts";
+import { CEILING, LARGER, LIFTED, plans } from "@/lib/billing/plans.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { count } from "@/lib/format.ts";
 import { facts, word } from "@/lib/legal/facts.ts";
@@ -53,7 +53,8 @@ export default function Pricing() {
       <ol className={styles.line}>
         <li><h3>The month begins</h3><p>{fact.month}</p></li>
         <li><h3>You reach your plan, for example {count(smallest.events)} events</h3><p>{fact.over}</p><p>{fact.slowed}</p></li>
-        <li><h3>You reach {word(CEILING)} times your plan</h3><p>{fact.ceiling}</p><p>{fact.launch}</p><p>{fact.size}</p><p>{fact.gaps}</p></li>
+        <li><h3>You reach {word(CEILING)} times your plan</h3><p>{fact.ceiling}</p><p>{fact.size}</p><p>{fact.gaps}</p></li>
+        <li><h3>Once a year, up to {word(LIFTED)} times your plan</h3><p>{fact.launch}</p></li>
       </ol>
     </section>}
 

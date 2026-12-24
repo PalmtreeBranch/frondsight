@@ -14,7 +14,8 @@
 .table { display: grid; gap: 16px; }
 .prices tbody th { font-weight: 500; }
 /* Beside the number, and below it where there is no room. */
-.prices tbody th a { display: inline-block; margin-left: 8px; font-size: var(--text-sm); font-weight: 400; }
+.prices tbody th span { margin-right: 8px; }
+.prices tbody th a { display: inline-block; font-size: var(--text-sm); font-weight: 400; }
 
 @media (max-width: 60rem) { .offer { grid-template-columns: minmax(0, 1fr); } }
 @media print { .offer { padding-bottom: 0; } .start a { display: none; } }

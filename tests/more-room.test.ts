@@ -51,7 +51,7 @@ describe("a launch that goes well", () => {
     const { workspace, site } = await open(); await used(workspace, 299_999);
     expect(await post(hit(site), 1)).toBe("202 ok"); expect(await stored(site)).toBe(1); expect(await liftedAt(workspace)).toBeNull(); expect(disk.asked).toBe(0);
     expect(await post(hit(site), 2)).toBe("202 ok"); expect(await stored(site)).toBe(2); expect(Date.now() - +(await liftedAt(workspace))!).toBeLessThan(60_000);
-    expect(await notes()).toEqual([`"Acme" (${workspace}) went far beyond its plan in ${monthOfNow()}, so visits to its sites are counted up to 1,000,000 events in that month. This happens by itself once a year, and there is nothing to do unless the visits look made up.`]);
+    expect(await notes()).toEqual([`Workspace ${workspace} went far beyond its plan in ${monthOfNow()}, so visits to its sites are counted up to 1,000,000 events in that month. This happens by itself once a year, and there is nothing to do unless the visits look made up.`]);
     await written(true); await used(workspace, 999_999); await post(hit(site), 3); expect(await stored(site)).toBe(3); await post(hit(site), 4); await post(hit(site), 5); expect(await stored(site)).toBe(3);
     expect(await refusedOf(workspace)).toBe(2); expect(await notes()).toHaveLength(1);
   });
