@@ -71,7 +71,7 @@ export const loudest = (fills: Fills) => { const [first] = fills.names; return f
 /** ""scroll_50" makes up 61% of your events. Sent once in a visit, it would be about a tenth of that." The second sentence only where that would help, by what one day has shown. */
 export function advice(name: string, share: number, { sent, visits }: { sent: number; visits: number }): string {
   const times = visits ? sent / visits : 1;
-  return `"${name}" makes up ${percent(share)} of your events.${sent >= 100 && times >= 2 ? ` Sent once in a visit, it would be ${times > 10.5 ? "less than a tenth" : `about ${PARTS[Math.round(times)]}`} of that.` : ""}`;
+  return `"${name}" makes up ${percent(share)} of your events.${sent >= 100 && times >= 2 ? ` Sent once in a visit, it would be ${times >= 10.5 ? "less than a tenth" : `about ${PARTS[Math.round(times)]}`} of that.` : ""}`;
 }
 
 const CALLED: Record<Kind, string> = { money: "payments and subscriptions", leads: "leads", views: "page views", browser: "events from your website", server: "events from your server", sync: "events from your database" };

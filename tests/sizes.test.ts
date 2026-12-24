@@ -179,7 +179,7 @@ describe("what to do about it", () => {
   it("is said about one event that makes up more than two fifths", () => {
     expect(loudest(month([["a.com", 59, { scroll_50: 41 }]]))).toMatchObject({ name: "scroll_50", events: 41 }); expect(loudest(month([["a.com", 60, { scroll_50: 40 }]]))).toBeUndefined(); expect(loudest(month([["a.com", 100]]))).toBeUndefined();
     expect(advice("scroll_50", .61, { sent: 5_000, visits: 500 })).toBe('"scroll_50" makes up 61% of your events. Sent once in a visit, it would be about a tenth of that.');
-    expect([[1_000, 500], [1_000, 400], [1_000, 20], [1_000, 501], [99, 1], [0, 0]].map(([sent, visits]) => advice("x", .5, { sent, visits }).split(". ")[1] ?? "")).toEqual(["Sent once in a visit, it would be about half of that.", "Sent once in a visit, it would be about a third of that.", "Sent once in a visit, it would be less than a tenth of that.", "", "", ""]);
+    expect([[1_000, 500], [1_000, 400], [1_000, 20], [1_000, 501], [99, 1], [0, 0], [105, 10]].map(([sent, visits]) => advice("x", .5, { sent, visits }).split(". ")[1] ?? "")).toEqual(["Sent once in a visit, it would be about half of that.", "Sent once in a visit, it would be about a third of that.", "Sent once in a visit, it would be less than a tenth of that.", "", "", "", "Sent once in a visit, it would be less than a tenth of that."]);
   });
   it("knows from one day how often an event was sent in a visit", async () => {
     const { ids: [site] } = await open(); await bring(site, "2027-03-19", "scroll_50", 300, { visits: 30 }); await bring(site, "2027-03-18", "scroll_50", 50, { visits: 5 }); await bring(site, "2027-03-19", "other", 9, { visits: 9 }); expect(await sentIn(site, "scroll_50", "2027-03-19")).toEqual({ sent: 300, visits: 30 });
