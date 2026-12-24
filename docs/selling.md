@@ -233,7 +233,7 @@ The newer checkout, made of blocks, has no form that could carry it. Payments co
 
 ## Another provider, or invoices of your own
 
-Send each payment from your server when the money is there:
+PayPal, Lemon Squeezy, Gumroad, Mollie and the rest have no connection of their own here. They tell your server when somebody paid, mostly with a webhook. Send each payment on from there, and one for an invoice of your own when the money has come in:
 
 ```js
 analytics.track("invoice_paid", {
