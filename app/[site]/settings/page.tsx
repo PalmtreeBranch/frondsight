@@ -30,6 +30,7 @@ import { NotificationSettings } from "@/components/settings/notifications";
 import { countingOf } from "@/lib/money/counted.ts";
 import { DeleteSite, SiteForm } from "@/components/settings/site";
 import { OtherPayments } from "@/components/settings/payments";
+import { OneVisitor } from "@/components/settings/one-visitor";
 import { Sharing } from "@/components/settings/sharing";
 import { Widgets } from "@/components/settings/widgets";
 import { LOOKS } from "@/lib/share/looks.ts";
@@ -47,7 +48,8 @@ import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, date, several } from "@/lib/format.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
-import { signals } from "@/lib/ingest/signals.ts";
+import { apart, hostsSeen } from "@/lib/ingest/joined.ts";
+import { notStored, type NotStored } from "@/lib/ingest/skipped.ts";
 import { known } from "@/lib/query/known.ts";
 import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
 import { refusal } from "@/lib/usage/meter.ts";
@@ -81,12 +83,12 @@ export default async function Settings({ params, searchParams }: { params: Promi
   const keys = tab === "install" || tab === "claude" ? (await listKeys(site.id)).map((key): KeyRow => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now), by: maker(key) })) : [];
   return <Page narrow title="Settings" lead={hosted() && member.all && <>These are for this site. Its plan and its people are on <Link className={ui.link} href={`/workspace/${site.workspace_id}`}>the page of your workspace</Link>.</>}><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
     {barred && <p className={ui.card}><AskAdmin workspace={site.workspace_id} right={neededFor(barred)} /></p>}
-    {tab === "site" && <><SiteForm key={site.id} ask={can(member.role, "plan") ? undefined : <AskAdmin workspace={site.workspace_id} right="plan" />} counting={await countingOf(site.id)} nouns={plural(site.account_noun)} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, convert: site.convert, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days, aim: site.aim }} />
+    {tab === "site" && <><SiteForm key={site.id} ask={can(member.role, "plan") ? undefined : <AskAdmin workspace={site.workspace_id} right="plan" />} counting={await countingOf(site.id)} nouns={plural(site.account_noun)} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, convert: site.convert, own_accounts: site.own_accounts, accounts_fixed: site.accounts_fixed, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days, aim: site.aim }} />
       <ScoreSettings siteId={site.id} on={scoreOn(site)} noun={site.account_noun} nouns={plural(site.account_noun)} text={(await ratingOf(site))?.text} />
       <SingleVisits siteId={site.id} on={site.single_visits} />
       <Section title="History from another tool"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Bring your history</strong><span className={ui.hint}>What DataFast, Plausible, Google Analytics, Umami or any other tool counted before FrondSight.</span></div><LinkButton href={`/${site.id}/import`} variant="secondary">Open</LinkButton></div></div></Section>
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span>{!can(member.role, "delete") && <span className={ui.hint}><AskAdmin workspace={site.workspace_id} gone /></span>}</div>{can(member.role, "delete") && <DeleteSite siteId={site.id} name={site.name} left={leftOf((await settledNames([site.id])).map(row => row.name))} />}</div></div></Section></>}
-    {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} makes={can(member.role, "keys")} workspace={site.workspace_id} />}
+    {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} makes={can(member.role, "keys")} workspace={site.workspace_id} joined={site.joined} own={site.hostnames} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
     {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
@@ -127,17 +129,30 @@ async function Claude({ siteId, origin, member, keys, now, workspace }: { siteId
   </>;
 }
 
-async function Install({ siteId, stopped, origin, signup, noun, keys, editable, makes, workspace }: { /** Keys are theirs to make and end. */ makes: boolean; workspace: string; siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
-  const [seen, refused] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]), tag = await tagOrigin(siteId, origin);
+/** What the guard took out of messages in the last week, with what to send instead. */
+function Dropped({ items }: { items: NotStored["dropped"] }) {
+  const ids = items.filter(({ name }) => name === "userId" || name === "accountId"), others = items.filter(({ name }) => !["userId", "accountId", "visit"].includes(name)), most = others.slice(0, 8), more = others.length - most.length;
   return <>
-    <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 4 KB."}>
-      {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused.map(item => item.detail)} editable={editable} />}
-      <InstallGuide siteId={siteId} origin={origin} tag={tag} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={tag} editable={editable} stopped={stopped} />}
+    {ids.length > 0 && <Alert tone="warning" title="Some people are not recognised">In the last seven days your pages sent {ids.map(({ name, hits }) => `${name === "userId" ? "a" : "an"} ${name} ${several(hits, "time")}`).join(" and ")} that looks like an email address, an IP address, a phone number or a secret, or is too long. Send the id from your own database instead.</Alert>}
+    {others.length > 0 && <Alert tone="info" title="Some properties are not stored">Left out in the last seven days, because they can name a person or are too long: {most.map(({ name, hits }) => `${name} ${several(hits, "time")}`).join(", ")}{more > 0 && `, and ${several(more, "other")}`}. Send something that tells groups apart instead, such as a plan or a number.</Alert>}
+  </>;
+}
+
+async function Install({ siteId, stopped, origin, signup, noun, keys, editable, makes, workspace, joined, own }: { /** Keys are theirs to make and end. */ makes: boolean; workspace: string; /** The domains whose visitors are one after a yes. */ joined: string[]; /** Those that the site lets in. */ own: string[]; siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
+  const [seen, { refused, dropped }, hosts] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), notStored(siteId), editable ? hostsSeen(siteId) : []]);
+  const unknown = dropped.find(({ name }) => name === "visit"), split = apart(hosts, joined, own), tag = await tagOrigin(siteId, origin);
+  return <>
+    <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is about 3 kB."}>
+      {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused} editable={editable} />}
+      <Dropped items={dropped} />
+      <InstallGuide siteId={siteId} origin={origin} tag={tag} noun={noun} signup={signup} hosts={joined} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={tag} editable={editable} stopped={stopped} />}
       <p className={ui.hint}>To leave your own visits out, open your site once with <span className={ui.code}>?frondsight=ignore</span> after the address, in every browser you use. <span className={ui.code}>?frondsight=count</span> brings them back.</p></Section>
     <Section title="From your own domain"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>{tag === origin ? "Lose fewer visits to blockers" : `The script comes from ${new URL(tag).hostname}`}</strong><span className={ui.hint}>{tag === origin ? "Some of them stop whatever comes from another domain. The script can come from yours." : "A blocker that only stops other domains lets it through."}</span></div><LinkButton href={`/${siteId}/settings?tab=domain`} variant="secondary">Open</LinkButton></div></div></Section>
     <Section title={`Tell it who the ${noun} is`} hint="Use the ids from your own database. Never send names, emails or phone numbers."><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("track", "report_exported", { format: "pdf" });`} /><CodeBlock language="js" filename="On sign-out" code={`frondsight("reset");`} /></Section>
+    <OneVisitor siteId={siteId} hosts={joined.map(domainToUnicode)} apart={split && { ...split, hosts: split.hosts.map(domainToUnicode), name: split.name.map(domainToUnicode) }} editable={editable} />
     <Section title="Leads" hint="A form that is sent, a demo that is booked, a phone number that is tapped."><p>Mark those places with one attribute, and see which visits bring them and which of them become customers. <Link className={ui.link} href={`/${siteId}/leads?view=setup`}>Get the tag</Link></p></Section>
     <Section title="From your server" hint="The most reliable way to record what matters: no ad blocker or closed tab can lose it."><Keys siteId={siteId} keys={keys} kind="write" origin={origin} editable={makes} />{!makes && <NoKeys workspace={workspace} />}
+      {unknown && <Alert tone="info" title="Some visits were not found">{several(unknown.hits, "time")} in the last seven days your server named a visit that is not here. Pass on what the script has in <span className={ui.code}>frondsight.visit</span>, as it is. A visit is also missing when a blocker stopped the script, or when it is left out.</Alert>}
       <CodeBlock language="js" filename="analytics.mjs" code={`// Copy ${origin}/sdk/frondsight.mjs into your project\nimport { createFrondSight } from "./frondsight.mjs";\n\nexport const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key: process.env.FRONDSIGHT_WRITE_KEY });\n\nanalytics.track("${signup}", { accountId: org.id, userId: user.id });\nawait analytics.flush(); // before a serverless function returns`} /></Section>
   </>;
 }

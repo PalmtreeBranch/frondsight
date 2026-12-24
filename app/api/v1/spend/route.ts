@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { parseCost, type Cost } from "@/lib/ads/costs.ts";
 import { costsCame } from "@/lib/ads/quiet.ts";
+import { loneChannels } from "@/lib/ads/names.ts";
 import { doubledBy, saveCosts } from "@/lib/ads/save.ts";
 import { json, noKey, parse, readBody } from "@/lib/api/http.ts";
 import { siteForKey } from "@/lib/auth/keys.ts";
@@ -32,6 +33,8 @@ export async function POST(request: Request) {
     if (no) return json({ error: no.text }, 402);
     try {
       const { added, changed, same, removed, sort, notes } = await saveCosts(site.id, rows), overlaps = rows.length ? await doubledBy(site.id, rows) : [];
+      // The costs are saved by now, so nothing that goes wrong here may look as if they were not.
+      const alone = added + changed ? await loneChannels(site.id, rows).catch(() => null) : null; if (alone) notes.push(alone);
       for (const source of new Set(rows.length ? rows.map(row => row.source) : [String(body.source)])) void costsCame(site.id, source);
       if (sort) after(() => applyRulesSoon(site.id).catch(error => console.error("[frondsight] channel rules were not applied:", error.message)));
       return json({ saved: added + changed + same, ...(removed && { removed }), errors: errors.slice(0, 100), ...(notes.length && { notes }), ...(overlaps.length && { overlaps }) }, rows.length || !given.length ? 200 : 400);

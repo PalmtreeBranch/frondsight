@@ -9,6 +9,7 @@ import { FunnelActions } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
 import { LinkButton } from "@/components/app/link-button";
 import { Part } from "@/components/app/part";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { can } from "@/lib/auth/roles.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
@@ -120,6 +121,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
       {segments.length > 0 && <Table label="Funnel split" head={[{ label: splitLabel }, ...steps.map((row, i) => ({ label: `${i + 1}. ${row.label}`, num: true })), { label: "Finished", num: true }]}>
         {segments.map(segment => <tr key={segment.value}><td>{segment.value === "(none)" && by === "channel" ? "Unknown" : valueLabel(by, segment.value)}</td>{segment.counts.map((n, i) => <td key={i} className={ui.num}>{count(n)}</td>)}<td className={ui.num}>{segment.counts[0] >= SMALL_BASE ? percent(segment.counts[segment.counts.length - 1] / segment.counts[0]) : `${segment.counts[segment.counts.length - 1]} of ${segment.counts[0]}`}</td></tr>)}
       </Table>}
+      {segments.length > 0 && <PlacesCredit by={by} />}
     </Section>}
   </Page>;
 }

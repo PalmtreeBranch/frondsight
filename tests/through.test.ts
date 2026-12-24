@@ -46,6 +46,12 @@ describe("a visit that a site passes on", () => {
     expect(await visitors()).toEqual([]); expect(passed("s1")).toBeNull();
   });
 
+  it("may be sent from another address of the site, whose pages can read what became of it", async () => {
+    for (const answer of [await send(pathKey("s1"), {}), await send("s1.wrong", {}), await send(pathKey("s1"), {}, "x".repeat(20_000))]) {
+      expect(answer.headers.get("access-control-allow-origin")).toBe("*"); expect(answer.headers.get("access-control-expose-headers")).toBe("x-frondsight, x-frondsight-why"); expect(answer.headers.get("access-control-allow-credentials")).toBeNull();
+    }
+  });
+
   it("is believed only here: nobody can say at the open door who they are", async () => {
     for (const address of ["203.0.113.7", "203.0.113.8"]) await direct(new Request("https://analytics.example.com/api/e", { method: "POST", body: body(), headers: { "user-agent": UA, "x-forwarded-for": "198.51.100.1", "x-frondsight-address": address } }));
     expect(await visitors()).toHaveLength(1);

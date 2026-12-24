@@ -4,7 +4,7 @@ import { siteById } from "../core/sites.ts";
 import { nameCampaign, nameCosts, numberIn, roomForNames, spread } from "../ingest/campaign.ts";
 import { cleanCampaign } from "../ingest/privacy.ts";
 import { ask } from "../query/ask.ts";
-import { alike, platformOf } from "./costs.ts";
+import { alike, platformOf, type Cost as Costs } from "./costs.ts";
 import { SOURCE, TITLE } from "./save.ts";
 
 /**
@@ -125,6 +125,22 @@ export async function differentNames(siteId: string, { days = 90, now = new Date
     `select utm_source as source, utm_campaign as name, campaign_id as number, auto_campaign as auto, count(distinct visitor_id)::int as visitors from frondsight.sessions
      where site_id = $1 and started_at >= $2 and started_at <= $3 and utm_source is not null group by 1, 2, 3, 4 order by 5 desc limit ${GROUPS}`, [siteId, since, now]);
   return compareNames(costs.map(cost => ({ ...cost, kept: ids.has(cost.number ?? TITLE + cost.title) })), visits, own);
+}
+
+const LATEST = 100_000;
+/**
+ * A sentence about channels that these costs have and the visits do not, or null. What the ads cost and what they brought stand
+ * in one line only when both have the same channel. Without visits there is nothing to compare with, and nobody is told.
+ */
+export async function loneChannels(siteId: string, rows: readonly Pick<Costs, "channel" | "source" | "amount">[]): Promise<string | null> {
+  const paid = rows.filter(row => row.amount), names = [...new Set(paid.map(row => row.channel))];
+  if (!names.length) return null;
+  const [found] = await ask<{ channels: string[] | null; sources: Record<string, string> | null }>(siteId, `with latest as materialized (select channel, utm_source from frondsight.sessions where site_id = $1 and started_at > now() - interval '90 days' order by started_at desc limit ${LATEST})
+    select (select array_agg(distinct channel) from latest) as channels, (select jsonb_object_agg(utm_source, channel) from (select utm_source, mode() within group (order by channel) as channel from latest where utm_source = any($2::text[]) group by 1) x) as sources`, [siteId, [...new Set(paid.flatMap(row => row.source ?? []))]]);
+  const lone = found?.channels ? names.filter(name => !found.channels!.includes(name)) : [];
+  if (!lone.length) return null;
+  const source = paid.find(row => lone.includes(row.channel) && row.source && found!.sources?.[row.source])?.source, shown = lone.slice(0, 5).map(name => `"${name}"`);
+  return `None of your latest visits has the channel ${new Intl.ListFormat("en", { type: "disjunction" }).format(shown)}, so ${lone.length === 1 ? "its costs stand in a line" : "these costs stand in lines"} without visits. ${source ? `Visits from ${source} have the channel "${found!.sources![source]}".` : "Write the channel as your visits have it, or add a channel rule."}`;
 }
 
 /** Whatever changes the names: the costs follow at once, the visits step by step. `sort` says to call `applyRulesSoon` after the answer. */

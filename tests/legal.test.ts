@@ -211,7 +211,7 @@ test("every number comes from what enforces it", async () => {
   for (const name of NAMES) compare(before[name], all(name, changed), name);
   compare(saidBefore, said, "facts");
   // Held by the next test, by BACKUP_DAYS (41, and a week more), by the contract (90 days for notes to the operator, two days before the end of a trial), or a matter of the contract itself: 30 days before a change, and a year of damage.
-  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "200 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "twelve months", "two days"]);
+  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "255 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "twelve months", "two days"]);
 });
 
 test("the numbers that stand in other files are the ones we name", async () => {
@@ -222,7 +222,7 @@ test("the numbers that stand in other files are the ones we name", async () => {
   expect(() => checkPassword("123456789")).toThrow("at least 10 characters");
   expect(checkPassword("1234567890")).toBe("1234567890");
   expect(Object.keys(cleanProps(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`p${i}`, i]))).props)).toHaveLength(30);
-  expect(cleanProps({ fits: "a ".repeat(100), long: "a ".repeat(101), mail: "jo@example.com", phone: "+46 70 123 45 67", email: "x", message: "x" }).props).toEqual({ fits: "a ".repeat(100) });
+  expect(cleanProps({ fits: "a ".repeat(127), long: "a ".repeat(128), mail: "jo@example.com", phone: "+46 70 123 45 67", email: "x", message: "x" }).props).toEqual({ fits: "a ".repeat(127) });
   expect(cleanId("jo@example.com")).toEqual({ id: null, rejected: true });
   // Two days after the day of a salt nothing can be worked out from it any more.
   await reset();
@@ -244,9 +244,9 @@ test("the front page and the agreement name the same things about a visit", () =
 /** Where people read about each table that keeps something about them, the words there, and all its columns. */
 const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   // What customers send us about their visitors and customers.
-  sessions: ["dpa", "Visits: The time, the path of each page", "id site_id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term click_id campaign_id auto_campaign hostname country region city lat lon device browser os"],
+  sessions: ["dpa", "Visits: The time, the path of each page", "id site_id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term click_id campaign_id auto_campaign hostname country region city lat lon device browser os ended"],
   events: ["dpa", "Events: What you track", "id site_id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency was_currency dedupe_key"],
-  accounts: ["dpa", "Accounts: The id that you give a customer", "site_id id props created_at first_seen_at last_seen_at excluded excluded_by channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path attributed_by trusted_keys made_by campaign_id score score_why"],
+  accounts: ["dpa", "Accounts: The id that you give a customer", "site_id id props created_at first_seen_at last_seen_at excluded excluded_by channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path attributed_by trusted_keys made_by campaign_id score score_why country region device browser os hostname is_user"],
   users: ["dpa", "People: The id that you give a person", "site_id id account_id props first_seen_at last_seen_at"],
   leads: ["dpa", "Leads: An id, the kind, the time", "site_id id source at kind kind_key visitor_id session_id user_id account_id path status props channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path campaign_id told"],
   subscriptions: ["dpa", "From your payment providers: If you connect Stripe, Polar, Paddle, Dodo Payments, Creem, WooCommerce or Shopify: payments, refunds and subscriptions", "site_id id source account_id customer_id plan status currency monthly started_at trial_ends_at canceled_at ends_at ended_at props lasting line told was_monthly was_currency told_at"],
@@ -258,7 +258,8 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   imported: ["dpa", "History from another tool: If you bring it along: how many visitors, visits, page views and bounces there were on each day", "id import_id site_id day kind value rest channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term visitors visits pageviews bounces seconds events"],
   alert_firings: ["dpa", "Alerts: Which rule went off, when and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
   erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
-  signals: ["dpa", "Domains that send something and are not on your list", "site_id kind detail last_at"],
+  signals: ["dpa", "how your database and your payment providers are read", "site_id kind detail last_at"],
+  skipped: ["dpa", "Domains that send something and are not on your list, and the names of properties that were left out, with how often that happened on a day", "site_id day why hits"],
   daily_salts: ["dpa", "is deleted after two days and is in no backup", "day salt"],
   // What we know about our own customers and their people.
   sent: ["dpa", "what the message said and where it went. The words are deleted after 30 days", "id site_id rule_id rule kind key place account_id event_id events about at delivered_at attempts try_at last_error"],
@@ -278,7 +279,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   note_sources: ["privacy", "which sources of notes you added", "id site_id kind settings secret_enc enabled last_at created_by created_at asked_at ok_at error state"],
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
-  sites: ["privacy", "whether you get alerts and summaries", "left_out score own_accounts id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
+  sites: ["privacy", "whether you get alerts and summaries", "joined left_out score own_accounts accounts_fixed id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
   invitations: ["privacy", "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you", "id workspace_id email role only_sites token_hash invited_by created_at expires_at opens"],
   agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
@@ -289,9 +290,9 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons skipped source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region alert_firings.about alert_firings.sent events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
+const NOT_YET = "alert_firings.about alert_firings.sent events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();
@@ -394,6 +395,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("63aebef5c4cca1cecb747a2c70d4a98fef2cda69107cb9852e5d498cc8288012");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("36d3cf5acf262760d313815fe65fede1036a4643f1fa7bd433ee98e98813c1c9");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

@@ -2,8 +2,8 @@ import { an } from "./format.ts";
 import { OWN_NAME, QUEUE, snippet } from "./snippet.ts";
 
 /** What the script can count by itself. Each one is an attribute, so it can be switched on without touching other code. */
-export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean; /** The script comes from a name of the site's own. */ own?: boolean }
-export const EXTRAS: { key: keyof Extras; label: string; description: string }[] = [
+export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean; /** The domains between which the id of a visitor who agreed goes along. */ hosts?: string[]; /** The script comes from a name of the site's own. */ own?: boolean }
+export const EXTRAS: { key: Exclude<keyof Extras, "hosts" | "own">; label: string; description: string }[] = [
   { key: "leads", label: "Leads", description: "Taps on phone numbers and email links, and what is booked or sent through Calendly, Cal.com, HubSpot, Typeform and Tally." },
   { key: "outbound", label: "Clicks to other sites", description: "Counted as outbound_link_clicked." },
   { key: "downloads", label: "Downloads", description: "Files such as PDF, ZIP and CSV, as file_downloaded." },
@@ -16,7 +16,7 @@ export const EXTRAS: { key: keyof Extras; label: string; description: string }[]
 /** The attributes for the chosen extras, as pairs. */
 export function attributes(extras: Extras): [string, string][] {
   const track = (["leads", "outbound", "downloads", "forms"] as const).filter(key => extras[key]).join(" ");
-  return [...(track ? [["data-track", track]] : []), ...(["payments", "hash", "local"] as const).filter(key => extras[key]).map(key => [`data-${key}`, "true"]), ...(extras.own ? [OWN_NAME] : [])] as [string, string][];
+  return [...(track ? [["data-track", track]] : []), ...(["payments", "hash", "local"] as const).filter(key => extras[key]).map(key => [`data-${key}`, "true"]), ...(extras.hosts?.length ? [["data-hosts", extras.hosts.join(" ")]] : []), ...(extras.own ? [OWN_NAME] : [])] as [string, string][];
 }
 const written = (pairs: [string, string][], gap = " ") => pairs.map(([name, value]) => `${gap}${name}="${value}"`).join("");
 /** React writes this one differently. */
@@ -125,7 +125,7 @@ export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) =
     note: "If a caching plugin combines scripts, leave f.js out of it.",
     code: (origin, siteId, extras) => `add_action('wp_head', function () { ?>\n${indent(html(origin, siteId, extras), "  ")}\n<?php });`,
   },
-  { key: "shopify", label: "Shopify", file: "layout/theme.liquid", language: "html", where: "In the admin under Online store, Themes, Edit code. Put it just above </head>.", note: "Shopify keeps theme code out of the checkout, so the visit ends at the cart. Send the order from your server, or connect Stripe.", code: html },
+  { key: "shopify", label: "Shopify", file: "layout/theme.liquid", language: "html", where: "In the admin under Online store, Themes, Edit code. Put it just above </head>.", note: "Shopify keeps theme code out of the checkout, so the visit ends at the cart. Connect Shopify under Settings, Payments, and the orders come in by themselves.", code: html },
   { key: "webflow", label: "Webflow", file: "Head code", language: "html", where: "In the site settings under Custom code, Head code. Then publish the site.", code: html },
   { key: "framer", label: "Framer", file: "Start of head", language: "html", where: "In the project settings under Custom code, Add script. Put it at the start of the head, let it run once, and publish the site.", code: html },
   { key: "wix", label: "Wix", file: "Custom code", language: "html", where: "In the dashboard under Settings, Custom code. Choose all pages, load it once, and place it in the head.", note: "Wix lets sites with a plan and a domain of their own add code.", code: html },
@@ -169,7 +169,9 @@ ${snippet(tag, siteId, written(attributes(extras)))}
 
 frondsight("identify", { accountId: "<the ${noun} id from our database>", userId: "<the user id>" });
 
-   On sign-out call frondsight("reset").
+   If every user pays for themselves, send the userId alone, here and on the server. On sign-out call frondsight("reset").${extras.hosts?.length ? `
+
+   We ask visitors whether we may recognise them on later days. Where our consent banner has a yes, call frondsight("consent", true), and while it has a no, frondsight("consent", false), on every page. The two tags go on each of these domains: ${extras.hosts.join(", ")}.` : ""}
 
 3. On the server, copy ${origin}/sdk/frondsight.mjs into the project, in TypeScript with ${origin}/sdk/frondsight.d.mts beside it, and make one client. The key comes from the environment, never from code:
 

@@ -141,7 +141,7 @@ export async function fill(billing: FakeBilling, open: () => Promise<FakeStripe>
   /** What only a database and Stripe could tell. */
   const told: Record<string, string> = { events: " and source not in ('sync', 'stripe')", subscriptions: " and false", subscription_changes: " and false" }, connected = ["trial-site", "active-site", "full-site", "two-sites-site-2"];
   const site = (id: string, workspace: string, name: string, since: Date) => tx(async db => {
-    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_label_prop, setup_hidden, retention_months, created_at) select $1, $2, $3, hostnames, timezone, currency, account_label_prop, setup_hidden, 24, $4 from frondsight.sites where id = $5", [id, workspace, name, since, from]);
+    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_label_prop, setup_hidden, own_accounts, retention_months, created_at) select $1, $2, $3, hostnames, timezone, currency, account_label_prop, setup_hidden, own_accounts, 24, $4 from frondsight.sites where id = $5", [id, workspace, name, since, from]);
     // So the order of the tables does not matter.
     await db.query("set local session_replication_role = replica");
     for (const { table, into, values } of filled) await db.query(`insert into frondsight.${table} (${into}) select ${values} from frondsight.${table} where site_id = $2${(connected.includes(id) && told[table]) || ""}`, [id, from]);

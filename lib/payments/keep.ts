@@ -254,7 +254,7 @@ class Keeper {
     const old = (await this.db.query("select account_id, customer_id from frondsight.subscriptions where site_id = $1 and id = any($2) and id <> $3 and account_id is not null limit 1", [this.site.id, [`st:${id}`, ...(["polar", "paddle", "dodo", "creem"] as const).map(name => keyOf(name, id))], sub.id])).rows[0];
     if (!old || old.account_id === sub.accountId) return;
     if (sub.accountId === mine) await this.owners.tie(mine, old.account_id);
-    else if (old.customer_id && old.customer_id === old.account_id) await tieCustomer(this.db, this.site.id, old.customer_id, sub.accountId!);
+    else if (old.customer_id && old.customer_id === old.account_id) await tieCustomer(this.db, this.site.id, old.customer_id, sub.accountId!, !this.site.own_accounts || undefined);
     else return;
     this.use(this.owners.tied(mine)); this.subs.get(sub.id)!.account_id = this.owners.tied(mine);
   }
@@ -388,7 +388,7 @@ class Keeper {
     const old = changed.filter(line => line.was !== null);
     if (old.length) await db.query(`update frondsight.events e set source = $3, user_id = coalesce(e.user_id, t.person) from unnest($2::text[], $4::text[]) as t (key, person)
       where e.site_id = $1 and e.dedupe_key = t.key and (e.source <> $3 or (e.user_id is null and t.person is not null))`, [site.id, old.map(line => line.key), this.provider, old.map(line => line.user)]);
-    for (const id of [...this.accounts].sort()) await touchAccount(db, site.id, { id, trusted: true });
+    for (const id of [...this.accounts].sort()) await touchAccount(db, site.id, { id, trusted: true, user: !site.own_accounts || undefined });
   }
 
   // ---- What subscriptions were worth ----

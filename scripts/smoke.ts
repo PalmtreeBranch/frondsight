@@ -26,6 +26,8 @@ const events = () => sql("select * from frondsight.events where site_id = $1 ord
 check("is healthy and serves the script and the SDK", async () => {
   assert.equal((await fetch(`${base}/api/health`)).status, 200);
   const script = await fetch(`${base}/f.js`); assert.equal(script.status, 200); assert.match(script.headers.get("content-type") ?? "", /javascript/); assert(gzipSync(await script.text()).length < 4000);
+  // The first one loads the second where a page needs it, so a proxy has to let both through.
+  const second = await fetch(`${base}/f-more.js`); assert.equal(second.status, 200); assert.match(second.headers.get("content-type") ?? "", /javascript/); assert.equal(second.headers.get("access-control-allow-origin"), "*");
   assert.equal((await fetch(`${base}/sdk/frondsight.mjs`)).status, 200);
 });
 check("keeps strangers out", async () => {

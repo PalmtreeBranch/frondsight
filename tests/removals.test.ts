@@ -8,7 +8,7 @@ import { siteForKey } from "../lib/auth/keys.ts";
 import { setPassword } from "../lib/auth/password.ts";
 import { sha256 } from "../lib/core/secret.ts";
 import { endSubscription } from "../lib/billing/billing.ts";
-import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
+import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
 import { removeLead } from "../lib/ingest/leads.ts";
 import { disconnectStripe } from "../lib/stripe/connect.ts";
 import { removeSource } from "../lib/sync/change.ts";
@@ -66,6 +66,10 @@ async function makeMoment() {
       await insert("events", { ...row, name: "$pageview", source: "browser", visitor_id: `v ${account}`, user_id: `${account}/jane` }); await insert("sessions", { id: id(site_id === "shop" ? 100 + account.charCodeAt(4) : 300 + account.charCodeAt(4)), site_id, visitor_id: `v ${account}`, user_id: `${account}/jane`, started_at: before, last_at: before });
       await insert("subscriptions", { site_id, id: `sub_${account}`, source: "stripe", account_id: account, customer_id: `cus_${account}`, status: "active", currency: "EUR", monthly: 9, started_at: before });
     }
+    // A visitor who agreed to an id that stays, and what a server said about an account and about nobody in this visit.
+    const seen = { visitor_id: "p0a1b2c3d-one-visitor", session_id: id(site_id === "shop" ? 500 : 600) }; await insert("sessions", { id: seen.session_id, site_id, visitor_id: seen.visitor_id, started_at: before, last_at: before });
+    for (const more of [{ name: "$pageview", source: "browser" }, { name: "asked", source: "server" }, { name: "paid", source: "server", account_id: "org_2", revenue: 5, currency: "EUR" }]) await insert("events", { ...row, ...seen, ...more });
+    for (const [key, source, extra] of [["b:seen", "browser", {}], ["s:seen", "server", { account_id: "org_2" }]] as [string, string, object][]) { await insert("leads", { site_id, id: key, source, at: before, kind: "Demo", kind_key: key, ...seen, ...extra }); await insert("events", { ...row, ...seen, ...extra, name: "lead", source: "browser", dedupe_key: `l:${key}` }); }
     // A payment of a customer of whom it was not known yet whose it is.
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_late" }), dedupe_key: "st:in_1" });
     await insert("events", { ...row, name: "payment", source: "stripe", revenue: 9, currency: "EUR", props: JSON.stringify({ customer: "cus_other" }), dedupe_key: "st:in_2" });
@@ -82,6 +86,7 @@ async function liveOn() {
   await goesOn();
   await insert("stripe_customers", { site_id: "shop", customer_id: "cus_late", account_id: "org_1" }); await sql("update frondsight.events set account_id = 'org_1' where site_id = 'shop' and source = 'stripe' and props->>'customer' = 'cus_late'");
   expect(await eraseAccount("shop", "org_1")).toMatchObject({ found: true }); expect(await eraseUser("shop", "o'rg_ü/jane")).toMatchObject({ found: true }); expect(await removeLead("shop", "s:1")).toBe(true); expect(await removeLead("shop", "b:5")).toBe(true);
+  expect(await eraseVisitor("shop", "0a1b2c3d-one-visitor")).toEqual({ found: true, visits: 1, events: 3 });
   // This one began before the moment and counted only after it.
   await sql("update frondsight.erased set erased_at = $1 where kind = 'lead'", [new Date(+since - 3_600_000)]);
   await closeWorkspace(BETA); await sql("update frondsight.workspaces set delete_after = now() where id = $1", [BETA]); await closeSite("shop2"); await sql("update frondsight.sites set delete_after = now() where id = 'shop2'"); await removeClosed(new Date(Date.now() + 1_000));
@@ -126,7 +131,7 @@ describe("a restore to an earlier moment", () => {
     await reset(); await makeMoment(); const restored = await everything();
     expect(apply(file)).toEqual([
       expect.stringMatching(/^Taken away between \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC and \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC:$/),
-      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  9 events of theirs erased",
+      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  1 visitor erased", "  12 events of theirs erased",
       "  1 site closed", "  1 workspace suspended", "  2 API keys deleted", "  2 connected apps disconnected", "  1 invitation withdrawn or used", "  1 link in a mail used", "  1 person removed from a workspace", "  1 way to sign in taken away", "  1 device for messages removed", "  1 message of every morning ended",
       "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 database switched off", "  1 link to a page ended", "  1 address for messages removed", "  1 source of notes removed", "  1 payment provider disconnected", "  1 service outside disconnected", "  2 addresses of somebody's own taken away",
       "From the newest moment:", "  1 plan as it was bought", "  1 API key as it is now", "  1 role", "  1 password", "  3 addresses", "  1 link to a page", "  1 address for messages", "  1 source of notes", "  1 key of a payment provider", "  1 sign-in at a service outside", "  1 mail that somebody does not want any more", "",
@@ -246,8 +251,8 @@ describe("the file", () => {
     expect(Object.values(STAYS).flatMap(names => names.split(" ")).filter(name => known.includes(name))).toEqual([]);
   });
   it("covers every table that holds ids of a customer's customers", async () => {
-    const known = (await sql("select table_name || '.' || column_name as place from information_schema.columns where table_schema = 'frondsight' and column_name in ('account_id', 'user_id', 'customer_id') and table_name <> 'billing' order by 1")).map(row => row.place);
+    const known = (await sql("select table_name || '.' || column_name as place from information_schema.columns where table_schema = 'frondsight' and column_name in ('account_id', 'user_id', 'customer_id', 'visitor_id') and table_name <> 'billing' order by 1")).map(row => row.place);
     // A new one belongs into HOLDS in scripts/removals.ts, and into this list.
-    expect(known).toEqual(["alert_firings.account_id", "events.account_id", "events.user_id", "leads.account_id", "leads.user_id", "sent.account_id", "sessions.account_id", "sessions.user_id", "stripe_customers.account_id", "stripe_customers.customer_id", "subscriptions.account_id", "subscriptions.customer_id", "users.account_id"]);
+    expect(known).toEqual(["alert_firings.account_id", "events.account_id", "events.user_id", "events.visitor_id", "leads.account_id", "leads.user_id", "leads.visitor_id", "sent.account_id", "sessions.account_id", "sessions.user_id", "sessions.visitor_id", "stripe_customers.account_id", "stripe_customers.customer_id", "subscriptions.account_id", "subscriptions.customer_id", "users.account_id"]);
   });
 });

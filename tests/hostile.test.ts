@@ -42,7 +42,7 @@ describe("text that was made to hurt", () => {
     await recordServerEvents(site, [{ event: "bad\u0000name", accountId: "org\u0000", props: { "k\u0000": "v" } }, { event: "good", accountId: "org1" }], NOW);
     await recordIdentify(site, { accountId: "org1", accountProps: { half: "\udc00" } }, NOW);
     expect((await sql("select name from frondsight.events order by name")).map(row => row.name)).toContain("good");
-    expect((await sql("select props from frondsight.events where source = 'browser'"))[0].props.cut).toBe("x".repeat(199));
+    expect((await sql("select props from frondsight.events where source = 'browser'"))[0].props.cut).toBe(`${"x".repeat(199)}😀`);
   });
 });
 

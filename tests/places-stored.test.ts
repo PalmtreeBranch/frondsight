@@ -1,9 +1,11 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
-import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { at, from, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { NETWORKS, writeMmdb } from "./write-mmdb.ts";
+import { PlacesCredit } from "../components/app/places-credit";
 import { flagOf, valueLabel } from "../lib/labels.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
 import { placesShown } from "../lib/places/credit.ts";
@@ -11,7 +13,12 @@ import { lookAgain } from "../lib/places/file.ts";
 import { readFilters, type Filters } from "../lib/query/filters.ts";
 import { liveNow } from "../lib/query/live.ts";
 import { isBreakdownKey, breakdown } from "../lib/query/web.ts";
+import { reportByName } from "../lib/reports/registry.ts";
 import { memberView } from "../lib/share/view.ts";
+
+const signedIn = vi.hoisted(() => ({ id: "" }));
+vi.mock("../lib/auth/session.ts", () => ({ currentMember: async () => ({ id: signedIn.id, role: "viewer" }) }));
+const { GET: table } = await import("../app/api/app/[site]/export/route.ts");
 
 const set = (settings: Record<string, string>) => { vi.unstubAllEnvs(); for (const [name, value] of Object.entries(settings)) vi.stubEnv(name, value); lookAgain(); };
 beforeEach(async () => { await reset(); set({ PLACES: "", PLACE_HEADERS: "" }); });
@@ -55,4 +62,36 @@ it("lists regions and cities with where they lie, and narrows a report to them",
 it("offers them only where places are known, with the credit that the file asks for", async () => {
   expect(await placesShown()).toBeNull(); set({ PLACE_HEADERS: "vercel" }); expect(await placesShown()).toEqual([]);
   const path = join(mkdtempSync(join(tmpdir(), "places-")), "small.mmdb"); writeFileSync(path, writeMmdb(NETWORKS)); set({ PLACES: path }); expect(await placesShown()).toEqual(expect.any(Array));
+});
+it("names the file below every list of places, and says nothing below another one", async () => {
+  const below = async (props: Parameters<typeof PlacesCredit>[0]) => renderToStaticMarkup(await PlacesCredit(props)), link = '<a class="link" href="https://db-ip.com" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a>';
+  for (const by of ["country", "city"]) expect(await below({ by }), by).toBe("");
+  // The company in front of the server says the places here, and wants no credit.
+  set({ PLACE_HEADERS: "vercel" }); expect(await below({ by: "country" })).toBe(""); expect(await below({ by: "city" })).toMatch(/estimated from the network of a visitor\.<\/span><\/p>$/);
+  const path = join(mkdtempSync(join(tmpdir(), "places-")), "small.mmdb"); writeFileSync(path, writeMmdb(NETWORKS)); set({ PLACES: path });
+  const said = (html: string) => html.replace(/class="[^"]*link[^"]*"/, 'class="link"');
+  for (const by of ["region", "city", undefined]) { const html = said(await below({ by })); expect(html, by).toContain(link); expect(html, by).toContain("estimated"); }
+  // A country is no estimate worth a word, but it comes out of the file as well.
+  const countries = said(await below({ by: "country" })); expect(countries).toContain(link); expect(countries).not.toContain("estimated");
+  expect(said(await below({ short: true })).trim()).toBe(link);
+  for (const by of ["channel", "page", "device", "prop:country", "account:city", "sub:region", "plan"]) expect(await below({ by }), by).toBe("");
+});
+it("is on every page of the app with a list that can be by country, or with a timeline", () => {
+  const pages = globSync("{app,components}/**/*.tsx").filter(file => /\b(SOURCE_BY|SPLITS)\b|\bsplitsOf\(|<Timeline\b|<LiveView\b|key: "region"/.test(readFileSync(file, "utf8")));
+  expect(pages.length).toBeGreaterThanOrEqual(9);
+  expect(pages.filter(file => !readFileSync(file, "utf8").includes("<PlacesCredit"))).toEqual([]);
+});
+it("says where they are from in every answer and table that names one, and in no other", async () => {
+  const site = await makeSite("s1", { timezone: "UTC" }), credit = "IP Geolocation by DB-IP (https://db-ip.com)"; signedIn.id = (await makeMember("viewer@example.com", "viewer")).id;
+  const ask = async (name: string, args = {}) => ((await reportByName(name)!.run(site, args as never)) as { places_from?: string[] }).places_from;
+  const heading = async (by: string) => (await (await table(new Request(`http://localhost/api/app/s1/export?report=breakdown&by=${by}`), { params: Promise.resolve({ site: "s1" }) })).text()).replace(/^\uFEFF/, "").split(/\r?\n/)[0];
+  const id = async () => (await sql<{ id: string }>("select id from frondsight.sessions limit 1"))[0].id, funnel = { steps: [{ page: "/" }, { page: "/pricing" }], counts: "visitor" };
+  await recordBrowserHit(site, page("Europe/Stockholm"), from("192.0.2.9"));
+  // Without a file only the time zone said anything, and it wants no credit.
+  for (const [name, args] of [["get_live"], ["get_visits"], ["get_visit", { visit_id: await id() }], ["get_breakdown", { by: "city" }], ["run_funnel", { ...funnel, by: "city" }]] as [string, object?][]) expect(await ask(name, args), name).toBeUndefined();
+  expect(await heading("city")).toMatch(/^City,Visitors,/);
+  const path = join(mkdtempSync(join(tmpdir(), "places-")), "small.mmdb"); writeFileSync(path, writeMmdb(NETWORKS)); set({ PLACES: path });
+  for (const [name, args] of [["get_live"], ["get_visits"], ["get_visit", { visit_id: await id() }], ["get_breakdown", { by: "city" }], ["get_breakdown", { by: "region" }], ["run_funnel", { ...funnel, by: "city" }], ["run_funnel", { ...funnel, by: "region" }]] as [string, object?][]) expect(await ask(name, args), name).toEqual([credit]);
+  for (const [name, args] of [["get_breakdown", { by: "page" }], ["get_overview"], ["get_visits", { filters: { page: "/nowhere" } }], ["run_funnel", funnel], ["run_funnel", { ...funnel, by: "channel" }]] as [string, object?][]) expect(await ask(name, args), name).toBeUndefined();
+  expect(await heading("city")).toMatch(`"City, ${credit}",Visitors,`); expect(await heading("region")).toMatch(`"Region, ${credit}",Visitors,`); expect(await heading("page")).toMatch(/^Page,Visitors,/);
 });

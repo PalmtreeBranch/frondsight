@@ -16,6 +16,7 @@ import { opening } from "../lib/docs/read.ts";
 import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
 import config from "../next.config.ts";
 import { proxy } from "../proxy.ts";
+import { SCRIPTS } from "../tracker/files.ts";
 
 const asked = vi.hoisted(() => ({ headers: {} as Record<string, string>, cookies: new Map<string, string>() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(asked.headers), cookies: async () => ({ get: (name: string) => (asked.cookies.has(name) ? { name, value: asked.cookies.get(name) } : undefined), set: (name: string, value: string) => { asked.cookies.set(name, value); } }) }));
@@ -332,6 +333,6 @@ describe("the pictures of the app", () => {
 
 it("says how large the script really is", async () => {
   service();
-  const { outputFiles: [script] } = await build({ entryPoints: ["tracker/tracker.ts"], bundle: true, minify: true, target: "es2019", format: "esm", legalComments: "none", write: false });
+  const { outputFiles: [script] } = await build({ ...SCRIPTS["f.js"], write: false }) as { outputFiles: { contents: Uint8Array }[] };
   expect(words(await show("/"))).toContain(`The script is about ${Math.round(gzipSync(script.contents).length / 1000)} kB.`);
 });

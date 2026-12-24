@@ -1,10 +1,13 @@
 import { build } from "esbuild";
-import { gzipSync } from "node:zlib";
-import { readFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { SCRIPTS } from "../tracker/files.ts";
 
-// "esm" only means that nothing is put around it. The script already keeps its names to itself.
-await build({ entryPoints: ["tracker/tracker.ts"], outfile: "public/f.js", bundle: true, minify: true, target: "es2019", format: "esm", legalComments: "none", banner: { js: "/* FrondSight, MIT */" } });
-import { cpSync } from "node:fs";
+for (const [name, options] of Object.entries(SCRIPTS)) {
+  await build({ ...options, outfile: `public/${name}` });
+  // Neither Next.js nor the usual proxies pack this tightly, so next.config.ts hands out this one to every browser that takes it.
+  const file = readFileSync(`public/${name}`), packed = brotliCompressSync(file, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: file.length } });
+  writeFileSync(`public/${name}.br`, packed);
+  console.log(`public/${name} ${file.length} bytes, ${gzipSync(file).length} gzipped, ${packed.length} with brotli`);
+}
 cpSync("sdk", "public/sdk", { recursive: true });
-const file = readFileSync("public/f.js");
-console.log(`public/f.js ${file.length} bytes, ${gzipSync(file).length} gzipped`);

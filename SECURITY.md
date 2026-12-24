@@ -18,4 +18,4 @@ Fixes go into the newest version. There are no older versions that get them, so 
 
 ## What is meant to be public
 
-Some addresses answer without a key, because a visitor's browser has to reach them: `/f.js`, `/sdk/`, `/api/e`, `/api/health`, and the sign-in of [MCP](docs/claude.md) under `/api/oauth/` and `/.well-known/`. Anyone can send made-up visits to `/api/e`. That is true of every analytics script, and it is the reason to record signups and payments from a server.
+Some addresses answer without a key, because a visitor's browser has to reach them: `/f.js` and the files beside it that begin with `f-`, `/sdk/`, `/api/e`, `/api/health`, and the sign-in of [MCP](docs/claude.md) under `/api/oauth/` and `/.well-known/`. Anyone can send made-up visits to `/api/e`. That is true of every analytics script, and it is the reason to record signups and payments from a server.

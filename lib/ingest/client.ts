@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { isKnownBot } from "../bots/known.ts";
 import { hosted, numberEnv } from "../core/env.ts";
 import { PEER_HEADER, peersKnown } from "../core/peer.ts";
 import { isCloudflare } from "./cloudflare.ts";
@@ -6,13 +7,17 @@ import { isCloudflare } from "./cloudflare.ts";
 /** What can be read from a request without keeping any of it: device class, browser family and country. */
 
 // "Cubot" is a phone maker, so "bot" has to end a word or be followed by what crawlers write after it.
-const BOT = /(?<!cu)bot(?:\b|[^a-z])|bots\b|robot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit|embedly|quora link|pingdom|uptime|monitor|curl|wget|python|axios|node-fetch|undici|go-http|java\/|okhttp|phantom|puppeteer|playwright|selenium|gptbot|bytespider/i;
+const BOT = /(?<!cu)bot(?:\b|[^a-z])|bots\b|robot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit|embedly|quora link|pingdom|uptime|monitor|curl|wget|python|axios|node-fetch|undici|go-http|java\/|phantom|puppeteer|playwright|selenium|gptbot|bytespider/i;
+/** What an app on a phone sends with. Whoever reads a website with these runs no script, so what they send is meant for us. */
+const APP = /^(okhttp|ktor-client|Dart)\b/i, APPLE = / CFNetwork\/[\d.]+ Darwin\/[\d.]+$/, OURS = /^FrondSight-App\//;
 
-export const isBot = (ua: string) => !ua || ua.length < 20 || BOT.test(ua);
+/** The rough look comes first, because it also finds what has no name on the list. Some name themselves only in a way that the list knows, such as Perplexity-User. */
+export const isBot = (ua: string) => (ua.length < 20 && !APP.test(ua)) || BOT.test(ua) || isKnownBot(ua);
 
 export function parseUa(ua: string, width?: number) {
+  const app = APPLE.test(ua) ? "ios" : APP.exec(ua)?.[1].toLowerCase(); if (app) return { os: app === "ios" ? "iOS" : app === "okhttp" ? "Android" : "Other", browser: "App", device: "Mobile" };
   const os = /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "Other";
-  const browser = /EdgA?\/|EdgiOS/.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /FBAN|FBAV/.test(ua) ? "Facebook app" : /Instagram/.test(ua) ? "Instagram app"
+  const browser = OURS.test(ua) ? "App" : /EdgA?\/|EdgiOS/.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /FBAN|FBAV/.test(ua) ? "Facebook app" : /Instagram/.test(ua) ? "Instagram app"
     : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "Other";
   const tablet = /iPad|Tablet/.test(ua) || (/Android/.test(ua) && !/Mobile/.test(ua)) || (/Macintosh/.test(ua) && width !== undefined && width >= 600 && width <= 1100 && /Mobile/.test(ua));
   const device = tablet ? "Tablet" : /Mobi|iPhone|iPod|Android/.test(ua) ? "Mobile" : "Desktop";
@@ -37,12 +42,13 @@ let warned = false;
 /** Visitors whose address was said by the server of a customer, which passes their visits on. See `lib/through/path.ts`. */
 const behind = new WeakMap<Headers, string>();
 /**
- * What is known of a visitor behind such a server: the name of the browser and the address, and nothing else that it sent along.
+ * What is known of a visitor behind such a server: the name of the browser, whether it asks not to be recognised, and the address,
+ * and nothing else that it sent along.
  * Without an address the visitor is somebody at an address that nobody has, so at least no country is made up for them.
  */
 export function visitorBehind(headers: Headers, address: string | null | undefined): { headers: Headers; address: string | null } {
-  const clean = new Headers(), ip = plainIp(address), known = ip && !isPrivate(ip) ? ip : null, browser = headers.get("user-agent");
-  if (browser) clean.set("user-agent", browser);
+  const clean = new Headers(), ip = plainIp(address), known = ip && !isPrivate(ip) ? ip : null;
+  for (const name of ["user-agent", "sec-gpc"]) { const said = headers.get(name); if (said) clean.set(name, said); }
   behind.set(clean, known ?? "0.0.0.0");
   return { headers: clean, address: known };
 }

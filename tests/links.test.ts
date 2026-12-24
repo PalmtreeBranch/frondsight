@@ -102,7 +102,7 @@ describe("someone who was erased", () => {
     expect(JSON.stringify(await sql("select * from frondsight.erased"))).not.toMatch(/org1|u1"|cus_1/);
 
     expect(await recordServerEvents(site, [{ event: "x", accountId: "org1" }, { event: "x", userId: "u1" }, { event: "x", accountId: "org2", userId: "u1" }], NOW)).toMatchObject({ accepted: 1, erased: 2 });
-    expect(await recordIdentify(site, { accountId: "org1", accountProps: { plan: "pro" } }, NOW)).toEqual({ droppedProps: [] });
+    expect(await recordIdentify(site, { accountId: "org1", accountProps: { plan: "pro" } }, NOW)).toEqual({ droppedProps: [], account: null, user: null, visit: null, created: false });
     expect(await recordStripe(site, { id: "evt_1", type: "invoice.paid", created, data: { object: { id: "in_1", amount_paid: 100, currency: "sek", customer: "cus_1" } } })).toBe("ignored");
     expect(await recordBrowserHit(site, page("https://x.se/", { uid: "u1", aid: "org1" }), from("9.9.9.9"), NOW)).toBe("ok");
     expect(await sql("select id from frondsight.accounts")).toEqual([{ id: "org2" }]);

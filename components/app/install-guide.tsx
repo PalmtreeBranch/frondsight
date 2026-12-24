@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { acceptHost } from "@/app/actions/site";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -9,6 +9,7 @@ import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Select } from "@/components/arc/select/select";
 import { StatusDot } from "@/components/arc/status-dot/status-dot";
+import { several } from "@/lib/format.ts";
 import { assistantPrompt, EXTRAS, GUIDES, type Extras } from "@/lib/install.ts";
 import type { SetupState } from "@/lib/setup-steps.ts";
 import { useAct } from "./act";
@@ -17,30 +18,37 @@ import { toTop } from "./to-top";
 import { cx, ui } from "./ui";
 import { usePolling } from "./use-polling";
 
-export interface InstallProps { siteId: string; origin: string; /** Where the tag loads the script from: a name of the site's own, or the same. */ tag?: string; noun: string; signup: string }
+export interface InstallProps { siteId: string; origin: string; /** Where the tag loads the script from: a name of the site's own, or the same. */ tag?: string; noun: string; signup: string; /** The domains whose visitors are one after a yes. */ hosts?: string[] }
 const LOCAL = /^https?:\/\/(localhost|127\.|\[::1\]|[^/]*\.(local|localhost)(:|$))/;
 
 /** The code to paste, for the way the site was built. */
-export function InstallGuide({ siteId, origin, tag = origin, noun, signup }: InstallProps) {
-  const [key, setKey] = useState("html"), [chosen, setExtras] = useState<Extras>({}), extras = { ...chosen, own: tag !== origin }, guide = GUIDES.find(item => item.key === key)!, { hosted, support } = useService();
+export function InstallGuide({ siteId, origin, tag = origin, noun, signup, hosts }: InstallProps) {
+  const [key, setKey] = useState("html"), [chosen, setExtras] = useState<Extras>({}), extras = { ...chosen, hosts, own: tag !== origin }, guide = GUIDES.find(item => item.key === key)!, { hosted, support } = useService();
   return <div className={ui.stack}>
     {LOCAL.test(origin) ? <Alert tone="info" title="This address only works on this computer">That is fine for trying it out: switch on "Visits on localhost" below.{!hosted && " Once FrondSight is online, set PUBLIC_URL to its address and the code here follows."}</Alert>
       : origin.startsWith("http:") && <Alert tone="warning" title="This address is not on https">Browsers do not let a site on https load anything from it. {hosted ? support && `Write to ${support}.` : "Put FrondSight behind https first."}</Alert>}
     <div className={ui.fields}><Select label="What is your site built with?" value={key} onValueChange={setKey} options={GUIDES.map(item => ({ value: item.key, label: item.label }))} description={guide.where} /></div>
     <CodeBlock language={guide.language} filename={guide.file} code={guide.code(tag, siteId, extras)} />
     {guide.note && <p className={ui.hint}>{guide.note}</p>}
-    <details><summary className={ui.link}>Count more without extra code</summary><div className={ui.checks}>{EXTRAS.map(item => <Checkbox key={item.key} label={item.label} description={item.description} checked={!!extras[item.key]} onCheckedChange={on => setExtras({ ...extras, [item.key]: on === true })} />)}</div></details>
+    <details><summary className={ui.link}>Count more without extra code</summary><div className={ui.checks}>{EXTRAS.map(item => <Checkbox key={item.key} label={item.label} description={item.description} checked={!!extras[item.key]} onCheckedChange={on => setExtras({ ...chosen, [item.key]: on === true })} />)}</div></details>
     <div className={cx(ui.card, ui.row, ui.between)}><div className={ui.itemText}><strong>Rather let your coding assistant do it?</strong><span className={ui.hint}>This prompt covers the script, sign-in, server events and the rules about personal data.</span></div><CopyButton label="Copy the prompt" value={assistantPrompt({ origin, tag, siteId, noun, signup, extras, hosted })} /></div>
   </div>;
 }
 
 /** Visits that were turned away because their domain is not on the list, with the way to let them in. */
-export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; hosts: string[]; editable: boolean }) {
-  const { busy, error, act } = useAct(), toast = useToast();
+export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; hosts: SetupState["refused"]; editable: boolean }) {
+  const { busy, error, act } = useAct(), [asked, ask] = useState(""), toast = useToast(), box = useRef<HTMLDivElement>(null), at = useRef(-1), most = hosts.slice(0, 5), more = hosts.length - most.length;
+  const letIn = (host: string, line: number) => <Button variant="secondary" size="sm" aria-label={`Let in ${host}`} loading={busy && asked === host} disabled={busy && asked !== host} onClick={() => { ask(host); act(() => acceptHost(siteId, host), () => { at.current = line; toast("Visits count from now on", host); }); }}>Let in</Button>;
+  // The line of a domain goes once it is let in, and its button with it. The keyboard goes on at the line that took its place, and after the last one in the page.
+  const goOn = (to: HTMLElement | null | undefined) => { if (document.activeElement === document.body) to?.focus({ preventScroll: true }); };
+  useEffect(() => { if (at.current < 0 || hosts.some(({ name }) => name === asked)) return; const left = box.current?.querySelectorAll("button"); goOn(left?.[Math.min(at.current, left.length - 1)]); at.current = -1; });
+  useEffect(() => () => { if (at.current >= 0) goOn(document.querySelector("main")); }, []);
   if (!hosts.length) return null;
-  return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0]} are not counted` : "Visits on some domains are not counted"}>
-    {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? "If it is yours, let it in." : "An editor or an admin can let them in."}
-    {editable && <div className={ui.row} style={{ marginTop: 10 }}>{hosts.map(host => <Button key={host} variant="secondary" size="sm" disabled={busy} onClick={() => act(() => acceptHost(siteId, host), () => toast(`Visits on ${host} count from now on`))}>Count {host}</Button>)}</div>}
+  return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0].name} are not counted` : "Visits on some domains are not counted"}>
+    {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? (hosts.length === 1 ? "If it is yours, let it in." : "Let in the ones that are yours.") : "An editor or an admin can let them in."}
+    <div ref={box}>{hosts.length === 1 ? <><p>Turned away in the last seven days: {several(hosts[0].hits, "time")}.</p>{editable && <div style={{ marginTop: 10 }}>{letIn(hosts[0].name, 0)}</div>}</> : <>
+      <p>Turned away in the last seven days:</p>
+      <ul className={ui.list} style={{ marginTop: 10 }}>{most.map(({ name, hits }, line) => <li key={name} style={{ alignItems: "center" }}><span>{name}, {several(hits, "time")}</span>{editable && letIn(name, line)}</li>)}{more > 0 && <li><span>And {several(more, "other")}</span></li>}</ul></>}</div>
     {error && <p>{error}</p>}
   </Alert>;
 }
@@ -58,7 +66,7 @@ export function InstallStatus({ siteId, origin, editable = true, stopped: known 
       <li>Open your site in a new tab. A visit shows up here within seconds.</li>
       <li>Open <a className={ui.link} href={`${origin}/f.js`} target="_blank" rel="noreferrer">{origin}/f.js</a> on the same device as your site. If no code shows up, that device cannot reach this server.</li>
       <li>Ad blockers can stop the script. Try a private window without them.</li>
-      <li>Look in the browser console on your site. The script says there when it leaves a visit out, for example on localhost.</li>
+      <li>Put <span className={ui.code}>data-debug="true"</span> on the script tag and look in the browser console on your site. It says there what was sent, and what was left out and why.</li>
       <li>A content security policy has to allow {origin} in script-src and connect-src.</li>
       <li>If you once left your own visits out, open your site with <span className={ui.code}>?frondsight=count</span> after the address.</li>
     </ul></details>}

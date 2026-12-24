@@ -1077,4 +1077,22 @@ update frondsight.outside o set settings = o.settings || jsonb_build_object('hos
 create index api_keys_site on frondsight.api_keys (site_id) where site_id is not null;
 `,
   },
+  {
+    id: "018_arrivals",
+    sql: /* sql */ `
+-- ended: somebody signed out in this visit, so what comes next from the same browser is another one.
+alter table frondsight.sessions add column ended boolean not null default false;
+-- is_user: this account is one user, under the same id. People do not share accounts here, or nobody has said which one they are in.
+alter table frondsight.accounts add column is_user boolean not null default false;
+-- accounts_fixed: somebody has said in the settings whether several people share an account here, so nothing that arrives changes own_accounts.
+alter table frondsight.sites add column accounts_fixed boolean not null default false;
+-- An account that has only the number of its customer at Stripe was made by a payment, and says nothing about whether people share accounts.
+update frondsight.sites s set own_accounts = false where own_accounts and not exists (select 1 from frondsight.accounts a where a.site_id = s.id and not starts_with(a.id, 'cus_'));
+-- Until now nothing set this on a site that was added later. People share accounts where somebody is in one with an id of its own that no payment made.
+update frondsight.sites s set own_accounts = true where not own_accounts and exists (select 1 from frondsight.users u where u.site_id = s.id and u.account_id <> u.id and not starts_with(u.account_id, 'buyer_')
+  and not exists (select 1 from frondsight.stripe_customers c where c.site_id = s.id and c.customer_id = u.account_id));
+-- Domains that were turned away are counted in "skipped" now, with everything else that is not stored.
+delete from frondsight.signals where kind = 'host';
+`,
+  },
 ];

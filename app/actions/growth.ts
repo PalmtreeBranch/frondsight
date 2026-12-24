@@ -1,6 +1,7 @@
 "use server";
 import { PLATFORM, parseCost, totalOf } from "@/lib/ads/costs.ts";
 import { readCostFile, type CostDefaults } from "@/lib/ads/files.ts";
+import { loneChannels } from "@/lib/ads/names.ts";
 import { doubledBy, saveCosts } from "@/lib/ads/save.ts";
 import { after } from "next/server";
 import { refresh } from "next/cache";
@@ -45,6 +46,7 @@ export const previewSpend = async (siteId: string, text: string, defaults: CostD
   const { site } = await openSite(siteId, "spend"); await roomForCosts(site);
   const { rows, problems, notes, ask, platform, assumed } = readCostFile(String(text ?? ""), site, defaults ?? {}), doubled = await doubledBy(site.id, rows), paid = rows.filter(row => row.amount), shown = paid.length ? paid : rows;
   if (rows.length && !rows.some(row => row.campaignId) && (await listCampaigns(site.id, new Date(Date.now() - 90 * 86_400_000))).some(({ name, source }) => !name && rows.some(row => row.source === source))) notes.push("Some ads brought only the number of their campaign, and these rows have no numbers. With the column Campaign ID, those ads get their names.");
+  const alone = await loneChannels(site.id, rows); if (alone) notes.push(alone);
   return { problems, notes, ask, doubled, platform: platform && PLATFORM[platform].label, assumed, count: shown.length, total: totalOf(rows), first: shown.slice(0, 8), from: rows.reduce((min, row) => (row.from < min ? row.from : min), "9999"), to: rows.reduce((max, row) => (row.to > max ? row.to : max), "") };
 });
 export const importSpend = async (siteId: string, text: string, defaults: CostDefaults) => run(async () => {
