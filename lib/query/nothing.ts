@@ -2,7 +2,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { PROVIDERS } from "../payments/names.ts";
 import { ask, askOne } from "./ask.ts";
-import { accountSql, besideEvent, eventSql, filterSql, notExcluded, only, testsOf, type FilterName, type Filters } from "./filters.ts";
+import { accountSql, besideAccount, filterSql, notExcluded, testsOf, unseen, unseenTests, visitOf, visitsAround, type FilterName, type Filters } from "./filters.ts";
 import { visitorsSql } from "./people.ts";
 import type { Range } from "./range.ts";
 
@@ -15,16 +15,25 @@ export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, 
   const all = testsOf(filters), names = all.map(item => item.name), own = names.filter((_, i) => !all[i].segment), parts: { name: FilterName | "segment"; of: number[] }[] = [...own.map((name, i) => ({ name, of: [i] })), ...(own.length < names.length ? [{ name: "segment" as const, of: names.map((_, i) => i).slice(own.length) }] : [])], params = new Params(), id = params.add(site.id), many = what === "visitors" ? visitorsSql("v") : "count(*)";
   if (!names.length) return { all: 0, without: null, some: false };
   // Accounts are asked for without a time, and Postgres refuses a parameter that stands nowhere.
-  const start = what === "accounts" ? "" : params.add(range.from), end = what === "accounts" ? "" : params.add(range.to), time = (column: string) => `${column} >= ${start} and ${column} < ${end}`;
-  const [tests, row, from, where] = what === "visitors" ? [filterSql(params, site.id, filters, "s", start), "s", "frondsight.sessions s", `s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}`]
-    : what === "events" ? [names.flatMap(name => eventSql(params, site.id, only(filters, name))), "e", `frondsight.events e${besideEvent(filters)}`, `e.site_id = ${id} and ${named === undefined ? "e.name <> '$pageview'" : `e.name = ${params.add(named)}`} and ${time("e.ts")} and ${notExcluded("e")}`]
-      : [accountSql(params, site.id, filters, "a"), "a", "frondsight.accounts a", `a.site_id = ${id} and not a.excluded`];
+  const from = what === "accounts" ? "" : params.add(range.from), to = what === "accounts" ? "" : params.add(range.to), time = (column: string) => `${column} >= ${from} and ${column} < ${to}`;
   // A test with a question of its own, such as for everybody who ever paid, stands behind `where`, and who passes it is joined. In the list of columns, Postgres would ask that question once for every row.
-  const asks = tests.map(test => /^(not )?exists /.test(test)), passed = tests.map((test, i) => (asks[i] ? `p${i}.id is not null as t${i}` : `coalesce(${test}, false) as t${i}`)), part = ({ of }: { of: number[] }) => `(${of.map(i => `t${i}`).join(" and ")})`, rest = (left: number) => parts.flatMap((item, i) => (i === left ? [] : [part(item)])).join(" and ") || "true";
-  const apart = tests.map((test, i) => (asks[i] ? ` left join (select ${row}.id from ${from} where ${where} and ${test}) p${i} on p${i}.id = ${row}.id` : "")).join("");
+  const passed = (tests: string[], row: string, table: string, where: string) => { const asks = tests.map(test => /^(not )?exists /.test(test)); return { each: tests.map((test, i) => (asks[i] ? `p${i}.id is not null` : `coalesce(${test}, false)`)), beside: tests.map((test, i) => (asks[i] ? ` left join (select ${row}.id from ${table} where ${where} and ${test}) p${i} on p${i}.id = ${row}.id` : "")).join("") }; };
+  const flags = (each: string[]) => each.map((test, i) => `${test} as t${i}`).join(", "), part = ({ of }: { of: number[] }, each: string[]) => `(${of.map(i => each[i]).join(" and ")})`, ts = names.map((_, i) => `t${i}`), rest = (left: number) => parts.flatMap((item, i) => (i === left ? [] : [part(item, ts)])).join(" and ") || "true";
   // Whoever fails two of them is not let in by leaving out one.
-  const found = (await askOne<{ all: number; each: number[]; some: boolean }>(site.id, `with v as materialized (select * from (select ${[...(what === "visitors" ? ["s.visitor_id", "s.user_id"] : []), ...passed].join(", ")} from ${from}${apart} where ${where}) x where ${parts.map(item => `${part(item)}::int`).join(" + ")} >= ${parts.length - 1})
-    select (select ${many} from v where ${rest(-1)})::int as all, array[${parts.map((_, i) => `(select ${many} from v where ${rest(i)})`).join(", ")}]::int[] as each, exists (select from ${from} where ${where}) as some`, params.values))!;
+  const close = (each: string[]) => `${parts.map(item => `${part(item, each)}::int`).join(" + ")} >= ${parts.length - 1}`;
+  const rows = (tests: string[], row: string, table: string, where: string, keep = "") => { const { each, beside } = passed(tests, row, table, where); return `select * from (select ${keep}${flags(each)} from ${table}${beside} where ${where}) x where ${close(ts)}`; };
+  const where = what === "visitors" ? `s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}` : what === "accounts" ? `a.site_id = ${id} and not a.excluded` : `e.site_id = ${id} and ${named === undefined ? "e.name <> '$pageview'" : `e.name = ${params.add(named)}`} and ${time("e.ts")} and ${notExcluded("e")}`;
+  const table = what === "visitors" ? "frondsight.sessions s" : what === "accounts" ? "frondsight.accounts a" : "frondsight.events e";
+  let asked: string;
+  if (what === "events") {
+    // As in `eventSql`: the visits first, and an event says something by itself only when nobody knows its visit. The odd visits are joined apart from the others: put together by `or` or `union`, Postgres no longer knows that there is one of each.
+    const { usual, odd } = visitsAround({ site: id, from, to }, "e"), tests = filterSql(params, site.id, filters, "s"), visits = (which: string) => rows(tests, "s", "frondsight.sessions s", `s.site_id = ${id} and ${which}`, "s.id, "), { each, beside } = passed(unseenTests(params, site.id, filters, "e"), "e", table + besideAccount("e"), `${where} and ${unseen("e")}`);
+    asked = `few as materialized (${visits(`not (${usual}) and s.id in (select e.session_id from ${table} where ${where} and ${odd})`)}),
+      v as materialized (select ${flags(each.map((test, i) => `case when seen.id is not null then seen.t${i} when rare.id is not null then rare.t${i} else ${test} end`))} from ${table} left join (${visits(usual)}) seen on seen.id = ${visitOf("e")} left join (select distinct on (id) * from few) rare on rare.id = e.session_id${besideAccount("e")}${beside}
+        where ${where} and (seen.id is not null or rare.id is not null or ${close(each)} and ${unseen("e")}))`;
+  } else asked = `v as materialized (${what === "visitors" ? rows(filterSql(params, site.id, filters, "s", from), "s", table, where, "s.visitor_id, s.user_id, ") : rows(accountSql(params, site.id, filters, "a"), "a", table, where)})`;
+  const found = (await askOne<{ all: number; each: number[]; some: boolean }>(site.id, `with ${asked}
+    select (select ${many} from v where ${rest(-1)})::int as all, array[${parts.map((_, i) => `(select ${many} from v where ${rest(i)})`).join(", ")}]::int[] as each, exists (select from ${table} where ${where}) as some`, params.values))!;
   const most = Math.max(...found.each);
   return { all: found.all, without: most > found.all ? { name: parts[found.each.lastIndexOf(most)].name, count: most } : null, some: found.some };
 }

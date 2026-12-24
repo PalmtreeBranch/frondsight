@@ -23,9 +23,11 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery, fi
     // The id of a visit is random already. The ids of accounts may be numbers in a row, so those are mixed first.
     const order = session ? "unit" : "md5(unit)", limit = `order by ${order} limit ${MOST_UNITS[query.unit]}`, column = session ? "e.session_id" : "e.account_id";
     const alias = session ? "s" : "a", passes = (session ? filterSql : accountSql)(params, site.id, filters, alias).map(test => ` and ${test}`).join("");
-    const units = start ? `select unit from (select ${column} as unit from frondsight.events e where ${inside} and ${column} is not null and ${notExcluded("e")} and ${start.startsWith("/") ? "e.name = '$pageview' and e.path" : "e.name"} = ${params.add(start)} group by 1) x ${passes && `join frondsight.${session ? "sessions" : "accounts"} ${alias} on ${alias}.site_id = ${id} and ${alias}.id = x.unit${passes}`} ${limit}`
-      : session ? `select s.id as unit from frondsight.sessions s where s.site_id = ${id} and s.started_at >= ${from} and s.started_at < ${to} and ${notExcluded("s")}${passes} ${limit}`
-        : `select unit from (select a.id as unit from frondsight.accounts a where a.site_id = ${id} and not a.excluded and a.last_seen_at >= ${from}${passes} and exists (select 1 from frondsight.events e where ${inside} and e.account_id = a.id)) x ${limit}`;
+    const those = start ? `select x.unit from (select ${column} as unit from frondsight.events e where ${inside} and ${column} is not null and ${notExcluded("e")} and ${start.startsWith("/") ? "e.name = '$pageview' and e.path" : "e.name"} = ${params.add(start)} group by 1) x${passes && ` join frondsight.${session ? "sessions" : "accounts"} ${alias} on ${alias}.site_id = ${id} and ${alias}.id = x.unit${passes}`}`
+      : session ? `select s.id as unit from frondsight.sessions s where s.site_id = ${id} and s.started_at >= ${from} and s.started_at < ${to} and ${notExcluded("s")}${passes}`
+        : `select a.id as unit from frondsight.accounts a where a.site_id = ${id} and not a.excluded and a.last_seen_at >= ${from}${passes} and exists (select 1 from frondsight.events e where ${inside} and e.account_id = a.id)`;
+    // With filters, `offset 0` keeps the limit out of the question inside. Else Postgres reads them in the order of their ids and hopes to have enough soon, which takes it through everything when few fit.
+    const units = `select unit from (${those}${passes && " offset 0"}) x ${limit}`;
     // Unit by unit: left to itself, Postgres reads every event of the period for the few that belong to them.
     return `
     with units as materialized (${units}), steps as (

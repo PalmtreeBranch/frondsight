@@ -41,7 +41,8 @@ export async function makeWorld({ seed = 7, visits: count = 150, days = 40, now 
   const happened = async (row: Omit<Happened, "id" | "props"> & { props?: Record<string, unknown> }) => { const made = await insert("events", { site_id: "s1", props: "{}", ...row, ...(row.props ? { props: JSON.stringify(row.props) } : {}) }); events.push({ props: {}, ...row, id: Number(made.id) }); };
   for (let i = 0; i < count; i++) {
     const lasting = often(.4), visitor = lasting ? `p${String(below(25)).padStart(18, "0")}` : `d${String(below(count * .7)).padStart(18, "0")}`, user = often(.45) ? one(users) : null, account = user ? user.account_id : often(.08) ? one(accounts).id : null;
-    const started = ago(roll() * days), pages = Array.from({ length: 1 + below(4) }, () => one(PAGES)), own = Array.from({ length: often(.5) ? 1 + below(2) : 0 }, () => one(EVENTS)), [country, region, city] = one(PLACES), gap = 60_000 * (1 + below(5));
+    // A page that stays open on a wall makes a visit that goes on for days. Such ones begin shortly before the last thirty, and so do some that a lead is told of much later.
+    const wall = i % 19 === 7, any = ago(roll() * days), started = wall || i % 44 === 36 ? ago(days * .8 + i % 5) : any, pages = Array.from({ length: 1 + below(4) }, () => one(PAGES)), own = Array.from({ length: often(.5) ? 1 + below(2) : 0 }, () => one(EVENTS)), [country, region, city] = one(PLACES), minutes = 60_000 * (1 + below(5)), gap = wall ? 2 * DAY : minutes;
     const visit: Visit = { id: uuid(i + 1), visitor_id: visitor, user_id: user?.id ?? null, account_id: account, started_at: started, last_at: new Date(+started + gap * (pages.length + own.length)), pageviews: pages.length, custom_events: own.length, entry_path: pages[0], exit_path: pages.at(-1)!, ...from(), country, region, city, ...machine() };
     visits.push(visit);
     await insert("sessions", { site_id: "s1", ...visit, auto_channel: visit.channel });
@@ -52,6 +53,13 @@ export async function makeWorld({ seed = 7, visits: count = 150, days = 40, now 
     // What a server tells while they are there, by the account alone, by somebody else of it, or by them.
     if (account && often(.35)) await happened({ ts: new Date(+started + gap / 2), name: one(["demo_booked", "report_made", "invoice_paid"]), source: "server", visitor_id: null, session_id: null, user_id: one([null, visit.user_id, "u0"]), account_id: account, path: null, revenue: null, currency: null });
     if (often(.1)) { const lead = { id: `l${i}`, at: new Date(+started + gap), visitor_id: visitor, session_id: visit.id, user_id: visit.user_id, account_id: visit.account_id }; leads.push(lead); await insert("leads", { site_id: "s1", ...lead, source: "browser", kind: "Demo", kind_key: "demo", props: "{}" }); }
+  }
+  // What a server says of a visit with a time of its own: a lead from before it or from after it, and what came of it days later. And what is left of a visit that is gone.
+  for (const [i, visit] of visits.entries()) {
+    const { visitor_id, user_id, account_id } = visit, of = { source: i % 2 ? "server" : "browser", visitor_id, user_id, account_id, path: null, revenue: null, currency: null }, at = (days: number) => new Date(Math.min(+visit.started_at + days * DAY, +now - 1000));
+    if (i % 11 === 3) await happened({ ...of, ts: at(i % 4 < 2 ? 12 : -12), name: "lead", session_id: visit.id });
+    if (i % 11 === 4) await happened({ ...of, ts: at(6), name: "call", source: "server", session_id: visit.id });
+    if (i % 17 === 5) await happened({ ...of, ts: at(.01), name: one(EVENTS), source: "browser", session_id: uuid(90_000 + i) });
   }
   // Away from every visit: payments, renewals, refunds, and what happened to somebody nobody ever saw.
   for (let i = 0; i < 60; i++) {

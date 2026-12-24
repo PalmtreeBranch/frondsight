@@ -17,7 +17,7 @@ import { accountKeysSql, personSql, reachedSql, visitCountsSql } from "./people.
  * about people lets through (`whom`). Hand those filters to every question. Its condition comes from one of these, by what it reads:
  *
  *   sessionWhere    the visits of a period
- *   eventsIn        the events of a period. It brings along what it needs beside them, see `besideEvent`.
+ *   eventsIn        the events of a period. It brings along what it needs beside them, see `eventSql`.
  *   accountsWhere   accounts
  *   userSql         users, by their account or else by their first visit
  *   linkedSql       what belongs to an account, such as a subscription
@@ -369,12 +369,13 @@ export const besides = (filters: Filters, key: FilterKey): Filters => (isDimensi
 /** The values that a filter names, whether it holds one or several. */
 export const namedIn = (filters: Filters, name: FilterName): string[] => [filters[name] ?? []].flat();
 const sameFound = (from: Filters, some: Filters): Filters => { const found = (from as { [FOUND]?: Found })[FOUND]; return found ? withFound(some, found) : some; };
-/** Whether a person passes a filter about people. `person` is an expression such as `personSql("s")`. */
-function personPasses(params: Params, site: SiteParam, filters: Filters, item: FilterTest, person: string): string {
-  const keys = (filters as { [FOUND]?: Found })[FOUND]?.get(askedOf(item)), others = othersThan(item);
-  if (keys) return others ? `(${person} = any(${params.add(keys)}::text[])) is not true` : `${person} = any(${params.add(keys)}::text[])`;
-  return `${others ? "not " : ""}exists (select 1 from (${peopleSql(params, site(), item)}) k where k.key = ${person})`;
+const foundFor = (filters: Filters, item: FilterTest) => (filters as { [FOUND]?: Found })[FOUND]?.get(askedOf(item));
+/** Whether a person passes a filter about people. `person` is an expression such as `personSql("s")`, and the same test can be asked of several, with one list for all of them. */
+function personTest(params: Params, site: SiteParam, filters: Filters, item: FilterTest): (person: string) => string {
+  const keys = foundFor(filters, item), others = othersThan(item), list = keys ? `any(${params.add(keys)}::text[])` : peopleSql(params, site(), item);
+  return person => (!keys ? `${others ? "not " : ""}exists (select 1 from (${list}) k where k.key = ${person})` : others ? `(${person} = ${list}) is not true` : `${person} = ${list}`);
 }
+const personPasses = (params: Params, site: SiteParam, filters: Filters, item: FilterTest, person: string) => personTest(params, site, filters, item)(person);
 
 /** What the filters ask about the person, one test for each, for an expression such as `personSql("l")`. A payment that names nobody passes only "never reached". */
 export function peopleTests(params: Params, siteId: string, filters: Filters, person: string): string[] {
@@ -411,20 +412,64 @@ function apart(filters: Filters): { visit: FilterTest[]; people: FilterTest[] } 
 const accountOf = (alias: string) => `coalesce(${alias}.account_id, ' ' || ${alias}.id)`;
 /** What the account of an event took along, `b`, beside a row of events called `alias`. */
 export const besideAccount = (alias: string) => ` left join frondsight.accounts b on b.site_id = ${alias}.site_id and b.id = ${accountOf(alias)}`;
-/** What `eventSql` needs beside the events: the visit of each, `v`, and its account. They are joined, because looking both up for one event after the other takes four times as long. One without a visit asks for a key that no visit has, see `accountOf`. */
-export const besideEvent = (filters: Filters, alias = "e"): string => { const { visit, people } = apart(filters); return visit.length + people.length ? ` left join frondsight.sessions v on v.site_id = ${alias}.site_id and v.id = coalesce(${alias}.session_id, md5(${alias}.id::text)::uuid)${visit.length ? besideAccount(alias) : ""}` : ""; };
-/** Whether an event passes, for a row of events called `alias` with `besideEvent` next to it: by its visit, else by what its account took along, else by nothing. */
-export function eventSql(params: Params, siteId: string, filters: Filters, alias = "e"): string[] {
-  const { visit, people } = apart(filters), site = siteIn(params, siteId);
-  return [
-    ...(visit.length ? [`case when v.id is not null then ${all(visit.map(item => visitPasses(params, "v", item, { site, each: true })))}
-      when b.id is not null then ${all(visit.map(item => accountPasses(params, "b", item)))} else ${visit.every(({ test }) => leaves(test))} end`] : []),
-    ...people.map(item => personPasses(params, site, filters, item, `coalesce(${personSql("v")}, ${personSql(alias)})`)),
-  ];
+/** The visit of an event, for a join. One without a visit asks for a key that no visit has, see `accountOf`. */
+export const visitOf = (alias: string) => `coalesce(${alias}.session_id, md5(${alias}.id::text)::uuid)`;
+/** Whether nobody knows the visit of an event. It belongs to none, or to one that is gone. */
+export const unseen = (alias: string) => `not exists (select 1 from frondsight.sessions w where w.site_id = ${alias}.site_id and w.id = ${alias}.session_id)`;
+/** What the account says, `b`, of an event whose visit nobody knows. Without an account there is nothing to go by. */
+const accountInstead = (params: Params, visit: FilterTest[]) => `case when b.id is not null then ${all(visit.map(item => accountPasses(params, "b", item)))} else ${visit.every(({ test }) => leaves(test))} end`;
+/** One test for each filter, for an event called `alias` whose visit nobody knows. It needs `besideAccount` next to it. */
+export function unseenTests(params: Params, siteId: string, filters: Filters, alias: string): string[] {
+  const site = siteIn(params, siteId);
+  return testsOf(filters).map(item => (isPeople(item.key) ? personPasses(params, site, filters, item, personSql(alias)) : accountInstead(params, [item])));
+}
+
+/** The parameters that say which site and from when to when, for a question that has them already. */
+export interface Within { site: string; from: string; to: string }
+/**
+ * Which visits, `s`, belong to what happened in a period, seen from an event called `alias`. What a browser sent lies between the
+ * first and the last moment of its visit, and hardly any visit lasts for a day. Those are the `usual` ones, and nothing in them is
+ * older than `since`, so nothing has to be read that is much older than the period. An event is `odd` when its visit can be another
+ * one: a server can tell of something with a time of its own, and some visits go on for days.
+ */
+export function visitsAround({ site, from, to }: Within, alias: string): { since: string; usual: string; odd: string } {
+  const since = `${from}::timestamptz - interval '1 day'`;
+  return {
+    since, usual: `s.started_at >= ${since} and s.started_at < ${to}`,
+    odd: `(${alias}.source <> 'browser' or ${alias}.name = 'lead' or ${alias}.session_id = any(array(select s.id from frondsight.sessions s where s.site_id = ${site} and s.started_at < ${since} and s.last_at >= ${from})))`,
+  };
+}
+
+/**
+ * Whether an event passes, for rows of events called `alias` that happened `within` a period: by its visit, else by what its
+ * account took along, else by nothing. `beside` has to stand next to them.
+ *
+ * It looks for the visits that fit first, and joins what happened in those. To ask of one event after the other whether its visit
+ * saw a page takes minutes over a year. Whether somebody knows the visit of an event that is in none of them is asked last, for
+ * the few that would pass by their account. With `offset 0` Postgres asks about the few odd visits one by one, and does not make a
+ * list of all that would fit, as far back as it goes.
+ */
+export function eventSql(params: Params, within: Within, filters: Filters, alias = "e"): { beside: string; tests: string[] } {
+  const { visit, people } = apart(filters), site = () => within.site, account = visit.length ? besideAccount(alias) : "";
+  if (!visit.length && !people.length) return { beside: "", tests: [] };
+  // Whom a filter about people lets through can be too many for a list. That one is asked of each event, by the visit beside it.
+  const [listed, many] = [true, false].map(short => people.filter(item => !!foundFor(filters, item) === short)), who = listed.map(item => personTest(params, site, filters, item)), of = (person: string) => who.map(test => test(person));
+  const { since, usual, odd } = visitsAround(within, alias), fit = (which: string[], around: Omit<Around, "site">) => [`s.site_id = ${within.site}`, ...which, ...of(personSql("s")), ...visit.map(item => visitPasses(params, "s", item, { site, ...around }))].join(" and ");
+  const whose = many.length ? `coalesce(${personSql("v")}, case when ${odd} then (select ${personSql("s")} from frondsight.sessions s where s.site_id = ${within.site} and s.id = ${alias}.session_id) end, ${personSql(alias)})` : "";
+  return {
+    beside: ` left join (select s.id${many.length ? ", s.account_id, s.user_id, s.visitor_id" : ""} from frondsight.sessions s where ${fit([usual], { from: since })}) v on v.id = ${visitOf(alias)}${account}`,
+    tests: [
+      ...many.map(item => personPasses(params, site, filters, item, whose)),
+      ...(visit.length || listed.length ? [`(v.id is not null
+        or ${odd} and exists (select 1 from frondsight.sessions s where ${fit([`s.id = ${alias}.session_id`, `not (${usual})`], { each: true })} offset 0)
+        or ${[...of(personSql(alias)), ...(visit.length ? [accountInstead(params, visit)] : []), unseen(alias)].join(" and ")})`] : []),
+    ],
+  };
 }
 /** Events of a period, `e`, with what stands beside them. Everything that happened counts, also what no browser sent. */
 export function eventsIn(params: Params, siteId: string, from: Date, to: Date, filters: Filters, beside = ""): string {
-  return `frondsight.events e${besideEvent(filters)}${beside} where ${["e.site_id = " + params.add(siteId), "e.ts >= " + params.add(from), "e.ts < " + params.add(to), notExcluded("e"), ...eventSql(params, siteId, filters)].join(" and ")}`;
+  const within = { site: params.add(siteId), from: params.add(from), to: params.add(to) }, passes = eventSql(params, within, filters);
+  return `frondsight.events e${passes.beside}${beside} where ${[`e.site_id = ${within.site}`, `e.ts >= ${within.from}`, `e.ts < ${within.to}`, notExcluded("e"), ...passes.tests].join(" and ")}`;
 }
 
 /** One test for each filter, for a row of accounts called `alias`. */
