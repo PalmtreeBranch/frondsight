@@ -6,6 +6,8 @@ import { COUNTRIES } from "@/lib/accounts/countries.ts";
 import { WARN_DAYS } from "@/lib/billing/plans.ts";
 import { one } from "@/lib/core/db.ts";
 import { sitesOf } from "@/lib/core/sites.ts";
+import { settledNames } from "@/lib/domain/names.ts";
+import { leftOf } from "@/lib/domain/say.ts";
 import { clock } from "@/lib/format.ts";
 import { facts } from "@/lib/legal/facts.ts";
 import { day } from "@/lib/legal/shape.ts";
@@ -31,7 +33,8 @@ const accepted = ({ id, company, country, address, company_number, accepted_by, 
 
 /** Taking the data of a workspace along, erasing a part of it, and deleting all of it. For admins, and also while the workspace is locked. What it promises are the claims of the terms, word for word. */
 export async function DataSection({ workspace, member, standing }: TabProps) {
-  const { id } = workspace, claims = facts(), [rows, agreements, goes] = await Promise.all([sitesOf(id), agreementsOf(id), goesAt(id, standing)]);
+  const { id } = workspace, claims = facts(), [rows, agreements, goes] = await Promise.all([sitesOf(id), agreementsOf(id), goesAt(id, standing)]), names = await settledNames(rows.map(site => site.id));
+  const left = (siteId?: string) => leftOf(names.filter(row => !siteId || row.site_id === siteId).map(row => row.name));
   const sites = rows.map(site => ({ id: site.id, name: site.name, noun: site.account_noun })), [agreement, ...earlier] = agreements.map(accepted), backups = operator()?.backupDays, support = supportEmail(), plan = !!standing.plan && !standing.endedAt;
   return <>
     {goes && <Notice tone="warning" title={`Everything here is deleted on ${moment(goes)}`}>Download what you want to keep before then.{standing.state !== "suspended" ? <> To keep all of it, <Link className={ui.link} href="?tab=plan">choose a plan</Link>.</> : support && <> To sort it out, write to <Mailto address={support} />.</>}</Notice>}
@@ -50,8 +53,8 @@ export async function DataSection({ workspace, member, standing }: TabProps) {
     </Section>
     <Section title="Delete" hint={`${claims.deleting} ${claims.backups}`}>
       <div className={ui.group}>
-        {sites.map(site => <div key={site.id} className={ui.item}><span className={ui.itemText}><strong>{site.name}</strong></span><DeleteSite id={site.id} name={site.name} backups={backups} plan={plan} /></div>)}
-        <div className={ui.item}><span className={ui.itemText}><strong>The whole workspace</strong>{plan && !standing.gift && !standing.cancels && <span className={ui.hint}>{claims.leave}</span>}</span><DeleteWorkspace id={id} name={workspace.name} email={member.email} backups={backups} paid={plan ? claims.refund : undefined} /></div>
+        {sites.map(site => <div key={site.id} className={ui.item}><span className={ui.itemText}><strong>{site.name}</strong></span><DeleteSite id={site.id} name={site.name} backups={backups} plan={plan} left={left(site.id)} /></div>)}
+        <div className={ui.item}><span className={ui.itemText}><strong>The whole workspace</strong>{plan && !standing.gift && !standing.cancels && <span className={ui.hint}>{claims.leave}</span>}</span><DeleteWorkspace id={id} name={workspace.name} email={member.email} backups={backups} paid={plan ? claims.refund : undefined} left={left()} /></div>
       </div>
     </Section>
   </>;

@@ -9,6 +9,9 @@ import { isUuid, one, sql, tx } from "../lib/core/db.ts";
 import { hosted, publicUrl } from "../lib/core/env.ts";
 import { sha256 } from "../lib/core/secret.ts";
 import { checkStart } from "../lib/core/start.ts";
+import { target } from "../lib/domain/name.ts";
+import { namesOfAll } from "../lib/domain/names.ts";
+import { viewOf } from "../lib/domain/say.ts";
 import { ago, bytes, count, date, percent, several } from "../lib/format.ts";
 import { inviteLink, letIn, ownSiteOf, ownWorkspace } from "../lib/launch/own.ts";
 import { mailProblem, mailReady, sendMail } from "../lib/mail.ts";
@@ -91,6 +94,7 @@ async function workspaces(words: string[], say: Say) {
   const rows = await sql<WorkspaceRow>(
     `select * from (${WORKSPACE}) x where $1 = '' or id::text = lower($1) or strpos(lower(name), lower($1)) > 0 or $1 in (customer_id, subscription_id)
        or exists (select 1 from frondsight.sites s where s.workspace_id = x.id and (s.id = $1 or strpos(lower(s.name), lower($1)) > 0 or strpos(lower(array_to_string(s.hostnames, ' ')), lower($1)) > 0))
+       or exists (select 1 from frondsight.site_names n join frondsight.sites s on s.id = n.site_id where s.workspace_id = x.id and strpos(n.name, lower($1)) > 0)
        or exists (select 1 from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = x.id and strpos(m.email, lower($1)) > 0)
        or exists (select 1 from frondsight.invitations i where i.workspace_id = x.id and strpos(i.email, lower($1)) > 0)
        or exists (select 1 from frondsight.agreements a where a.workspace_id = x.id and strpos(lower(a.company), lower($1)) > 0)
@@ -123,6 +127,8 @@ async function workspace([id]: string[], say: Say) {
   const reads = await sql(`select site_id, 'Database ' || name as what, enabled, last_ok_at, last_error from frondsight.sources where site_id = any($1) union all select site_id, 'Stripe', true, ok_at, error from frondsight.stripe_connections where site_id = any($1) order by 1, 2`, [sites.map(site => site.id)]);
   list("Sites", sites.map(site => [site.id, site.name, site.closed_at ? `closed since ${day(site.closed_at)}, deleted from ${day(site.delete_after)} on` : site.ts ? `last event ${ago(site.ts, now).toLowerCase()}` : "no event yet"]));
   list("What they read", reads.map(read => [read.site_id, read.what, !read.enabled ? "switched off" : read.last_error ? `error: ${read.last_error}` : read.last_ok_at ? `read ${ago(read.last_ok_at, now).toLowerCase()}` : "not read yet"]));
+  // In the words that stand on their page.
+  if (target()) list("Names of their own", (await namesOfAll(sites.map(site => site.id))).map(name => [name.site_id, name.name, viewOf(name, target(), "UTC").says]));
   list("Events by month", (await usageByMonth(row.id)).filter(item => item.events || item.refused).map(item => [month(item.month), count(item.events), item.refused ? `${count(item.refused)} refused` : ""]));
   list("Messages to its admins", (await sql("select kind, period, sent_at from frondsight.notices where workspace_id = $1 order by sent_at desc, kind limit 20", [row.id])).map(notice => [`${day(notice.sent_at)}`, notice.kind, notice.kind === "announcement" ? "" : notice.period]));
 }

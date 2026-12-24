@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { readBody } from "@/lib/api/http.ts";
 import { hosted } from "@/lib/core/env.ts";
+import { noteName } from "@/lib/domain/names.ts";
 import { clientIp } from "@/lib/ingest/client.ts";
 import { addressGroup, limits } from "@/lib/ingest/ratelimit.ts";
 import { takeHit, type HitAnswer } from "@/lib/ingest/record.ts";
@@ -18,6 +19,7 @@ export async function POST(request: Request) {
   const text = await readBody(request, 16_384);
   if (text === null) return done(413, "too-large");
   const answer = await takeHit(text, request.headers);
+  if (answer === "ok") noteName(request.headers.get("host"), text);
   if (hosted() && firstOfAll()) after(() => written());
   return done(STATUS[answer], answer);
 }

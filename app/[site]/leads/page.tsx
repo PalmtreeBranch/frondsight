@@ -16,6 +16,7 @@ import type { Tag } from "@/lib/links.ts";
 import { accountName, shortId } from "@/lib/names.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { narrow } from "@/lib/narrow.ts";
+import { tagOrigin } from "@/lib/domain/names.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, pageNumber, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
 import { isModel, MODELS } from "@/lib/query/attribution-math.ts";
@@ -28,10 +29,10 @@ export const metadata: Metadata = { title: "Leads" };
 const VIEWS = [{ value: "leads", label: "Leads" }, { value: "setup", label: "Set up" }], PER_PAGE = 25;
 
 export default async function Leads({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, range, query } = await openPage(params, searchParams), any = await hasLeads(site.id), setup = !any || text(query.view) === "setup";
+  const { site, member, range, query } = await openPage(params, searchParams), any = await hasLeads(site.id), setup = !any || text(query.view) === "setup", origin = await requestOrigin();
   return <Page title="Leads" lead={any ? "Everyone who raised a hand, and what became of them." : "Somebody who fills in a form, books a demo or taps your phone number is a lead. Mark those places once, and you see which visits bring them and which of them become customers."} actions={setup ? undefined : <><FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {any && <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="leads" value={setup ? "setup" : "leads"} options={VIEWS} /></div>}
-    {setup ? <LeadSetup siteId={site.id} origin={await requestOrigin()} noun={site.account_noun} waiting={!any} /> : <Report site={site} range={range} query={query} editable={member.role === "admin"} />}
+    {setup ? <LeadSetup siteId={site.id} origin={origin} from={await tagOrigin(site.id, origin)} noun={site.account_noun} waiting={!any} /> : <Report site={site} range={range} query={query} editable={member.role === "admin"} />}
   </Page>;
 }
 

@@ -1,0 +1,19 @@
+.names { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; list-style: none; padding: 0; }
+.name { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.title { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.title h3 { font-size: var(--text-lg); font-weight: 500; overflow-wrap: anywhere; }
+.title h3:focus { outline: 0; }
+.records { display: grid; gap: 12px; }
+/* One record, the way the form of a provider asks for it. */
+.record { display: grid; grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1.6fr); margin: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-muted); }
+.record > div { display: grid; min-width: 0; align-content: start; gap: 2px; padding: 10px 14px; }
+.record > div + div { border-left: 1px solid var(--border-subtle); }
+.record dt { color: var(--text-secondary); font-size: var(--text-xs); }
+.record dd { display: flex; min-width: 0; min-height: 32px; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.record dd > span:first-child { min-width: 0; font-family: var(--font-code); font-size: var(--text-sm); overflow-wrap: anywhere; }
+@container screen-main (max-width: 640px) {
+  .record { grid-template-columns: minmax(0, 1fr); }
+  .record > div { grid-template-columns: 64px minmax(0, 1fr); align-items: center; padding: 6px 10px 6px 14px; }
+  .record > div + div { border-top: 1px solid var(--border-subtle); border-left: 0; }
+}

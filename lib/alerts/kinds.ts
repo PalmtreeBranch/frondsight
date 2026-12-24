@@ -16,7 +16,7 @@ export const KINDS = {
   quiet: { label: "Gone quiet", hint: "An account that did something regularly has stopped." },
   likely: { label: "An account is likely to pay", hint: "An account begins to look like those that became customers." },
   shield: { label: "Fake visits arrive in a rush", hint: "Something sends made-up visits to this site." },
-  broken: { label: "Something stopped working", hint: "A connection, a source of ad costs or a web address needs you." },
+  broken: { label: "Something stopped working", hint: "A connection, a source of ad costs, a web address or a name of your own needs you." },
 } as const satisfies Record<string, { label: string; hint: string }>;
 export type Kind = keyof typeof KINDS;
 /** Stands among the names that rules wait for, for whatever has an amount. An event of a customer can never be called that, because "$" is ours. */
