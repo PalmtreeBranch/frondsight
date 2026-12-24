@@ -94,6 +94,16 @@ it("writes who stands behind a number, and a whole link with a column for each o
   }
 });
 
+it("leaves a cell empty where somebody has no such property, also when every object of the language has one of that name", async () => {
+  const { site } = await shop(); await signup(site);
+  await sql("insert into frondsight.accounts (site_id, id, props, last_seen_at) values ('s1', 'odd', $1, now())", [JSON.stringify({ constructor: "x" }).replace("{", '{"__proto__":"y","toString":"z",')]);
+  await recordLeads(site, [{ id: "odd", kind: "Demo", props: { constructor: "x" }, timestamp: ago(1).getTime() }]); await sql("update frondsight.subscriptions set props = '{}'");
+  for (const query of ["accounts", "newcomers&new=signed_up", "changes", "event_accounts&name=order", "lead_list", "recurring&split=sub:constructor", "recurring&split=sub:__proto__"]) { const { status, text } = await get(`report=${query}&range=30d`); expect(status, query).toBe(200); expect(text, query).not.toMatch(/native code|object Object|\{\}/); }
+  const [head, ...rows] = rowsOf((await get("report=accounts")).text), last = (line: string) => line.split(",").slice(-3), names = last(head), of = (id: string) => { const cells = last(rows.find(line => line.startsWith(`${id},`))!); return Object.fromEntries(names.map((name, i) => [`${name} is`, cells[i]])); };
+  expect(of("odd")).toEqual({ "constructor is": "x", "toString is": "z", "__proto__ is": "y" }); expect(of("a")).toEqual({ "constructor is": "", "toString is": "", "__proto__ is": "" });
+  expect(rowsOf((await get("report=recurring&range=30d&split=sub:constructor")).text)[1]).toMatch(/^No constructor,/);
+});
+
 it("says no to a stranger, and says what is missing", async () => {
   await shop();
   expect((await get("report=newcomers&new=paid", "other")).status).toBe(404); expect((await get("report=newcomers&new=paid", "s1", await signedIn())).status).toBe(401);

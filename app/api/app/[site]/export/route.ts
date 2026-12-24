@@ -47,6 +47,8 @@ const called = async (by: string, label: string) => (by === "whole_link" ? LINK 
 const nameOf = (by: string, value: string, names?: Record<string, string>) => { const link = by === "whole_link" ? readLink(value) : null; return link ? Object.values(linkParts(link)) : [valueLabel(by, value, names), ...(by === "whole_link" ? LINK.slice(1).map(() => null) : [])]; };
 
 const keysOf = (rows: { props: Record<string, unknown> }[]) => [...new Set(rows.flatMap(row => Object.keys(row.props)))].slice(0, 60);
+/** One cell for each property. Every object has something under "constructor", and only what somebody sent counts. */
+const cellsOf = (keys: string[], props?: Record<string, unknown> | null) => keys.map(key => (props && Object.hasOwn(props, key) ? props[key] : null));
 class Missing extends Error { status = 404; }
 class TooLarge extends Missing { status = 413; }
 const askedFor = (site: Site, range: Range, query: Query, filters: Filters) => leadReport(site, range, { by: isLeadBy(query.by) ? query.by : "channel", model: isModel(query.credit) ? query.credit : "first", filters, kind: query.kind || null });
@@ -80,7 +82,7 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
     for (let i = 0; i < listed.length; i += 5_000) rows.push(...await leadRows(site.id, listed.slice(i, i + 5_000)));
     const keys = keysOf(rows), then = (id: string) => { const what = became.get(id); return what === "already" ? ["before", null] : what ? ["yes", Math.round(what.days * 10) / 10] : ["no", null]; };
     return toCsv(["When", "Kind", "Id", "Status", "Page", "Channel", "Campaign source", "Medium", "Campaign", "Ad or link", "Search term", "Referring site", "First page", "Country", "Device", "Sent from", "Account", "Customer", "Days to customer", ...keys],
-      rows.map(row => [row.at, row.kind, givenId(row.id), row.status, row.page, row.channel, row.source, row.medium, row.campaign, row.content, row.term, row.referrer, row.entry, row.country, row.device, ORIGINS[row.origin], row.accountId, ...then(row.id), ...keys.map(key => row.props[key])]));
+      rows.map(row => [row.at, row.kind, givenId(row.id), row.status, row.page, row.channel, row.source, row.medium, row.campaign, row.content, row.term, row.referrer, row.entry, row.country, row.device, ORIGINS[row.origin], row.accountId, ...then(row.id), ...cellsOf(keys, row.props)]));
   },
   async revenue(site, range, query, filters) {
     const by = isMoneyBy(query.by) ? query.by : "channel", [report, links] = await Promise.all([moneyReport(site, range, { by, model: isModel(query.credit) ? query.credit : "first", filters }), linkNames(site.id)]);
@@ -93,20 +95,20 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   },
   async changes(site, range, _, filters) {
     const { changes } = await recurringReport(site, range, { limit: 50_000, filters }), keys = keysOf(changes.map(row => ({ props: row.props ?? {} })));
-    return toCsv(["When", "Id", "Customer in Stripe", "What", "Plan before", "Plan after", `A month before ${site.currency}`, `A month after ${site.currency}`, ...keys], changes.map(row => [row.at, row.accountId, row.customer, KINDS[row.kind].label, row.from, row.to, cents(row.before), cents(row.after), ...keys.map(key => row.props?.[key])]));
+    return toCsv(["When", "Id", "Customer in Stripe", "What", "Plan before", "Plan after", `A month before ${site.currency}`, `A month after ${site.currency}`, ...keys], changes.map(row => [row.at, row.accountId, row.customer, KINDS[row.kind].label, row.from, row.to, cents(row.before), cents(row.after), ...cellsOf(keys, row.props)]));
   },
   async alert(site, _, query) {
     const rule = await getRule(site.id, query.id);
     if (!rule) throw new Missing("This alert no longer exists.");
     if (!looksAtAccounts(rule)) throw new Missing(`This alert is about what happens, so there is no list of ${plural(site.account_noun)} that match.`);
     const rows = await matches(site.id, rule, 50_000), keys = keysOf(rows);
-    return toCsv(["Id", "Since", "Over the limit since", "Last seen", "Channel", ...keys], rows.map(row => [row.account_id, row.since, row.due, row.last_seen_at, row.channel, ...keys.map(key => row.props[key])]));
+    return toCsv(["Id", "Since", "Over the limit since", "Last seen", "Channel", ...keys], rows.map(row => [row.account_id, row.since, row.due, row.last_seen_at, row.channel, ...cellsOf(keys, row.props)]));
   },
   async stopped(site, range, query, filters) {
     const funnel = await getFunnel(site.id, query.id ?? ""), step = Number(query.step) - 1;
     if (!funnel || !(Number.isInteger(step) && step >= 0 && step < funnel.steps.length - 1)) throw new Missing("This funnel, or this step of it, no longer exists.");
     const now = new Date(), { progress } = await runFunnel(site, funnel, range, undefined, now, filters), rows = await stoppedAt(site, funnel, progress, step, now, 50_000), keys = keysOf(rows);
-    return toCsv(["Id", ...(funnel.entity === "account" ? [] : ["Account"]), "Reached this step", "Time to finish ends", "Still has time", "Last seen", "Channel", ...keys], rows.map(row => [row.entity, ...(funnel.entity === "account" ? [] : [row.accountId]), row.since, row.deadline, row.waiting ? "yes" : "no", row.lastSeen, row.channel, ...keys.map(key => row.props[key])]));
+    return toCsv(["Id", ...(funnel.entity === "account" ? [] : ["Account"]), "Reached this step", "Time to finish ends", "Still has time", "Last seen", "Channel", ...keys], rows.map(row => [row.entity, ...(funnel.entity === "account" ? [] : [row.accountId]), row.since, row.deadline, row.waiting ? "yes" : "no", row.lastSeen, row.channel, ...cellsOf(keys, row.props)]));
   },
   async retention(site, _, query, filters) {
     const { asked } = cohortsAsked(query), { cohorts } = await retention(site, asked, filters), name = asked.period.charAt(0).toUpperCase() + asked.period.slice(1);
@@ -125,18 +127,18 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   },
   async event_accounts(site, range, query, filters) {
     const rows = await eventAccounts(site, range, query.name ?? "", 50_000, filters), keys = keysOf(rows.map(row => ({ props: row.props ?? {} })));
-    return toCsv(["Id", "Times", "First", "Last", `Revenue ${site.currency}`, ...keys], rows.map(row => [row.id, row.count, row.first, row.last, row.revenue, ...keys.map(key => row.props?.[key])]));
+    return toCsv(["Id", "Times", "First", "Last", `Revenue ${site.currency}`, ...keys], rows.map(row => [row.id, row.count, row.first, row.last, row.revenue, ...cellsOf(keys, row.props)]));
   },
   async accounts(site, _, query, filters) {
     const pick = <T extends string>(value: string | undefined, allowed: readonly T[]) => allowed.find(item => item === value);
     const { rows } = await listAccounts(site, { search: query.q, status: pick<AccountStatus>(query.status, ["all", "active", "quiet", "inactive", "excluded"]), sort: pick<AccountSort>(query.sort, ["last_seen", "created", "events", "revenue", "likely"]), perPage: 50_000, filters }), keys = keysOf(rows), rated = rows.some(row => row.score !== null);
-    return toCsv(["Id", "Created", "Last seen", "Channel", "Active days, 30 days", "Events, 30 days", "Users", `Revenue ${site.currency}`, ...(rated ? ["Likely to pay, 1 to 5"] : []), ...keys], rows.map(row => [row.id, row.created_at, row.last_seen_at, row.channel, row.activeDays, row.events, row.users, row.revenue, ...(rated ? [row.score] : []), ...keys.map(key => row.props[key])]));
+    return toCsv(["Id", "Created", "Last seen", "Channel", "Active days, 30 days", "Events, 30 days", "Users", `Revenue ${site.currency}`, ...(rated ? ["Likely to pay, 1 to 5"] : []), ...keys], rows.map(row => [row.id, row.created_at, row.last_seen_at, row.channel, row.activeDays, row.events, row.users, row.revenue, ...(rated ? [row.score] : []), ...cellsOf(keys, row.props)]));
   },
   async newcomers(site, range, query, filters) {
     const asked = newIn(query);
     if (!asked) throw new Missing("Say whether it is about those who signed up, or about those who paid.");
     const { people } = await newcomers(site, range, asked, filters), rows = await newRows(site, people), keys = keysOf(rows.map(row => ({ props: row.known?.props ?? {} })));
-    return toCsv(["Id", "User, when there is no account", asked.what === "paid" ? "Paid first" : "Signed up", "Counts for", "Last seen", `Revenue ${site.currency}`, "Channel", ...keys], rows.map(row => [row.account, row.user, new Date(row.at), Math.round(row.part * 1000) / 1000, row.known?.last_seen_at ?? null, cents(row.revenue), row.channel, ...keys.map(key => row.known?.props[key])]));
+    return toCsv(["Id", "User, when there is no account", asked.what === "paid" ? "Paid first" : "Signed up", "Counts for", "Last seen", `Revenue ${site.currency}`, "Channel", ...keys], rows.map(row => [row.account, row.user, new Date(row.at), Math.round(row.part * 1000) / 1000, row.known?.last_seen_at ?? null, cents(row.revenue), row.channel, ...cellsOf(keys, row.known?.props)]));
   },
   /** A line for each message and place. Whose address it went to, and what went wrong there, is for those who can change it. */
   async sent(site, _, query, _filters, viewer) {

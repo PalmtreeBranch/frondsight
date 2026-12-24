@@ -134,7 +134,7 @@ async function split(site: Site, { subs, lines, moves, sameDay }: Loaded, range:
   const from = range.from.getTime(), to = range.to.getTime(), rows = new Map<string, Figures>();
   let truncated = false;
   if (by === "plan" || by.startsWith("sub:")) {
-    const key = by.slice(4), valueOf = by === "plan" ? (_: Line, plan: string | null) => plan ?? NONE : (line: Line) => String(subs.get(line.id)!.props[key] ?? NONE);
+    const key = by.slice(4), valueOf = by === "plan" ? (_: Line, plan: string | null) => plan ?? NONE : (line: Line) => { const { props } = subs.get(line.id)!; return String((Object.hasOwn(props, key) ? props[key] : null) ?? NONE); };
     for (const [value, figures] of splitLines(lines, moves, valueOf, from, to, sameDay)) rows.set(value, figures);
   } else {
     const won = await wonBefore(site, range.to), own = new Map<string, Figures>(), until = new Map<string, number>();
