@@ -44,7 +44,7 @@ const stripeGuide = (test = false): Guide => ({
 /** What is here of each provider, also of one that was disconnected long ago. */
 interface Paid { payments: number; first: Date; last: Date; currencies: string[] }
 async function paidAt(siteId: string): Promise<Partial<Record<Provider, Paid>>> {
-  const rows = await sql<{ source: Provider; currency: string | null; n: number; first: Date; last: Date }>(`select e.source, e.currency, count(*)::int as n, min(e.ts) as first, max(e.ts) as last from frondsight.events e where e.site_id = $1 and ${fromProvider("e")} and e.revenue > 0 group by 1, 2 order by 3 desc`, [siteId]), found: Partial<Record<Provider, Paid>> = {};
+  const rows = await sql<{ source: Provider; currency: string | null; n: number; first: Date; last: Date }>(`select e.source, e.currency, count(*)::int as n, min(e.ts) as first, max(e.ts) as last from frondsight.events e where e.site_id = $1 and ${fromProvider("e")} and e.revenue > 0 group by 1, 2 order by 3 desc, 2`, [siteId]), found: Partial<Record<Provider, Paid>> = {};
   for (const { source, currency, n, first, last } of rows) {
     const had = found[source], add = currency ? [currency] : [];
     found[source] = had ? { payments: had.payments + n, first: first < had.first ? first : had.first, last: last > had.last ? last : had.last, currencies: [...had.currencies, ...add] } : { payments: n, first, last, currencies: add };

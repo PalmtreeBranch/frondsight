@@ -177,7 +177,7 @@ export async function stripeState(siteId: string): Promise<StripeState | undefin
        (select coalesce(jsonb_object_agg(o.source, o.n), '{}') from (select e.source, count(*)::int as n from frondsight.events e where e.site_id = c.site_id and e.props ->> 'charge' is not null and e.source in ('woocommerce', 'shopify') and e.revenue > 0 and ${NAMED} group by e.source) o) as orders,
        (select count(*)::int from frondsight.subscriptions s where s.site_id = c.site_id and s.source = 'stripe' and s.status <> 'ended') as subscriptions, (select count(*)::int from frondsight.subscriptions s where s.site_id = c.site_id and s.source = 'stripe' and s.status = 'ended') as ended
      from frondsight.stripe_connections c left join lateral (
-       select sum(n) as n, array_agg(currency order by n desc) as currencies from (
+       select sum(n) as n, array_agg(currency order by n desc, currency) as currencies from (
          select currency, count(*) as n from frondsight.events e where e.site_id = c.site_id and e.source = 'stripe' and e.revenue > 0 group by currency) x) p on true
      where c.site_id = $1`, [siteId]);
   if (!found) return undefined;
