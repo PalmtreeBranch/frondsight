@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { admin, from, makeSite, own, reset, sql, stop } from "./helpers.ts";
+import { readCatalog } from "../lib/sync/catalog.ts";
 import { checkSource } from "../lib/sync/check.ts";
 import { openSource } from "../lib/sync/connection.ts";
 import { grantSql, parseMapping } from "../lib/sync/mapping.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
 import { syncSource } from "../lib/sync/run.ts";
+import { suggest } from "../lib/sync/suggest.ts";
 
 /** Looks like the user that FrondSight makes for itself. */
 const ROLE = own("frondsight_reader");
@@ -109,6 +111,44 @@ it("respects an account you excluded by hand, and reports a broken source withou
   expect(broken.error).toBeTruthy();
   expect(broken.error).not.toContain("hunter2");
   expect((await syncSource(id)).error).toBeUndefined();
+});
+
+/** Connects the whole shop with the lines that are suggested for it, as somebody does who changes nothing, and reads it. */
+async function suggested(name: string) {
+  const reader = await openSource("SOURCE_TEST_URL"), { tables } = await readCatalog(reader); await reader.end();
+  const mine = tables.filter(table => table.name.startsWith(`${name}.`)), { accounts, events, leads, subscriptions } = suggest(mine, { signup: "signup_completed", currency: "SEK", sent: [], stripe: false }), on = <T,>(lines: { stream: T; on: boolean }[]) => lines.filter(line => line.on).map(line => line.stream);
+  const mapping = parseMapping({ accounts: on(accounts), events: on(events), leads: on(leads), subscriptions: on(subscriptions) }), [{ id }] = await sql("insert into frondsight.sources (site_id, name, url_env, mapping) values ('s1', 'Shop', 'SOURCE_TEST_URL', $1) returning id", [JSON.stringify(mapping)]);
+  return { mapping, read: async () => { expect((await syncSource(id)).error).toBeUndefined(); return { shared: (await sql("select own_accounts from frondsight.sites"))[0].own_accounts, accounts: (await sql("select id, is_user, channel from frondsight.accounts order by id")).map(row => `${row.id}${row.is_user ? " (user)" : ""}: ${row.channel}`), users: (await sql("select id, account_id from frondsight.users order by id")).map(row => `${row.id} in ${row.account_id}`) }; } };
+}
+
+it.each([["numbers", "int", ["12", "13", "14"]], ["long ids", "text", ["0b5c1f0e-user-12", "0b5c1f0e-user-13", "0b5c1f0e-user-14"]]] as const)("knows the people of a database with %s again in everything it says about them", async (_, type, [first, second, third]) => {
+  await admin(`create schema people; create table people.users (id ${type} primary key, plan text, created_at timestamptz, updated_at timestamptz default now()); create table people.orders (id int primary key, user_id ${type} references people.users, amount numeric, paid_at timestamptz);
+    insert into people.users values ('${first}', 'pro', now()), ('${second}', 'free', now()), ('${third}', 'pro', now()); insert into people.orders values (1, '${first}', 49, now()), (2, '${third}', 49, now())`);
+  const url = process.env.SOURCE_TEST_URL; process.env.SOURCE_TEST_URL = process.env.TEST_DATABASE_URL;
+  try {
+    const site = await makeSite(), page = (uid: string, ip: string) => recordBrowserHit(site, { n: "$pageview", u: "https://shop.example/", us: "google", um: "cpc", uid }, from(ip)), { mapping, read } = await suggested("people");
+    expect(mapping.events?.map(({ table, account, user }) => [table, account, user]).sort()).toEqual([["people.orders", "user_id", undefined], ["people.users", "id", undefined]]);
+    // One was here before the database was connected. The orders say nothing about who shares an account with whom.
+    await page(first, "1.1.1.1"); const paid = "Paid search", all = (...channels: (string | null)[]) => [first, second, third].map((id, i) => `${id} (user): ${channels[i] ?? null}`);
+    expect(await read()).toEqual({ shared: false, accounts: all(paid), users: [`${first} in ${first}`] });
+    // The others come later, one who never bought and one who did.
+    await page(second, "2.2.2.2"); await page(third, "3.3.3.3"); await admin(`insert into people.orders values (3, '${second}', 49, now()), (4, '${third}', 49, now())`);
+    expect(await read()).toEqual({ shared: false, accounts: all(paid, paid, paid), users: [first, second, third].map(id => `${id} in ${id}`) });
+    expect(await sql("select distinct account_id from frondsight.events order by 1")).toEqual([first, second, third].map(account_id => ({ account_id }))); expect(await sql("select 1 from frondsight.sessions where account_id is distinct from user_id")).toEqual([]);
+  } finally { process.env.SOURCE_TEST_URL = url; await admin("drop schema people cascade"); }
+});
+
+it("does not take a company for the user with the same number because its people say where they came from", async () => {
+  await admin(`create schema firms; create table firms.companies (id int primary key, plan text, created_at timestamptz); create table firms.users (id int primary key, company_id int references firms.companies, utm_source text, utm_medium text, created_at timestamptz);
+    insert into firms.companies values (12, 'team', now()), (40, 'team', now()); insert into firms.users values (12, 40, 'reddit', 'social', now()), (77, 12, 'spring', 'email', now())`);
+  const url = process.env.SOURCE_TEST_URL; process.env.SOURCE_TEST_URL = process.env.TEST_DATABASE_URL;
+  try {
+    const site = await makeSite(), { mapping, read } = await suggested("firms");
+    expect(mapping.accounts?.map(({ table, account }) => [table, account])).toEqual([["firms.companies", "id"], ["firms.users", "company_id"]]);
+    // User 12 is in company 40, and somebody else is in company 12. Nothing that is read says so, and then nobody guesses.
+    await recordBrowserHit(site, { n: "$pageview", u: "https://shop.example/", us: "google", um: "cpc", uid: "12" }, from("1.1.1.1"));
+    expect(await read()).toEqual({ shared: true, accounts: ["12: Email", "40: Organic social"], users: ["12 in null"] });
+  } finally { process.env.SOURCE_TEST_URL = url; await admin("drop schema firms cascade"); }
 });
 
 it("tells a table of people from a table of companies", async () => {

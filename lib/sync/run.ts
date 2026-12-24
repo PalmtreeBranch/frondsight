@@ -16,6 +16,7 @@ import type { Place } from "./address.ts";
 import { awaited, explain, locate, openSource, type Reader } from "./connection.ts";
 import { noRoom } from "./left.ts";
 import { cursorColumns, lineKey, linesOf, parseMapping, type Line, type Mapping } from "./mapping.ts";
+import { isPeople, ORG_IDS, snake } from "./names.ts";
 import { accountReader, eventReader, leadReader, type Copied, type LeadRow } from "./readers.ts";
 import { Changed, dayOf, Enough, fullDays, Growth, hold, keptSince, linkPayers, markOf, open, room, turn, type News, type Reading, type Source } from "./reading.ts";
 import { columnTypes, countLost, lostRows } from "./rows.ts";
@@ -74,7 +75,7 @@ async function run(sourceId: string, forMs: number): Promise<SyncResult> {
     // Where nothing would be taken in, the database of a customer is left alone too.
     line = todo[0]; await room(site, line?.kind ?? "accounts");
     const from = reader = await openSource(place, ONE, hosted() ? began + forMs + TO_END : undefined);
-    const reading: Reading = { reader, site, source, warnings, news, growth, enough: () => Date.now() - began > forMs || from.low() || awaited(site) };
+    const reading: Reading = { reader, site, source, warnings, news, growth, people: arePeople(mapping), enough: () => Date.now() - began > forMs || from.low() || awaited(site) };
     for (line of todo) {
       if (line !== todo[0] && reading.enough()) throw new Enough();
       switch (line.kind) {
@@ -117,11 +118,15 @@ async function linesToRead(source: Source, site: Site, mapping: Mapping): Promis
   return lines.slice(source.goes_on ? Math.max(0, lines.findIndex(isOpen)) : 0).filter(line => !whole || cursorColumns(line.stream).length || isOpen(line) || !places.get(line.stream.name)?.fresh);
 }
 
-/** Where the accounts come from a table of people, each of them is a user, and nothing says that people share accounts. */
-const PEOPLE = /(^|[._])(users?|people|persons?|members?|profiles?)$/i;
+/**
+ * Where the accounts come from a table of people, each of them is a user, and so is everybody whom another line names alone.
+ * Nothing in there says that people share accounts. The first of these lines is the one with the accounts, and those after it
+ * say more about them: also a table of people can say something about the company they are in.
+ */
+const arePeople = ({ accounts: [first] = [] }: Mapping) => !!first && isPeople(first.table) && !ORG_IDS.includes(snake(first.account));
 
 async function syncAccounts(reading: Reading, line: Line<"accounts">) {
-  const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, params, read } = accountReader(site, stream, types, warnings), people = PEOPLE.test(stream.table);
+  const { reader, site, source, warnings, people } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, params, read } = accountReader(site, stream, types, warnings);
   for await (const page of turn(reading, line, types, select, params)) {
     const now = new Date(), ready = page.rows.flatMap(row => read(row, now) ?? []);
     ready.sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -148,7 +153,7 @@ type Keyed = Copied & { id: string; key: string };
 const LASTING = new Set<string>([LEAD, ...LIFECYCLE]);
 
 async function syncEvents(reading: Reading, line: Line<"events">) {
-  const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = eventReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
+  const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = eventReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name), people = reading.people && !stream.user;
   for await (const page of turn(reading, line, types, select)) {
     const now = new Date(), since = keptSince(site, now), unique = new Map<string, Keyed>();
     for (const row of page.rows) {
@@ -161,7 +166,7 @@ async function syncEvents(reading: Reading, line: Line<"events">) {
     let who: People | undefined;
     reading.news.events += await page.store(async (db, leave) => {
       const events = [...unique.values()], late = full.size ? events.filter(event => full.has(dayOf(event.at))).map(event => event.key) : [];
-      who = await sortOut(db, site, events.map(({ account, user }) => ({ account, user })));
+      who = await sortOut(db, site, events.map(({ account, user }) => ({ account, user })), { people });
       const turnedAway = new Set(late), touches = new Touches(), created = new Map<string, Date>(), kept: Keyed[] = [];
       // What is there already takes no more room.
       if (late.length) for (const { key } of (await db.query("select dedupe_key as key from frondsight.events where site_id = $1 and dedupe_key = any($2)", [site.id, late])).rows) turnedAway.delete(key);
@@ -199,7 +204,7 @@ async function syncEvents(reading: Reading, line: Line<"events">) {
 }
 
 async function syncLeads(reading: Reading, line: Line<"leads">) {
-  const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = leadReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
+  const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = leadReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name), people = reading.people && !stream.user;
   for await (const page of turn(reading, line, types, select)) {
     const now = new Date(), unique = new Map<string, LeadRow>();
     for (const row of page.rows) { const lead = read(row, now); if (lead) unique.set(prefix + lead.id, lead); }
@@ -207,7 +212,7 @@ async function syncLeads(reading: Reading, line: Line<"leads">) {
     let who: People | undefined;
     reading.news.leads += await page.store(async (db, leave) => {
       const ids = [...unique.keys()], leads = [...unique.values()];
-      who = await sortOut(db, site, leads.map(({ account, user }) => ({ account, user })), { leads: ids });
+      who = await sortOut(db, site, leads.map(({ account, user }) => ({ account, user })), { leads: ids, people });
       const told = new Map((await db.query("select id, told from frondsight.leads where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => [row.id as string, row.told as string | null])), accounts = new Map<string, boolean>();
       let saved = 0;
       for (const [id, lead] of unique) {
