@@ -25,8 +25,9 @@ export const plain = (text: string) => text.replace(/\p{C}+/gu, "").replace(/["â
 /** An ordinary address stays as it is, so it can be copied. */
 const address = (email: string) => (/^(?!www\.)[\w.+-]+@[\p{L}\d.-]+$/u.test(email) ? email : plain(email));
 
-export const signupMail = (url: string): Mail => ({
-  subject: "Finish signing up for FrondSight", intro: "Choose a password and name your company, and your workspace is ready.",
+/** `google`: they come with a Google account, and need no password. */
+export const signupMail = (url: string, google = false): Mail => ({
+  subject: "Finish signing up for FrondSight", intro: google ? "Name your company, and your workspace is ready. From then on Google signs you in." : "Choose a password and name your company, and your workspace is ready.",
   lines: [{ text: `The link works once, for ${hours(LINK_HOURS)}.` }], link: { label: "Finish signing up", url },
   why: "You get this because somebody, most likely you, wrote this address on our signup page. If it was not you, do nothing: without the link nothing is set up, and the address is deleted after a day.",
 });

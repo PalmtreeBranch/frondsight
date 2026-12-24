@@ -1,6 +1,6 @@
 import { createPublicKey, verify, type KeyObject } from "node:crypto";
 import { hosted, publicUrl } from "../core/env.ts";
-import { callOut, OutsideProblem, type Answer, type Call } from "../core/outside.ts";
+import { callOut, insteadOf, OutsideProblem, type Answer, type Call } from "../core/outside.ts";
 import { randomToken, safeEqual } from "../core/secret.ts";
 import { tellOperator } from "../operator-notes.ts";
 import { challengeOf } from "../search/google.ts";
@@ -47,7 +47,7 @@ export class GoogleProblem extends Error {
 /** The address to go to, and what the browser keeps until it is back. */
 export function toGoogle(more: Pick<Away, "next" | "site" | "join"> = {}): { address: string; away: Away } {
   const away = { state: randomToken(24), nonce: randomToken(24), verifier: randomToken(48), ...more };
-  return { away, address: `${AWAY}?${new URLSearchParams({ client_id: client()!.id, redirect_uri: googleReturn(), response_type: "code", scope: "openid email", state: away.state, nonce: away.nonce, code_challenge: challengeOf(away.verifier), code_challenge_method: "S256", prompt: "select_account" })}` };
+  return { away, address: `${insteadOf(new URL(AWAY))}?${new URLSearchParams({ client_id: client()!.id, redirect_uri: googleReturn(), response_type: "code", scope: "openid email", state: away.state, nonce: away.nonce, code_challenge: challengeOf(away.verifier), code_challenge_method: "S256", prompt: "select_account" })}` };
 }
 
 const read = (answer: Answer): any => { try { return answer.json(); } catch { return null; } };

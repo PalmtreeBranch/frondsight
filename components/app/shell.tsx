@@ -3,6 +3,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useScreenShell } from "@/components/arc-pro/screen-shell/screen-shell";
 import { icons } from "./icons";
+import { MeProvider } from "./me";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { SiteSwitcher, type ListedSite } from "./site-switcher";
 import { SiteTile } from "./site-tile";
@@ -11,7 +12,7 @@ import { usePolling } from "./use-polling";
 import { ROLES, type Role } from "@/lib/auth/roles.ts";
 
 /** The frame around the pages of a site. `place` is its workspace, on a service. While that one is locked, no report can be read. */
-export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place, children }: { sites: ListedSite[]; siteId: string; email: string; role: Role; /** They can add a site beside it. */ adds: boolean; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
+export function AppShell({ sites, siteId, email, password, role, adds, nouns, bots, place, children }: { sites: ListedSite[]; siteId: string; email: string; /** They have one. */ password: boolean; role: Role; /** They can add a site beside it. */ adds: boolean; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
   const go = useGo(), active = usePathname().split("/")[2] || "overview", site = sites.find(item => item.id === siteId);
   const after = [
     ...(sites.length > 1 ? [{ id: "all", label: "All sites", icon: icons.sites, href: "/sites" }] : []),
@@ -27,9 +28,8 @@ export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place,
     ]}
     address={id => (id === "overview" ? `/${siteId}` : `/${siteId}/${id}`)}
     email={email} detail={ROLES[role].label} places={place ? [place] : []}
-    entries={place ? [] : [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${siteId}/settings?tab=team`) }]}
     sidebarFooter={!place?.locked && <LiveFooter siteId={siteId} onOpen={() => go(`/${siteId}/live`)} />}>
-    {children}
+    <MeProvider email={email} password={password}>{children}</MeProvider>
   </MemberShell>;
 }
 

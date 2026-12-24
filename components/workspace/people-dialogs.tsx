@@ -1,17 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useState } from "react";
 import { changeMember, giveOwnership, removeMember } from "@/app/actions/people";
-import type { Result } from "@/app/actions/run";
-import { useAct } from "@/components/app/act";
-import { ConfirmDialog, useWayBack } from "@/components/app/confirm";
+import { Proof } from "@/components/account/proof";
+import { ConfirmDialog } from "@/components/app/confirm";
+import { FormDialog } from "@/components/app/form-dialog";
 import { useService, useToast } from "@/components/app/providers";
 import { cx, ui } from "@/components/app/ui";
-import { Alert } from "@/components/arc/alert/alert";
-import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
-import { Dialog, DialogClose, DialogContent } from "@/components/arc/dialog/dialog";
-import { PasswordField } from "@/components/arc/password-field/password-field";
 import type { Listed, Roster } from "@/lib/accounts/roster.ts";
 import { asksAbout, everywhere, lessOf, named, reaches, sitesNext, type Left, type Reach } from "@/lib/workspace/beyond.ts";
 import { PlaceFields, sitesOf, type Place } from "./people-place";
@@ -36,23 +32,6 @@ function useLeft() {
 /** What of the answer the question did not say. */
 const news = (result: { withdrawn: string[]; ended: { id: string; name: string }[] }, listed: Left[]): Over => ({ withdrawn: result.withdrawn, ended: result.ended.filter(({ id }) => !listed.some(one => one.id === id)).map(({ name }) => name) });
 const nameIn = ({ sites }: Roster) => (id: string) => sites.find(site => site.id === id)?.name;
-
-/** The end of a form in a dialog. It stays in sight, however long the form is, and why nothing was saved stands in it: above a long list nobody would see that. */
-export function Foot({ submit, busy, error }: { submit: string; busy: boolean; error?: string }) {
-  return <div className={styles.foot}>{error && <Alert tone="danger" title={error} />}<div className={ui.row}><Button type="submit" loading={busy}>{submit}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div></div>;
-}
-
-/** A dialog with a form, for what can be changed again. */
-function FormDialog({ title, text, submit, action, open, onOpenChange, children }: { title: string; text?: string; submit: string; action: () => Promise<Result>; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
-  const { busy, error, setError, act } = useAct(), { way } = useWayBack(), form = useRef<HTMLFormElement>(null);
-  // The cursor begins with what there is to choose or to type, and not with the cross that closes it.
-  const begin = (event: Event) => { way.onOpenAutoFocus(); const first = form.current?.querySelector<HTMLElement>("input:checked") ?? form.current?.querySelector<HTMLElement>("input"); if (first) { event.preventDefault(); first.focus(); } };
-  return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}><DialogContent title={title} description={text} {...way} onOpenAutoFocus={begin}>
-    <form ref={form} className={ui.form} onSubmit={event => { event.preventDefault(); act(action, () => onOpenChange(false)); }}>
-      {children}<Foot submit={submit} busy={busy} error={error} />
-    </form>
-  </DialogContent></Dialog>;
-}
 
 export function ChangeDialog({ workspace, person, roster, over, ...dialog }: Asked) {
   const ids = roster.sites.map(({ id }) => id), [place, setPlace] = useState<Place>({ role: person.role, all: !person.sites, ticked: (person.sites ?? []).filter(id => ids.includes(id)) }), left = useLeft(), toast = useToast(), name = nameIn(roster);
@@ -96,10 +75,10 @@ export function RemoveDialog({ workspace, person, roster, over, ...dialog }: Ask
 }
 
 export function OwnerDialog({ workspace, person, open, onOpenChange }: Omit<Asked, "over" | "roster">) {
-  const { hosted } = useService(), toast = useToast(), [password, setPassword] = useState(""), what = hosted ? workspace.name : "this install";
-  return <FormDialog open={open} onOpenChange={onOpenChange} title={`Make ${person.email} the owner of ${what}?`} text="You stay an admin, and the new owner can remove you." submit="Make owner" action={async () => {
-    const result = await giveOwnership(workspace.id, person.id, password);
+  const { hosted } = useService(), toast = useToast(), what = hosted ? workspace.name : "this install";
+  return <FormDialog open={open} onOpenChange={onOpenChange} title={`Make ${person.email} the owner of ${what}?`} text="You stay an admin, and the new owner can remove you." submit="Make owner" action={async form => {
+    const result = await giveOwnership(workspace.id, person.id, String(form.get("current") ?? ""));
     if (result.ok) toast("Handed over", `${result.email} owns ${what} now.`);
     return result;
-  }}><PasswordField label="Your password" name="current" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></FormDialog>;
+  }}><Proof step="owner" /></FormDialog>;
 }

@@ -57,7 +57,8 @@ const inside = (workspaceId: string, right?: Right) => openWorkspace(workspaceId
 /** `keep`: the ids of what goes on in one's own name, of the things that the question listed. */
 export const removeMember = async (workspaceId: string, id: string, keep: string[]) => run(async () => { const { member, workspace } = await inside(workspaceId, "people"); return drawn(removePerson(member.id, workspace.id, id, keep)); });
 export const changeMember = async (workspaceId: string, id: string, place: Omit<PlaceForm, "email" | "opens">, keep: string[]) => run(async () => { const { member, workspace } = await inside(workspaceId, "people"); return drawn(changePlace(member.id, workspace.id, id, { role: place?.role, sites: place?.sites, keep })); });
-export const giveOwnership = async (workspaceId: string, id: string, password: string) => run(async () => { const { member, workspace } = await inside(workspaceId, "people"); return drawn(makeOwner(member.id, workspace.id, id, password, after)); });
+/** `proof`: their password, or the digits of a mail when they have none. */
+export const giveOwnership = async (workspaceId: string, id: string, proof: string) => run(async () => { const { member, workspace } = await inside(workspaceId, "people"); return drawn(makeOwner(member.id, workspace.id, id, proof, after)); });
 export const invite = async (workspaceId: string, given: PlaceForm) => run(async () => {
   onlyHosted(); const { member, workspace } = await inside(workspaceId, "people");
   return drawn(invitations.invite(member.id, workspace.id, { email: given?.email, role: given?.role, sites: given?.sites, opens: given?.opens }));

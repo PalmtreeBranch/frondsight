@@ -18,7 +18,7 @@ export interface Ask {
 /** They are on the way to Google. Whoever comes back without this did not start here. */
 export interface Away { state: string; nonce: string; verifier: string; next?: string; site?: string; /** Whose account Google is to be joined to. They were asked for a proof before they left. */ join?: string }
 /** They are back, and the address that Google vouches for has an account. That takes a proof once. */
-export interface Back { subject: string; email: string; next?: string }
+export interface Back { subject: string; email: string; next?: string; /** The account has one, so it can be asked for. */ password: boolean }
 /** Who has come in here before, as keyed hashes, and how it was done last. */
 export interface Known { way: Way; people: string[] }
 interface Kept { ask: Ask; away: Away; back: Back; known: Known }

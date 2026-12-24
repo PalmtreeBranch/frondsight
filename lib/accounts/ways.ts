@@ -1,5 +1,4 @@
 import { setPassword } from "../auth/password.ts";
-import { googleReady } from "../auth/google.ts";
 import { one, tx, type Queryable } from "../core/db.ts";
 import type { Signed } from "./people.ts";
 import { linkReady } from "./signin.ts";
@@ -13,8 +12,8 @@ export type Taken = "password" | "google";
 /** Why one of them has to stay, or nothing when it can go. */
 export function whyStay(ways: Ways, what: Taken): string | undefined {
   if (ways.link) return undefined;
-  if (what === "google") return ways.password ? undefined : "This is your only way in. Set a password first.";
-  return ways.google && googleReady() ? undefined : googleReady() ? "This is your only way in. Join Google first." : "This is your only way in, so it stays.";
+  if (what === "password") return "This install sends no mail, so nothing else could show that it is you, and it stays.";
+  return ways.password ? undefined : "This is your only way in, so it stays.";
 }
 /** Takes a way in away. Without a password every other device is signed out, as with a new one. Gives back what a new session is made of. */
 export const takeAway = (memberId: string, what: Taken): Promise<Signed> => tx(async (db: Queryable) => {

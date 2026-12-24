@@ -238,7 +238,7 @@ describe("a new password", () => {
     await connection(jo, site.id);
     await askForAddress(jo.id, { email: "new@example.com", proof: PASSWORD }, later); await answered();
     expect(await resetPage(first)).toEqual({ email: "jo@example.com", first: false, google: false });
-    expect(await newPassword({ token: first, password: "another long password", headers })).toEqual({ id: jo.id, session_epoch: jo.session_epoch + 1 });
+    expect(await newPassword({ token: first, password: "another long password", headers })).toEqual({ id: jo.id, email: "jo@example.com", session_epoch: jo.session_epoch + 1 });
     const [row] = await sql("select password_hash from frondsight.members");
     expect([await verifyPassword("another long password", row.password_hash), await verifyPassword(PASSWORD, row.password_hash)]).toEqual([true, false]);
     expect([await count("mail_links"), await count("oauth_grants")]).toEqual([0, 0]);

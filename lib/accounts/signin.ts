@@ -22,7 +22,7 @@ import type { Signed } from "./people.ts";
 export const linkReady = (): boolean => mailReady() && !!publicUrl();
 
 /** Somebody who has come in, and where they wanted to go. */
-export interface Entered { member: Signed; next?: string }
+export interface Entered { member: Signed; next?: string; /** The Google account that they came with opens the account from now on. */ joined?: boolean }
 
 /** Whether somebody without an account can make one now: everybody while signing up is open, and as long as nothing is missing whoever was invited. */
 const maySignUp = async (email: string): Promise<boolean> => signupOpen() || (signupReady() && (await invitationsFor(email)).length > 0);
@@ -47,7 +47,7 @@ async function write({ email, before, next, site, google }: Asking, browser: str
   }
   // Nothing fits this one, and it holds no address. With it, tries at digits are counted and answered as for everybody else.
   await makeLink("signin", "", null, { browser, about: { digits: "", tries: 0 } });
-  if (google && hosted() && (await maySignUp(email))) await sendMail(email, signupMail(await makeLink("signup", email, null, { browser, about: { site, google } })));
+  if (google && hosted() && (await maySignUp(email))) await sendMail(email, signupMail(await makeLink("signup", email, null, { browser, about: { site, google } }), true));
 }
 
 /** Lets whoever has shown that this mailbox is theirs in. The account is held before its link, as everywhere else that ends links. */
@@ -58,16 +58,15 @@ async function come(db: Queryable, link: Pick<Found, "member_id" | "email">): Pr
   return member;
 }
 
-/** The address that a link signs in, without using it up. Undefined when it no longer works. */
-export const linkPage = async (token: unknown): Promise<{ email: string; /** It joins the Google account of this browser too. */ google: boolean } | undefined> => { const found = await lookAt("signin", token); return found && { email: found.email, google: !!found.about.google }; };
+/** The address that a link signs in, without using it up. `browser` is what this one keeps when it asked. Undefined when the link no longer works. */
+export const linkPage = async (token: unknown, browser?: string): Promise<{ email: string; /** It joins the Google account that this browser came with, too. */ google: boolean } | undefined> => { const found = await lookAt("signin", token); return found && { email: found.email, google: !!googleOf(found, browser) }; };
 export async function signInWithLink(given: { token: unknown; /** What this browser keeps, when it asked. */ browser?: string; headers: Headers }): Promise<Entered> {
   countTry(given.headers);
   const link = await lookAt("signin", given.token);
   if (!link) throw dead("signin");
   return tx(async db => {
     const member = await come(db, link), taken = await takeLink(db, "signin", given.token as string), google = googleOf(taken, given.browser);
-    if (google) await joinGoogle(db, member.id, google);
-    return { member, next: ownPath(taken.about.next) };
+    return { member, next: ownPath(taken.about.next), joined: !!google && (await joinGoogle(db, member.id, google)) };
   });
 }
 /** The digits count in the browser that asked, and nowhere else. Whoever gets hold of them over the phone still cannot use them. */
@@ -78,8 +77,7 @@ export async function signInWithDigits(given: { digits: unknown; browser?: strin
     const member = await come(db, mail);
     if (!(await db.query("delete from frondsight.mail_links where id = $1 returning 1", [mail.id])).rows.length) throw dead("signin");
     await db.query("delete from frondsight.mail_links where kind = 'signin' and member_id = $1", [member.id]);
-    if (mail.about.google) await joinGoogle(db, member.id, mail.about.google);
-    return { member, next: ownPath(mail.about.next) };
+    return { member, next: ownPath(mail.about.next), joined: !!mail.about.google && (await joinGoogle(db, member.id, mail.about.google)) };
   });
 }
 
@@ -128,7 +126,8 @@ export async function arrive(query: URLSearchParams, away: Away | undefined, giv
     try { return { as: "asked", ask: { browser: askForSignIn({ email, known, headers: given.headers, next, site: away.site, google: subject }, later), email, next, site: away.site, at: Date.now(), google: subject, unproven: true } }; }
     catch (error) { return no((error as Error).message === TOO_MANY ? "many" : "mails"); }
   }
-  if (await one("select 1 from frondsight.members where email = $1", [email])) return { as: "back", back: { subject, email, next } };
+  const theirs = await one<{ password: boolean }>("select password_hash is not null as password from frondsight.members where email = $1", [email]);
+  if (theirs) return { as: "back", back: { subject, email, next, password: theirs.password } };
   if (!hosted()) return no("nobody");
   if (!(await maySignUp(email))) return no("closed");
   if (!limits.signupAddress.allow(network(given.headers))) return no("many");

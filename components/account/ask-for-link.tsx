@@ -1,8 +1,9 @@
 "use client";
-import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { askForReset, askForSignup } from "@/app/actions/auth";
 import { useAct } from "@/components/app/act";
 import { AuthLayout } from "@/components/app/auth-layout";
+import { InboxLink } from "@/components/app/inbox-links";
 import { useToast } from "@/components/app/providers";
 import { ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
@@ -11,6 +12,7 @@ import { Input } from "@/components/arc/input/input";
 import { several } from "@/lib/format.ts";
 import { LINK_HOURS, RESET_HOURS } from "@/lib/billing/plans.ts";
 import styles from "./account.module.css";
+import { WithGoogle } from "./google";
 import { AboutAddress, Help } from "./help";
 
 const KINDS = {
@@ -22,7 +24,7 @@ const KINDS = {
  * Asks for an address and has a link sent there. What it says after that is the same for every address, so nobody finds out
  * who has an account. Like every form that leads on, it works before the page's own scripts have loaded.
  */
-export function AskForLink({ kind, title, lead, known = "", foot }: { kind: keyof typeof KINDS; title: string; lead: string; /** An address to begin with. */ known?: string; foot: ReactNode }) {
+export function AskForLink({ kind, title, lead, known = "", site, google, foot }: { kind: keyof typeof KINDS; title: string; lead: string; /** An address to begin with. */ known?: string; /** The website that they have written down already. */ site?: string; /** The way with Google, where there is one. */ google?: ComponentProps<typeof WithGoogle>; foot: ReactNode }) {
   const { ask, submit, fill, hours, again, sent } = KINDS[kind], [state, run, sending] = useActionState(ask, null), { busy, error, setError, act } = useAct(), toast = useToast();
   const [to, setTo] = useState(state?.ok ? state.email : ""), [last, setLast] = useState(known), [tried, setTried] = useState(false), heading = useRef<HTMLHeadingElement>(null);
   const problem = tried ? error : state && !state.ok ? state.error : undefined;
@@ -34,7 +36,8 @@ export function AskForLink({ kind, title, lead, known = "", foot }: { kind: keyo
     <p className={ui.hint}>It can take a minute, and it can end up in your spam folder. The link works for {several(hours, "hour")}.</p>
     {problem && <Alert tone="danger" title={problem} />}
     <div className={ui.row}>
-      <Button variant="secondary" loading={busy} onClick={() => { const form = new FormData(); form.set("email", to); send(form, () => toast(again)); }}>Send it again</Button>
+      <InboxLink email={to} />
+      <Button variant="secondary" loading={busy} onClick={() => { const form = new FormData(); form.set("email", to); if (site) form.set("site", site); send(form, () => toast(again)); }}>Send it again</Button>
       <Button variant="ghost" disabled={busy} onClick={() => { setTried(true); setError(undefined); setLast(to); setTo(""); }}>Use another address</Button>
     </div>
     <Help />
@@ -42,7 +45,9 @@ export function AskForLink({ kind, title, lead, known = "", foot }: { kind: keyo
   return <AuthLayout>
     <div><h1>{title}</h1><p className={ui.lead}>{lead}</p></div>
     <form action={run} className={ui.form} onSubmit={event => { event.preventDefault(); send(new FormData(event.currentTarget), setTo); }}>
+      {google && <WithGoogle {...google} />}
       {problem && <Alert tone="danger" title={problem} />}
+      {site && <input type="hidden" name="site" value={site} />}
       {/* Whoever comes back for another address goes on where they were. */}
       <Input label="Email" name="email" type="email" autoComplete={fill} defaultValue={last} autoFocus={tried} required />
       {/* Nobody sees this one. What fills it in is a script, and gets no mail. */}

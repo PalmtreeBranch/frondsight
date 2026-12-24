@@ -1,7 +1,7 @@
 "use client";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { ScreenShell, type ScreenShellMenuItem, type ScreenShellProps } from "@/components/arc-pro/screen-shell/screen-shell";
+import { ScreenShell, type ScreenShellProps } from "@/components/arc-pro/screen-shell/screen-shell";
 import { signOut } from "@/app/actions/auth";
 import { pageAt, type Here } from "@/lib/help.ts";
 import { letGo } from "@/lib/push/client.ts";
@@ -28,11 +28,11 @@ let shown: string | undefined;
  * The frame around every page of somebody who is signed in, with a site at hand or without one: a way past the menu, a focus
  * that goes along to a new page, what belongs to that person, and Help at the end of the menu.
  */
-export function MemberShell({ skip, email, detail, entries = [], places, address, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
-  /** What the link past the menu says. */ skip: string; email: string; detail?: string; /** What the menu of the person starts with. */ entries?: ScreenShellMenuItem[];
+export function MemberShell({ skip, email, detail, places, address, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
+  /** What the link past the menu says. */ skip: string; email: string; detail?: string;
   /** The workspace at hand, or all of theirs when none is. */ places: Place[]; address: (id: string) => string | undefined;
 }) {
-  const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { hosted, support } = useService(), news = useNews(), [, start] = useTransition(), [asking, setAsking] = useState<{ page?: Here; fresh: boolean }>(), [open, setOpen] = useState(false);
+  const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { support } = useService(), news = useNews(), [, start] = useTransition(), [asking, setAsking] = useState<{ page?: Here; fresh: boolean }>(), [open, setOpen] = useState(false);
   const top = useRef<HTMLElement>(null);
   // The focus goes along to a new page, or the keyboard and a screen reader would still be on the one before. A link to a part of a page shows that part.
   useEffect(() => {
@@ -54,9 +54,8 @@ export function MemberShell({ skip, email, detail, entries = [], places, address
       account={{
         name: email, detail,
         menu: [
-          ...entries,
           ...(places.length === 1 ? [{ id: "workspace", label: "Workspace", icon: icons.workspace, onSelect: () => go(`/workspace/${places[0].id}`) }] : []),
-          ...(hosted ? [{ id: "account", label: "Your account", icon: icons.account, onSelect: () => go("/account") }] : []),
+          { id: "account", label: "Your account", icon: icons.account, onSelect: () => go("/account") },
           { ...item, onSelect: help }, { id: "news", label: "What is new", icon: icons.news, onSelect: () => go("/news") },
           { id: "theme", label: "Dark theme", icon: icons.theme, checked: theme === "dark", onSelect: toggle },
           { id: "leave", label: "Sign out", icon: icons.leave, separatorBefore: true, onSelect: () => start(async () => { await signOut(await letGo()); }) },

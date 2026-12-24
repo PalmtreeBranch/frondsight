@@ -58,9 +58,9 @@ describe("the numbers of every morning", () => {
     // Without any site there is nothing to say.
     await sql("delete from frondsight.workspace_members where member_id = $1", [jo.id]); expect(await account(him)).not.toContain("Every morning");
   });
-  it("stand beside the devices on an install of one's own, and say what is missing where mail is not set up", async () => {
+  it("stand in the account on an install of one's own too, and say what is missing where mail is not set up", async () => {
     off(); off = hostedOn({ HOSTED: undefined, SMTP_URL: "", MAIL_FROM: "" }); await reset(); await site("s1", await homeWorkspace(), { alert_emails: ["ann@example.com"] }); const ann = await signedIn(await makeMember("ann@example.com", "admin", await homeWorkspace()));
-    const team = async () => String(await ann.show((await import("../app/[site]/settings/page.tsx")).default, { site: "s1" }, { tab: "team" })); let shown = await team(); expect(shown).toContain("Every morning"); expect(shown).toContain("Email needs SMTP_URL and MAIL_FROM on the server."); expect(shown).not.toMatch(/Switch on</);
-    expect(shown).toContain('aria-label="Alerts: mails about S1"'); vi.stubEnv("SMTP_URL", box.url); vi.stubEnv("MAIL_FROM", "stats@example.com"); shown = await team(); expect(shown).toMatch(/Switch on</); expect(shown).not.toContain("Email needs SMTP_URL"); vi.unstubAllEnvs();
+    let shown = await account(ann); expect(shown).toContain("Every morning"); expect(shown).toContain("Email needs SMTP_URL and MAIL_FROM on the server."); expect(shown).not.toMatch(/Switch on</);
+    expect(shown).toContain('aria-label="Alerts: mails about S1"'); vi.stubEnv("SMTP_URL", box.url); vi.stubEnv("MAIL_FROM", "stats@example.com"); shown = await account(ann); expect(shown).toMatch(/Switch on</); expect(shown).not.toContain("Email needs SMTP_URL"); vi.unstubAllEnvs();
   });
 });

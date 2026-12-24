@@ -10,6 +10,7 @@ import { askForSignIn, joinGoogle, signInWithDigits, signInWithLink, tellOfGoogl
 import { askToSignUp, signUp } from "@/lib/accounts/signup.ts";
 import { one, tx } from "@/lib/core/db.ts";
 import { hashPassword, randomToken, safeEqual, verifyPassword } from "@/lib/core/secret.ts";
+import { websiteOf } from "@/lib/core/website.ts";
 import { onlyHosted, onlySelfHosted } from "@/lib/auth/access.ts";
 import { enter, keep, kept, knows, type Ask } from "@/lib/auth/browser.ts";
 import { endSession, needsSetup } from "@/lib/auth/session.ts";
@@ -61,7 +62,8 @@ export async function signInWithCode(_: Result | null, form: FormData): Promise<
   const result = await run(async () => {
     const ask = await kept("ask");
     if (ask && !(await allowSignIn(ask.email, await knows(ask.email)))) throw new Error(TOO_MANY);
-    const { member, next } = await signInWithDigits({ digits: form.get("digits"), browser: ask?.browser });
+    const { member, next, joined } = await signInWithDigits({ digits: form.get("digits"), browser: ask?.browser });
+    if (joined) tellOfGoogle(member.email, member.email, after);
     await enter(member, ask?.google ? "google" : "link"); to = next ?? "/";
   });
   if (result.ok) redirect(to);
@@ -71,8 +73,9 @@ export async function signInWithCode(_: Result | null, form: FormData): Promise<
 export async function signInByLink(_: Result | null, form: FormData): Promise<Result> {
   let to = "/";
   const result = await run(async () => {
-    const { member, next } = await signInWithLink({ token: form.get("token"), browser: (await kept("ask"))?.browser, headers: await headers() });
-    await enter(member, "link"); to = next ?? "/";
+    const { member, next, joined } = await signInWithLink({ token: form.get("token"), browser: (await kept("ask"))?.browser, headers: await headers() });
+    if (joined) tellOfGoogle(member.email, member.email, after);
+    await enter(member, joined ? "google" : "link"); to = next ?? "/";
   });
   if (result.ok) redirect(to);
   return result;
@@ -128,7 +131,7 @@ export async function signOutTo(next: string, endpoint?: unknown): Promise<Resul
 }
 
 type Asked = Result<{ email: string }>;
-export const askForSignup = async (_: Asked | null, form: FormData): Promise<Asked> => run(async () => { onlyHosted(); return { email: askToSignUp({ email: form.get("email"), trap: form.get("topic"), headers: await headers() }, after) }; });
+export const askForSignup = async (_: Asked | null, form: FormData): Promise<Asked> => run(async () => { onlyHosted(); return { email: askToSignUp({ email: form.get("email"), trap: form.get("topic"), site: websiteOf(form.get("site")), headers: await headers() }, after) }; });
 export const askForReset = async (_: Asked | null, form: FormData): Promise<Asked> => run(async () => { onlyHosted(); return { email: askForPassword({ email: form.get("email"), headers: await headers() }, after) }; });
 export async function welcome(_: Result | null, form: FormData): Promise<Result> {
   let to = "/";

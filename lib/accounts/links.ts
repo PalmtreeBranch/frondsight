@@ -45,6 +45,8 @@ export async function makeLink(kind: Kind, email: string, memberId: string | nul
   await sql("insert into frondsight.mail_links (kind, email, member_id, token_hash, expires_at, about, browser_hash) values ($1, $2, $3, $4, now() + $5::int * interval '1 minute', $6, $7)", [kind, email, memberId, sha256(token), MINUTES[kind], more.about ? JSON.stringify(more.about) : null, more.browser ? sha256(more.browser) : null]);
   return pageLink(PAGES[kind], token);
 }
+/** A service does this with everything else that it keeps for a time. */
+export const dropOldLinks = () => sql("delete from frondsight.mail_links where expires_at < now()");
 /** A link for a new password, also for the operator. Undefined when nobody signs in with this address. */
 export async function resetLink(email: string): Promise<string | undefined> {
   const member = hosted() ? await one("select id, email from frondsight.members where email = $1", [email.trim().toLowerCase()]) : undefined;
