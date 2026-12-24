@@ -6,7 +6,7 @@ import { onlyFor } from "../auth/roles.ts";
 import { sql } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
-import { several } from "../format.ts";
+import { count, several } from "../format.ts";
 import { readAgain } from "../payments/again.ts";
 import { providerBy } from "../payments/all.ts";
 import { NAMED, staysHere } from "../payments/charge.ts";
@@ -14,9 +14,10 @@ import { connectProvider, disconnectProvider, providerStates, staysOut, type Pro
 import { oldIn, type Others } from "../payments/held.ts";
 import { fromProvider, isProvider, PROVIDERS, type Provider } from "../payments/names.ts";
 import { LONE } from "../payments/owner.ts";
+import type { Choice } from "../payments/sold.ts";
 import { countBoth, countOnce, twiceOf } from "../payments/twice.ts";
 import { withoutVisit } from "../payments/without.ts";
-import { endWords, named, otherWords, ownPlaces, sums, twiceWords, withoutWords } from "../payments/words.ts";
+import { choiceWords, dueWords, endWords, named, otherWords, ownPlaces, sums, twiceWords, withoutWords } from "../payments/words.ts";
 import { connectStripe, disconnectStripe, missedEvents, saveStripeSecret, stripeHook, stripeState, type StripeHook, type StripeState } from "../stripe/connect.ts";
 import { readStripeSoon } from "../stripe/run.ts";
 import { object } from "./args.ts";
@@ -45,8 +46,14 @@ const HOOKS: Record<StripeHook["state"], Hook["state"]> = { none: "none", broken
 /** Why the webhook of Stripe brings nothing. */
 const brokenHook = ({ state }: StripeHook) => (state === "broken" ? "The saved signing secret of the webhook cannot be read any more, so its payments are turned away until somebody pastes it again." : "The webhook of Stripe sends the format Thin, which holds no amounts, so none of its payments count. It needs a new endpoint with the format Snapshot.");
 
+/** Where only some products of an account count, sums are lower here than over there. The products themselves are for whoever may choose them. */
+function chosenOf(site: Site, name: string, choice: Choice | null, now: number): string[] {
+  const said = choice && choiceWords(choice), fresh = choice?.products.filter(product => product.fresh).length ?? 0, one = fresh === 1;
+  return [...(said ? [said] : []), ...(choice?.due ? [dueWords(choice.due, site.timezone, now)] : []), ...(fresh ? [`${one ? "One product is" : `${count(fresh)} products are`} new at ${name}, and ${one ? "does" : "do"} not count here until somebody ticks ${one ? "it" : "them"} in the settings.`] : [])];
+}
+
 type Row = Omit<PaidBy, "provider" | "name" | "payments" | "lastPaymentAt" | "refunds" | "withoutVisit" | "paidThroughStripe">;
-function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook, missed: string[]): Row {
+function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook, missed: string[], at: number): Row {
   const webhook: Hook = { state: HOOKS[hook.state], lastMessageAt: hook.at }, wrong = webhook.state === "broken" ? [brokenHook(hook)] : [];
   if (!state) {
     const only: State = hook.state === "none" ? "not_connected" : wrong.length ? "failing" : "webhook_only";
@@ -59,7 +66,7 @@ function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook,
   const first = !!state.stage && !state.again, now = stateOf(state, first), other = state.currencies.filter(code => code !== site.currency);
   return {
     state: now, says: saysOf(now, state.error, state.again), warnings: [
-      ...wrong,
+      ...wrong, ...chosenOf(site, "Stripe", state.choice, at),
       ...(state.left ? [`${several(state.left, "payment or refund", "payments and refunds")} ${state.left === 1 ? "is" : "are"} left out, because this workspace had no room for the time they are from.`] : []),
       ...(other.length ? [site.convert ? `Payments in ${list.format(other)} stand apart until there is a rate for them.` : `Payments in ${list.format(other)} are left out of sums in ${site.currency}.`] : []),
       ...(!first && state.without.includes("customer_read") ? [`The key may not read customers, so a payment finds its ${site.account_noun} only when the subscription or the checkout says whose it is.`] : []),
@@ -74,7 +81,7 @@ function otherRow(site: Site, state: ProviderState, now: number): Row {
   return {
     state: at, says: saysOf(at, state.error, state.again), warnings: [
       ...(state.hook === "broken" ? ["The saved signing secret of the webhook cannot be read any more, so its messages are turned away until somebody pastes it again."] : []),
-      ...(state.until && state.until.getTime() - now < 2 * WEEK ? [`${endWords(state.until, site.timezone, new Date(now))}.`] : []), ...state.without,
+      ...(state.until && state.until.getTime() - now < 2 * WEEK ? [`${endWords(state.until, site.timezone, new Date(now))}.`] : []), ...chosenOf(site, PROVIDERS[state.provider], state.choice, now), ...state.without,
     ],
     key: { endsWith: state.key ?? "", endsAt: state.until, sandbox: state.test }, askedAt: state.asked, readUntil: state.ok,
     webhook: { state: state.hook === "none" || state.hook === "broken" ? state.hook : heard && now - heard.getTime() < WEEK ? "works" : "quiet", lastMessageAt: heard }, subscriptions: providerBy(state.provider)?.subscriptions === false ? null : { running: state.subscriptions, ended: state.ended },
@@ -90,7 +97,7 @@ export async function paidBy(site: Site, now = Date.now()): Promise<PaidBy[]> {
   ]), missed = !stripe && hook.state !== "none" ? await missedEvents(site.id) : [];
   return (Object.keys(PROVIDERS) as Provider[]).map(provider => {
     const mine = paid.find(row => row.provider === provider), state = others.find(row => row.provider === provider), payments = mine?.payments ?? 0;
-    const row = provider === "stripe" ? stripeRow(site, stripe, hook, missed) : state ? otherRow(site, state, now) : { state: "not_connected" as const, says: "Not connected.", warnings: [], key: null, askedAt: null, readUntil: null, webhook: { state: "none" as const, lastMessageAt: null }, subscriptions: null };
+    const row = provider === "stripe" ? stripeRow(site, stripe, hook, missed, now) : state ? otherRow(site, state, now) : { state: "not_connected" as const, says: "Not connected.", warnings: [], key: null, askedAt: null, readUntil: null, webhook: { state: "none" as const, lastMessageAt: null }, subscriptions: null };
     // They stay when somebody disconnects a provider, and whoever looks for missing revenue should know where they stop.
     const says = row.state === "not_connected" && payments ? `Not connected any more. ${several(payments, "payment")} from before ${payments === 1 ? "is" : "are"} still here.` : row.says;
     return { provider, name: PROVIDERS[provider], ...row, says, payments, lastPaymentAt: mine?.last ?? null, refunds: mine?.refunds ?? 0, withoutVisit: mine?.alone ?? 0, paidThroughStripe: (staysHere(provider, { key: !!stripe, webhook: hook.state !== "none" }) && mine?.charged) || 0 };

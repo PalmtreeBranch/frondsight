@@ -2,12 +2,16 @@
 import { signedIn } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { createElement, type ComponentType } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Settings from "../app/[site]/settings/page.tsx";
+import { saveProducts } from "../app/actions/payments.ts";
 import { Providers } from "../components/app/providers.tsx";
+import { OnlySome } from "../components/settings/products.tsx";
 import { hosted } from "../lib/core/env.ts";
 import { encrypt } from "../lib/core/secret.ts";
-import { date } from "../lib/format.ts";
+import { clock, date } from "../lib/format.ts";
+import { MOST, type Choice } from "../lib/payments/sold.ts";
 import type { State } from "../lib/workspace/standing.ts";
 
 /** What the parts that run in the browser are given. All of it stands in the page, shown or not. */
@@ -26,8 +30,8 @@ afterAll(stop);
 async function siteIn(state?: State, extra?: Record<string, unknown>) {
   if (state) off = hostedOn();
   const workspace = state && await workspaceIn(state, extra); await makeSite("s1", workspace ? { workspace_id: workspace } : {}); const jo = await signedIn(await makeMember("jo@example.com", "admin", workspace)); jo.finishes = false;
-  return { workspace, plans: `/workspace/${workspace}`, tab: async (name: "database" | "payments", open?: string) => {
-    const html: string = await jo.show(props => createElement(Providers, { service: { hosted: hosted(), support: "support@example.com" }, children: createElement(Settings as ComponentType<any>, props) }), { site: "s1" }, { tab: name, ...(open ? { open } : {}) });
+  return { jo, workspace, plans: `/workspace/${workspace}`, tab: async (name: "database" | "payments", open?: string, who = jo) => {
+    const html: string = await who.show(props => createElement(Providers, { service: { hosted: hosted(), support: "support@example.com" }, children: createElement(Settings as ComponentType<any>, props) }), { site: "s1" }, { tab: name, ...(open ? { open } : {}) });
     for (const text of [SECRET, NOTE]) expect(html).not.toContain(text);
     return { words: html.replace(/<(style|script)\b.*?<\/\1>/gs, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " "), links: [...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]) };
   } };
@@ -130,6 +134,59 @@ describe("the row of a payment provider", () => {
     // An editor of this site alone does not learn that there is another one.
     const pam = await makeMember("pam@example.com", "editor", workspace); await sql("update frondsight.workspace_members set only_sites = '{s1}' where member_id = $1", [pam.id]);
     const page = String(await (await signedIn(pam)).show(props => createElement(Providers, { service: { hosted: true, support: null }, children: createElement(Settings as ComponentType<any>, props) }), { site: "s1" }, { tab: "payments" })); expect(page).toContain("Polar"); expect(page).not.toMatch(/Acme Shop|also connected/);
+  });
+
+  describe("where only some products count", () => {
+    const sold = { prod_a: "Basic", prod_b: "Pro", prod_c: "Team" }, some = (products: string[], not: string[], nameless = true) => ({ chosen: JSON.stringify({ products, not, nameless }) }), SOLD = { sold: JSON.stringify(sold) };
+
+    it("says how many of them do, and asks about a new one whoever may answer", async () => {
+      const { workspace, tab } = await siteIn("active"); await other({ ...SOLD, ...some(["prod_a"], ["prod_b"]) }); await link({ ...SOLD, ...some(["prod_a", "prod_b", "prod_c"], [], false) });
+      const { words } = await tab("payments", "polar"); expect(words).toMatch(/Stripe On Manage 0 payments\..* Counts all 3 products, and no payment that names none\. .*Polar On Test version Close .* New at Polar: Team It does not count here yet\. Tick it, or save the list without it\. Choose Counts 1 of 3 products, and payments that name none\. .*Only some products/);
+      expect(JSON.stringify(given.splice(0))).toContain('"id":"prod_b","name":"Pro","counts":false,"fresh":false');
+      // Whoever may not choose sees that it is not all, and not what else the account sells.
+      const vic = await signedIn(await makeMember("vic@example.com", "viewer", workspace)), seen = (await tab("payments", "polar", vic)).words; expect(seen).toContain("Counts 1 of 3 products, and payments that name none."); expect(seen).not.toMatch(/New at|Team|Basic|Pro\b|Only some|Choose|Manage/); expect(JSON.stringify(given)).not.toMatch(/prod_|Basic|Team/);
+      // Nobody can answer in a workspace that is closed, so nobody is asked there.
+      off(); await reset(); const closed = await siteIn("ended"); await other({ ...SOLD, ...some(["prod_a"], ["prod_b"]) }); const shut = (await closed.tab("payments", "polar")).words; expect(shut).toContain("Counts 1 of 3 products"); expect(shut).not.toMatch(/New at|Tick it|Only some/);
+    });
+
+    it("says what of several sites counts where, until each of them has its own", async () => {
+      const { workspace, tab } = await siteIn("active"), said = async () => (await tab("payments")).words, of = (site: string, choice: { chosen: string } | null) => Promise.all(["stripe_connections", "payment_connections"].map(table => sql(`update frondsight.${table} set chosen = $2::jsonb where site_id = $1`, [site, choice?.chosen ?? null])));
+      await makeSite("s2", { workspace_id: workspace, name: "Acme Shop" }); for (const site_id of ["s1", "s2"]) { await other({ ...SOLD, site_id, counts: '{"shop": "org_1"}' }); await link({ ...SOLD, site_id }); }
+      // No payment has come yet at either of them, and the products give the account away.
+      let words = await said(); for (const name of ["Stripe", "Polar"]) expect(words).toContain(`This ${name} account is also connected to Acme Shop. Both sites count all of its payments. If each of them sells products of its own, choose under Manage which ones count here.`);
+      expect(given.filter((props: any) => props.row?.shared).map((props: any) => props.row.guide.id).sort()).toEqual(["polar", "stripe"]); given.splice(0);
+      await of("s1", some(["prod_a"], ["prod_b", "prod_c"])); words = await said(); for (const name of ["Stripe", "Polar"]) expect(words).toContain(`This ${name} account is also connected to Acme Shop. Acme Shop counts all of its payments, and so also those that count here.`); expect(given.some((props: any) => props.row?.shared)).toBe(false);
+      await of("s2", some(["prod_b"], ["prod_a", "prod_c"])); expect(await said()).toContain("This Stripe account is also connected to Acme Shop. Each of these sites counts what was chosen for it.");
+      await of("s1", null); expect(await said()).toContain("This Polar account is also connected to Acme Shop. Acme Shop counts only some of its products. This site counts all of them, and so also those that count there.");
+      // A number that somebody made up is no sign of the same account, and neither is a sandbox beside the real one.
+      await sql("delete from frondsight.payment_connections"); await sql("update frondsight.stripe_connections set sold = '{\"pro\": \"Pro\"}'"); expect(await said()).not.toContain("also connected"); await sql("update frondsight.stripe_connections set sold = $1", [SOLD.sold]); expect(await said()).toContain("also connected"); await sql("update frondsight.stripe_connections set test = true where site_id = 's2'"); expect(await said()).not.toContain("also connected");
+    });
+
+    it("says when what came before is put right, and nothing of products where nobody chose", async () => {
+      const { tab } = await siteIn("active"), said = async () => (await tab("payments")).words, soon = new Date(Date.now() + 40 * 60_000); await link({ ...SOLD, ...some(["prod_a"], ["prod_b", "prod_c"], false), again_at: soon, counts: '{"chose": true}' });
+      expect(await said()).toContain(`Counts 1 of 3 products. The new choice counts from now on. What was here before is put right after ${clock(soon, (await sql("select timezone from frondsight.sites"))[0].timezone)}, because everything is read again once an hour at most.`);
+      await sql("update frondsight.stripe_connections set again_at = now() - interval '1 minute'"); expect(await said()).toContain("What was here before is put right in a moment.");
+      await sql("update frondsight.stripe_connections set chosen = null, again_at = null, counts = '{}'"); expect(await said()).not.toMatch(/Counts|choice/);
+    });
+
+    it("lists them with everything ticked at first, and names what cannot be told apart", async () => {
+      const { workspace } = await siteIn("active"), form = (over: Partial<Choice> = {}, nameless: string | null = null) => renderToStaticMarkup(createElement(Providers, { service: { hosted: true, support: null }, children: createElement(OnlySome, { siteId: "s1", id: "polar", nameless, choice: { products: [["prod_a", "Basic"], ["prod_b", "Pro"], ["prod_d", "Pro"], ["prod_c", null]].map(([id, name]) => ({ id: id!, name, counts: true, fresh: false })), nameless: true, all: true, crowded: false, due: null, ...over } }) }));
+      const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "), ticked = (html: string) => html.match(/aria-checked="true"/g)?.length ?? 0, all = form(); given.push({ siteId: "s1" }); expect(workspace).toBeTruthy();
+      expect(ticked(all)).toBe(5); expect(text(all)).toMatch(/Basic Pro prod_b Pro prod_d prod_c Payments that name no product Save Everything counts, also what you sell later\./); expect(text(all)).not.toMatch(/Find a product|Untick/);
+      const chosen = form({ all: false, nameless: false, products: Array.from({ length: 14 }, (_, n) => ({ id: `p${n}`, name: `Thing ${n}`, counts: n < 2, fresh: n === 13 })) }, "Taken by a form of your own."); expect(ticked(chosen)).toBe(2); expect(text(chosen)).toMatch(/Find a product .*Tick all Untick all .*Thing 13 New Payments that name no product Taken by a form of your own\. Save 2 of 14 products\. A new one does not count here until you tick it\./);
+      // Nobody ticks five hundred of them, and whoever has done so hears that there are more.
+      expect(text(form({ crowded: true }))).toBe(" This account sells more products than anybody ticks one by one, so all of them count here. "); expect(text(form({ crowded: true, all: false }))).toContain("What is not in the list does not count.");
+    });
+
+    it("takes nothing from a form that no form sends", async () => {
+      const { jo } = await siteIn("active"); await other({ ...SOLD, connected_at: ago(9) }); const save = (given: unknown) => jo.run(() => saveProducts("s1", "polar", given as never)), stands = async () => (await sql("select chosen from frondsight.payment_connections"))[0].chosen; given.push({ siteId: "s1" });
+      for (const wrong of [undefined, null, {}, { shown: "prod_a", ticked: "prod_a", nameless: "true" }, { shown: [["prod_a"], { id: "prod_a" }, 1, null], ticked: [["prod_a"]], nameless: 1 }]) expect(await save(wrong)).toEqual({ ok: false, error: "Tick at least one, or nothing from Polar counts here. To take in nothing at all, disconnect it." }); expect(await stands()).toBeNull();
+      expect(await save({ shown: ["prod_a", "prod_b", "prod_c"], ticked: ["prod_b", "__proto__"], nameless: false })).toEqual({ ok: true, reads: true }); expect(await stands()).toEqual({ products: ["prod_b"], not: ["prod_a", "prod_c"], nameless: false });
+      // What a form sends beyond its end is not looked at.
+      expect(await save({ shown: ["prod_c", ...Array.from({ length: MOST }, (_, n) => `x${n}`), "prod_a"], ticked: [], nameless: true })).toEqual({ ok: true, reads: true }); expect(await stands()).toEqual({ products: [], not: ["prod_c"], nameless: true });
+      // The list of an account that has been replaced since says nothing about this one.
+      expect(await save({ shown: ["old_a", "old_b"], ticked: ["old_a", "old_b"], nameless: true })).toEqual({ ok: false, error: "Polar was connected anew in the meantime. Load the page again, and look at the list once more." });
+    });
   });
 
   it("calls a full month what it is, and not a failure of the key", async () => {

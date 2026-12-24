@@ -5,9 +5,10 @@ import { openSite, staysOutside } from "@/lib/auth/access.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { connectStripe, disconnectStripe, saveStripeSecret } from "@/lib/stripe/connect.ts";
-import { readAgain } from "@/lib/payments/again.ts";
+import { chooseProducts, readAgain } from "@/lib/payments/again.ts";
 import { askProviderSoon, connectProvider, disconnectProvider, saveHookSecret, staysOut } from "@/lib/payments/connect.ts";
 import { oldIn } from "@/lib/payments/held.ts";
+import { MOST } from "@/lib/payments/sold.ts";
 import { areDifferent, countBoth, countOnce } from "@/lib/payments/twice.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { askStripeSoon, readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
@@ -62,6 +63,14 @@ export const readEverythingAgain = async (siteId: string, provider: string) => r
   const { site } = await openSite(siteId, "share"); await readAgain(site.id, provider);
   if (provider === "stripe" && !hosted()) after(() => readStripeSoon(site.id).catch(error => console.error("[frondsight] reading Stripe again failed:", error.message)));
   refresh();
+});
+
+const idsIn = (value: unknown): string[] => (Array.isArray(value) ? value.slice(0, MOST).filter((id): id is string => typeof id === "string") : []);
+/** Which products of an account count here. What somebody leaves out goes, and it comes back from the provider when they tick it again, so this is no more than to connect. */
+export const saveProducts = async (siteId: string, provider: string, given: { shown: string[]; ticked: string[]; nameless: boolean }) => run(async () => {
+  const { site } = await openSite(siteId, "share"), reads = await chooseProducts(site.id, provider, { shown: idsIn(given?.shown), ticked: idsIn(given?.ticked), nameless: given?.nameless === true });
+  if (reads && provider === "stripe" && !hosted()) after(() => readStripeSoon(site.id).catch(error => console.error("[frondsight] reading some products of Stripe failed:", error.message)));
+  refresh(); return { reads };
 });
 
 /** A payment that one's own server or database tells of as well. Whoever may connect a provider says which of the two counts, and it can be taken back. */

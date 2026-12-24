@@ -19,3 +19,7 @@
 .panel ol.steps > li > :not(a) { margin-top: 8px; }
 .byHand { margin-top: 10px; }
 .reads { margin-top: 10px; }
+/* What an account sells. A long list scrolls in a box of its own, so that the button to save it stays near. */
+.find { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.panel .products { padding-top: 0; }
+.panel .long { max-height: 360px; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 6px 10px; overflow-y: auto; }

@@ -29,13 +29,25 @@ A key for a sandbox works too, on a site that has no real payments from that pro
 - **Ask now** looks for what is new.
 - **Read everything again** goes through all of it since your first day, for when a total does not look right. Nothing counts twice, and payments that you chose to ignore stay out. It works once an hour.
 - **Use another key** is for a key that ends or that was replaced.
+- **Only some products** is for an account that takes the money of [several sites](#one-account-for-several-sites).
 - **What it read** lists how many payments, refunds and subscriptions are here.
 
 A key can end by itself. The row says so two weeks ahead, and the site's alerts go out once when a key ends soon or no longer works. An [assistant](claude.md) can ask how each provider is doing with `get_payment_connections`, and never sees a key.
 
 When you paste a key of another account, nothing changes before you have answered one question: do the payments that are here stay, because you moved, or do they go? Subscriptions of the former account leave either way. A shop of WooCommerce counts its orders from one, so there the old ones have to go.
 
-One account can be connected to several of your sites. Then each of them counts all of its payments, and the row says so.
+### One account for several sites
+
+One account can be connected to several of your sites. Then each of them counts all of its payments, and the row says so. That is right for two views of one shop.
+
+Where each site sells products of its own, open **Manage** and then **Only some products**. It lists what the account sells at Stripe, Polar or Paddle, with everything ticked at first:
+
+- What you untick does not count on this site. Its payments, refunds and subscriptions leave, and they come back from the provider when you tick it again. For that everything is read again, once an hour at most.
+- A payment or a subscription with several products counts as a whole when one of them is ticked.
+- What you sell later does not count until you tick it, and the row asks you about it. As long as everything is ticked, new products count by themselves.
+- **Payments that name no product** are, at Stripe, those that a form of your own takes without an invoice and without Stripe's checkout page, and what was made up for a single sale.
+
+At the other providers all payments of the account count.
 
 ## Know at once when somebody pays
 

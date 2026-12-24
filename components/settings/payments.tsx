@@ -18,7 +18,8 @@ import { hookAddress, providerStates, type ProviderState } from "@/lib/payments/
 import { fromProvider, PROVIDERS, SELDOM, type Provider } from "@/lib/payments/names.ts";
 import type { PaymentProvider } from "@/lib/payments/types.ts";
 import { withoutVisit, type Without } from "@/lib/payments/without.ts";
-import { chargedWords, endWords, ordersWords, tabWords, withoutWords } from "@/lib/payments/words.ts";
+import type { Choice } from "@/lib/payments/sold.ts";
+import { chargedWords, choiceWords, dueWords, endWords, freshWords, NAMELESS, ordersWords, tabWords, withoutWords } from "@/lib/payments/words.ts";
 import { RIGHTS } from "@/lib/stripe/client.ts";
 import { keyPage, missedEvents, stripeHook, stripeState, type StripeHook, type StripeState } from "@/lib/stripe/connect.ts";
 import { STAGES, stripeMinutes, type Stage } from "@/lib/stripe/run.ts";
@@ -80,8 +81,22 @@ const badgesOf = (state: Going, more: { test: boolean; ends?: boolean; untried?:
 ];
 /** When there may be something new to show. A service gives everybody a turn after the other, so there it is not more often than that. A failure stands until the next try, and nothing moves in a workspace that is closed or full. */
 const everyOf = (state: Going): number | null => (state.stopped ? null : state.waiting || (state.reading || state.again) && !state.error ? (hosted() ? 5_000 : 2_000) : state.error ? 30_000 : null);
-/** Both count all of it, which is right for two views of one shop and wrong for two products. */
-const alsoWords = (name: string, provider: Provider, also: Also[]): string[] => { const sites = also.filter(item => item.provider === provider).map(item => item.name); return sites.length ? [`This ${name} account is also connected to ${list.format(sites)}. ${sites.length === 1 ? "Both" : "All of these"} sites count all of its payments.`] : []; };
+/** Several sites count one account. That is right for two views of one shop, and for two shops each of them counts products of its own. */
+function alsoWords(provider: Provider, choice: Choice | null, { also, editable }: Around): string[] {
+  const there = also.filter(item => item.provider === provider), some = there.filter(item => item.chose).map(item => item.name), whole = there.filter(item => !item.chose).map(item => item.name), mine = !!choice && !choice.all;
+  return there.length ? [`This ${PROVIDERS[provider]} account is also connected to ${list.format(there.map(item => item.name))}. ${
+    mine ? (whole.length ? `${list.format(whole)} ${whole.length === 1 ? "counts" : "count"} all of its payments, and so also those that count here.` : "Each of these sites counts what was chosen for it.")
+    : some.length ? `${list.format(some)} ${some.length === 1 ? "counts" : "count"} only some of its products. This site counts all of them, and so also those that count there.`
+    : `${there.length === 1 ? "Both" : "All of these"} sites count all of its payments.${editable && choice && !choice.crowded ? " If each of them sells products of its own, choose under Manage which ones count here." : ""}`}`] : [];
+}
+/** What the choice of products adds to a row. Which products there are is only for whoever may choose. */
+function chosen(provider: Provider, choice: Choice | null, { site, editable, now, also }: Around) {
+  const said = choice && choiceWords(choice), fresh = choice?.products.filter(product => product.fresh).map(({ id, name }) => name ?? id) ?? [];
+  return {
+    notes: [...(said ? [said] : []), ...(choice?.due ? [dueWords(choice.due, site.timezone, now)] : [])], helps: editable && fresh.length ? [{ ...freshWords(PROVIDERS[provider], fresh), choose: true }] : [],
+    choice: editable ? choice : null, nameless: NAMELESS[provider] ?? null, shared: !!choice?.all && !choice.crowded && also.some(item => item.provider === provider),
+  };
+}
 const subscribed = ({ subscriptions, ended }: { subscriptions: number; ended: number }) => ({ label: "Subscriptions", count: subscriptions + ended, ...(subscriptions + ended ? { note: `${count(subscriptions)} running, ${count(ended)} ended` } : {}) });
 /** Which purchases nobody knows the visit of, with what to do about it. */
 function unknown(provider: Provider, { site, without: { [provider]: found } }: Around): ReactNode[] {
@@ -112,26 +127,26 @@ function stripeWebhook(site: Site, { state, at, tests }: StripeHook, connected: 
 }
 
 function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: string[], around: Around): PaymentRow {
-  const { site, paid: { stripe: paid }, without, also, editable } = around, guide = stripeGuide(state?.test), on = hook.state !== "none", noun = site.account_noun;
+  const { site, paid: { stripe: paid }, without, editable } = around, guide = stripeGuide(state?.test), on = hook.state !== "none", noun = site.account_noun;
   const helps: Help[] = [
     ...(hook.state === "broken" ? [PASTE] : hook.state === "thin" ? [{ title: "The webhook in Stripe tells of no payment", text: "Its payload format is Thin, which holds no amounts. Make a new one with Snapshot, and paste its signing secret." }] : []),
     ...(missed.length ? [{ title: "The webhook in Stripe does not tell of everything", text: <span>Payments came in, but no {missed.map((name, index) => <span key={name}>{index > 0 && " and no "}{code(name)}</span>)} in the last seven days. Tick {missed.length === 1 ? "that event" : "those events"} in Stripe as well. {missed.includes("payment_intent.succeeded") ? "Then payments from a form of your own count too, and a refund finds the invoice that it belongs to." : "Then a refund finds the invoice that it belongs to."}</span> }] : []),
   ];
   const webhook = editable ? stripeWebhook(site, hook, !!state, around) : null;
   if (!state) return {
-    guide, shop: null, connected: on, key: false, badges: !on ? [] : hook.state === "broken" || hook.state === "thin" ? [{ label: "Failing", tone: "danger" }] : [{ label: "Webhook only" }], helps, notes: [], hook: webhook, sandbox: false, every: null, reads: [],
+    guide, shop: null, connected: on, key: false, choice: null, nameless: null, shared: false, badges: !on ? [] : hook.state === "broken" || hook.state === "thin" ? [{ label: "Failing", tone: "danger" }] : [{ label: "Webhook only" }], helps, notes: [], hook: webhook, sandbox: false, every: null, reads: [],
     said: on ? `Only its webhook is set up. It tells of new payments, and of nothing from before.${paid ? ` ${several(paid.payments, "payment")} so far.` : ""}` : notConnected(paid),
   };
   const first = !!state.stage && !state.again, going: Going = { ...state, reading: first, asked: state.asked_at, waiting: asking(state.asked_at, state.ok_at, around.now) }, early = !paid && (state.counts.subscriptions ? `${several(state.counts.subscriptions, "subscription")} so far, and then the payments.` : state.counts.customers ? `${several(state.counts.customers, "customer")} so far, and then the payments.` : "");
-  const read = (stage: Stage) => (state.stage && STAGES.indexOf(stage) >= STAGES.indexOf(state.stage) && !state.counts[stage] ? null : state.counts[stage] ?? 0), orders = ordersWords(state.orders);
+  const read = (stage: Stage) => (state.stage && STAGES.indexOf(stage) >= STAGES.indexOf(state.stage) && !state.counts[stage] ? null : state.counts[stage] ?? 0), orders = ordersWords(state.orders), some = chosen("stripe", state.choice, around);
   return {
-    guide, shop: null, connected: true, key: true, badges: badgesOf(going, state), said: said(going, paid, around, early || undefined), hook: webhook, sandbox: state.test, every: everyOf(going),
+    ...some, guide, shop: null, connected: true, key: true, badges: badgesOf(going, state), said: said(going, paid, around, early || undefined), hook: webhook, sandbox: state.test, every: everyOf(going),
     helps: [
-      ...failed("Stripe", going), ...helps,
+      ...failed("Stripe", going), ...helps, ...some.helps,
       ...(state.left ? [{ title: `${state.left === 1 ? "One payment is" : `${count(state.left)} payments and refunds are`} left out`, text: `This workspace had no room for the time ${state.left === 1 ? "it is" : "they are"} from, so its sums are too low. Once the plan has more room, all of it is read again by itself.` }] : []),
     ],
     notes: [
-      ...(orders ? [orders] : []), ...alsoWords("Stripe", "stripe", also),
+      ...some.notes, ...(orders ? [orders] : []), ...alsoWords("stripe", state.choice, around),
       ...(!first && state.without.includes("customer_read") ? [`The key may not read customers, so a payment finds its ${noun} only when the subscription or the checkout says whose it is. To let the customer say it too, set Customers to Read in Stripe, and paste the key once more.`] : []),
       ...(!first && state.without.includes("dispute_read") ? ["This key cannot see disputes, so lost ones are not taken off. Tick Payment Disputes in Stripe for that. It is noticed within a day, or at once when you press Ask now."] : []),
       ...(first ? [] : unknown("stripe", around)),
@@ -143,18 +158,19 @@ function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: str
 }
 
 function otherRow(state: ProviderState, around: Around): PaymentRow {
-  const { site, now, minutes, origin, editable, also, paid: { [state.provider]: paid }, without: { [state.provider]: without } } = around, provider = providerBy(state.provider)!, { hook } = provider, going: Going = { ...state, waiting: asking(state.asked, state.ok, now) }, ends = !!state.until && state.until.getTime() - now < 2 * WEEK, address = hookAddress(origin, site.id, provider.id);
+  const { site, now, minutes, origin, editable, paid: { [state.provider]: paid }, without: { [state.provider]: without } } = around, provider = providerBy(state.provider)!, { hook } = provider, going: Going = { ...state, waiting: asking(state.asked, state.ok, now) }, ends = !!state.until && state.until.getTime() - now < 2 * WEEK, address = hookAddress(origin, site.id, provider.id);
   // A message comes within seconds. So a payment that is newer than the last sign of life came without one.
   // Where the secret is made here, it is there from the start, and only a message shows that somebody has set up a webhook.
-  const set = state.hook === "set" && (!hook.ours || state.messages > 0), missing = set && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, broken = state.hook === "broken" && !hook.ours;
+  const set = state.hook === "set" && (!hook.ours || state.messages > 0), missing = set && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, broken = state.hook === "broken" && !hook.ours, some = chosen(provider.id, state.choice, around);
   return {
-    guide: guideOf(provider, state.test), shop: state.name, connected: true, key: true, badges: badgesOf(going, { test: state.test, ends, untried: !provider.tried }), said: said(going, paid, around), sandbox: state.test, every: everyOf(going),
+    ...some, guide: guideOf(provider, state.test), shop: state.name, connected: true, key: true, badges: badgesOf(going, { test: state.test, ends, untried: !provider.tried }), said: said(going, paid, around), sandbox: state.test, every: everyOf(going),
     helps: [
       ...failed(provider.name, state), ...(ends && !state.error ? [{ title: endWords(state.until!, site.timezone, new Date(now)), text: "Make a new one, and paste it under Use another key." }] : []),
       ...(broken ? [PASTE] : missing ? [{ title: "Somebody has paid, and the webhook said nothing about it", text: `Payments are read without it as well, only later. Check the address in ${provider.name}.` }] : []),
+      ...some.helps,
     ],
     notes: [
-      ...(state.charged ? [chargedWords(state.charged, state.payments)] : []), ...alsoWords(provider.name, provider.id, also), ...state.without,
+      ...some.notes, ...(state.charged ? [chargedWords(state.charged, state.payments)] : []), ...alsoWords(provider.id, state.choice, around), ...state.without,
       ...(state.reading ? [] : unknown(provider.id, around)),
       ...(hosted() && SELDOM.includes(state.provider) && !state.stopped && ["none", "broken"].includes(state.hook) ? [`${provider.name} counts the questions of all our customers together, so it is asked every ${minutes} minutes only. With its webhook a payment is here at once.`] : []),
     ],
@@ -169,7 +185,7 @@ function otherRow(state: ProviderState, around: Around): PaymentRow {
 }
 /** They stay when somebody disconnects a provider, and whoever looks for missing revenue should know where they stop. */
 const notConnected = (paid: Paid | undefined) => (paid ? `${several(paid.payments, "payment")} from before ${paid.payments === 1 ? "is" : "are"} still here.` : null);
-const freeRow = (provider: PaymentProvider, paid: Paid | undefined): PaymentRow => ({ guide: guideOf(provider), shop: null, connected: false, key: false, badges: [], said: notConnected(paid), helps: [], notes: [], hook: null, sandbox: false, every: null, reads: [] });
+const freeRow = (provider: PaymentProvider, paid: Paid | undefined): PaymentRow => ({ guide: guideOf(provider), shop: null, connected: false, key: false, badges: [], said: notConnected(paid), helps: [], notes: [], hook: null, sandbox: false, every: null, reads: [], choice: null, nameless: null, shared: false });
 
 /** Everybody who takes payments for this site, one row for each, and those that are connected first. Whoever may not connect anything sees how it stands. */
 export async function PaymentSettings({ site, member, origin, open }: { site: Site; member: Insider; origin: string; /** The provider that a link is about. */ open?: string }) {

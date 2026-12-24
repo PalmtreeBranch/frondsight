@@ -43,14 +43,18 @@ const counting = (chosen: Chosen | null) => (chosen ? JSON.stringify([chosen.nam
  * What comes in from now on goes by that at once. What came before is put right by reading everything once more: right away, or
  * when the hour since the last time is over. A reading that runs is finished first, unless it has only just begun.
  */
-export async function chooseProducts(siteId: string, id: unknown, { shown, ticked, nameless }: { shown: readonly string[]; ticked: readonly string[]; nameless: boolean }, now = new Date()): Promise<void> {
+export async function chooseProducts(siteId: string, id: unknown, { shown, ticked, nameless }: { shown: readonly string[]; ticked: readonly string[]; nameless: boolean }, now = new Date()): Promise<boolean> {
   const { site, other, name, table, where, given, row } = await linked(siteId, id, now), chosen = chosenFrom(row.sold, shown, ticked, nameless);
   if (other && !other.names) throw new Error(`${name} does not say for every payment what it was for, so its products cannot be chosen here.`);
+  const anew = `${name} was connected anew in the meantime. Load the page again, and look at the list once more.`;
+  // The list is that of another account.
+  if (shown.length && !shown.some(id => Object.hasOwn(row.sold, id))) throw new Error(anew);
   if (chosen && !chosen.products.length && !chosen.nameless) throw new Error(`Tick at least one, or nothing from ${name} counts here. To take in nothing at all, disconnect it.`);
   // Somebody only said that a new one does not count here. It did not before either.
   const same = counting(chosen) === counting(row.chosen), early = `(stage = '${other ? "past" : "customers"}' and after_id is null) is true`, n = given.length;
   const saved = await one(`update frondsight.${table} set chosen = $${n + 1}::jsonb${same ? "" : `, asked_at = null, again_at = case when ${early} then again_at else $${n + 3} end, counts = (counts - 'next') || case when ${early} then '{}'::jsonb else '{"chose": true}'::jsonb end`} where ${where} and connected_at = $${n + 2} returning 1`,
     [...given, chosen && JSON.stringify(chosen), row.connected_at, ...(same ? [] : [new Date(Math.max(now.getTime(), (row.again ?? 0) + HOUR))])]);
-  if (!saved) throw new Error(`${name} was connected anew in the meantime. Load the page again, and look at the list once more.`);
+  if (!saved) throw new Error(anew);
   if (other && !same) await runSoon(PAYMENTS, site.id);
+  return !same;
 }

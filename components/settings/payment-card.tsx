@@ -5,6 +5,7 @@ import { askProvider, askStripe, linkProvider, linkStripe, readEverythingAgain, 
 import { useAct } from "@/components/app/act";
 import { ConfirmButton, ConfirmDialog } from "@/components/app/confirm";
 import { LinkButton } from "@/components/app/link-button";
+import { Notice } from "@/components/app/notice";
 import { useKey } from "@/components/app/other-account";
 import { useService, useToast } from "@/components/app/providers";
 import { cx, Table, ui } from "@/components/app/ui";
@@ -17,8 +18,10 @@ import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Input } from "@/components/arc/input/input";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import { count } from "@/lib/format.ts";
+import type { Choice } from "@/lib/payments/sold.ts";
 import { TEST_VERSION } from "@/lib/payments/words.ts";
 import styles from "./payments.module.css";
+import { OnlySome } from "./products";
 
 export interface Guide { id: string; name: string; fields: { name: string; label: string; example: string; secret: boolean }[]; /** Where the key is made over there. */ page: string | null; /** What the button that opens that page says. */ make: string; steps: string[]; /** The long way, for the day on which the page does not open filled in. */ byHand: string[]; /** Nobody has compared it with a real account. */ untried: boolean }
 export type Badges = { label: string; tone?: BadgeTone }[];
@@ -27,10 +30,11 @@ export interface HookRow {
   /** The secret to paste over there, where it is made here. */ secret: string | null; ours: boolean; example: string | null; /** Whether anybody can reach us from outside. */ reachable: boolean; /** What else has to be done for it. */ after: string | null;
 }
 /** What somebody has to do something about. */
-export interface Help { title: string; text: ReactNode; /** Nothing comes in because of it. */ bad?: boolean }
+export interface Help { title: string; text: ReactNode; /** Nothing comes in because of it. */ bad?: boolean; /** It is answered in the list of products. */ choose?: boolean }
 export interface PaymentRow {
   guide: Guide; /** The shop that the key belongs to, in the provider's words. */ shop: string | null; connected: boolean; /** Connected with a key, and not only through its webhook. */ key: boolean; badges: Badges; said: string | null;
   helps: Help[]; /** What is good to know. */ notes: ReactNode[]; hook: HookRow | null; sandbox: boolean; /** After how many milliseconds there may be something new to show. */ every: number | null; reads: { label: string; count: number | null; note?: string }[];
+  /** The products to choose from, for whoever may choose. */ choice: Choice | null; /** What a payment without a product is over there. */ nameless: string | null; /** Another site counts the same account, and nobody has said which products belong to which. */ shared: boolean;
 }
 
 export const Copyable = ({ value }: { value: string }) => <div className={ui.address}><span>{value}</span><CopyButton value={value} label="Copy" variant="plain" /></div>;
@@ -80,15 +84,17 @@ function Hook({ siteId, id, name, hook, alone }: { siteId: string; id: string; n
 /** One provider: how it is doing at a glance, and behind one button all that can be done with it. */
 export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: string; row: PaymentRow; editable: boolean; /** The workspace is closed for now, so nothing but disconnecting is left. */ locked: boolean; /** A link has led to this one. */ first: boolean }) {
   const { guide: { id, name }, key, hook } = row, { hosted } = useService(), router = useRouter(), toast = useToast(), { busy, act } = useAct(), panel = useId();
-  const [open, setOpen] = useState(first && editable && !locked), [changing, setChanging] = useState(false), [leaving, setLeaving] = useState(false), [asking, setAsking] = useState<"new" | "all">("new"), [had, setHad] = useState(key), button = useRef<HTMLButtonElement>(null), other = useRef<HTMLButtonElement>(null), was = useRef(key);
-  // Once a key is in, or gone, the form that brought it has done its work.
-  if (had !== key) { setHad(key); setOpen(false); setChanging(false); }
+  const [open, setOpen] = useState(first && editable && !locked), [changing, setChanging] = useState(false), [leaving, setLeaving] = useState(false), [choosing, setChoosing] = useState(false), [led, setLed] = useState(0), [asking, setAsking] = useState<"new" | "all">("new"), [had, setHad] = useState(key), products = useRef<HTMLElement>(null), button = useRef<HTMLButtonElement>(null), other = useRef<HTMLButtonElement>(null), was = useRef(key);
+  // Once a key is in, or gone, the form that brought it has done its work. Where another site counts the same account, the next question is which products belong here.
+  if (had !== key) { setHad(key); setOpen(key && row.shared); setChoosing(key && row.shared); setChanging(false); }
   useRefresh(row.every);
   useEffect(() => { if (first) button.current?.scrollIntoView({ block: "center" }); }, [first]);
   // The row has moved up to those that are connected, and whoever connected it goes with it.
   useEffect(() => { if (key && !was.current) { button.current?.focus({ preventScroll: true }); button.current?.scrollIntoView({ block: "nearest" }); } was.current = key; }, [key]);
+  useEffect(() => { if (led) { products.current?.focus({ preventScroll: true }); products.current?.scrollIntoView({ block: "center" }); } }, [led]);
   const ask = () => { setAsking("new"); act<{ busy?: boolean; later?: boolean }>(() => (id === "stripe" ? askStripe(siteId) : askProvider(siteId, id)), result => toast(id !== "stripe" || result.later ? `${name} is asked in a moment` : result.busy ? "It is being read right now" : "Up to date"), reason => { toast(id !== "stripe" || hosted ? `${name} cannot be asked right now` : `${name} could not be read`, reason); router.refresh(); }); };
-  const again = () => { setAsking("all"); act(() => readEverythingAgain(siteId, id), () => toast("Everything is read again", "This goes on in the background."), reason => toast("It is not read again now", reason)); };
+  // Nobody chooses products in a workspace that is closed.
+  const helps = row.helps.filter(({ choose }) => !choose || !locked), again = () => { setAsking("all"); act(() => readEverythingAgain(siteId, id), () => toast("Everything is read again", "This goes on in the background."), reason => toast("It is not read again now", reason)); };
   return <div className={styles.provider}>
     <div className={styles.head}>
       <div className={styles.names}><strong>{name}{row.shop && `, ${row.shop}`}</strong>{row.connected ? row.badges.map(({ label, tone }) => <Badge key={label} size="sm" tone={tone ?? "neutral"}>{label}</Badge>) : <span className={ui.hint}>Not connected</span>}</div>
@@ -96,7 +102,8 @@ export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: 
         : <Button ref={button} variant="secondary" size="sm" aria-label={`${open ? "Close" : row.connected ? "Manage" : "Connect"} ${name}`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => { setOpen(!open); setChanging(false); }}>{open ? "Close" : row.connected ? "Manage" : "Connect"}</Button>)}
     </div>
     {row.said && <p className={styles.text}>{row.said}</p>}
-    {row.helps.length > 0 && <div className={styles.helps}>{row.helps.map(({ title, text, bad }) => <Alert key={title} tone={bad ? "danger" : "warning"} title={title}>{text}</Alert>)}</div>}
+    {helps.length > 0 && <div className={styles.helps}>{helps.map(({ title, text, bad, choose }) => (!choose ? <Alert key={title} tone={bad ? "danger" : "warning"} title={title}>{text}</Alert>
+      : <Notice key={title} tone="warning" title={title} action={<Button variant="secondary" size="sm" onClick={() => { setOpen(true); setChanging(false); setChoosing(true); setLed(led + 1); }}>Choose</Button>}>{text}</Notice>))}</div>}
     {row.notes.length > 0 && <div className={styles.text}>{row.notes.map((note, index) => <div key={index}>{note}</div>)}</div>}
     {open && <div id={panel} className={styles.panel}>
       {!key ? <KeyForm siteId={siteId} guide={row.guide} onDone={() => {}} /> : <>
@@ -108,6 +115,7 @@ export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: 
         </div>
         <p className={ui.hint}>Ask now looks for what is new. Read everything again goes through all of it since your first day, once an hour at most: nothing counts twice, and payments that you chose to ignore stay out.</p>
         {changing && <div className={styles.part}><KeyForm siteId={siteId} guide={row.guide} again onDone={() => { setChanging(false); other.current?.focus(); }} /></div>}
+        {row.choice && <details open={choosing} onToggle={event => setChoosing(event.currentTarget.open)}><summary ref={products} className={ui.link}>Only some products</summary>{choosing && <OnlySome siteId={siteId} id={id} choice={row.choice} nameless={row.nameless} />}</details>}
       </>}
       {hook && <Hook siteId={siteId} id={id} name={name} hook={hook} alone={!key} />}
       {row.reads.length > 0 && <details><summary className={ui.link}>What it read</summary><div className={styles.reads}><Table label={`What was read from ${name}`} head={[{ label: "What" }, { label: "How many", num: true }]}>{row.reads.map(line => <tr key={line.label}><td>{line.label}{line.note && <span className={ui.cellSub}>{line.note}</span>}</td><td className={ui.num}>{line.count === null ? "Not yet" : count(line.count)}</td></tr>)}</Table></div></details>}

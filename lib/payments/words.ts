@@ -1,7 +1,8 @@
 /** What is said about payments in more than one place: in the settings, on the page about revenue, and to an assistant. */
-import { count, date, money } from "../format.ts";
+import { clock, count, date, money, several } from "../format.ts";
 import type { Others } from "./held.ts";
 import { PROVIDERS, type Provider } from "./names.ts";
+import type { Choice } from "./sold.ts";
 import type { Found, Sums } from "./twice.ts";
 import type { Without } from "./without.ts";
 
@@ -39,6 +40,24 @@ export function ordersWords(orders: Partial<Record<Provider, number>>): string |
   const all = Object.entries(orders).filter(([, orders]) => orders).sort(([, a], [, b]) => b - a), total = all.reduce((sum, [, orders]) => sum + orders, 0);
   return total ? `${total === 1 ? "One order" : `${count(total)} orders`} of ${named(all.map(([provider]) => provider))} went through Stripe. ${total === 1 ? "It counts" : "They count"} at the shop, and not a second time here.` : null;
 }
+
+/** Which part of an account counts here. Nothing where all of it does. */
+export function choiceWords({ products, nameless, all, crowded }: Choice): string | null {
+  const counted = products.filter(({ counts }) => counts).length, one = products.length === 1;
+  if (all) return null;
+  if (!counted) return "Counts only payments that name no product.";
+  if (counted === products.length) return `Counts ${one ? "its one product" : `all ${count(products.length)} products`}, and no payment that names none.`;
+  return `Counts ${crowded ? several(counted, "product") : `${count(counted)} of ${several(products.length, "product")}`}${nameless ? ", and payments that name none" : ""}.`;
+}
+/** Somebody has chosen anew, and what is here from before still goes by the choice before. */
+export const dueWords = (due: Date, timezone: string, now: number): string => `The new choice counts from now on. What was here before is put right ${due.getTime() > now ? `after ${clock(due, timezone)}, because everything is read again once an hour at most` : "in a moment"}.`;
+/** What came to an account since somebody chose. Three are named. */
+export const freshWords = (name: string, fresh: readonly string[]): { title: string; text: string } => ({
+  title: `New at ${name}: ${and.format(fresh.length > 4 ? [...fresh.slice(0, 3), `${count(fresh.length - 3)} more`] : fresh)}`,
+  text: fresh.length === 1 ? "It does not count here yet. Tick it, or save the list without it." : "They do not count here yet. Tick them, or save the list without them.",
+});
+/** What stands for payments that name no product, for whoever has to decide about them. */
+export const NAMELESS: Partial<Record<Provider, string>> = { stripe: "Taken by a form of your own, without an invoice and without the checkout page of Stripe, or made up for a single sale." };
 
 /** Where the visit has to stand, so that a purchase finds it. */
 const PLACE: Record<Provider, (noun: string) => string> = {

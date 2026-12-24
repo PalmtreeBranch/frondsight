@@ -46,6 +46,6 @@ export function choiceOf({ sold, chosen, again_at, counts }: { sold: Sold; chose
   const all = Object.entries(sold), fresh = new Set(undecided(sold, chosen));
   if (!chosen && all.length < (apart ? 1 : 2)) return null;
   const products = all.map(([id, name]) => ({ id, name, counts: !chosen || chosen.products.includes(id), fresh: fresh.has(id) }));
-  products.sort((a, b) => Number(a.name === null) - Number(b.name === null) || (a.name ?? a.id).localeCompare(b.name ?? b.id, "en") || (a.id < b.id ? -1 : 1));
+  products.sort((a, b) => Number(a.name === null) - Number(b.name === null) || (a.name ?? a.id).localeCompare(b.name ?? b.id, "en", { numeric: true }) || (a.id < b.id ? -1 : 1));
   return { products, nameless: !chosen || chosen.nameless, all: !chosen, crowded: products.length >= MOST, due: counts.chose ? again_at : null };
 }

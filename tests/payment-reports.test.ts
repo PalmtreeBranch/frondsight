@@ -3,6 +3,7 @@ import { APP_RIGHTS, can, type Role } from "../lib/auth/roles.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById, type Site } from "../lib/core/sites.ts";
+import { clock } from "../lib/format.ts";
 import { signal } from "../lib/ingest/signals.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
 import { PROVIDERS, type Provider } from "../lib/payments/names.ts";
@@ -73,6 +74,13 @@ describe("get_payment_connections", () => {
   it("says what is missing although Stripe answers", async () => {
     await sells(); shop.denied.add("dispute_read"); shop.denied.add("customer_read"); shop.add("/v1/charges", charge(900, at(5), { currency: "usd" })); await connectStripe("s1", KEY); await readStripe("s1");
     expect((await row("stripe")).warnings).toEqual(["Payments in USD are left out of sums in EUR.", "The key may not read customers, so a payment finds its account only when the subscription or the checkout says whose it is.", "This key cannot see disputes. Tick Payment Disputes in Stripe to have lost ones taken off."]);
+  });
+
+  it("says that only some products count, so that nobody looks for what was left out on purpose", async () => {
+    await sells(); await connectStripe("s1", KEY); await readStripe("s1"); const soon = new Date(Date.now() + 30 * 60_000), chosen = async (set: string) => { await sql(`update frondsight.stripe_connections set sold = '{"prod_a": "Basic", "prod_b": "Pro", "prod_c": "Team"}', chosen = '{"products": ["prod_a"], "not": ["prod_b"], "nameless": false}', ${set}`, set.includes("$1") ? [soon] : []); return (await row("stripe")).warnings; };
+    // How many is enough here. What the products are called is for whoever may choose them.
+    expect(await chosen("again_at = null")).toEqual(["Counts 1 of 3 products.", "One product is new at Stripe, and does not count here until somebody ticks it in the settings."]);
+    expect(await chosen(`again_at = $1, counts = counts || '{"chose": true}'`)).toContain(`The new choice counts from now on. What was here before is put right after ${clock(soon, site.timezone)}, because everything is read again once an hour at most.`); expect((await status())[0].warnings).toContain("Counts 1 of 3 products.");
   });
 
   it("knows a webhook without a key, and why one brings nothing", async () => {
