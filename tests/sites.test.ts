@@ -67,6 +67,12 @@ describe("all sites on one page", () => {
     await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [over]); forgetStanding(over); expect(await start(kim)).toBe("/a");
   });
 
+  it("opens a site also when nobody can write down that it was the last one", async () => {
+    const jo = await signedIn(await makeMember()); await makeSite("one"); await sql("create function frondsight.refuses() returns trigger language plpgsql as $$ begin raise exception 'no room on the disk'; end $$");
+    try { await sql("create trigger refuses before update of prefs on frondsight.members for each row execute function frondsight.refuses()"); expect(await jo.run(() => openPage(Promise.resolve({ site: "one" })))).toMatchObject({ site: { id: "one" } }); }
+    finally { await sql("drop function frondsight.refuses() cascade"); }
+  });
+
   it("goes on without the figures of a site that cannot be asked or takes too long", async () => {
     await makeSite("one"); await makeSite("two"); await came("two", 2, 3); const told = vi.spyOn(console, "error").mockImplementation(() => {});
     const broken = Promise.reject(new Error("no answer")); broken.catch(() => {});
