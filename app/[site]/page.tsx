@@ -6,6 +6,7 @@ import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { SetupList } from "@/components/app/setup-list";
+import { ShieldLine } from "@/components/app/overview/shield";
 import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
@@ -74,6 +75,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const posts = Object.fromEntries(NEXT_PLACES.map(({ place }) => [place, `${carry(`/${site.id}/sources`, query, { view: "links", place })}#builder`]));
   return <Page title="Overview" actions={<>{can(member.role, "share") && <LinkButton href={carry(`/${site.id}/settings`, query, { tab: "sharing" })} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     {editable && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
+    <ShieldLine site={site} editable={editable} />
     {/* The page says at its end where places are from. */}
     <FilterBar {...bar} places={null} />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
