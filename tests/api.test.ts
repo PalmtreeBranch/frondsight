@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, insert, makeMember, makeSite, reset, stop } from "./helpers.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { GET as report } from "../app/api/v1/reports/[name]/route.ts";
@@ -56,6 +56,8 @@ describe("a question that cannot be answered", () => {
 });
 
 describe("how often a program may ask", () => {
+  // A limit fills up again with the time, two a second for a workspace. A busy machine takes longer than that for 120 questions.
+  beforeEach(() => { vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] }); }); afterEach(() => { vi.useRealTimers(); });
   it("stands on every answer, also on one that is refused", async () => {
     const first = await ask("list_events"); expect([first.headers.get("ratelimit-limit"), first.headers.get("ratelimit-remaining")]).toEqual(["120", "119"]); expect(first.headers.get("access-control-expose-headers")).toContain("ratelimit-remaining");
     expect((await ask("list_events", "x=1")).headers.get("ratelimit-remaining")).toBe("118"); expect((await ask("list_events")).headers.get("retry-after")).toBeNull();
