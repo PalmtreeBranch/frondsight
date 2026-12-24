@@ -94,3 +94,9 @@ export function twiceWords({ payments, own, providers, amounts }: Pick<Found, "p
   const sum = sums(amounts);
   return { title: `${payments === 1 ? "One payment" : `${count(payments)} payments`} came from ${ownPlaces(own, true)} and from ${named(providers)}`, text: sum ? `Both are counted, so revenue is ${sum} too high.` : "Both are counted." };
 }
+/** Payments that only the shop itself tells of, and what becomes of them: before somebody says that only the provider's count, and once somebody has. */
+export function aloneWords({ alone, aloneAmounts, own, days }: Pick<Found, "alone" | "aloneAmounts" | "own" | "days">, providers: readonly string[], once: boolean): { title: string; text: string } {
+  const one = alone === 1, [they, them] = one ? ["It", "it"] : ["They", "them"], sum = sums(aloneAmounts), title = `${one ? "One payment" : `${count(alone)} payments`} came only from ${ownPlaces(own.length ? own : ["server", "sync"], true)}`;
+  if (once) return { title: `${title}, so nobody counts ${them}`, text: `${sum ? `${they} came to ${sum} in the last ${days} days. ` : ""}To have such payments counted, count both again, and leave the amount out on your side for what is paid through ${named(providers)}.` };
+  return { title, text: `${sum ? `${they} came to ${sum}, and ` : ""}${named(providers)} ${providers.length > 1 ? "do" : "does"} not know ${them}. ${one ? "It stays as it is" : "Those that are here stay as they are"}. Later ones like ${them}, such as bank transfers, would not be counted any more.` };
+}

@@ -25,7 +25,7 @@ import { OnlySome } from "./products";
 export interface Guide { id: string; name: string; fields: { name: string; label: string; example: string; secret: boolean }[]; /** Where the key is made over there. */ page: string | null; /** What the button that opens that page says. */ make: string; steps: string[]; /** The long way, for the day on which the page does not open filled in. */ byHand: string[]; /** Nobody has compared it with a real account. */ untried: boolean }
 export type Badges = { label: string; tone?: BadgeTone }[];
 export interface HookRow {
-  set: boolean; /** We made it over there by ourselves, so there is nothing to do. */ made: boolean; /** Whether it works, where anybody can tell. */ said: string | null; intro: string | null; steps: string[]; address: string; events: string[];
+  set: boolean; /** How soon it speaks up, where we made it over there by ourselves and there is nothing to do. */ made: string | null; /** Whether it works, where anybody can tell. */ said: string | null; intro: string | null; steps: string[]; address: string; events: string[];
   /** The secret to paste over there, where it is made here. */ secret: string | null; ours: boolean; example: string | null; /** Whether anybody can reach us from outside. */ reachable: boolean; /** What else has to be done for it. */ after: string | null;
 }
 /** What somebody has to do something about. */
@@ -60,7 +60,7 @@ function KeyForm({ siteId, guide, again, onDone }: { siteId: string; guide: Guid
 /** For whoever wants a payment to be here the moment it happens. */
 function Hook({ siteId, id, name, hook, alone }: { siteId: string; id: string; name: string; hook: HookRow; /** There is no key beside it. */ alone: boolean }) {
   const { busy, error, act } = useAct(), toast = useToast();
-  if (hook.made) return <p className={ui.hint}>{name} says at once when somebody pays. {hook.said}</p>;
+  if (hook.made) return <p className={ui.hint}>{hook.made} {hook.said}</p>;
   const save = (data: FormData, then: () => void) => act(() => (id === "stripe" ? saveStripe(siteId, data) : saveProviderSecret(siteId, id, data)), then);
   return <div className={styles.part}>
     {hook.set && hook.said && <p className={ui.hint}>{hook.said}</p>}
