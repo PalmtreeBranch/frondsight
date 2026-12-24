@@ -39,6 +39,13 @@ describe("a question that nobody waits for", () => {
     await expect(question(long("alpha"), [], gone.signal)).rejects.toThrow(); expect(await working("alpha")).toBe(0);
     expect(await question("select 1 as n")).toEqual([{ n: 1 }]);
   });
+  it("ends also when the database heard the word before the question", async () => {
+    const first = new AbortController(), once = end(question(long("early"), [], first.signal)); await until(() => working("early")); first.abort(); await once;
+    // It passes over a word that comes while it still waits for the question, as here over the first one.
+    const said = vi.spyOn(world.__frondsightStop as pg.Pool, "query").mockImplementationOnce((async () => ({ rows: [] })) as never), gone = new AbortController(), asked = end(question(long("early"), [], gone.signal));
+    await until(() => working("early")); const from = performance.now(); gone.abort(); expect(await asked).toBe("AbortError"); expect(performance.now() - from).toBeLessThan(5_000); expect(await working("early")).toBe(0);
+    const times = said.mock.calls.length; await wait(250); expect(times).toBeGreaterThan(1); expect(said.mock.calls).toHaveLength(times); said.mockRestore();
+  });
   it("never ends the one after it, however close they are", async () => {
     // The question is over at about the moment in which somebody goes.
     for (let i = 0; i < 60; i++) {

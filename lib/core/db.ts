@@ -134,8 +134,9 @@ async function stop(client: pg.PoolClient): Promise<void> {
 async function until<T>(signal: AbortSignal, text: string, values: unknown[]): Promise<T[]> {
   const client = await pool().connect();
   if (signal.aborted) { client.release(); throw signal.reason; }
-  let broken: Error | undefined, told: Promise<void> | undefined;
-  const lost = (error: Error) => { broken ??= error; }, end = () => { told = stop(client); };
+  let broken: Error | undefined, told: Promise<void> | undefined, again: NodeJS.Timeout | undefined, over = false;
+  // The database passes over a word that reaches it before the question does. So it is told until the question is over.
+  const lost = (error: Error) => { broken ??= error; }, end = () => { told = stop(client).then(() => { if (!over) again = setTimeout(end, 100); }); };
   client.on("error", lost); signal.addEventListener("abort", end, { once: true });
   try { return (await client.query(text, plain(values))).rows as T[]; }
   catch (error) {
@@ -145,7 +146,7 @@ async function until<T>(signal: AbortSignal, text: string, values: unknown[]): P
     return withoutRow(error);
   }
   finally {
-    signal.removeEventListener("abort", end);
+    over = true; signal.removeEventListener("abort", end); clearTimeout(again);
     // Until the database has heard of it, the next question on this connection would be the one that is stopped.
     await told; client.release(broken);
     if (!broken) client.off("error", lost);
