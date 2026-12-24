@@ -10,10 +10,12 @@ import { RemoveVisits, ShieldSwitch } from "./shield";
 const HOUR = 3_600_000;
 /** How far it is, in a sentence. */
 function sayRemoval({ want, of, done, over, stopped }: Removal, timeZone: string): string {
-  const noun = (n: number) => `${want.kind === "visits" ? "visit" : "event"}${n === 1 ? "" : "s"}`, gone = `${count(done)} ${noun(done)}`;
+  const noun = (n: number) => `${want.kind.slice(0, -1)}${n === 1 ? "" : "s"}`, gone = `${count(done)} ${noun(done)}`;
   if (!over) return done ? `${count(done)}${of ? ` of ${count(Math.max(of, done))}` : ""} ${noun(of ?? done)} are gone.` : "This begins in a moment.";
   return stopped ? `Stopped at ${clock(over, timeZone)}. ${gone} ${done === 1 ? "is" : "are"} gone.` : `${gone} ${done === 1 ? "was" : "were"} removed, ${dateTime(over, timeZone)}.`;
 }
+
+export const runningOf = (removal: Removal, timeZone: string) => ({ what: removal.what, said: sayRemoval(removal, timeZone), over: !!removal.over, share: removal.of ? Math.min(1, removal.done / removal.of) : null });
 
 /** Protection from made-up visits, and taking out those that were counted. `rush` fills the form in with the last rush. */
 export async function SpamSettings({ site, role, rush }: { site: Site; role: Role; rush: boolean }) {
@@ -22,7 +24,7 @@ export async function SpamSettings({ site, role, rush }: { site: Site; role: Rol
     <ShieldSwitch siteId={site.id} mode={site.shield} said={now && sayShield(now, site.timezone)} />
     <RemoveVisits key={`${rush} ${removal?.id}`} siteId={site.id} name={site.name} lists={{ ...lists, service: [...lists.service, "Direct"] }}
       first={{ from: clockText(new Date((since ?? today).getTime() - HOUR), site.timezone), to: clockText(new Date((since ?? today).getTime() + 60_000), site.timezone), service: source ?? "" }}
-      running={removal && { what: removal.what, said: sayRemoval(removal, site.timezone), over: !!removal.over, share: removal.of ? Math.min(1, removal.done / removal.of) : null }}
+      running={removal && runningOf(removal, site.timezone)}
       ask={can(role, "delete") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} />
   </>;
 }

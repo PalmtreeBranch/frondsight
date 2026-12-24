@@ -5,8 +5,9 @@
 .step { grid-template-columns: 48px minmax(0, 1fr) auto auto; }
 .step > :last-child { align-self: center; margin: -6px -6px -6px -4px; }
 .menu { display: grid; list-style: none; margin: 0; padding: 0; }
-.menu a { display: block; margin: 0 -8px; border-radius: 6px; padding: 8px; color: var(--foreground); font-size: var(--text-sm); text-decoration: none; }
-.menu a:hover, .menu a:focus-visible { background: var(--surface-muted); }
+.menu a, .menu button { display: block; margin: 0 -8px; border-radius: 6px; padding: 8px; color: var(--foreground); font-size: var(--text-sm); text-decoration: none; }
+.menu button { width: calc(100% + 16px); border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+.menu a:hover, .menu button:hover, .menu :focus-visible { background: var(--surface-muted); }
 
 .half { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 16px 40px; align-items: center; }
 .months { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); height: 18px; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }

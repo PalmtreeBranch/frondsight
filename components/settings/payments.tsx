@@ -28,6 +28,7 @@ import { lockedText, standing } from "@/lib/workspace/standing.ts";
 import { Locked } from "./locked";
 import { Copyable, PaymentCard, type Badges, type Guide, type Help, type HookRow, type PaymentRow } from "./payment-card";
 import styles from "./payments.module.css";
+import { TakenOut } from "./out";
 import { CountedTwice } from "./twice";
 
 const WEEK = 7 * 86_400_000, list = new Intl.ListFormat("en-GB"), code = (text: string) => <span className={ui.code}>{text}</span>;
@@ -189,7 +190,7 @@ const notConnected = (paid: Paid | undefined) => (paid ? `${several(paid.payment
 const freeRow = (provider: PaymentProvider, paid: Paid | undefined): PaymentRow => ({ guide: guideOf(provider), shop: null, connected: false, key: false, badges: [], said: notConnected(paid), helps: [], notes: [], hook: null, sandbox: false, every: null, reads: [], choice: null, chooses: null, nameless: null, shared: false });
 
 /** Everybody who takes payments for this site, one row for each, and those that are connected first. Whoever may not connect anything sees how it stands. */
-export async function PaymentSettings({ site, member, origin, open }: { site: Site; member: Insider; origin: string; /** The provider that a link is about. */ open?: string }) {
+export async function PaymentSettings({ site, member, origin, open, account = "" }: { site: Site; member: Insider; origin: string; /** Whose payments a link wants to take out. */ account?: string; /** The provider that a link is about. */ open?: string }) {
   const editable = can(member.role, "share"), now = Date.now(), minutes = stripeMinutes();
   const [stripe, others, hook, place, no, paid, without, also] = await Promise.all([stripeState(site.id), providerStates(site), stripeHook(site), standing(site.workspace_id), hosted() ? refusal(site, "payments") : undefined, paidAt(site.id), withoutVisit(site.id, now), alsoAt(site, member.id)]);
   const locked = !place.reports, plans = `/workspace/${site.workspace_id}`, around: Around = { site, member, editable, now, minutes, origin, paid, without, also, needs: `Waits until this workspace ${place.collects ? "has room" : "is open"} again.` };
@@ -209,5 +210,6 @@ export async function PaymentSettings({ site, member, origin, open }: { site: Si
       {!editable && !locked && <>{!rows.length && <p className={ui.muted}>No provider is connected.</p>}<p className={ui.hint}>Something to connect or to change here? <AskAdmin workspace={site.workspace_id} right="share" /></p></>}
       {foreign.length > 0 && <Alert tone="warning" title={`Payments in ${list.format(foreign)} are not added up`}>{site.convert ? "They stand apart until there is a rate for them. The European Central Bank publishes rates for about thirty currencies, every working day." : <>Reports count in {site.currency}, and amounts in another currency are left out rather than mixed. {home ? "To add them up as well, switch on “Count other currencies as well”" : `If ${foreign[0]} is what you sell in, make it the currency of this site`} <Link className={ui.link} href={`/${site.id}/settings`}>under Site</Link>.</>}</Alert>}
     </Section>
+    <TakenOut site={site} role={member.role} account={account} />
   </>;
 }

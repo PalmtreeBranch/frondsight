@@ -36,18 +36,24 @@ const FIELDS = [
   { key: "service", label: "Source", placeholder: "Any", description: "As it stands on the page Sources, or Direct." }, { key: "page", label: "Page", placeholder: "Any", description: "Visits that saw this page." },
   { key: "country", label: "Country", placeholder: "Any", description: "By name, or with two letters such as SE." }, { key: "host", label: "Host", placeholder: "Any", description: "The domain on which the visit began." },
 ] as const;
-interface Running { what: string; said: string; over: boolean; share: number | null }
+export interface Running { what: string; said: string; over: boolean; share: number | null }
+
+/** The removal that is under way, or was the last one. One at a time goes on, whether it is about visits, events or payments. */
+export function RunningRemoval({ siteId, running, stops }: { siteId: string; running: Running | null; /** Whoever may remove something may stop it. */ stops: boolean }) {
+  const router = useRouter(), { busy: stopping, act } = useAct(), toast = useToast(), busy = !!running && !running.over;
+  useEffect(() => { if (!busy) return; const timer = setInterval(() => router.refresh(), 3_000); return () => clearInterval(timer); }, [busy, router]);
+  return running && <div className={ui.card} role="status"><div className={ui.stack}><strong>{running.what}</strong><span>{running.said}</span>
+    {busy && running.share !== null && <span className={ui.track} aria-hidden="true"><i style={{ width: `${running.share * 100}%` }} /></span>}
+    {/* The step that was under way still comes to its end, so the number is read once more. */}
+    {busy && stops && <div><Button size="sm" variant="secondary" loading={stopping} onClick={() => act(() => stopRemoving(siteId), () => { toast("Stopped"); setTimeout(() => router.refresh(), 2_000); }, toast)}>Stop</Button></div>}</div></div>;
+}
 
 /** Visits that should never have been counted: first how many they are, then the name of the site, then they go. */
 export function RemoveVisits({ siteId, name, lists, first, running, ask }: { siteId: string; name: string; lists: Record<"service" | "page" | "host", string[]>; first: Pick<WhichVisits, "from" | "to" | "service">; running: Running | null; ask?: ReactNode }) {
-  const [which, setWhich] = useState<WhichVisits>({ ...first, country: "", page: "", host: "", short: false }), [found, setFound] = useState<string>(), [typed, setTyped] = useState(""), router = useRouter(), counting = useAct(), removing = useAct(), toast = useToast();
+  const [which, setWhich] = useState<WhichVisits>({ ...first, country: "", page: "", host: "", short: false }), [found, setFound] = useState<string>(), [typed, setTyped] = useState(""), counting = useAct(), removing = useAct();
   const busy = !!running && !running.over, set = (change: Partial<WhichVisits>) => { setWhich(before => ({ ...before, ...change })); setFound(undefined); counting.setError(undefined); removing.setError(undefined); };
-  useEffect(() => { if (!busy) return; const timer = setInterval(() => router.refresh(), 3_000); return () => clearInterval(timer); }, [busy, router]);
   return <Section id="remove" title="Remove visits" hint="Takes out fake visits, or your own tests, that were counted already.">
-    {running && <div className={ui.card} role="status"><div className={ui.stack}><strong>{running.what}</strong><span>{running.said}</span>
-      {busy && running.share !== null && <span className={ui.track} aria-hidden="true"><i style={{ width: `${running.share * 100}%` }} /></span>}
-      {/* The step that was under way still comes to its end, so the number is read once more. */}
-      {busy && !ask && <div><Button size="sm" variant="secondary" loading={removing.busy} onClick={() => removing.act(() => stopRemoving(siteId), () => { toast("Stopped"); setTimeout(() => router.refresh(), 2_000); }, toast)}>Stop</Button></div>}</div></div>}
+    <RunningRemoval siteId={siteId} running={running} stops={!ask} />
     {!busy && <form className={ui.form} onSubmit={event => { event.preventDefault(); if (found === undefined) counting.act(() => countVisits(siteId, which), ({ said }) => setFound(said)); else if (!ask) removing.act(() => removeVisits(siteId, which, typed)); }}>
       <div className={ui.fields}><Input label="From" type="datetime-local" required value={which.from} onChange={event => set({ from: event.target.value })} /><Input label="Until" type="datetime-local" required value={which.to} onChange={event => set({ to: event.target.value })} /></div>
       {[FIELDS.slice(0, 2), FIELDS.slice(2)].map((pair, i) => <div key={i} className={ui.fields}>{pair.map(({ key, label, placeholder, description }) => <Input key={key} label={label} placeholder={placeholder} description={description} value={which[key]} list={key === "country" ? undefined : `remove-${key}`} autoComplete="off" onChange={event => set({ [key]: event.target.value })} />)}</div>)}
