@@ -115,6 +115,9 @@ describe("the preview", () => {
     await shop(); const seen = await look({ kind: "event", config: { ...EVERY, only: [{ field: "country", op: "is", value: "NO" }, { field: "property:seats", op: "at_least", value: "10" }] } }, { subject: "{{event}} in {{country}}", body: "{{property:seats}} {{property:team}} {{campaign}} {{plan}}" });
     expect(seen.often).toEqual({ times: 0, messages: 0 }); expect(seen.message!.subject).toBe("Signup in Norway"); expect(seen.message!.body.map(part => part.text).join("")).toBe("10 [team] spring-sale Growth"); expect(seen.message!.from).toBe("With a made-up example, because nothing like it has happened here in the last 90 days.");
   });
+  it.each([["paid", "Paid: EUR 49 from acct_1024"], ["renewed", "Renewed: EUR 49 from acct_1024"], ["refunded", "Refunded: EUR 49 to acct_1024"], ["trial_converted", "Trial went on to pay: acct_1024"], ["signup", "Signup: acct_1024"]])("makes up an amount for a word that is about one: %s", async (event, subject) => {
+    await shop(); expect((await look({ kind: "event", config: { event: { event } } })).message!.subject).toBe(subject);
+  });
   it("names what is wrong with the words, and shows ours in their place", async () => {
     await shop(); const seen = await look({ kind: "payment", config: { which: "all" } }, { subject: "{{amont}}", body: "{{country}}" }); expect(seen.problems).toEqual({ subject: expect.stringContaining("{{amont}}") }); expect(seen.message!.subject).toMatch(/EUR 49 from acct_1024$/);
   });

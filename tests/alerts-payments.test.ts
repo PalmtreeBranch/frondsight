@@ -61,7 +61,7 @@ describe("somebody who pays after a trial", () => {
 
 describe("an alert about a word such as Paid", () => {
   it.each([
-    ["paid", ["Paid: EUR 49 from org_1", "Paid: EUR 49 from org_1"]], ["renewed", ["Renewed: EUR 49 from org_1"]], ["refunded", ["Refunded: EUR 20 from org_1"]], ["trial_converted", ["Trial went on to pay: org_1"]], ["invoice_paid", ["Invoice paid: EUR 49 from org_1", "Invoice paid: EUR 49 from org_1"]], ["nothing_like_it", []],
+    ["paid", ["Paid: EUR 49 from org_1", "Paid: EUR 49 from org_1"]], ["renewed", ["Renewed: EUR 49 from org_1"]], ["refunded", ["Refunded: EUR 20 to org_1"]], ["trial_converted", ["Trial went on to pay: org_1"]], ["invoice_paid", ["Invoice paid: EUR 49 from org_1", "Invoice paid: EUR 49 from org_1"]], ["nothing_like_it", []],
   ])("hears of it, whatever the provider calls it: %s", async (word, said) => {
     const { bill, heard, month, read, connect } = await shop([[word, "event", { event: { event: word } }]]), sub = await connect(), all: string[] = [], tell = async (type: string, object: object, before?: object) => { stripe.add("/v1/events", event(type, object, new Date(), before)); await read(); all.push(...await heard()); };
     sub.status = "active"; await tell("customer.subscription.updated", sub, { status: "trialing" }); await tell("invoice.paid", stripe.add("/v1/invoices", bill(4900, "subscription_cycle"))); await month();
