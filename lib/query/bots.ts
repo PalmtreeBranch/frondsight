@@ -154,15 +154,22 @@ export async function botSeries(site: Site, range: Range, by: BotSplit, filters:
   return { at, lines: shown.map(line => ({ id: line, name: by === "all" ? "All bots" : by === "page" ? line : nameOf(line), values: (found.get(line) ?? empty()).map(Math.round) })), exact };
 }
 
+/** The lines of companies and single bots together, in the order in which they were named. */
+export async function followed(site: Site, range: Range, filters: BotFilters, words: readonly string[]): Promise<BotSeries> {
+  const companies = words.filter(word => word.startsWith("company:")), bots = words.filter(word => !word.startsWith("company:"));
+  const [some, others] = await Promise.all([companies.length || !bots.length ? botSeries(site, range, "company", filters, companies) : null, bots.length ? botSeries(site, range, "bot", filters, bots) : null]), all = [...some?.lines ?? [], ...others?.lines ?? []];
+  return { at: (some ?? others)!.at, lines: words.flatMap(word => all.find(({ id }) => id === word) ?? []), exact: some?.exact !== false && others?.exact !== false };
+}
+
 export interface BotPage extends BotSums { /** Empty for all pages beyond the 200 that are kept for one bot in an hour, or the 100 in a month. */ path: string; before: number; last: string; statuses: { status: number; fetches: number }[]; /** The most active first. */ bots: { id: string; name: string; fetches: number }[] }
 export interface BotPages { pages: BotPage[]; /** How many there are in all. */ of: number; exact: boolean }
-export interface PagesAsked { /** Only what was asked for in vain (404 and 410), most often first. */ missed?: boolean; /** 1 to 100. */ limit?: number; offset?: number }
+export interface PagesAsked { /** Only what was asked for in vain (404 and 410), most often first. */ missed?: boolean; /** 1 to 1,001. */ limit?: number; offset?: number }
 const between = (value: number, least: number, most: number, usual: number) => Math.min(most, Math.max(least, Math.trunc(value) || usual));
 const onlyMissed = `c.status in (${MISSED.join(", ")})`;
 /** Which pages come first. The rest has no page to look at, so it comes last. */
 function mostFetched(site: Site, range: Range, filters: BotFilters, { missed, limit = 100, offset = 0 }: PagesAsked): Promise<{ path: string; of: number }[]> {
   const params = new Params(), rows = rowsSql(params, site, range, filters, missed ? onlyMissed : "");
-  return ask(site.id, `select path, count(*) over () as of from ${rows} r group by path order by path = '', sum(hits) desc, path limit ${params.add(between(limit, 1, 100, 100))} offset ${params.add(between(offset, 0, 1_000_000, 0))}`, params.values);
+  return ask(site.id, `select path, count(*) over () as of from ${rows} r group by path order by path = '', sum(hits) desc, path limit ${params.add(between(limit, 1, 1_001, 100))} offset ${params.add(between(offset, 0, 1_000_000, 0))}`, params.values);
 }
 /** The pages that bots fetched, the most fetched first, each with its bots and what the server answered. */
 export async function botPages(site: Site, range: Range, filters: BotFilters = {}, asked: PagesAsked = {}): Promise<BotPages> {

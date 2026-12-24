@@ -6,9 +6,9 @@ import { useQuery } from "./use-query.ts";
 
 /** Which rows are ticked, for all ticks of a table. The address holds them, so a link shows the same lines. */
 const Ticks = createContext<{ ticked: string[]; full: boolean; most: number; turn: (value: string | null) => void } | null>(null);
-export function LineTicks({ most, gone, children }: { most: number; /** What the address names and the table does not have, such as a channel after somebody went on to countries. */ gone: string[]; children: ReactNode }) {
-  const { search, set } = useQuery(), given = [...new Set(search.getAll("line"))].filter(value => value && !gone.includes(value)).slice(0, most).join("\0");
-  const ticks = useMemo(() => { const ticked = given ? given.split("\0") : []; return { ticked, most, full: ticked.length >= most, turn: (value: string | null) => set({ line: value === null ? null : ticked.includes(value) ? ticked.filter(one => one !== value) : [...ticked, value] }, { series: true }) }; }, [given, most, set]);
+export function LineTicks({ most, name = "line", gone = [], children }: { most: number; /** What the address calls them, on a page with two such tables. */ name?: string; /** What the address names and the table does not have, such as a channel after somebody went on to countries. */ gone?: string[]; children: ReactNode }) {
+  const { search, set } = useQuery(), given = [...new Set(search.getAll(name))].filter(value => value && !gone.includes(value)).slice(0, most).join("\0");
+  const ticks = useMemo(() => { const ticked = given ? given.split("\0") : []; return { ticked, most, full: ticked.length >= most, turn: (value: string | null) => set({ [name]: value === null ? null : ticked.includes(value) ? ticked.filter(one => one !== value) : [...ticked, value] }, { series: true }) }; }, [given, most, name, set]);
   return <Ticks value={ticks}>{children}</Ticks>;
 }
 /** In front of a row. */
