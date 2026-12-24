@@ -13,6 +13,6 @@ export async function AskAdmin({ workspace, right, gone }: { workspace: string; 
   return <>{first}{owner && <>{first && " "}Ask <Mailto address={owner.email} />.</>}</>;
 }
 /** In place of a page that is not for everybody. It is never empty, and it leads on. */
-export const NotAllowed = ({ site, right, title }: { site: { id: string; workspace_id: string }; right: Right; title: string }) => <Page narrow title={title}>
-  <div className={ui.stack}><p><AskAdmin workspace={site.workspace_id} right={right} /></p><div><LinkButton href={`/${site.id}`} variant="secondary">Go to the overview</LinkButton></div></div>
+export const NotAllowed = ({ site, right, title, back = { to: "", label: "Go to the overview" } }: { site: { id: string; workspace_id: string }; right: Right; title: string; /** Where it leads, below the address of the site. */ back?: { to: string; label: string } }) => <Page narrow title={title}>
+  <div className={ui.stack}><p><AskAdmin workspace={site.workspace_id} right={right} /></p><div><LinkButton href={`/${site.id}${back.to}`} variant="secondary">{back.label}</LinkButton></div></div>
 </Page>;

@@ -3,6 +3,7 @@ import { signedIn, type Browser } from "./signed-in.ts";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import EventPage from "../app/[site]/events/[name]/page.tsx";
 import Events from "../app/[site]/events/page.tsx";
+import NewFunnel from "../app/[site]/funnels/new/page.tsx";
 import { aimAtEvent, hideEvent, renameEvent } from "../app/actions/event.ts";
 import { GET as file } from "../app/api/app/[site]/export/route.ts";
 import { forgetKept } from "../lib/core/kept.ts";
@@ -131,6 +132,9 @@ describe("the pages", () => {
     expect(await list(ed, { hidden: "1" })).toContain("Show Noise again"); expect(await list(vic, { hidden: "1" })).not.toContain("Show Noise again"); expect(await list(ed, { q: "big" })).toContain("demo_booked"); expect(await list(ed, { q: "zzz" })).toContain("No events match");
     const shown = await one(ed, "demo_booked"); expect(shown).toContain("Asked on /demo"); expect(shown).toContain("1 account did this."); expect(shown).toContain("What it came with"); expect(await one(ed, "noise")).toContain("hidden from lists");
     const csv = await (await ed.ask(file, "/api/app/s1/export?report=events", { site: "s1" })).text(); expect(csv).toContain("<b>Big</b> demo"); expect(csv).not.toContain("noise");
+  });
+  it("lead a viewer from a new funnel back to all of them", async () => {
+    await put("order"); const page = plain(await vic.show(NewFunnel, { site: "s1" }, { start: "order" })); expect(page).toContain("Only an editor or an admin can do this."); expect(page).toMatch(/href="\/s1\/funnels"[^>]*>(?:<[^>]*>)*All funnels/);
   });
   it("make an event the main figure, which a viewer cannot", async () => {
     await put("order"); expect(await vic.run(() => aimAtEvent("s1", "order"))).toMatchObject({ ok: false }); expect(await ed.run(() => aimAtEvent("s1", "nothing"))).toMatchObject({ ok: false });
