@@ -6,6 +6,8 @@ import Events from "../app/[site]/events/page.tsx";
 import NewFunnel from "../app/[site]/funnels/new/page.tsx";
 import { aimAtEvent, hideEvent, renameEvent } from "../app/actions/event.ts";
 import { GET as file } from "../app/api/app/[site]/export/route.ts";
+import { about } from "../lib/alerts/match.ts";
+import { tx } from "../lib/core/db.ts";
 import { forgetKept } from "../lib/core/kept.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
 import { colorsOf, drawnOf, type EventLine } from "../lib/event-lines.ts";
@@ -45,6 +47,8 @@ describe("the name of an event", () => {
     await nameEvent(site, "a_one", { title: "Paid" }); await nameEvent(site, "a_two", { title: "paid" }); await nameEvent(site, "__proto__", { title: "Odd" });
     const named = await titles("s1"); expect(Object.entries(named).sort()).toEqual([["__proto__", "Odd"], ["a_one", "a_one"], ["a_two", "a_two"]]);
     expect((await run("list_events")).map((row: any) => row.title).sort()).toEqual(["Constructor", "Odd", "a_one", "a_two"]);
+    // A message that an alert sends says the same.
+    const ids = (await sql<{ id: string }>("select id from frondsight.events")).map(({ id }) => Number(id)); expect([...(await tx(db => about(db, "s1", ids))).values()].map(({ name, title }) => [name, title]).sort()).toEqual([["__proto__", "Odd"], ["a_one", "a_one"], ["a_two", "a_two"], ["constructor", null]]);
   });
   it("says what is wrong, and there is room for so many", async () => {
     await put("order"); await put("last");
