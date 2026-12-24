@@ -433,21 +433,33 @@ export interface ListedPayment {
   /** Who told of it. */ source: string; channel: string | null; utm_source: string | null; referrer_host: string | null; utm_campaign: string | null; landing_path: string | null; /** Whether any visit of the account is known. */ visited: boolean;
   props: Record<string, unknown> | null; /** The numbers that the payment provider has for them. */ customer: string | null; payment: string | null;
 }
+/**
+ * The kind of each payment of the period, as in `moneySql`, but looked up for one after the other from the latest on. So the first
+ * page of a list needs a few of them, and not all that a site was ever paid.
+ */
+const paidBy = (whose: string) => `(select min(p.ts) from frondsight.events p where p.site_id = $1 and ${whose} and p.revenue > 0 and p.currency = $4)`;
+const EACH = `money as (select *, ${kindSql} as kind from (
+    select ${PAYER} as who, e.id, e.ts, e.revenue, e.props ->> 'reason' as reason, case when e.account_id is not null then ${paidBy("p.account_id = e.account_id")} else ${paidBy("p.user_id = e.user_id and p.account_id is null")} end as first_at
+    from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+    where e.site_id = $1 and e.revenue is not null and e.currency = $4 and e.ts >= $2 and e.ts < $3 and not coalesce(a.excluded, false)) p)`;
 /** The latest payments, one by one. `inside` holds those that pass a filter about the visit: only who paid is known here, so they are those of whoever has a part in them. */
-async function listed(site: Site, range: Pick<Range, "from" | "to">, { filters, renewals, only, limit, after, inside }: { filters: Filters; renewals: boolean; only?: Listed; limit: number; after?: number; inside: Payment[] | null }): Promise<ListedPayment[]> {
+async function listed(site: Site, range: Pick<Range, "from" | "to">, { filters, renewals, only, limit, after, inside }: { filters: Filters; renewals: boolean; only?: Listed; limit: number; after?: { at: string; id: number }; inside: Payment[] | null }): Promise<ListedPayment[]> {
   const params = new Params(); for (const value of [site.id, range.from, range.to, site.currency]) params.add(value);
-  const tests = [...peopleTests(params, site.id, filters, "m.who"), ...(renewals ? [] : ["m.first"]), ...(only ? [`m.kind = ${params.add(LISTED[only].kind)}`] : []), ...(after ? [`(e.ts, e.id) < (select l.ts, l.id from frondsight.events l where l.site_id = $1 and l.id = ${params.add(after)})`] : []),
+  const tests = [...peopleTests(params, site.id, filters, "m.who"), ...(renewals ? [] : ["m.first"]), ...(only ? [`m.kind = ${params.add(LISTED[only].kind)}`] : []), ...(after ? [`(m.ts, m.id) < (${params.add(after.at)}::timestamptz, ${params.add(after.id)}::bigint)`] : []),
     ...(inside ? [`(m.who = any(${params.add([...new Set(inside.flatMap(({ who }) => who ?? []))])}::text[])${inside.some(({ who }) => !who) ? " or m.who is null" : ""})`] : [])];
-  return ask<ListedPayment>(site.id, `with ${moneySql(site, { split: !renewals })}
+  return ask<ListedPayment>(site.id, `with ${renewals ? EACH : moneySql(site, { split: true })}
     select e.id, e.ts, e.account_id, e.name, m.kind, e.props ->> 'plan' as plan, e.revenue::float8 as revenue, e.was::float8 as was, e.was_currency, e.source, a.channel, a.utm_source, a.referrer_host, a.utm_campaign, a.landing_path,
       exists (select 1 from frondsight.sessions s where s.site_id = e.site_id and s.account_id = e.account_id) as visited, a.props, e.props ->> 'customer' as customer, e.props ->> 'payment' as payment
     from money m join frondsight.events e on e.site_id = $1 and e.id = m.id left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
-    where m.ts >= $2${tests.map(test => ` and ${test}`).join("")} order by e.ts desc, e.id desc limit ${Math.trunc(limit)}`, params.values);
+    where m.ts >= $2${tests.map(test => ` and ${test}`).join("")} order by m.ts desc, m.id desc limit ${Math.trunc(limit)}`, params.values);
 }
 /** The same for whoever wants nothing but the list. `after` is the last one that they have. */
-export async function latestPayments(site: Site, range: Range, { filters = {}, renewals = true, ...rest }: { filters?: Filters; renewals?: boolean; only?: Listed; limit: number; after?: number }): Promise<ListedPayment[]> {
+export async function latestPayments(site: Site, range: Range, { filters = {}, renewals = true, after, ...rest }: { filters?: Filters; renewals?: boolean; only?: Listed; limit: number; after?: number }): Promise<ListedPayment[]> {
+  const from = after === undefined ? undefined : (await ask<{ id: number; at: string }>(site.id, "select id, ts::text as at from frondsight.events where site_id = $1 and id = $2 and revenue is not null", [site.id, after]))[0];
+  // A payment can leave while somebody reads page by page. Without it nobody knows where to go on, and an empty answer would look like the end.
+  if (after !== undefined && !from) throw new Error("after must be the value of next in the answer before. If it is, that payment is gone, so begin again without it.");
   const loaded = asksVisit(filters) ? await load(site, range, { by: [], filters }) : null;
-  return listed(site, range, { filters, renewals, ...rest, inside: loaded && loaded.payments.filter(payment => partOf(wonBy(loaded.people, payment), "first", wantsVisit(filters)) > 0) });
+  return listed(site, range, { filters, renewals, ...rest, after: from, inside: loaded && loaded.payments.filter(payment => partOf(wonBy(loaded.people, payment), "first", wantsVisit(filters)) > 0) });
 }
 
 export async function moneyReport(site: Site, range: Range, options: { by?: MoneyBy; model?: Model; filters?: Filters; renewals?: boolean; /** Which of the latest payments are listed, and how many. */ only?: Listed; latest?: number } = {}): Promise<MoneyReport> {

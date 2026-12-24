@@ -41,6 +41,20 @@ describe("rates from the first visit on", () => {
 });
 
 describe("get_payments", () => {
+  it("says of each payment what the sums say, also of somebody who has no account", async () => {
+    const site = await makeSite(), at = (days: number) => new Date(Date.now() - days * DAY), run = (args: object = {}) => reportByName("get_payments")!.run(site, args) as Promise<any>;
+    await insert("accounts", { site_id: "s1", id: "a" }); await insert("accounts", { site_id: "s1", id: "out", excluded: true });
+    // The first one of `a` was long before the period, and one in another currency was none here.
+    await pay("a", at(200), 5); await pay("a", at(9), 6); await pay("a", at(8), 7, { reason: "change" }); await pay("a", at(7), -1); await pay("out", at(6), 9); await pay(null, at(5), 8);
+    await pay(null, at(4), 11, {}, { user_id: "u" }); await pay(null, at(3), 12, {}, { user_id: "u" }); await pay("a", at(2), 1, {}, { currency: "USD" }); await pay(null, at(1.5), 3, { reason: "__proto__" });
+    // They signed in with the account before: it is somebody else than the one without.
+    await pay("a", at(1), 13, {}, { user_id: "u" });
+    const { payments } = await run(), sums = (await (reportByName("get_revenue")!.run(site, {}) as Promise<any>)).totals;
+    expect(payments.map((row: any) => [row.amount, row.what])).toEqual([[13, "other"], [3, "other"], [12, "other"], [11, "new"], [8, "other"], [-1, "refund"], [7, "upgrade"], [6, "other"]]);
+    for (const [what, sum] of [["new", sums.fresh], ["upgrade", sums.upgrades], ["other", sums.otherPayments], ["refund", sums.refunds]]) expect(payments.reduce((all: number, row: any) => all + (row.what === what ? row.amount : 0), 0), what).toBe(sum);
+    expect((await run({ for: "other", limit: 2 })).payments.map((row: any) => row.amount)).toEqual([13, 3]);
+  });
+
   it("goes through all of them once, also when many came in the same second, and says nothing about another site", async () => {
     const site = await makeSite(), ts = new Date(Date.now() - DAY); await insert("accounts", { site_id: "s1", id: "a" });
     for (let i = 0; i < 7; i++) await pay("a", ts, i + 1);

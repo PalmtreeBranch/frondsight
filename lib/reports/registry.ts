@@ -384,8 +384,7 @@ const every: Report[] = [
     async run(site, args) {
       const range = await rangeOf(site, args), only = args.for, after = args.after ? Number(args.after) : undefined;
       if (only !== undefined && !isListed(only)) throw new Error(`for must be one of ${Object.keys(LISTED).join(", ")}.`);
-      // A payment can leave while somebody reads page by page. Without it nobody knows where to go on, and an empty answer would look like the end.
-      if (after !== undefined && !(Number.isSafeInteger(after) && (await sql("select 1 from frondsight.events where site_id = $1 and id = $2 and revenue is not null", [site.id, after])).length)) throw new Error("after must be the value of next in the answer before. If it is, that payment is gone, so begin again without it.");
+      if (after !== undefined && !Number.isSafeInteger(after)) throw new Error("after must be the value of next in the answer before.");
       const { filters, note } = await narrowedBy(site, args, "money", FULL), hidden = notSingly(filters), limit = limitOf(args.limit, 100, 1_000), found = hidden ? [] : await latestPayments(site, range, { filters, only, after, limit: limit + 1 }), payments = found.slice(0, limit);
       return { currency: site.currency, period: said(range), ...note, ...await nothingFits(site, range, filters, "visitors", !payments.length && !hidden && !after && !only), ...notListed(hidden),
         payments: single(hidden, payments.map(row => ({ id: String(row.id), at: row.ts, account: row.account_id, event: row.name, what: WHAT[row.kind], plan: row.plan, amount: row.revenue, ...(row.was !== null && row.was_currency ? { was: row.was, wasCurrency: row.was_currency } : {}), toldBy: row.source, channel: row.channel, source: row.utm_source ?? row.referrer_host, campaign: row.utm_campaign, firstPage: row.landing_path, visitKnown: row.visited }))),
