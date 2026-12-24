@@ -10,7 +10,8 @@ import { checkoutNumber } from "../lib/payments/checkouts.ts";
 import { save } from "../lib/payments/keep.ts";
 import { HEARSAY, tieCustomer } from "../lib/payments/owner.ts";
 import type { Payment, Person, Subscribed, Told } from "../lib/payments/types.ts";
-import { sourceReport } from "../lib/query/attribution.ts";
+import { accountDetail } from "../lib/query/accounts.ts";
+import { accountPath, moneyReport, sourceReport } from "../lib/query/attribution.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe, disconnectStripe } from "../lib/stripe/connect.ts";
@@ -83,6 +84,15 @@ describe("a payment at Stripe and the page after it", () => {
   it.each(ORDERS)("go to the account of whoever is signed in: %s", async (_, run) => {
     await look(0, { ...AD, uid: "u1", aid: "org_1" }); await run(() => buys(2, { customer: "cus_1" }), () => look(3, { co: NUMBER, uid: "u1", aid: "org_1" }));
     expect((await accounts()).map(row => row.id)).toEqual(["org_1"]); expect(await owners()).toEqual(["org_1"]); expect(await links()).toEqual({ cus_1: "org_1" });
+  });
+  it.each(ORDERS)("find each other when the link stood in a mail, so nobody was on the site before: %s", async (_, run) => {
+    await run(() => buys(2, { payment_link: "plink_1" }), () => look(3, { co: NUMBER, us: "newsletter", um: "email", r: "https://buy.stripe.com/" }));
+    const [{ id }] = await accounts(), range = resolveRange({ range: "30d" }, site.timezone, at(60)), { paths, timing } = await moneyReport(site, range); expect(id).toMatch(/^buyer_/); expect(await bySource()).toEqual({ Email: { signups: 0, customers: 1, revenue: 49 } });
+    // The visit began a minute after the payment. It is the same day all the same, and nobody noted anything at a signup.
+    expect(paths).toEqual([{ steps: ["Email"], customers: 1, revenue: 49, days: 0 }]); expect(timing).toMatchObject({ days: 0, visits: 1, known: 1 }); expect(timing.byDays.map(row => row.customers)).toEqual([1, 0, 0, 0, 0]);
+    expect(await accountPath(site, id)).toMatchObject({ steps: [{ at: at(3), channel: "Email", source: "newsletter", page: "/thanks", recorded: false, day: false }], firstPaid: at(2) }); expect((await accountDetail(site, id))!.account.last_seen_at).toEqual(at(3));
+    // Without their visit, which goes after a while, the day is still known.
+    await sql("delete from frondsight.events where revenue is null"); await sql("delete from frondsight.sessions"); expect((await moneyReport(site, range)).paths[0].days).toBe(0); expect((await accountPath(site, id)).steps[0].at).toEqual(at(3)); await asItIs(workspace);
   });
   it("give the refunds of a guest along, in any order", async () => {
     await look(0, AD); await buys(2); await recordStripe(site, event("charge.refunded", { id: "ch_1", object: "charge", payment_intent: "pi_1", amount_refunded: 1000, currency: "usd", customer: null, metadata: {} }, at(3))); expect(await owners()).toEqual([null, null]);

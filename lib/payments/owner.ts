@@ -171,6 +171,8 @@ async function give(db: Queryable, siteId: string, visit: Visit, account: string
   // Whoever agreed to be known again can have been here before or since without saying who they are.
   const claimed = !visit.accountId || !!(user && !visit.userId) || (/^[pa]/.test(visit.visitorId) && !!(await db.query("select 1 from frondsight.sessions where site_id = $1 and visitor_id = $2 and account_id is null and (user_id is null or user_id = $3) limit 1", [siteId, visit.visitorId, who])).rowCount);
   if (claimed) await claimVisits(db, siteId, visit, who, account);
+  // They were here, also when they never say who they are.
+  await db.query("update frondsight.accounts a set last_seen_at = s.last_at from frondsight.sessions s where a.site_id = $1 and a.id = $2 and s.site_id = $1 and s.id = $3 and (a.last_seen_at is null or a.last_seen_at < s.last_at)", [siteId, account, visit.sessionId]);
   const { rowCount: older } = await db.query(`select 1 from frondsight.accounts a where a.site_id = $1 and a.id = $2 and ${PAID_BEFORE}`, [siteId, account]);
   await attributeAccounts(db, siteId, account, { named: !older });
   visit.accountId = account; visit.userId ??= user;
