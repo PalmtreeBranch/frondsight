@@ -39,6 +39,7 @@ export function madeUp(now: Date, until = now) {
   const search = (campaign: string, content: string, term?: string): Source => ({ channel: "Paid search", referrer: "google.com", source: "google", medium: "cpc", campaign, content, term, number: numbers[campaign][0] });
   /** An ad without tags. Its campaign is known by the number that Google adds, and nobody has given it a name yet. */
   const untagged: Source = { channel: "Paid search", referrer: "google.com", source: "google", campaign: "21840011873", number: "21840011873", unnamed: true };
+  // The guides in `content/guides` say what these numbers show: the newsletter earns the most for each visitor, social ads bring leads and no customers, the podcast has not paid for itself, and the step with the phone number loses the most. Look at them when you change something here.
   const podcast: Source = { channel: "Podcast", auto: "Other campaign", source: "kitchen-table", medium: "sponsor", campaign: "autumn-season" };
   const news = (campaign: string, content: string): Source => ({ channel: "Email", source: "newsletter", medium: "email", campaign, content });
   const sources: [Source, number][] = [

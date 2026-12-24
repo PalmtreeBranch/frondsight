@@ -2,6 +2,8 @@
  * Looks through everything that `library()` holds, in memory. Each heading with the text below it is a place of its own, and a
  * place answers a question when it has all of its words. Nothing about a question is kept or written down.
  */
+import { hosted } from "../core/env.ts";
+import { shelf } from "../guides.ts";
 import { plain, type Block } from "./markdown.ts";
 import { library, OWN, type Sheet } from "./read.ts";
 import { SMALL, WORDS } from "./words.ts";
@@ -34,16 +36,16 @@ const termsOf = (blocks: Block[]): string[] => blocks.flatMap(block => {
   const first = block.kind === "text" ? block.words[0] : ""; return typeof first !== "object" ? [] : "strong" in first ? [plain(first.strong)] : "code" in first ? [first.code] : [];
 }).filter(term => term && term.length <= 60);
 
-/** The page of all versions and the list of bots stand beside the docs, at addresses of their own, and are found like a chapter. */
-const BESIDE: Sheet[] = [
+/** The page of all versions, the list of bots and, on a service, the guides and comparisons stand beside the docs, at addresses of their own, and are found like a chapter. */
+const others = (): Sheet[] => [...(hosted() ? [...shelf("guides"), ...shelf("compare")].map(({ path, title, description, source, blocks }): Pick<Sheet, "path" | "title" | "name" | "about" | "source"> & Partial<Sheet> => ({ path, title, name: title, about: description, source, blocks })) : []),
   { path: "/news", title: "What is new", name: "What is new", about: "Every version of FrondSight with what it brought.", source: "CHANGELOG.md" },
   { path: "/bots", title: "Bots that read websites", name: "List of bots", about: "Who sends each bot, how to prove that it is the real one, and how to keep it out with robots.txt.", source: "lib/bots/data.ts" },
-].map(one => ({ ...one, description: "", blocks: [], text: "", group: "", below: [] }));
+].map(one => ({ description: "", blocks: [], text: "", group: "", below: [], ...one }));
 
 function build(): Index {
   const places: Place[] = [], words: Index["words"] = new Map();
   const count = (text: string, at: number, weight: number, whole = false) => { for (const name of namesIn(text)) for (const word of new Set([name, ...(whole ? [] : partsOf(name))])) { let where = words.get(word); if (!where) words.set(word, (where = new Map())); const now = where.get(at) ?? 0; where.set(at, weight > now ? weight : now + weight * .1); } };
-  for (const sheet of [...library().all.values(), ...BESIDE]) {
+  for (const sheet of [...library().all.values(), ...others()]) {
     // The guides for all platforms say the same below their first part, and one of them is enough to find it. The pages of the
     // API are for whoever looks for a report or a field by its name. A chapter answers everybody else.
     const guide = sheet.above === "install", worth = sheet.above === "api" ? .45 : guide ? .6 : sheet.group === OWN ? .6 : 1, parts: { heading?: Extract<Block, { kind: "heading" }>; blocks: Block[] }[] = [{ blocks: [] }];

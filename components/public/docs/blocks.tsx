@@ -6,7 +6,7 @@ import { Code } from "./code";
 import styles from "./docs.module.css";
 
 /** Where a text stands, and for whom. */
-export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; way: (to: string) => string; place?: (said: string) => string | undefined }
+export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; /** Where a link leads, or nothing when there is no such place here. */ way: (to: string) => string | undefined; place?: (said: string) => string | undefined }
 
 /** A piece of code as long as this has room on a line of its own, on a phone too. */
 const FITS = 26;
@@ -40,7 +40,8 @@ export function Say({ words, around }: { words: Words; around: Around }): ReactN
     if ("strong" in word) { const place = around.place?.(plain(word.strong)), strong = <strong key={i}><Say words={word.strong} around={around} /></strong>; return place ? <a key={i} className={saying} href={place}>{strong}</a> : strong; }
     // Only a picture that this install has itself, because nothing on these pages may ask another server for something.
     if ("picture" in word) return word.picture.startsWith("/") ? <img key={i} src={word.picture} alt={word.alt} loading="lazy" /> : word.alt;
-    return <a key={i} className={saying} href={around.way(leads(fill(word.to, around.filling), around.from))}><Say words={word.words} around={around} /></a>;
+    const to = around.way(leads(fill(word.to, around.filling), around.from)), words = <Say words={word.words} around={around} />;
+    return to ? <a key={i} className={saying} href={to}>{words}</a> : <span key={i}>{words}</span>;
   });
 }
 

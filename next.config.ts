@@ -14,7 +14,7 @@ const config: NextConfig = {
   experimental: { agentUpgrade: false },
   serverExternalPackages: ["pg", "nodemailer"],
   // Read when somebody opens the documentation, so nothing in the code says that they belong to the app.
-  outputFileTracingIncludes: { "/**": ["./docs/*.md", "./CHANGELOG.md"] },
+  outputFileTracingIncludes: { "/**": ["./docs/*.md", "./content/**/*.md", "./CHANGELOG.md"] },
   rewrites: async () => ({
     beforeFiles: [
       { source: SCRIPT, has: PACKED, destination: "/:file.js.br" },
