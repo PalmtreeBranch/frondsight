@@ -116,6 +116,11 @@ describe("an address that names two segments", () => {
   });
 });
 
+it("says that a segment is gone, shows everybody, and names it in none of its links", async () => {
+  const gone = "00000000-0000-4000-8000-000000000001", { html, text } = await shows(Sources, { range: "30d", country: "SE", segment: gone }), all = await shows(Sources, { range: "30d", country: "SE" });
+  expect(text).toContain("This segment was deleted. Your other filters still count."); expect(text.replace(/This segment was deleted\.[^.]*\. ?/, "")).toBe(all.text); expect(html).not.toContain(gone);
+});
+
 describe("a filter in words", () => {
   it("is a sentence, whatever is compared", () => {
     const words = (query: Record<string, string[]>, whole = false) => testsOf(readFilters(query, { accounts: true })).map(item => Object.values(filterWords(item, "company", undefined, whole)).join(" "));
