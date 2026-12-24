@@ -5,7 +5,7 @@ import { ask } from "./ask.ts";
 import type { Model } from "./attribution-math.ts";
 import { epoch, follow, isMoneyBy, NONE, pathOf, share, wonBefore, type MoneyBy } from "./attribution.ts";
 import { linkedSql, type Filters } from "./filters.ts";
-import { isoDate, slotsOf, type Range } from "./range.ts";
+import { before, isoDate, slotsOf, type Range } from "./range.ts";
 import { addTo, figuresOf, movesOf, nothing, pointsOf, splitLines, stretches, total, withoutShort, type Figures, type Kind, type Line, type Point, type SameDay } from "./recurring-math.ts";
 
 /**
@@ -62,7 +62,8 @@ export interface Coming { at: Date | null; what: "trial" | "ends" | "late"; acco
 interface Sum { subscriptions: number; monthly: number }
 export interface RecurringReport extends RecurringTotals {
   by: RecurringBy; model: Model;
-  points: Point[];
+  /** With as many of the period before, each beside the one it stands for. */
+  points: Point[]; previousPoints: Point[];
   rows: { value: string; figures: Figures }[];
   /** Trials that were over in the period, and how many of them went on to pay. */
   trials: { over: number; paid: number }; previousTrials: { over: number; paid: number };
@@ -120,7 +121,7 @@ export async function recurringReport(site: Site, range: Range, options: { by?: 
   const unlinked = { payers: 0, monthly: 0 };
   for (const [payer, own] of moves) if (!payer.startsWith("a:")) { const { payers, closing } = figuresOf(own, from, to); unlinked.payers += payers; unlinked.monthly += closing; }
   return {
-    ...both(data, range), by, model, rows, truncated: truncated || data.truncated, points: pointsOf(moves.values(), slotsOf(range, site.timezone), from, to),
+    ...both(data, range), by, model, rows, truncated: truncated || data.truncated, points: pointsOf(moves.values(), slotsOf(range, site.timezone), from, to), previousPoints: range.versus === "none" ? [] : pointsOf(moves.values(), slotsOf(before(range), site.timezone), range.previousFrom.getTime(), range.previousTo.getTime()),
     trials: trialsIn(from, to), previousTrials: trialsIn(range.previousFrom.getTime(), range.previousTo.getTime()),
     coming: { ...sums, first: first.map(item => ({ ...item, props: item.accountId === null ? null : props.get(item.accountId) ?? null })) },
     changed: changed.length,

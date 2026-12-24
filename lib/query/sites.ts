@@ -2,6 +2,7 @@ import { can, type Role } from "../auth/roles.ts";
 import { isBusy } from "../core/gate.ts";
 import { kept } from "../core/kept.ts";
 import { siteById, type Site } from "../core/sites.ts";
+import { missingIn, type Missing } from "../money/counted.ts";
 import { pointLabels } from "../format.ts";
 import { setupState } from "../setup.ts";
 import { liveBrief } from "./live.ts";
@@ -16,16 +17,16 @@ export type CardRange = (typeof CARD_RANGES)[number];
 
 export interface SiteFigures {
   /** Whether anything was ever counted there. */ started: boolean; here: number; visitors: number; before: number; bars: { label: string; visitors: number }[];
-  /** For whoever may see money, on a site that has earned some. */ revenue: { value: number; before: number } | null; currency: string;
+  /** For whoever may see money, on a site that has earned some. */ revenue: { value: number; before: number } | null; currency: string; /** What was paid and is not in it. */ missing: Missing | null;
 }
 
 /** The same figures as on the overview of the site, in short. They are at most a minute old. */
 export const figuresOf = (site: Site, key: CardRange, money: boolean): Promise<SiteFigures> => kept(site.id, `card ${key} ${isoDate(new Date(), site.timezone)}${money ? " with money" : ""}`, 60, async () => {
   const [range, has] = await Promise.all([periodOf(site, { range: key }), setupState(site)]), paid = money && has.paid;
-  const [web, live, came, past] = await Promise.all([webOverview(site, range), liveBrief(site), paid ? outcomes(site, range) : null, paid ? outcomes(site, before(range)) : null]);
+  const [web, live, came, past, missing] = await Promise.all([webOverview(site, range), liveBrief(site), paid ? outcomes(site, range) : null, paid ? outcomes(site, before(range)) : null, paid ? missingIn(site, range) : null]);
   return {
     started: has.events || has.past, here: live.visitors, visitors: web.totals.visitors, before: web.previous.visitors, bars: web.series.map(point => ({ label: pointLabels(point.at, range.bucket).label, visitors: point.visitors })),
-    revenue: came && past ? { value: came.totals.revenue, before: past.totals.revenue } : null, currency: site.currency,
+    revenue: came && past ? { value: came.totals.revenue, before: past.totals.revenue } : null, currency: site.currency, missing,
   };
 });
 

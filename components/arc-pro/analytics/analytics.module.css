@@ -138,8 +138,11 @@
 .swatchPrevious[data-mark] { background: var(--text-secondary); }
 .barSwatch { display: inline-block; width: 8px; height: 8px; flex: none; margin-inline: 2px; border-radius: 2px; background: var(--bar-first); }
 .barSwatch[data-part="1"] { background: var(--bar-later); }
-.barSwatch[data-part="2"] { background: var(--bar-below); }
+.barSwatch[data-part="2"] { background: var(--bar-more); }
+.barSwatch[data-part="3"] { background: var(--bar-other); }
+.barSwatch[data-part="4"] { background: var(--bar-below); }
 .barSwatch[data-part="none"] { background: none; }
+.swatchNone { width: 12px; flex: none; }
 .chartHint { color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
 .chartTools { display: flex; flex: none; align-items: center; gap: 16px; }
 .compare { min-height: 32px; gap: 10px; color: var(--text-secondary); font-size: var(--v2-text-body, 12.5px); }
@@ -148,9 +151,13 @@
 /* The line has the upper part of the plot. Bars, when there are any, have a band of their own beneath it, on a scale of its own. */
 .plot { --plot-line: 232px; --plot-bars: 0px; --plot-gap: 0px; display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: calc(var(--plot-line) + var(--plot-gap) + var(--plot-bars)) 24px; }
 .plot[data-bars] { --plot-line: 188px; --plot-bars: 72px; --plot-gap: 18px; }
+/* Everything has its place, because the box of a point lies in the same one as the plot. */
+.plot > .yAxes, .plot > .chartArea { grid-row: 1; }
+.plot > .yAxes { grid-column: 1; }
+.plot > .chartArea { grid-column: 2; }
+.plot > .xAxis { grid-row: 2; }
 .plot[data-marks] { grid-template-rows: 28px calc(var(--plot-line) + var(--plot-gap) + var(--plot-bars)) 24px; }
 .plot[data-marks] > .yAxes, .plot[data-marks] > .chartArea { grid-row: 2; }
-.plot[data-marks] > .chartArea { grid-column: 2; }
 .plot[data-marks] > .xAxis { grid-row: 3; }
 .yAxes { position: relative; color: var(--text-muted); font-size: var(--v2-text-caption, 11.5px); }
 .yAxis { position: absolute; inset: 0 0 auto; display: flex; height: var(--plot-line); flex-direction: column; justify-content: space-between; padding-right: 10px; text-align: right; transform: translateY(-.5em); }
@@ -163,7 +170,9 @@
 .barZero { background: var(--border); }
 .barPart[data-part="0"] { fill: var(--bar-first); }
 .barPart[data-part="1"] { fill: var(--bar-later); }
-.barPart[data-part="2"] { fill: var(--bar-below); }
+.barPart[data-part="2"] { fill: var(--bar-more); }
+.barPart[data-part="3"] { fill: var(--bar-other); }
+.barPart[data-part="4"] { fill: var(--bar-below); }
 .barMark { fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .barEmpty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
 .chartArea { --focus-outline-offset: 4px; position: relative; min-width: 0; border-radius: 4px; cursor: crosshair; touch-action: pan-y; user-select: none; }
@@ -189,6 +198,24 @@
 .tooltipRow b { margin-left: auto; padding-left: 12px; color: var(--foreground); font-weight: 500; }
 .tooltipDelta { color: var(--danger); font-size: var(--v2-text-caption, 12px); }
 .tooltipDelta[data-good] { color: var(--success); }
+/* The box of one point stays until it is closed. It lies over the plot, beside its point, and below the chart where that is narrow. */
+.chartCard:has(.dayLayer) { overflow: visible; }
+.dayLayer { position: relative; z-index: 3; grid-column: 2; grid-row: 1; pointer-events: none; }
+.plot[data-marks] > .dayLayer { grid-row: 2; }
+.dayBox { position: absolute; top: 0; left: var(--at); display: grid; width: max-content; max-width: 360px; gap: 8px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--md-float); box-shadow: var(--shadow-floating); font-size: var(--v2-text-body, 13px); pointer-events: auto; transform: translateX(12px); }
+.dayBox[data-side="left"] { transform: translateX(calc(-100% - 12px)); }
+.dayHead strong { font-weight: 500; }
+.dayFacts { border-collapse: collapse; }
+.dayFacts th { padding: 2px 0; color: var(--text-secondary); font-weight: 400; text-align: left; }
+.dayFacts td { padding: 2px 0 2px 20px; text-align: right; white-space: nowrap; }
+.dayFacts td + td, .dayFacts thead th { color: var(--text-muted); }
+.dayFacts thead th { padding-left: 20px; font-size: var(--v2-text-caption, 12px); text-align: right; }
+.dayFoot { display: flex; flex-wrap: wrap; gap: 4px; }
+@container screen-main (max-width: 640px) {
+  .dayLayer, .plot[data-marks] > .dayLayer { grid-column: 1 / -1; grid-row: 3; margin-top: 12px; }
+  .plot[data-marks] > .dayLayer { grid-row: 4; }
+  .dayBox, .dayBox[data-side="left"] { position: static; width: auto; max-width: none; transform: none; box-shadow: none; }
+}
 .xAxis { position: relative; grid-column: 2; color: var(--text-muted); font-size: var(--v2-text-caption, 11.5px); }
 .xAxis span { position: absolute; top: 8px; white-space: nowrap; }
 
@@ -539,8 +566,13 @@
 :root .screen {
   --bar-first: var(--money-first);
   --bar-later: var(--money-later);
+  --bar-more: var(--money-more);
+  --bar-other: var(--money-other);
   --bar-below: var(--border-strong);
   & .strips { display: grid; min-width: 0; gap: 8px; }
+  & .kpiRow { display: flex; gap: 8px; }
+  & .kpiRow .kpis { min-width: max-content; }
+  & .kpiRow .kpi { min-width: 122px; }
   & .kpis[data-tone="bars"] .kpi[aria-selected="true"], & .kpis[data-tone="bars"] .kpi[aria-selected="true"]:hover { border-color: color-mix(in oklab, var(--bar-first) 55%, var(--border)); background: color-mix(in oklab, var(--bar-first) 9%, transparent); }
   & .kpis[data-tone="bars"] .kpi[aria-selected="true"] .kpiLabel { color: var(--foreground); }
   & .key { color: var(--text-secondary); }

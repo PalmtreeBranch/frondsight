@@ -46,7 +46,7 @@ describe("all sites on one page", () => {
     expect(await page()).toMatch(/Together Somebody who was on two of your sites counts twice\. Visitors 8 \+7\S* Here now 3 Revenue EUR 120/);
     await sql("insert into frondsight.events (site_id, account_id, ts, name, source, revenue, currency) values ('two', 'acme', now() - interval '3 hours', 'invoice_paid', 'stripe', 70, 'USD')"); delete (globalThis as any).__frondsightKept;
     expect(await page()).toMatch(/Here now 3 Revenue in EUR EUR 120.* Revenue in USD USD 70/);
-    const one = { started: true, here: 1, visitors: 5, before: 4, bars: [], currency: "SEK", revenue: { value: 10.5, before: 2 } };
+    const one = { started: true, here: 1, visitors: 5, before: 4, bars: [], currency: "SEK", revenue: { value: 10.5, before: 2 }, missing: null };
     expect(together([one, { ...one, currency: "EUR", here: 0 }, { ...one, revenue: { value: 1, before: 0 } }, { ...one, currency: "NOK", revenue: null }])).toEqual({ sites: 4, visitors: 20, before: 16, here: 3, revenue: [{ currency: "SEK", value: 11.5, before: 2 }, { currency: "EUR", value: 10.5, before: 2 }] });
   });
 

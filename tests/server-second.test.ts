@@ -8,7 +8,7 @@ import { takeOutPayment } from "../app/actions/remove-payments.ts";
 import { DELETE, POST } from "../app/api/v1/payments/route.ts";
 import { DELETE as dropSub, POST as sendSubs } from "../app/api/v1/subscriptions/route.ts";
 import { POST as sendEvents } from "../app/api/v1/events/route.ts";
-import { siteById } from "../lib/core/sites.ts";
+import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { tx, type Queryable } from "../lib/core/db.ts";
 import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
@@ -20,6 +20,7 @@ import { save } from "../lib/payments/keep.ts";
 import { recordSubscriptions } from "../lib/payments/server-subs.ts";
 import { inTurn } from "../lib/payments/theirs.ts";
 import type { Payment, Told } from "../lib/payments/types.ts";
+import { missingIn } from "../lib/money/counted.ts";
 import { moneyTotals } from "../lib/query/attribution.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { accountWay } from "../lib/query/timeline.ts";
@@ -116,19 +117,32 @@ describe("somebody who was erased", () => {
 });
 
 describe("a renewal from a server", () => {
+  it("counts apart, and what goes back of the payment before it is taken off that one", async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString(), sums = async (renewals: boolean) => moneyTotals(await site(), resolveRange({ range: "30d" }, "UTC", new Date(Date.now() + 1_000)), {}, "first", renewals);
+    await pay([{ id: "a", amount: 40, accountId: "acme", timestamp: ago(20) }, { id: "b", amount: 30, accountId: "acme", renewal: true, timestamp: ago(10) }]); expect(await sums(true)).toMatchObject({ revenue: 70, fresh: 40, renewed: 30 }); expect(await sums(false)).toMatchObject({ revenue: 40, customers: 1 });
+    // The renewal is the last payment before it, and is not what it is about.
+    await pay([{ id: "c", of: "a", refunded: true, amount: 15 }]); expect(await sums(true)).toMatchObject({ revenue: 55, refunds: -15 }); expect(await sums(false)).toMatchObject({ revenue: 25 });
+    await pay([{ id: "d", of: "b", refunded: true, amount: 30 }]); expect(await sums(true)).toMatchObject({ revenue: 25 }); expect(await sums(false)).toMatchObject({ revenue: 25 });
+  });
   it("wins no customer, wherever customers are counted, and is income as any other", async () => {
     const at = new Date(Date.now() - 60_000).toISOString(), before = new Date(Date.now() - 120_000).toISOString();
     // Two who paid before anything was told, one who bought here, one who bought here and went on.
     await pay([{ id: 1, amount: 10, accountId: "old", renewal: true, timestamp: at }, { id: 2, amount: 10, userId: "older", renewal: "true", timestamp: at }, { id: 3, amount: 20, accountId: "new", timestamp: at }, { id: 4, amount: 5, accountId: "both", timestamp: before }, { id: 5, amount: 5, accountId: "both", renewal: true, timestamp: at }]);
-    // What Stripe calls a renewal can be the first payment after a trial, so it wins one as before.
+    // What Stripe calls a renewal can be the first payment after a trial, so it wins one, also where the money stands with the renewals.
     await insert("events", { site_id: "s1", ts: new Date(at), name: "invoice_paid", source: "stripe", account_id: "trial", props: JSON.stringify({ reason: "renewal", customer: "trial" }), revenue: 7, currency: "USD", dedupe_key: "st:in_1" });
-    const range = resolveRange({ range: "7d" }, "UTC"); expect(await moneyTotals(await site(), range)).toMatchObject({ customers: 3, payers: 5, revenue: 57, fresh: 32, repeat: 25 });
+    const range = resolveRange({ range: "7d" }, "UTC"); expect(await moneyTotals(await site(), range)).toMatchObject({ customers: 3, payers: 5, revenue: 57, fresh: 25, repeat: 32 });
     const told = await reportByName("get_revenue")!.run(await site(), { range: "7d" }, memberView("admin")) as any; expect(told.totals).toMatchObject({ customers: 3, revenue: 57 });
     const sources = await reportByName("get_sources")!.run(await site(), { range: "7d", by: "channel" }, memberView("admin")); expect(JSON.stringify(sources)).toContain('"customers":3');
   });
 });
 
 describe("in other currencies", () => {
+  it("one that is taken out is not missing from the sums, and does not wait for a rate", async () => {
+    const range = resolveRange({ range: "7d" }, "UTC"); await sql("update frondsight.sites set convert = false where id = 's1'"); forgetSite("s1");
+    await insert("events", { site_id: "s1", ts: new Date(Date.now() - 60_000), name: "invoice_paid", source: "stripe", account_id: "acme", props: "{}", revenue: 9, currency: "GBP", dedupe_key: "st:in_1" });
+    expect(await missingIn(await site(), range)).toMatchObject({ amounts: [{ currency: "GBP", amount: 9 }] }); await dropPayment({ id: "s1" }, { event: (await sql("select id::text from frondsight.events"))[0].id });
+    expect(await missingIn(await site(), range)).toBeNull(); await sql("update frondsight.sites set convert = true where id = 's1'"); forgetSite("s1"); expect(await missingIn(await site(), range)).toBeNull();
+  });
   // One euro is worth more every day, so a wrong day shows.
   beforeEach(async () => { await sql("truncate frondsight.rates"); await sql("insert into frondsight.rates (day, currency, rate) select day, c, r * (1 + 0.01 * (day - date '2026-04-20')) from generate_series(date '2026-04-20', date '2026-05-20', '1 day') t (d), lateral (select d::date) x (day), (values ('USD', 1.2), ('JPY', 160)) as v (c, r)"); forgetRates(); });
   it("is given back at the rate of its day, also when it comes from a server and weeks later", async () => {

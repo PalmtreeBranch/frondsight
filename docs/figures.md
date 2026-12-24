@@ -9,6 +9,7 @@ Every figure that FrondSight shows, and how it is counted. All days are days in 
 | Visitors | How many came, each counted once in the period. Without [consent](tracking.md#returning-visitors) somebody is recognised for one day, so a person who comes on three days is three visitors. Whoever [signed in](tracking.md#say-who-is-signed-in) is one, on however many days and devices. |
 | Visits | One stay on the site. It ends after 30 minutes in which nothing happens. A click on another campaign link begins a new one, so that this click gets its credit. |
 | Page views | How often a page was opened, also by an app that changes pages without a reload. |
+| Pages per visitor | Page views, divided by visitors. |
 | Bounce rate | The share of visits with one page and nothing else. Whoever clicked something that you [count as an event](tracking.md#events) has not bounced. |
 | Visit time | From opening the first page to leaving the last one, on average over all visits. |
 | New | Visitors who came for the first time. Only of people who signed in or [agreed to be recognised](tracking.md#returning-visitors) can that be told. |
@@ -27,10 +28,15 @@ These stand in the second row of figures on the overview, and beside each channe
 | New accounts | Accounts that were created in the period. |
 | New paying accounts | Accounts that paid for the first time in the period. One whose first payment your server sent as a renewal had paid before, so it is none. |
 | New recurring | What those new customers pay a month. |
-| Revenue | Everything that was paid in the period, less what was paid back in it. **First payments** come from new customers, **Later payments** from those you had. |
+| Revenue | Everything that was paid in the period, less what was paid back in it. [New payments, renewals, upgrades and refunds](revenue.md#new-renewals-and-refunds) stand apart, and **Without renewals** counts only the new ones. |
+| Payments | How many payments came in. A refund is none. |
 | An event of yours | Everybody who did it, once each. Choose it with **Count an event**. |
-| Conversion | How many of a hundred visitors became what the chosen figure counts. |
-| Per visitor | The chosen amount, divided by the visitors. |
+| Conversion | How many of a hundred visitors became what the chosen figure counts. While an amount is chosen, it is about **New paying**, or the closest that your site has. |
+| Per visitor | The chosen amount, divided by the visitors. While something else is chosen, it is about **Revenue**. |
+
+Both rates count from the first visit of all. What was sold before the script was on the site has no visitors beside it, so it stays out of them, and the box says since when it counts. No rate is shown when more people did something than came, because then somebody from before has a part in it.
+
+Two rows of the lists are no place. **Direct** are visits that came without a link: somebody typed the address, used a bookmark, or came from an app that does not say so. **No known visit** is what came from people without a recorded visit, such as customers from before the script was on the site.
 
 An account is whatever pays you: a company, a team, a shop, a person. **Settings → Site** has the word that your reports use for it.
 
@@ -56,7 +62,7 @@ These stand under **Revenue → Recurring revenue**, below what [came and went](
 | --- | --- |
 | Lost per month | Of a hundred accounts that pay, how many leave in a month, at the pace of this period. |
 | Still there from the start | What those who paid at the start of the period pay at its end, out of what they paid then. Upgrades count, so it can be more than 100%. Below it stands the same without upgrades. |
-| Value of an account | What one pays until it leaves: its amount a month, divided by the share that leaves in a month. Before five have left, nobody can say. |
+| Value of an account | What one pays until it leaves: its amount a month, divided by the share that leaves in a month. Before five have left, nobody can say. For one source or plan it takes ten customers as well. |
 | Trials that went on to pay | Of the trials that ended in the period, how many pay now. |
 | In a year, as it is now | Recurring revenue of a month, times twelve. |
 | Trials now | Trials that still run today, and what they bring in a month if all of them stay. |
@@ -107,7 +113,7 @@ Green is better and red is worse. A bounce rate that falls is green.
 
 **More visitors than people you know of.** Whoever [signed in](tracking.md#say-who-is-signed-in) is one visitor. Everybody else is two when they come on a phone and a computer. Without consent they are also two on two days. With it they are two when they go from one of your domains to another, until you [name both](tracking.md#one-visitor-on-several-domains).
 
-**Revenue differs from Stripe.** Payments count with their tax and on the day they came in, and refunds are taken off on the day they were made. Stripe's own reports often take off fees as well. Accounts that you leave out of reports are not in the sum. Neither are payments in another currency, unless you [have them converted](payments.md#several-currencies). **Revenue** lists those below its table.
+**Revenue differs from Stripe.** Payments count with their tax and on the day they came in, and refunds are taken off on the day they were made. Stripe's own reports often take off fees as well. Accounts that you leave out of reports are not in the sum. Neither are payments in another currency that is not [converted](payments.md#several-currencies). The page says so below its sums.
 
 **Revenue is too high.** The same payment may arrive in two ways, for example from Stripe and from an event that your server sends with an amount. **Settings → Payments** says how many there are and by how much, and [counts each of them once](attribution.md#counted-twice).
 

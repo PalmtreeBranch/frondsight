@@ -8,6 +8,7 @@ import { letGo } from "@/lib/push/client.ts";
 import { VERSION } from "@/lib/version.ts";
 import { Help } from "./help";
 import { icons } from "./icons";
+import { Keys } from "./keys";
 import { useNews, useService, useTheme } from "./providers";
 import { toTop } from "./to-top";
 import { cx, ui } from "./ui";
@@ -38,7 +39,7 @@ export function MemberShell({ skip, email, detail, places, site, guest, address,
   /** The workspace at hand, or all of theirs when none is. */ places: Place[]; /** The site that is open. Said by every frame, so that none forgets the one that somebody asks for help with. */ site: { id: string; name: string } | undefined; /** Nobody is at home here, so there is a way out in place of an account. */ guest?: Guest; address: (id: string) => string | undefined;
   /** Another address of this page is on its way. What is still to be seen of the old one steps back. */ busy?: boolean;
 }) {
-  const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { support } = useService(), news = useNews(), [, start] = useTransition(), [asking, setAsking] = useState<{ page?: Here; fresh: boolean }>(), [open, setOpen] = useState(false);
+  const go = useGo(), pathname = usePathname(), { theme, toggle, system, follow } = useTheme(), { support } = useService(), news = useNews(), [, start] = useTransition(), [asking, setAsking] = useState<{ page?: Here; fresh: boolean }>(), [open, setOpen] = useState(false), [keys, setKeys] = useState(false);
   const top = useRef<HTMLElement>(null);
   // The focus goes along to a new page, or the keyboard and a screen reader would still be on the one before. A link to a part of a page shows that part.
   useEffect(() => {
@@ -68,12 +69,14 @@ export function MemberShell({ skip, email, detail, places, site, guest, address,
             { id: "enter", label: "Sign in", icon: icons.account, onSelect: () => go("/login") },
           ]),
           { ...item, onSelect: help }, { id: "news", label: "What is new", icon: icons.news, onSelect: () => go("/news") },
-          { id: "theme", label: "Dark theme", icon: icons.theme, checked: theme === "dark", onSelect: toggle },
+          ...(site ? [{ id: "keys", label: "Keyboard shortcuts", icon: icons.keys, onSelect: () => setKeys(true) }] : []),
+          { id: "theme", label: "Dark theme", icon: icons.theme, checked: theme === "dark", onSelect: toggle }, { id: "system", label: "Same as the system", icon: icons.device, checked: system, onSelect: () => follow(!system) },
           ...(guest ? [] : [{ id: "leave", label: "Sign out", icon: icons.leave, separatorBefore: true, onSelect: () => start(async () => { await signOut(await letGo()); }) }]),
         ],
       }}>
       <main id="content" ref={top} tabIndex={-1} className={cx(ui.main, waits.main)} aria-busy={busy || undefined}>{children}</main>
     </ScreenShell>
+    {site && <Keys open={keys} onOpenChange={setKeys} onLive={() => { const to = address("live"); if (to) go(to); }} />}
     <Help asking={{ page: asking?.page, version: VERSION, site, workspaces: places }} support={support} fresh={!!asking?.fresh} open={open} onOpenChange={setOpen} />
   </div>;
 }

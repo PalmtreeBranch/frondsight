@@ -92,7 +92,7 @@ describe("a list of the overview", () => {
 it("tells an assistant what visits brought, like the page does", async () => {
   const site = await shop(), run = (name: string, args: Record<string, unknown> = {}) => reports.find(report => report.name === name)!.run(site, args) as Promise<any>;
   const overview = await run("get_overview", { goal: "demo" });
-  expect(overview.results).toEqual({ leads: 0, signups: 1, customers: 1, recurring: 0, revenue: 600, refunds: -20, goals: 1, firstPayments: 500, laterPayments: 120, payments: 2, conversionRate: .3333, signupRate: .3333, goalRate: .3333, revenuePerVisitor: 200 });
+  expect(overview.results).toEqual({ leads: 0, signups: 1, customers: 1, recurring: 0, revenue: 600, refunds: -20, goals: 1, firstPayments: 500, laterPayments: 120, renewals: 0, upgrades: 0, otherPayments: 120, payments: 2, conversionRate: .3333, signupRate: .3333, goalRate: .3333, revenuePerVisitor: 200 });
   expect(overview.resultsBefore).toMatchObject({ signups: 0, revenue: 0, goals: 0 });
   expect(overview.series.reduce((sum: number, point: any) => sum + point.revenue, 0)).toBe(600); expect(overview.series.every((point: any) => "visitors" in point && "goals" in point && "firstPayments" in point)).toBe(true);
   const plain = await run("get_overview", { versus: "none", filters: { channel: "Organic search" } }); expect(plain.results).toMatchObject({ signups: 0, revenue: 0 }); expect([Object.hasOwn(plain.results, "goals"), Object.hasOwn(plain, "resultsBefore")]).toEqual([false, false]);

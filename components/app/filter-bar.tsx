@@ -35,7 +35,6 @@ function MenuPanel({ label, step, onBack, align, children }: { label: string; st
   return <Panel align={align} aria-label={label} className={styles.panel} onOpenAutoFocus={event => { event.preventDefault(); if (byTouch()) (event.currentTarget as HTMLElement).focus(); }} onEscapeKeyDown={event => { if (step) { event.preventDefault(); onBack(); } }}>{children}</Panel>;
 }
 
-const typing = (at: EventTarget | null) => at instanceof HTMLElement && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName));
 /**
  * The way to a filter, which stands beside the period. Every report has it, with <FilterBar> below the title:
  *
@@ -44,14 +43,6 @@ const typing = (at: EventTarget | null) => at instanceof HTMLElement && (at.isCo
  */
 export function FilterButton({ address, ...bar }: Bar & { address?: Address }) {
   const own = useQuery(), { search, set } = address ?? own, [open, setOpen] = useState(false), [step, setStep] = useState<FilterKey | null>(null), [managing, setManaging] = useState(false), ahead = () => askAhead(bar);
-  useEffect(() => {
-    const pressed = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "f" || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.defaultPrevented || typing(event.target) || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
-      event.preventDefault(); setStep(null); setOpen(true);
-    };
-    document.addEventListener("keydown", pressed);
-    return () => document.removeEventListener("keydown", pressed);
-  }, []);
   return <><Popover open={open} onOpenChange={next => { setOpen(next); if (next) setStep(null); }}>
     <PopoverTrigger asChild><Button id={BUTTON} variant="secondary" size="sm" aria-keyshortcuts="F" title="Filter this page. Shortcut: F" onPointerEnter={ahead} onFocus={ahead}><Icon icon={FilterIcon} />Filter</Button></PopoverTrigger>
     <MenuPanel label="Filter this page" align="end" step={step !== null} onBack={() => setStep(null)}><FilterEditor bar={bar} search={search} start={null} step={step} onStep={setStep} onApply={changes => { setOpen(false); set(changes); }} onManage={() => { setOpen(false); setManaging(true); }} /></MenuPanel>

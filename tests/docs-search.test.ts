@@ -45,7 +45,7 @@ describe("looking something up", () => {
       ["/docs/settings#plan-and-invoices", "how much does it cost?", "is there a free plan", "what happens when I reach my limit"], ["/docs/tracking#leave-your-own-visits-out", "opt out", "opt-out"], ["/docs/attribution#channels", "why is direct traffic so high?"], ["/docs/figures#when-a-number-looks-wrong", "how accurate is it?"], ["/docs/figures#visits", "how long is a visit"], ["/docs/reports#downloads", "export everything"],
       ["/docs/settings#site", "timezone", "change the timezone"], ["/docs/tracking#returning-visitors", "cookieless", "cookie-free", "no cookies"], ["/docs/attribution#channels", "AI traffic", "visitors from AI"], ["/docs/api#when-something-goes-wrong", "limits", "rate limits", "API limits"], ["/docs/settings#plan-and-invoices", "how many events do I have left"], ["/docs/server#what-counts", "coupons", "discount codes"],
       // The names of others for our figures, and our own as they stand in the app.
-      ["/docs/figures#subscriptions", "ltv", "churn", "value of a customer", "Late payments", "In a year, as it is now"], ["/docs/figures#leads", "cost per lead", "From lead to customer"], ["/docs/figures#accounts-and-money", "refunds"],
+      ["/docs/figures#subscriptions", "ltv", "churn", "value of a customer", "Late payments", "In a year, as it is now"], ["/docs/figures#leads", "cost per lead", "From lead to customer"], ["/docs/revenue#new-renewals-and-refunds", "refunds", "without renewals"],
     ]) for (const question of questions) expect(first(question), question).toBe(to);
   });
   it("knows a question for something that we support from a call for support", () => {
@@ -81,9 +81,9 @@ describe("looking something up", () => {
     for (const [question, line] of [["arr", "In a year, as it is now: "], ["rename my site", "Name: "], ["cancel my plan", "An admin chooses, changes or cancels the plan there."], ["delete my account", "Deleting the account "]]) expect(lineOf(question), question).toContain(line);
   });
   it("reads a row of a table as a sentence, and shows code only where no sentence has the word", () => {
-    expect(lineOf("refunds")).toMatch(/^Refunds: What /); expect(search("limits").map((_, i) => lineOf("limits", i))).not.toContain("Limits.");
+     expect(search("limits").map((_, i) => lineOf("limits", i))).not.toContain("Limits.");
     const at = (question: string, place: string) => search(question, 20).find(({ to }) => to === place)?.line.map(([text]) => text).join("");
-    expect(at("revenue", "/docs/database#write-the-mapping-yourself")).toMatch(/^revenue: The column /); expect(at("delete a user", "/docs/privacy#delete-someone")).not.toMatch(/delete from/); expect(at("/api/v1/events", "/docs/api#send-data")).toMatch(/^curl /);
+    expect(at("refunds", "/docs/figures#accounts-and-money")).toMatch(/^Refunds: What /); expect(at("revenue", "/docs/database#write-the-mapping-yourself")).toMatch(/^revenue: The column /); expect(at("delete a user", "/docs/privacy#delete-someone")).not.toMatch(/delete from/); expect(at("/api/v1/events", "/docs/api#send-data")).toMatch(/^curl /);
   });
   it("says nothing rather than something else, and never breaks", () => {
     for (const question of ["", " ", "a", "?", "—", "x".repeat(200), "x".repeat(100_000), "qqqqzzzz", "\0", "(((((", "\\", "🌿"]) expect(search(question), question.slice(0, 20)).toEqual([]);

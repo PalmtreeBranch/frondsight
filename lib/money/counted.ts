@@ -303,11 +303,28 @@ export async function countAgain(siteId: string, { now = new Date(), signal, for
 export const amountsOf = async (siteId: string): Promise<{ payments: number; subscriptions: number; costs: number }> => (await ask<{ payments: number; subscriptions: number; costs: number }>(siteId,
   "select (select count(*) from frondsight.events where site_id = $1 and revenue is not null) as payments, (select count(*) from frondsight.subscriptions where site_id = $1) as subscriptions, (select count(*) from frondsight.spend where site_id = $1) as costs", [siteId]))[0];
 
+/** Whether a site `s` has amounts in another currency than its own, converted or not. */
+export const FOREIGN = `(exists (select 1 from frondsight.events e where e.site_id = s.id and e.revenue is not null and (e.currency <> s.currency or e.was_currency is not null))
+  or exists (select 1 from frondsight.subscriptions u where u.site_id = s.id and (u.currency <> s.currency or u.was_currency is not null)) or exists (select 1 from frondsight.spend c where c.site_id = s.id and c.was_currency is not null))`;
+
+/** What was paid in a period and is in no sum. `why` is the same for all of it: the switch is off, the rate is still to come, or the bank has none. */
+export interface Missing { amounts: { currency: string; payments: number; amount: number }[]; why: "off" | "later" | "none" }
+/** Null when every payment of the period is counted. Accounts that are left out of reports are not missed. */
+export async function missingIn(site: Pick<Site, "id" | "currency" | "convert">, period: { from: Date; to: Date }): Promise<Missing | null> {
+  const amounts = await ask<Missing["amounts"][number]>(site.id, `select e.currency, count(*) as payments, sum(e.revenue)::float8 as amount from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+    where e.site_id = $1 and e.revenue is not null and e.currency <> $2 and e.ts >= $3 and e.ts < $4 and not coalesce(a.excluded, false) group by 1 order by 2 desc, 1`, [site.id, site.currency, period.from, period.to]);
+  if (!amounts.length) return null;
+  if (!site.convert) return { amounts, why: "off" };
+  // The bank that was not asked yet may have one. Every rate is one against the euro.
+  const told = await one<{ any: boolean; all: boolean }>("select exists (select 1 from frondsight.rates) as any, not exists (select 1 from unnest($1::text[]) c where c <> 'EUR' and not exists (select 1 from frondsight.rates r where r.currency = c)) as all", [[site.currency, ...amounts.map(({ currency }) => currency)]]);
+  return { amounts, why: !told!.any || told!.all ? "later" : "none" };
+}
+
 /** For the page: whether amounts are being counted again, and how far that is. `waits` is for the bank, which has not been asked yet. Null when everything is what the settings say. */
 export async function countingOf(siteId: string): Promise<{ waits: true } | { waits: false; done: number; all: number } | null> {
-  const row = await one<{ state: Counting | null; by: string; convert: boolean; rates: boolean; left: boolean }>(`select c.state, ${BY} as by, s.convert, exists (select 1 from frondsight.rates) as rates, exists (${TO_COUNT} and s.id = $1) as left
+  const row = await one<{ state: Counting | null; by: string; convert: boolean; rates: boolean; left: boolean; foreign: boolean }>(`select c.state, ${BY} as by, s.convert, exists (select 1 from frondsight.rates) as rates, exists (${TO_COUNT} and s.id = $1) as left, s.convert and not exists (select 1 from frondsight.rates) and ${FOREIGN} as foreign
     from frondsight.sites s left join frondsight.chores c on c.site_id = s.id and c.id = 'money' where s.id = $1`, [siteId]);
-  if (row?.convert && !row.rates) return { waits: true };
+  if (row?.convert && !row.rates) return row.foreign ? { waits: true } : null;
   if (!row?.left || row.state?.since || row.state?.twice || (row.state?.by === row.by && !row.state.part)) return null;
   return { waits: false, done: row.state?.by === row.by ? row.state.done ?? 0 : 0, all: row.state?.by === row.by ? row.state.all ?? 0 : 0 };
 }

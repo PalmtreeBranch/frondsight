@@ -130,9 +130,10 @@ An assistant that may only read sums gets reports without customers, money and s
 | `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, region, city, device and so on. |
 | `get_live`, `get_live_history` | [Who is there now](live.md), and how many were in the last eight hours. |
 | `get_visits`, `get_visit` | Single visits under made-up names, also those of one account, user or browser, and one of them from its first page on. `text` gives it as Markdown. |
-| `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. `known` says behind how many of the new accounts and customers there is a visit. |
+| `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. `known` says behind how many of the new accounts and customers there is a visit. `renewals: false` counts [new payments alone](revenue.md#new-renewals-and-refunds), here as in `get_overview`, `get_breakdown` and `run_funnel`. |
+| `get_payments` | Single payments and refunds, the latest first, each with [what it was for](revenue.md#new-renewals-and-refunds), its account and where that came from. |
 | `get_leads` | [Who asked for something, and what became of them](attribution.md#leads): signed up, customers, revenue and what a lead costs, by source, kind, status or page. |
-| `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue): new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
+| `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue), now and at the end of each day, week or month: new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
 | `get_bots`, `get_bot_pages` | [Which assistants and search engines read your pages](bots.md), what they looked for in vain, and which pages they have never seen. |
 | `list_notes` | [What happened on which day](notes.md): what you wrote down, releases, commits, mentions and new sites, and what was unusual about a day. |
 | `list_events`, `get_event` | [Every event](events.md) with the name you gave it and the share of your visitors who did it, and one event over time, with all its properties. |
@@ -150,7 +151,7 @@ An assistant that may only read sums gets reports without customers, money and s
 | `list_links` | Saved links with campaign tags. |
 | `list_exclusions` | [What the site does not count](tracking.md#leave-your-own-visits-out), how often that was, the spam protection, and how far a removal is. Of addresses it says only how many are on the list. |
 | `whoami`, `list_sites`, `get_plan`, `list_keys` | What the connection may do, its sites, and on a service the plan with what is used of it. |
-| `get_data_status` | Whether databases, payment providers, Search Console and ad accounts are up to date. |
+| `get_data_status` | Whether databases, payment providers, Search Console and ad accounts are up to date, and whether payments count twice. |
 | `get_domain` | [The names of your own](own-domain.md) that the script loads from: how each one stands, and the record it needs. |
 
 When something is wrong with the numbers for a while, the answer says so in a sentence, and the assistant can pass it on.

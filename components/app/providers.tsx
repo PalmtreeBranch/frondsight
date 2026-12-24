@@ -5,6 +5,7 @@ import { sawNews } from "@/app/actions/help";
 import { ArcProvider } from "@/components/arc/lib/arc-provider";
 import Toast from "@/components/arc/toast/toast";
 import { setTheme } from "./theme.ts";
+import { useRemembered } from "./use-remembered.ts";
 import { ui } from "./ui";
 
 /** What kind of install this is, for whatever runs in a browser, where `hosted()` is always false. On a service `support` is whom to write to, and `operator` who runs it. */
@@ -42,5 +43,7 @@ const watch = (change: () => void) => {
 };
 export function useTheme() {
   const theme = useSyncExternalStore(watch, () => document.documentElement.dataset.theme ?? "light", () => "light");
-  return useMemo(() => ({ theme, toggle: () => { const next = theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = next; try { localStorage.setItem("frondsight-theme", next); } catch { /* private window */ } } }), [theme]);
+  // Null follows the system, which is how everybody begins.
+  const [kept, keep] = useRemembered("theme", "system", ["system", "light", "dark"] as const);
+  return useMemo(() => ({ theme, system: kept === "system", follow: (on: boolean) => { keep(on ? "system" : theme === "dark" ? "dark" : "light"); setTheme(); }, toggle: () => { const next = theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = next; keep(next); } }), [theme, kept, keep]);
 }

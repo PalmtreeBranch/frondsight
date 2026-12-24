@@ -25,14 +25,12 @@ import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY } from "@/lib/query/attribution.ts";
 import type { Filters } from "@/lib/query/filters.ts";
 import { chartPeriod, isRunning, type Range } from "@/lib/query/range.ts";
-import { average, ENOUGH, KINDS, lifetime, lossRate, type Figures, type Kind } from "@/lib/query/recurring-math.ts";
+import { average, ENOUGH, KINDS, lifetime, lossRate, STEADY, valueIn, type Figures, type Kind } from "@/lib/query/recurring-math.ts";
 import { hasSubscriptions, recurringReport, SHORT, subscriptionKeys, type RecurringBy } from "@/lib/query/recurring.ts";
 import { notSingly } from "@/lib/query/singly.ts";
 import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
 
 const COMING = { trial: "Trial ends", ends: "Subscription ends", late: "Payment is late" } as const;
-/** With less than ten customers for a month, one who leaves would look like a crowd. */
-const STEADY = 10;
 
 /** What customers pay every month, how that changed, and where those customers came from. */
 export async function Recurring({ site, range, query, filters, editable }: { site: Site; range: Range; query: Query; filters: Filters; editable: boolean }) {
@@ -42,8 +40,8 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
   const options = [{ value: "plan", label: "Plan" }, ...details.map(key => ({ value: `sub:${key}`, label: key })), ...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key === "plan" || details.includes(key) ? `${key} of the ${noun}` : key }))];
   const by = (options.find(option => option.value === text(query.split))?.value ?? "plan") as RecurringBy, model: Model = isModel(query.credit) ? query.credit : "first", credited = isSourceBy(by), label = options.find(option => option.value === by)!.label;
   const [report, silent, payers] = await Promise.all([recurringReport(site, range, { by, model, filters }), silentAccounts(site, filters), payersOf(site.id)]), hidden = notSingly(filters), { totals, previous, left, coming } = report, write = (value: number) => money(Math.round(value), site.currency), change = (value: number) => (Math.round(value) ? `${value > 0 ? "+" : "−"}${write(Math.abs(value))}` : "");
-  const board = (figures: Pick<Figures, "closing" | "payers">) => ({ monthly: Math.round(figures.closing), payers: figures.payers, each: Math.round(average(figures) ?? 0) }), start = { closing: totals.opening, payers: totals.openingPayers };
-  const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: board({ closing: point.monthly, payers: point.payers }), previous: {} })), flows: FlowPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), values: point.moves }));
+  const board = (figures: Pick<Figures, "closing" | "payers">) => ({ monthly: Math.round(figures.closing), payers: figures.payers, each: Math.round(average(figures) ?? 0) });
+  const points: BoardPoint[] = report.points.map((point, i) => { const was = report.previousPoints[i]; return { ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: board({ closing: point.monthly, payers: point.payers }), previous: was ? board({ closing: was.monthly, payers: was.payers }) : {} }; }), flows: FlowPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), values: point.moves }));
   const running = isRunning(range) ? points.length - 1 : undefined, moved = (Object.keys(KINDS) as Kind[]).filter(kind => totals.moves[kind].payers), lost = lossRate(totals), lostBefore = lossRate(previous), life = lifetime(totals), still = totals.opening ? totals.grown / totals.opening : null;
   type Row = (typeof report.rows)[number];
   const few = (value: number) => (value >= .05 ? part(value) : ""), came = ({ figures: { moves } }: Row) => moves.new.payers + moves.returned.payers, went = ({ figures: { moves } }: Row) => moves.lost.payers, pace = ({ figures }: Row) => (figures.months >= STEADY ? lossRate(figures) : null), steady = report.rows.some(row => row.figures.months >= STEADY), moving = (row: Row) => row.figures.closing - row.figures.opening;
@@ -51,6 +49,7 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
     { key: "monthly", label: "A month", cell: row => write(row.figures.closing), value: row => row.figures.closing }, { key: "share", label: "Share", cell: ({ figures }) => (totals.closing && figures.closing > 0 ? percent(figures.closing / totals.closing) : ""), value: row => row.figures.closing }, { key: "payers", label: `Paying ${nouns}`, cell: row => part(row.figures.payers), value: row => row.figures.payers },
     { key: "change", label: "Change", cell: row => change(moving(row)), value: moving }, { key: "new", label: "New", cell: row => few(came(row)), value: came }, { key: "lost", label: "Lost", cell: row => few(went(row)), value: went },
     ...(steady ? [{ key: "pace", label: "Lost per month", cell: (row: Row) => { const rate = pace(row); return rate === null ? "" : percent(rate, 1); }, value: pace }] : []),
+    ...(life ? [{ key: "worth", label: `Value of ${an(noun)}`, cell: ({ figures }: Row) => { const value = valueIn(figures); return value !== null ? write(value) : figures.closing > 0 ? "Too few to tell" : ""; }, value: ({ figures }: Row) => valueIn(figures) }] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.order)), shown = rows.slice(0, 100), head: Head[] = [{ label }, ...headings(columns, sort, "recurring", path, query, "order")];
   const who = (row: { accountId: string | null; customer: string | null; props: Record<string, unknown> | null }) => (row.accountId !== null ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>Not linked{row.customer && !payers.who(row.customer) && <span className={ui.cellSub}>{row.customer}</span>}</span>);
@@ -61,7 +60,7 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
   const blank = Object.keys(filters).length > 0 && !shown.length && !totals.payers && !totals.openingPayers && !moved.length;
   return <>
     <UnknownAccounts silent={silent} noun={noun} empty={!shown.length} />
-    {!blank && <><MetricBoard label="Recurring revenue over time" metrics={[{ key: "monthly", label: "Recurring revenue a month", unit: "money" }, { key: "payers", label: `Paying ${nouns}`, unit: "count" }, { key: "each", label: `Per paying ${noun}`, unit: "money" }]} totals={board(totals)} previousTotals={board(start)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} canCompare={false} before="At the start" nothing="Nothing at the start" />
+    {!blank && <><MetricBoard label="Recurring revenue over time" metrics={[{ key: "monthly", label: "Recurring revenue a month", unit: "money" }, { key: "payers", label: `Paying ${nouns}`, unit: "count" }, { key: "each", label: `Per paying ${noun}`, unit: "money" }]} totals={board(totals)} previousTotals={board(previous)} points={points} currency={site.currency} period={chartPeriod(range, site.timezone)} />
     <Stats>
       <Stat label="Lost per month" value={lost === null ? "Unknown" : percent(lost, 1)} delta={lost !== null && lostBefore !== null && previous.months >= STEADY ? <Delta range={range} value={lost} previous={lostBefore} lowerIsBetter share /> : undefined} note={totals.moves.lost.payers ? `${count(totals.moves.lost.payers)} ${totals.moves.lost.payers === 1 ? noun : nouns} left` : `No ${noun} left`} />
       <Stat label="Still there from the start" value={still === null ? "Unknown" : percent(still)} note={still === null ? "Nobody paid at the start" : `${percent(totals.kept / totals.opening)} without upgrades`} />
@@ -88,6 +87,7 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
       </Table>}
       {shown.length > 0 && <PlacesCredit by={by} />}
       {steady && shown.some(row => row.figures.months < STEADY && row.figures.moves.lost.payers >= .05) && <p className={ui.hint}>Lost per month is left empty where only a few {nouns} pay. One of them more or less would change it completely.</p>}
+      {life && shown.length > 0 && <p className={ui.hint}>Value of {an(noun)} is what one pays on average before leaving, at the pace of this period. It takes {STEADY} {nouns} in a row, and {ENOUGH} that left.</p>}
       {left.unlinked.payers > 0 && <p className={ui.hint}>{count(left.unlinked.payers)} {left.unlinked.payers === 1 ? "customer pays" : "customers pay"} {write(left.unlinked.monthly)} a month without being tied to {an(noun)}, so nobody knows where they came from. <Link className={ui.link} href={settings("payments")}>Tie them</Link>.</p>}
       {left.free > 0 && <p className={ui.hint}>{count(left.free)} {left.free === 1 ? "subscription costs" : "subscriptions cost"} nothing and {left.free === 1 ? "is" : "are"} not counted.</p>}
       {left.currencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {left.currencies.map(row => `${money(Math.round(row.monthly), row.currency)} a month`).join(", ")}.</p>}

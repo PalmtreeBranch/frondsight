@@ -41,6 +41,8 @@
   /* Bars under a line of visitors: what new customers paid first, and what came after that. They stay apart from the green line and from each other, for colour-blind eyes too. */
   --money-first: oklch(66% .14 78);
   --money-later: oklch(50% .105 62);
+  --money-more: oklch(80% .1 88);
+  --money-other: oklch(72% .02 78);
   /* Eight colours to tell things apart, in the order of lib/colors.ts. Several of them are pale, so a name or a number always stands beside. */
   --color-blue: #257de0; --color-orange: #f47230; --color-teal: #00b894; --color-yellow: #f2a600; --color-pink: #ee7fac; --color-green: #008a17; --color-purple: #6a4ce2; --color-red: #ec4647;
   /* Full green or full black fields: the sign-in page and social images. Never for controls. */
@@ -72,6 +74,8 @@
   --series-4: oklch(77% .006 150);
   --money-first: oklch(68% .16 60);
   --money-later: oklch(52% .12 52);
+  --money-more: oklch(83% .1 80);
+  --money-other: oklch(60% .02 60);
   --flow-returned: oklch(60% .15 147);
   --flow-upgraded: oklch(45% .1 147);
   --flow-lost: oklch(62% .16 45);

@@ -3,9 +3,11 @@ import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
 import { collapse, credit, median, MODELS, TELLS, UNKNOWN, type Model } from "./attribution-math.ts";
 import { asksVisit, columnOf, fieldOf, isDimension, isPeople, NONE, notExcluded, passes, peopleTests, rowPasses, sessionWhere, testsOf, visitTests, wantsVisit, type Dimension, type Filters, type Kind } from "./filters.ts";
+import { kindSql, LISTED, moneyOf, newSql, REVENUE_PARTS, type Listed, type PaidFor } from "./money.ts";
 import { asNumber, eventPersonSql, personSql, visitorsOf, visitorsPer } from "./people.ts";
 import { byTheClock, isoDate, slotAt, slotsOf, slotSql, startsOf, type Range } from "./range.ts";
 import { WHOLE, wholeSql, writeLink } from "./whole-link.ts";
+import { Wrong } from "../reports/wrong.ts";
 
 /**
  * Where signups and money came from.
@@ -61,7 +63,9 @@ export interface Step {
   visit: string | null;
 }
 export interface Person { who: string; born: number | null; fixed: string | null; steps: Step[]; recorded: Step | null; stored: Step | null; /** The first visit of that day from the same browser and network, which nobody signed in to. */ day: Step | null }
-export interface Payment { who: string | null; /** The number of the point it falls in. */ slot: number; revenue: number; gross: number; fresh: number; refunds: number; /** How many payments these are. A refund is none. */ count: number; /** When this one became a customer. */ won: number | null }
+export interface Payment { who: string | null; /** The number of the point it falls in. */ slot: number; revenue: number; gross: number; fresh: number; renewed: number; changed: number; other: number; refunds: number; /** How many payments these are. A refund is none. */ count: number; /** Whether they paid at all, also when that does not count, see `moneyOf`. */ paid: boolean; /** When this one became a customer. */ won: number | null; /** What does not count because renewals do not. */ aside: number }
+/** What nobody is linked to and does not count without renewals. Such a payment is often the first one of somebody, so whoever reads the sums is told. A filter about the visit leaves it out in any case. */
+export const asideOf = (payments: Payment[], narrowed: boolean) => (narrowed ? 0 : payments.reduce((sum, { who, aside }) => (who ? sum : sum + aside), 0));
 /** Somebody who became a customer in the period. `monthly` is what their subscriptions are worth a month when it ends. */
 export interface Customer { who: string; at: number; monthly: number }
 /** Somebody who raised a hand. `who` is their account, else their user, else the visitor. `own` is where the lead itself says it came from. */
@@ -69,7 +73,7 @@ export interface Lead { id: string; at: number; who: string | null; own: Step | 
 /** One way to split a report, or several visits' values at once. */
 type Asked = MoneyBy | readonly StepBy[];
 const stepsBy = (by: Asked) => (typeof by !== "string" ? by : by.startsWith("prop:") ? [] : [by as SourceBy]).flatMap(partsOf);
-interface Question { by: Asked; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean; /** Whether the steps have to say which visit they were. */ visits?: boolean; /** Puts the payments into the 42 blocks of a week in place of the points of the chart, see `weekSql`. */ week?: boolean }
+interface Question { by: Asked; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean; /** Whether the steps have to say which visit they were. */ visits?: boolean; /** Puts the payments into the 42 blocks of a week in place of the points of the chart, see `weekSql`. */ week?: boolean; /** Whether renewals count, see `moneyOf`. */ renewals?: boolean }
 /** The number of a block of four hours, from Monday at midnight on, by the clocks of the place that the parameter `zone` names. */
 const weekSql = (time: string, zone: string) => `((extract(isodow from ${time} at time zone ${zone}) - 1) * 6 + div(extract(hour from ${time} at time zone ${zone})::numeric, 4))::int`;
 interface Loaded { people: Map<string, Person>; payments: Payment[]; customers: Customer[]; /** Accounts that signed up, and when. */ signups: Map<string, number>; goals: Map<string, number>; leads: Lead[]; truncated: boolean; /** Where the points of a chart of this period begin. */ slots: ReturnType<typeof slotsOf> }
@@ -77,42 +81,54 @@ interface Loaded { people: Map<string, Person>; payments: Payment[]; customers: 
 /** Milliseconds, as JavaScript counts them. */
 export const epoch = (value: string) => `(extract(epoch from ${value}) * 1000)::float8`;
 const PAYER = "coalesce('a:' || e.account_id, 'u:' || e.user_id)";
-/** A payment that somebody's own server called a renewal. A provider's word for it is no answer: Stripe calls the first payment after a trial one too, see `lib/stripe/reasons.ts`. */
-const RENEWS = (alias: string) => `(${alias}.source = 'server' and coalesce(${alias}.props ->> 'reason', '') = 'renewal')`;
 /**
  * `money` is every payment up to the end of the range, with whoever made it, when they paid for the first time (`first_at`), and
- * when they became a customer (`won_at`). What `RENEWS` is no first payment, so it has no `first_at`. `won` has one row
- * for each customer. A subscription that ended after a few days does not make a customer, when the site is set to skip those.
- * `only` is the parameter that holds whom to look at.
+ * when they became a customer (`won_at`). `won` has one row for each customer. A subscription that ended after a few days does not
+ * make a customer, when the site is set to skip those. `only` is the parameter that holds whom to look at.
+ *
+ * `kind` is what a payment was for, and `payment` its number, which its refunds carry too: one from the customer's own server goes by
+ * the key that it was sent with. `first` says whether it counts without renewals. That takes a second look at each customer, so it is
+ * there only for whoever asks with `split`.
  *
  * All of it is read in one go, sorted by who it is. Joined to a list of customers, each payment was held against each of them:
  * Postgres expects a handful of payments here, however many there are.
  */
-const moneySql = (site: Site, only?: string) => `known as (
-    select who, ts, revenue, case when who is not null and not renews then min(ts) filter (where revenue > 0) over (partition by who) end as first_at, case when who is not null then min(ts) filter (where revenue > 0 or revenue is null) over (partition by who) end as won_at
-    from (select ${PAYER} as who, e.ts, e.revenue::float8 as revenue, ${RENEWS("e")} as renews from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+export const moneySql = (site: Site, { only, split = false }: { only?: string; split?: boolean } = {}) => `known as (
+    select who, id, ts, revenue, reason, payment, case when who is not null then min(ts) filter (where revenue > 0) over (partition by who) end as first_at, case when who is not null then min(ts) filter (where revenue > 0 or revenue is null) over (partition by who) end as won_at
+    from (select ${PAYER} as who, e.id, e.ts, e.revenue::float8 as revenue, e.props ->> 'reason' as reason, coalesce(e.props ->> 'payment', case when e.source = 'server' then e.dedupe_key end) as payment from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
         where e.site_id = $1 and e.revenue is not null and e.currency = $4 and e.ts < $3 and not coalesce(a.excluded, false)${only ? ` and ${PAYER} = any(${only})` : ""}
-      union all select 'a:' || s.account_id, c.at, null, false from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id
+      union all select 'a:' || s.account_id, null, c.at, null, null, null from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id
         where s.site_id = $1 and s.account_id is not null${only ? ` and 'a:' || s.account_id = any(${only})` : ""} and s.currency = $4 and c.monthly > 0 and c.how <> 'planned' and c.at < $3 and not coalesce(a.excluded, false) and not coalesce(s.status = 'ended' and s.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)) x),
-  money as (select * from known where revenue is not null),
+  money as (${split ? `select *, ${newSql} as first from (select *, max(ts) filter (where revenue > 0) over earlier as last_at, max(ts) filter (where kind = 'new') over earlier as new_at,
+      case when payment is not null then bool_or(kind = 'new') filter (where revenue > 0) over (partition by payment) end as of_new
+    from (select *, ${kindSql} as kind from known where revenue is not null) k window earlier as (partition by who order by ts)) p` : `select *, ${kindSql} as kind from known where revenue is not null`}),
   won as (select who, min(won_at) as at from known where won_at is not null group by who)`;
 /** When everybody who became a customer before `to` did so. */
 export async function wonBefore(site: Site, to: Date): Promise<Map<string, number>> {
   return new Map((await ask<{ who: string; at: number }>(site.id, `with ${moneySql(site)} select who, ${epoch("at")} as at from won where at >= $2`, [site.id, new Date(0), to, site.currency])).map(row => [row.who, row.at]));
 }
+/** Revenue and its parts, each of which can be shared out. */
+const AMOUNTS = ["revenue", ...REVENUE_PARTS.map(({ key }) => key)] as const, noMoney = () => ({ revenue: 0, fresh: 0, renewed: 0, changed: 0, other: 0, refunds: 0 });
+type Amount = (typeof AMOUNTS)[number];
+/** Revenue in its parts, for rows that have a `kind`. */
+const partsSql = REVENUE_PARTS.map(({ key, kind }) => `coalesce(sum(m.revenue) filter (where m.kind = '${kind}'), 0) as ${key}`).join(", ");
 /** What the subscriptions of a customer are worth a month at the end of the range. */
 const MONTHLY = `left join lateral (
          select sum((select c.monthly from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.at < $3 and c.how <> 'planned' and c.monthly is not null order by c.at desc limit 1)) as monthly
          from frondsight.subscriptions s where s.site_id = $1 and s.account_id = substr(w.who, 3) and s.currency = $4) r on w.who like 'a:%'`;
-/** Whether a row of `won` was won at that moment. Whose first payment here renews had paid before anything was told, so no period here has won them. */
-const NEW = `(select bool_and(${RENEWS("r")}) from frondsight.events r where r.site_id = $1 and r.ts = w.at and r.revenue > 0 and coalesce('a:' || r.account_id, 'u:' || r.user_id) = w.who) is not true`;
+/**
+ * Whether a row of `won` was won at that moment. When the first payment is one that the customer's own server called a renewal,
+ * they had paid before anything was told, so no period here has won them. A provider's word for it is no answer: Stripe calls
+ * the first payment after a trial a renewal too, see `lib/stripe/reasons.ts`.
+ */
+const NEW = `(select bool_and(r.source = 'server' and r.props ->> 'reason' is not distinct from 'renewal') from frondsight.events r where r.site_id = $1 and r.ts = w.at and r.revenue > 0 and coalesce('a:' || r.account_id, 'u:' || r.user_id) = w.who) is not true`;
 
 /** When somebody became a customer, everything they paid, and what their subscriptions are worth a month. */
 export interface Bought { won: number; monthly: number; payments: { at: number; revenue: number }[] }
 /** What became of these people until `to`. Whoever is no customer by then is not in it. */
 export async function boughtBy(site: Site, who: string[], to: Date): Promise<Map<string, Bought>> {
   if (!who.length) return new Map();
-  const values = [site.id, new Date(0), to, site.currency, who], money = moneySql(site, "$5");
+  const values = [site.id, new Date(0), to, site.currency, who], money = moneySql(site, { only: "$5" });
   const [customers, payments] = await Promise.all([
     ask<{ who: string; won: number; monthly: number }>(site.id, `with ${money} select w.who, ${epoch("w.at")} as won, coalesce(r.monthly, 0)::float8 as monthly from won w ${MONTHLY} where w.at >= $2`, values),
     ask<{ who: string; at: number; revenue: number }>(site.id, `with ${money} select who, ${epoch("ts")} as at, revenue from money where ts >= $2 order by ts`, values),
@@ -155,16 +171,16 @@ export function wayTo(lead: Lead, people: Map<string, Person>): Step[] {
 }
 
 /** Everything that happened in a period to the people whom the filters let through, and the way everybody took who had a part in it. When nothing is asked about the way, nobody is followed. */
-export async function load(site: Site, range: Range, { by, filters = {}, goal, signups, leads: withLeads, visits = false, week = false }: Question): Promise<Loaded> {
+export async function load(site: Site, range: Range, { by, filters = {}, goal, signups, leads: withLeads, visits = false, week = false, renewals = true }: Question): Promise<Loaded> {
   /** One of the questions below, with its values, and what the filters ask about the person of it. */
   const about = (values: unknown[], person: string) => { const params = new Params(); for (const value of values) params.add(value); const tests = peopleTests(params, site.id, filters, person); return { and: tests.map(test => ` and ${test}`).join(""), values: params.values }; };
-  const money = moneySql(site), values = [site.id, range.from, range.to, site.currency], slots = slotsOf(range, site.timezone), paid = about([...values, week ? site.timezone : startsOf(slots)], "m.who"), won = about(values, "w.who"), born = about([site.id, range.from, range.to], "'a:' || a.id"), done = about([site.id, range.from, range.to, goal], eventPersonSql("e"));
+  const money = moneySql(site, { split: !renewals }), values = [site.id, range.from, range.to, site.currency], slots = slotsOf(range, site.timezone), paid = about([...values, week ? site.timezone : startsOf(slots)], "m.who"), won = about(values, "w.who"), born = about([site.id, range.from, range.to], "'a:' || a.id"), done = about([site.id, range.from, range.to, goal], eventPersonSql("e"));
   const [payments, customers, created, goals, leads] = await Promise.all([
     ask<Payment>(site.id,
       `with ${money}
        select m.who, ${week ? weekSql("m.ts", "$5") : slotSql("m.ts", "$5")} as slot, sum(m.revenue) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0), 0) as gross,
-         coalesce(sum(m.revenue) filter (where m.ts = m.first_at and m.revenue > 0), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, count(*) filter (where m.revenue > 0) as count, ${epoch("min(m.won_at)")} as won
-       from money m where m.ts >= $2${paid.and} group by 1, 2`, paid.values),
+         ${partsSql}, count(*) filter (where m.revenue > 0) as count, bool_or(m.paid) as paid, ${epoch("min(m.won_at)")} as won, sum(m.whole - m.revenue) as aside
+       from (select m.who, m.ts, m.kind, m.won_at, m.revenue as whole, m.revenue > 0 as paid, ${moneyOf(renewals, "m")} as revenue from money m) m where m.ts >= $2${paid.and} group by 1, 2`, paid.values),
     ask<Customer>(site.id,
       `with ${money}
        select w.who, ${epoch("w.at")} as at, coalesce(r.monthly, 0)::float8 as monthly from won w ${MONTHLY}
@@ -321,7 +337,7 @@ export type Followed = "visitors" | "leads" | "goals" | "signups" | "customers" 
 export const LINES = 5;
 /** What a few rows brought at each point of the chart, in the order in which they were asked for. */
 export interface Lines { of: Followed; values: string[]; points: { at: string; values: number[] }[] }
-export interface SourceReport { by: SourceBy; model: Model; goal: string | null; lines: Lines | null; rows: (SourceFigures & { value: string })[]; totals: Omit<SourceFigures, "cost">; ads: Ads | null; direct: number; truncated: boolean; /** How many of the new accounts and customers had a visit that is known. Null when nobody asked, or when the filters are about visits: then it is known of everybody who is left. */ known: Record<"signups" | "customers", Record<Seen, number>> | null; /** Who paid, in all and for each row. Only for whoever asks for `payers`: it names accounts. */ payers?: { all: Set<string>; by: Map<string, Set<string>> } }
+export interface SourceReport { by: SourceBy; model: Model; goal: string | null; lines: Lines | null; rows: (SourceFigures & { value: string })[]; totals: Omit<SourceFigures, "cost">; /** As in `MoneyTotals`. */ aside: number; ads: Ads | null; direct: number; truncated: boolean; /** How many of the new accounts and customers had a visit that is known. Null when nobody asked, or when the filters are about visits: then it is known of everybody who is left. */ known: Record<"signups" | "customers", Record<Seen, number>> | null; /** Who paid, in all and for each row. Only for whoever asks for `payers`: it names accounts. */ payers?: { all: Set<string>; by: Map<string, Set<string>> } }
 
 /** The visitors of a few rows at each point. Whoever comes back on another day counts on each of them. */
 async function visitorsAt(site: Site, range: Range, by: SourceBy, filters: Filters, values: string[]): Promise<{ slot: number; value: string; visitors: number }[]> {
@@ -333,11 +349,11 @@ async function visitorsAt(site: Site, range: Range, by: SourceBy, filters: Filte
 }
 
 /** `lines` asks for a few of the rows over time as well: the same people with the same credit, so what is drawn adds up to the row. */
-export async function sourceReport(site: Site, range: Range, options: { by?: SourceBy; model?: Model; goal?: string | null; filters?: Filters; known?: boolean; lines?: { of: Followed; values: string[] } | null; payers?: boolean } = {}): Promise<SourceReport> {
-  const { by = "channel", model = "first", goal = null, filters = {} } = options, wanted = options.lines?.values.length ? options.lines : null, params = new Params(), narrowed = wantsVisit(filters), known = options.known && !narrowed ? { signups: nobody(), customers: nobody() } : null;
+export async function sourceReport(site: Site, range: Range, options: { by?: SourceBy; model?: Model; goal?: string | null; filters?: Filters; known?: boolean; lines?: { of: Followed; values: string[] } | null; payers?: boolean; renewals?: boolean } = {}): Promise<SourceReport> {
+  const { by = "channel", model = "first", goal = null, filters = {}, renewals = true } = options, wanted = options.lines?.values.length ? options.lines : null, params = new Params(), narrowed = wantsVisit(filters), known = options.known && !narrowed ? { signups: nobody(), customers: nobody() } : null;
   const where = sessionWhere(params, site.id, range.from, range.to, filters);
   const [loaded, visits, cost, paid, came] = await Promise.all([
-    load(site, range, { by, filters, goal, signups: true, leads: true, visits: known !== null }),
+    load(site, range, { by, filters, goal, signups: true, leads: true, visits: known !== null, renewals }),
     ask<{ value: string; visitors: number; total: number; direct: number }>(site.id,
       `with each as (select ${asNumber("s.visitor_id")} as visitor, ${asNumber("s.user_id")} as person, coalesce(${visitSql(params, by, "s")}, '${NONE}') as value, s.channel = 'Direct' as direct, null::int as times from frondsight.sessions s where ${where})
        select value, visitors, (select ${visitorsOf("each")} from each) as total, (select ${visitorsOf("each")} from each where direct) as direct from (${visitorsPer("each")}) own`, params.values),
@@ -362,40 +378,42 @@ export async function sourceReport(site: Site, range: Range, options: { by?: Sou
   for (const payment of payments) {
     const person = payment.who ? people.get(payment.who) : undefined, path = person && payment.won !== null ? pathOf(person, payment.won) : [];
     share(person, path, model, narrowed, add("revenue", payment.revenue, payment.slot)); if (payment.count) share(person, path, model, narrowed, add("payments", payment.count, payment.slot));
-    if (payers) share(person, path, model, narrowed, value => { const who = payment.who ?? ""; payers.all.add(who); (payers.by.get(value) ?? payers.by.set(value, new Set()).get(value)!).add(who); });
+    if (payers && (payment.gross || payment.refunds)) share(person, path, model, narrowed, value => { const who = payment.who ?? ""; payers.all.add(who); (payers.by.get(value) ?? payers.by.set(value, new Set()).get(value)!).add(who); });
     earned += payment.revenue * paidPart(path, model, paid);
   }
   const last = (value: string) => (value === UNKNOWN ? 2 : value === NONE ? 1 : 0);
   return {
-    by, model, goal, totals, lines, ads: adsOf(paid, earned), truncated, direct: visits[0]?.direct ?? 0, known, ...(payers ? { payers } : {}),
+    by, model, goal, totals, aside: asideOf(payments, narrowed), lines, ads: adsOf(paid, earned), truncated, direct: visits[0]?.direct ?? 0, known, ...(payers ? { payers } : {}),
     rows: [...rows.values()].sort((a, b) => last(a.value) - last(b.value) || b.revenue - a.revenue || b.customers - a.customers || b.signups - a.signups || b.leads - a.leads || b.visitors - a.visitors || (a.value < b.value ? -1 : 1)),
   };
 }
 
-export interface MoneyTotals { revenue: number; fresh: number; repeat: number; refunds: number; /** From payments that name no account. */ unlinked: number; payers: number; customers: number }
+export interface MoneyTotals { revenue: number; fresh: number; renewed: number; changed: number; other: number; /** Everything but the new ones: `renewed`, `changed` and `other`. */ repeat: number; refunds: number; payments: number; /** From payments that name no account. */ unlinked: number; /** What is left out of them because renewals are. */ aside: number; payers: number; customers: number }
 
 /** The visits that won whoever paid. Every payment of theirs goes to the same ones, whenever it comes in. */
 const wonBy = (people: Map<string, Person>, { who, won }: Payment): Step[] => { const person = who ? people.get(who) : undefined; return person && won !== null ? pathOf(person, won) : []; };
 /**
- * `fresh` is what new customers paid the first time, `repeat` every payment after that. Filters about the visit take the part of
- * it that goes to visits which pass, so `payers` and `customers` can be fractions then.
+ * `fresh` is what was new, `renewed`, `changed` and `other` what came after that, see `money.ts`. Filters about the visit take the
+ * part of it that goes to visits which pass, so `payers` and `customers` can be fractions then. Who paid is counted with and
+ * without renewals alike.
  */
-export async function moneyTotals(site: Site, range: Range, filters: Filters = {}, model: Model = "first"): Promise<MoneyTotals> {
-  if (asksVisit(filters)) return creditedTotals(await load(site, range, { by: [], filters }), model, wantsVisit(filters));
+export async function moneyTotals(site: Site, range: Range, filters: Filters = {}, model: Model = "first", renewals = true): Promise<MoneyTotals> {
+  if (asksVisit(filters)) return creditedTotals(await load(site, range, { by: [], filters, renewals }), model, wantsVisit(filters));
   const params = new Params(); for (const value of [site.id, range.from, range.to, site.currency]) params.add(value);
   const paid = peopleTests(params, site.id, filters, "m.who"), won = peopleTests(params, site.id, filters, "w.who"), and = (tests: string[]) => tests.map(test => ` and ${test}`).join("");
   return (await ask<MoneyTotals>(site.id,
-    `with ${moneySql(site)}
-     select coalesce(sum(m.revenue), 0) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts = m.first_at), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts is distinct from m.first_at), 0) as repeat,
-       coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, coalesce(sum(m.revenue) filter (where m.who is null), 0) as unlinked, count(distinct m.who) filter (where m.revenue > 0) as payers, (select count(*) from won w where w.at >= $2 and ${NEW}${and(won)}) as customers
-     from money m where m.ts >= $2${and(paid)}`, params.values))[0];
+    `with ${moneySql(site, { split: !renewals })}
+     select coalesce(sum(m.revenue), 0) as revenue, ${partsSql}, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.kind <> 'new'), 0) as repeat, count(*) filter (where m.revenue > 0) as payments,
+       coalesce(sum(m.revenue) filter (where m.who is null), 0) as unlinked, ${renewals ? "0" : "coalesce(sum(m.whole - m.revenue) filter (where m.who is null), 0)"} as aside, count(distinct m.who) filter (where m.whole > 0) as payers, (select count(*) from won w where w.at >= $2 and ${NEW}${and(won)}) as customers
+     from (select m.who, m.ts, m.kind, m.revenue as whole, ${moneyOf(renewals, "m")} as revenue from money m) m where m.ts >= $2${and(paid)}`, params.values))[0];
 }
 function creditedTotals({ people, payments, customers }: Loaded, model: Model, narrowed: boolean): MoneyTotals {
-  const totals: MoneyTotals = { revenue: 0, fresh: 0, repeat: 0, refunds: 0, unlinked: 0, payers: 0, customers: 0 }, payers = new Map<string, number>();
+  const totals: MoneyTotals = { ...noMoney(), repeat: 0, payments: 0, unlinked: 0, aside: asideOf(payments, narrowed), payers: 0, customers: 0 }, payers = new Map<string, number>();
   for (const payment of payments) {
-    const part = partOf(wonBy(people, payment), model, narrowed), { who, revenue, gross, fresh, refunds } = payment;
-    totals.revenue += revenue * part; totals.fresh += fresh * part; totals.repeat += (gross - fresh) * part; totals.refunds += refunds * part;
-    if (!who) totals.unlinked += revenue * part; else if (gross > 0) payers.set(who, part);
+    const part = partOf(wonBy(people, payment), model, narrowed), { who, gross, fresh, paid } = payment;
+    for (const key of AMOUNTS) totals[key] += payment[key] * part;
+    totals.repeat += (gross - fresh) * part; totals.payments += payment.count * part;
+    if (!who) totals.unlinked += payment.revenue * part; else if (paid) payers.set(who, part);
   }
   for (const part of payers.values()) totals.payers += part;
   for (const { who, at } of customers) { const person = people.get(who); totals.customers += partOf(person ? pathOf(person, at) : [], model, narrowed); }
@@ -409,13 +427,13 @@ export interface MoneyReport {
   /** Money of the same kind that filters about the visit leave out, because nobody knows whether it fits. It is in none of the other numbers. */
   untold: number;
   /** Revenue per value under every model, so it shows how much the answer depends on the choice. */
-  rows: { value: string; revenue: number; customers: number; cost: number | null; models: Record<Model, number> }[];
-  series: { at: string; revenue: number; fresh: number; repeat: number }[];
+  rows: ({ value: string; customers: number; cost: number | null; models: Record<Model, number> } & Pick<MoneyTotals, Amount>)[];
+  series: ({ at: string } & Pick<MoneyTotals, Amount | "repeat" | "payments">)[];
   paths: { steps: string[]; customers: number; revenue: number; days: number | null }[];
   timing: { days: number | null; visits: number | null; known: number; byVisits: { label: string; customers: number }[]; byDays: { label: string; customers: number }[] };
   /** What was paid in currencies that nobody can count into that of the site. Filters about the visit are not asked of it. */
   otherCurrencies: { currency: string; revenue: number }[];
-  recent: { id: number; ts: Date; account_id: string | null; name: string; revenue: number; source: string; channel: string | null; /** Whether any visit of the account is known. */ visited: boolean; props: Record<string, unknown> | null; /** The numbers that the payment provider has for them. */ customer: string | null; payment: string | null }[];
+  recent: ListedPayment[];
   truncated: boolean;
 }
 
@@ -423,22 +441,53 @@ const VISITS: [string, number][] = [["1 visit", 1], ["2 visits", 2], ["3 visits"
 const DAYS: [string, number][] = [["The same day", 1], ["Within a week", 7], ["Within a month", 30], ["Within three months", 90], ["Longer", Infinity]];
 const spread = (bands: [string, number][], values: number[], open: boolean) => bands.map(([label, most], i) => ({ label, customers: values.filter(value => (open ? value < most : value <= most) && (i === 0 || (open ? value >= bands[i - 1][1] : value > bands[i - 1][1]))).length }));
 
-export async function moneyReport(site: Site, range: Range, options: { by?: MoneyBy; model?: Model; filters?: Filters } = {}): Promise<MoneyReport> {
-  const { by = "channel", model = "first", filters = {} } = options, visits = asksVisit(filters), narrowed = wantsVisit(filters);
+export interface ListedPayment {
+  id: number; ts: Date; account_id: string | null; name: string; kind: PaidFor; plan: string | null; revenue: number; /** What was paid, when it was converted. */ was: number | null; was_currency: string | null;
+  /** Who told of it. */ source: string; channel: string | null; utm_source: string | null; referrer_host: string | null; utm_campaign: string | null; landing_path: string | null; /** Whether any visit of the account is known. */ visited: boolean;
+  props: Record<string, unknown> | null; /** The numbers that the payment provider has for them. */ customer: string | null; payment: string | null;
+}
+/**
+ * The kind of each payment of the period, as in `moneySql`, but looked up for one after the other from the latest on. So the first
+ * page of a list needs a few of them, and not all that a site was ever paid.
+ */
+const paidBy = (whose: string) => `(select min(p.ts) from frondsight.events p where p.site_id = $1 and ${whose} and p.revenue > 0 and p.currency = $4)`;
+const EACH = `money as (select *, ${kindSql} as kind from (
+    select ${PAYER} as who, e.id, e.ts, e.revenue, e.props ->> 'reason' as reason, case when e.account_id is not null then ${paidBy("p.account_id = e.account_id")} else ${paidBy("p.user_id = e.user_id and p.account_id is null")} end as first_at
+    from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+    where e.site_id = $1 and e.revenue is not null and e.currency = $4 and e.ts >= $2 and e.ts < $3 and not coalesce(a.excluded, false)) p)`;
+/** The latest payments, one by one. `inside` holds those that pass a filter about the visit: only who paid is known here, so they are those of whoever has a part in them. */
+async function listed(site: Site, range: Pick<Range, "from" | "to">, { filters, renewals, only, limit, after, inside }: { filters: Filters; renewals: boolean; only?: Listed; limit: number; after?: { at: string; id: number }; inside: Payment[] | null }): Promise<ListedPayment[]> {
+  const params = new Params(); for (const value of [site.id, range.from, range.to, site.currency]) params.add(value);
+  const tests = [...peopleTests(params, site.id, filters, "m.who"), ...(renewals ? [] : ["m.first"]), ...(only ? [`m.kind = ${params.add(LISTED[only].kind)}`] : []), ...(after ? [`(m.ts, m.id) < (${params.add(after.at)}::timestamptz, ${params.add(after.id)}::bigint)`] : []),
+    ...(inside ? [`(m.who = any(${params.add([...new Set(inside.flatMap(({ who }) => who ?? []))])}::text[])${inside.some(({ who }) => !who) ? " or m.who is null" : ""})`] : [])];
+  return ask<ListedPayment>(site.id, `with ${renewals ? EACH : moneySql(site, { split: true })}
+    select e.id, e.ts, e.account_id, e.name, m.kind, e.props ->> 'plan' as plan, e.revenue::float8 as revenue, e.was::float8 as was, e.was_currency, e.source, a.channel, a.utm_source, a.referrer_host, a.utm_campaign, a.landing_path,
+      exists (select 1 from frondsight.sessions s where s.site_id = e.site_id and s.account_id = e.account_id) as visited, a.props, e.props ->> 'customer' as customer, e.props ->> 'payment' as payment
+    from money m join frondsight.events e on e.site_id = $1 and e.id = m.id left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+    where m.ts >= $2${tests.map(test => ` and ${test}`).join("")} order by m.ts desc, m.id desc limit ${Math.trunc(limit)}`, params.values);
+}
+/** The same for whoever wants nothing but the list. `after` is the last one that they have. */
+export async function latestPayments(site: Site, range: Range, { filters = {}, renewals = true, after, ...rest }: { filters?: Filters; renewals?: boolean; only?: Listed; limit: number; after?: number }): Promise<ListedPayment[]> {
+  const from = after === undefined ? undefined : (await ask<{ id: number; at: string }>(site.id, "select id, ts::text as at from frondsight.events where site_id = $1 and id = $2 and revenue is not null", [site.id, after]))[0];
+  // A payment can leave while somebody reads page by page. Without it nobody knows where to go on, and an empty answer would look like the end.
+  if (after !== undefined && !from) throw new Wrong("wrong_value", "after must be the value of next in the answer before. If it is, that payment is gone, so begin again without it.", { field: "after" });
+  const loaded = asksVisit(filters) ? await load(site, range, { by: [], filters }) : null;
+  return listed(site, range, { filters, renewals, ...rest, after: from, inside: loaded && loaded.payments.filter(payment => partOf(wonBy(loaded.people, payment), "first", wantsVisit(filters)) > 0) });
+}
+
+export async function moneyReport(site: Site, range: Range, options: { by?: MoneyBy; model?: Model; filters?: Filters; renewals?: boolean; /** Which of the latest payments are listed, and how many. */ only?: Listed; latest?: number } = {}): Promise<MoneyReport> {
+  const { by = "channel", model = "first", filters = {}, renewals = true } = options, visits = asksVisit(filters), narrowed = wantsVisit(filters);
   const paidIn = (params: Params, more: string) => `frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
     where ${[`e.site_id = ${params.add(site.id)}`, "e.revenue is not null", `e.ts >= ${params.add(range.from)}`, `e.ts < ${params.add(range.to)}`, "not coalesce(a.excluded, false)", more, ...peopleTests(params, site.id, filters, PAYER)].join(" and ")}`;
-  const others = new Params(), latest = new Params();
+  const others = new Params();
   const [loaded, cost, paid, totals, previous, otherCurrencies] = await Promise.all([
-    load(site, range, { by, filters }), spendIn(site, range, by, filters), spendIn(site, range, "channel", filters), visits ? null : moneyTotals(site, range, filters), moneyTotals(site, { ...range, from: range.previousFrom, to: range.previousTo }, filters, model),
+    load(site, range, { by, filters, renewals }), spendIn(site, range, by, filters), spendIn(site, range, "channel", filters), visits ? null : moneyTotals(site, range, filters, model, renewals), moneyTotals(site, { ...range, from: range.previousFrom, to: range.previousTo }, filters, model, renewals),
     ask<{ currency: string; revenue: number }>(site.id, `select e.currency, sum(e.revenue)::float8 as revenue from ${paidIn(others, `e.currency <> ${others.add(site.currency)}`)} group by 1 order by 1`, others.values),
   ]), { people, payments, customers, truncated } = loaded;
-  // Only who paid is known here, so the latest payments are those of whoever has a part in the numbers above.
-  const inside = visits ? payments.filter(payment => partOf(wonBy(people, payment), model, narrowed) > 0) : [], nameless = inside.some(({ who }) => !who);
-  const recent = await ask(site.id, `select e.id, e.ts, e.account_id, e.name, e.revenue::float8 as revenue, e.source, a.channel, exists (select 1 from frondsight.sessions s where s.site_id = e.site_id and s.account_id = e.account_id) as visited, a.props, e.props ->> 'customer' as customer, e.props ->> 'payment' as payment
-    from ${paidIn(latest, `e.currency = ${latest.add(site.currency)}${visits ? ` and (${PAYER} = any(${latest.add([...new Set(inside.flatMap(({ who }) => who ?? []))])}::text[])${nameless ? ` or ${PAYER} is null` : ""})` : ""}`)} order by e.ts desc, e.id desc limit 25`, latest.values);
+  const recent = await listed(site, range, { filters, renewals, only: options.only, limit: options.latest ?? 25, inside: visits ? payments.filter(payment => partOf(wonBy(people, payment), model, narrowed) > 0) : null });
   const names = Object.keys(MODELS) as Model[], rows = new Map<string, MoneyReport["rows"][number]>(), byPath = new Map<string, { steps: string[]; customers: number; revenue: number; days: number[] }>();
-  const series = loaded.slots.map(({ at }) => ({ at, revenue: 0, fresh: 0, repeat: 0 }));
-  const row = (value: string) => rows.get(value) ?? rows.set(value, { value, revenue: 0, customers: 0, cost: cost ? 0 : null, models: Object.fromEntries(names.map(name => [name, 0])) as Record<Model, number> }).get(value)!;
+  const series = loaded.slots.map(({ at }) => ({ at, ...noMoney(), repeat: 0, payments: 0 }));
+  const row = (value: string) => rows.get(value) ?? rows.set(value, { value, ...noMoney(), customers: 0, cost: cost ? 0 : null, models: Object.fromEntries(names.map(name => [name, 0])) as Record<Model, number> }).get(value)!;
   for (const [value, amount] of cost ?? []) row(value).cost = amount;
   const took: number[] = [], needed: number[] = [];
   const route = (path: Step[]) => { const steps = collapse(path.map(step => step.channel)), key = steps.join("\n"); return byPath.get(key) ?? byPath.set(key, { steps, customers: 0, revenue: 0, days: [] }).get(key)!; };
@@ -450,14 +499,15 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
   let unknown = 0, untold = 0, earned = 0;
   for (const payment of payments) {
     const person = payment.who ? people.get(payment.who) : undefined, path = wonBy(people, payment), part = partOf(path, model, narrowed);
-    const point = series[payment.slot]; point.revenue += payment.revenue * part; point.fresh += payment.fresh * part; point.repeat += (payment.gross - payment.fresh) * part;
+    const point = series[payment.slot]; for (const key of AMOUNTS) point[key] += payment[key] * part;
+    point.repeat += (payment.gross - payment.fresh) * part; point.payments += payment.count * part;
     if (!path.length) { if (part) unknown += payment.revenue; else untold += payment.revenue; }
     earned += payment.revenue * paidPart(path, model, paid);
-    for (const name of names) share(person, path, name, narrowed, (value, part) => { row(value).models[name] += payment.revenue * part; if (name === model) row(value).revenue += payment.revenue * part; });
+    for (const name of names) share(person, path, name, narrowed, (value, part) => { const own = row(value); own.models[name] += payment.revenue * part; if (name === model) for (const key of AMOUNTS) own[key] += payment[key] * part; });
     if (path.length && part) route(path).revenue += payment.revenue * part;
   }
   return {
-    by, model, totals: totals ?? creditedTotals(loaded, model, narrowed), previous, truncated, unknown, untold, otherCurrencies, recent: recent as MoneyReport["recent"], ads: adsOf(paid, earned),
+    by, model, totals: totals ?? creditedTotals(loaded, model, narrowed), previous, truncated, unknown, untold, otherCurrencies, recent, ads: adsOf(paid, earned),
     rows: [...rows.values()].sort((a, b) => b.revenue - a.revenue || (b.cost ?? 0) - (a.cost ?? 0) || (a.value < b.value ? -1 : 1)),
     series,
     // Of two that are worth the same the shorter one goes first, so that the list is the same every time.

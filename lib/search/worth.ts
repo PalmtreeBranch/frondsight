@@ -35,9 +35,9 @@ export interface SearchWorth {
 }
 
 /** `filters` are those of the report beside it. What Google cannot follow is left out here as well, so that both speak of the same people. */
-export async function searchWorth(site: Site, range: Range, { filters = {}, model = "first", now = new Date(), signal }: { filters?: Filters; model?: Model; now?: Date; signal?: AbortSignal } = {}): Promise<SearchWorth> {
+export async function searchWorth(site: Site, range: Range, { filters = {}, model = "first", renewals = true, now = new Date(), signal }: { filters?: Filters; model?: Model; renewals?: boolean; now?: Date; signal?: AbortSignal } = {}): Promise<SearchWorth> {
   const tests = testsOf(filters), places = tests.filter(({ key }) => isPage(key)), known = Object.fromEntries(Object.entries(filters).filter(([key]) => /^~?(country|device)(\.|$)/.test(key))) as Filters;
-  const { people, payments, customers, signups, leads, truncated } = await load(site, range, { by: ["entry", "referrer", "utm_source", "utm_medium", "utm_campaign"], filters: known, signups: true, leads: true });
+  const { people, payments, customers, signups, leads, truncated } = await load(site, range, { by: ["entry", "referrer", "utm_source", "utm_medium", "utm_campaign"], filters: known, signups: true, leads: true, renewals });
   const total = nothing(), pages = new Map<string, Worth>(), way = (who: string | null, end: number) => { const person = who === null ? undefined : people.get(who); return person ? pathOf(person, end) : []; };
   const give = (what: Partial<Worth>, path: Step[]) => credit(path, model).forEach((weight, i) => {
     const said = path[i].values.map(value => (value === NONE ? null : value)), [page, referrer_host, utm_source, utm_medium, utm_campaign] = said;

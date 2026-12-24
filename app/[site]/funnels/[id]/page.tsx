@@ -5,6 +5,8 @@ import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { QuerySelect, QueryTabs, RangePicker } from "@/components/app/controls";
+import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
+import { withRenewals } from "@/lib/query/money.ts";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { FollowAccounts, FunnelActions, SwitchOn } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
@@ -92,7 +94,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
   const { address, site, range, query, member } = await openPage(params, searchParams), { id } = await params, funnel = await getFunnel(site.id, id);
   if (!funnel) notFound();
   const asked = text(query.by), by = isSplit(asked) ? asked : "channel", editable = can(member.role, "manage"), owned = funnel.entity !== "visitor", path = `/${site.id}/funnels/${id}`;
-  const { filters, bar, any, viewer } = await narrowed(site, member, query, "funnels"), hidden = notSingly(filters), [result, past, keys, beyond] = await Promise.all([seeFunnel(site, funnel, range, by, filters), seeBefore(site, funnel, range, filters), owned ? propKeys(site.id) : [], beyondVisitors(site, funnel)]), { steps, entered, completed, small, segments, progress, now } = result, revenue = viewer.money ? await seeRevenue(site, funnel, range, result, filters) : null;
+  const { filters, bar, any, viewer } = await narrowed(site, member, query, "funnels"), hidden = notSingly(filters), [result, past, keys, beyond] = await Promise.all([seeFunnel(site, funnel, range, by, filters), seeBefore(site, funnel, range, filters), owned ? propKeys(site.id) : [], beyondVisitors(site, funnel)]), { steps, entered, completed, small, segments, progress, now } = result, renewals = withRenewals(query), revenue = viewer.money ? await seeRevenue(site, funnel, range, result, filters, renewals) : null;
   // Without a chosen step, the page opens on the step where most stopped.
   const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), worst = lost.indexOf(Math.max(...lost)), wanted = Number(text(query.step)), step = Number.isInteger(wanted) && wanted >= 1 && wanted <= steps.length ? wanted - 1 : worst, last = step === steps.length - 1, who = last || text(query.who) === "reached" ? "reached" : "stopped";
   const one = entityNoun(site, funnel), names: Names = { one, many: plural(one) }, noun = (n: number) => (n === 1 ? names.one : names.many);
@@ -108,6 +110,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {noun(entered)} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : !unsaid && `No ${names.many}${any ? " that fit your filters" : ""} started in this period. `}{revenue && entered > 0 && `${money(revenue[0] / entered, site.currency)} for each who began. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{editable && <FunnelActions siteId={site.id} id={id} name={funnel.name} off={!!funnel.off_at} copy={{ ...draft, name: `${funnel.name}, copy`.slice(0, 80) }} />}</>}>
     <FilterBar {...bar} />
+    {viewer.money && !renewals && <RenewalsNote />}
     {funnel.off_at && <Notice title="This funnel is switched off" action={editable && <SwitchOn siteId={site.id} id={id} />}>It is left out of the list, the pages of accounts and the weekly message. Here you see its numbers all the same.</Notice>}
     {beyond.length > 0 && <Notice tone="warning" title={beyondText(beyond[0].money)} action={editable && <FollowAccounts siteId={site.id} id={id} noun={site.account_noun} draft={draft} />}>This is about {beyond.map(({ step }) => `step ${step + 1}, "${steps[step].label}"`).join(", and ")}. It can be counted when visitors are followed into the {site.account_noun} they create.</Notice>}
     <UnknownAccounts silent={silent} noun={one} empty={blank} />
@@ -124,7 +127,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
       </tr>)}
     </Table>}
 
-    {!blank && revenue && <p className={ui.hint}>Revenue is what those who reached a step paid from then on, until their time to finish was over, with refunds taken off.</p>}
+    {!blank && viewer.money && (revenue || !renewals) && <div className={ui.row}><p className={ui.hint}>{revenue ? "Revenue is what those who reached a step paid from then on, until their time to finish was over, with refunds taken off." : "Nobody made a first payment in this time."}</p><WithoutRenewals on={!renewals} /></div>}
 
     {entered > 0 && <div id="step"><Section title={`Step ${step + 1}: ${steps[step].label}`} hint={who === "reached" ? `${count(there)} ${noun(there)} ${steps[step].absent ? "did not do this" : "reached this step"}.` : there ? `${count(there)} ${noun(there)} reached this step and not the next one${steps[step].waiting ? `. ${count(steps[step].waiting)} still ${steps[step].waiting === 1 ? "has" : "have"} time` : ""}.` : "Nobody stopped here in this period."}
       action={<div className={ui.row}>{!last && <QueryTabs name="who" label="Who to show" fallback="stopped" value={who} options={[{ value: "stopped", label: `Did not go on, ${count(lost[step])}` }, { value: "reached", label: `Reached, ${count(steps[step].count)}` }]} />}

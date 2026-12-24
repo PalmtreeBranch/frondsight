@@ -21,6 +21,7 @@ export const SITE_FIELDS = {
   name: text("What it is called here, up to 60 characters."), domains: { type: "array", items: { type: "string" }, description: `The domains it is on, such as ["example.com"], ${DOMAINS} at most. Subdomains count along. Visits from others are not let in.` },
   timezone: text("Where its days begin and end, such as Europe/Stockholm."), currency: text("Three letters, such as EUR. All amounts are counted in it."),
 };
+const CONVERT = { type: "boolean", description: "Whether amounts in other currencies are converted into that of the site and counted. When not, they stand apart and are in no sum." };
 /** Runs what reads one field, and says which field it was when it could not. What the database says about itself is no sentence for a program. */
 export function read<T>(field: string, work: () => T): T {
   const said = (error: unknown): never => { throw error instanceof Error && error.name === "Error" && !("code" in error) && !(error instanceof Wrong) ? new Wrong("wrong_value", error.message, { field }) : error; };
@@ -33,18 +34,20 @@ export function domainsOf(value: unknown): string[] {
   const odd = domains.find(host => !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) && host !== "localhost"); if (odd || !domains.length) throw new Wrong("wrong_value", `"${odd ?? value[0]}" is not a domain.`, { field: "domains" });
   return [...new Set(domains)];
 }
-const settingsOf = (site: Site) => ({ name: site.name, domains: site.hostnames, timezone: site.timezone, currency: site.currency, aim: site.aim });
+/** Anything else than true and false would switch off what somebody meant to switch on. */
+const yesOrNo = (field: string, value: unknown): boolean => { if (typeof value !== "boolean") throw new Wrong("wrong_value", `${field} must be true or false.`, { field }); return value; };
+const settingsOf = (site: Site) => ({ name: site.name, domains: site.hostnames, timezone: site.timezone, currency: site.currency, convert: site.convert, aim: site.aim });
 const own = (by: By) => ({ person: by.person ?? null, all: by.all === true });
 const often = (site: Site) => { if (!limits.connect.allow(limitKey(site))) throw new Wrong("busy", "That was often enough for now. Try again in a minute."); };
 
 export const siteChanges: Change[] = [
   {
-    name: "change_site", title: "Change a site", right: "manage", input: object({ ...SITE_FIELDS, aim: text(`What the site is there for, which stands first on its pages: ${Object.keys(AIMS).join(", ")}, or event: and the name of an event. none takes it away.`) }),
-    description: "Changes the name, the domains, the time zone, the currency or the aim of a site. It leaves what you do not send. domains replaces the whole list. Another time zone cuts the days anew, and another currency counts all amounts again, also the old ones.",
-    async run(site, { name, domains, timezone, currency, aim }, _, { dry }) {
+    name: "change_site", title: "Change a site", right: "manage", input: object({ ...SITE_FIELDS, convert: CONVERT, aim: text(`What the site is there for, which stands first on its pages: ${Object.keys(AIMS).join(", ")}, or event: and the name of an event. none takes it away.`) }),
+    description: "Changes the name, the domains, the time zone, the currency, whether others are converted into it, or the aim of a site. It leaves what you do not send. domains replaces the whole list. Another time zone cuts the days anew, and another currency counts all amounts again, also the old ones.",
+    async run(site, { name, domains, timezone, currency, convert, aim }, _, { dry }) {
       const wanted = {
         ...(name === undefined ? {} : { name: read("name", () => siteName(name)) }), ...(domains === undefined ? {} : { hostnames: domainsOf(domains) }), ...(timezone === undefined ? {} : { timezone: await read("timezone", () => timezoneOf(timezone)) }),
-        ...(currency === undefined ? {} : { currency: read("currency", () => currencyOf(currency)) }), ...(aim === undefined ? {} : { aim: aim === "none" ? null : readAim(aim) }),
+        ...(currency === undefined ? {} : { currency: read("currency", () => currencyOf(currency)) }), ...(convert === undefined ? {} : { convert: yesOrNo("convert", convert) }), ...(aim === undefined ? {} : { aim: aim === "none" ? null : readAim(aim) }),
       };
       if (!Object.keys(wanted).length) throw new Wrong("missing", "Give at least one field to change.");
       if (wanted.aim === null && aim !== "none") throw new Wrong("wrong_value", `aim must be one of ${Object.keys(AIMS).join(", ")}, none, or event: and the name of an event.`, { field: "aim", known: [...Object.keys(AIMS), "none"] });

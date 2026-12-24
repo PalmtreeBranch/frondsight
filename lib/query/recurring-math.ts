@@ -129,6 +129,10 @@ export function lifetime(figures: Figures): { months: number; value: number } | 
   return rate && each !== null && figures.moves.lost.payers >= ENOUGH ? { months: 1 / rate, value: each / rate } : null;
 }
 
+/** The same for one source or plan of many. With less than ten customers, one more or less who leaves would change it completely, so it stays unsaid. */
+export const STEADY = 10;
+export const valueIn = (row: Figures): number | null => (Math.max(row.payers, row.openingPayers) >= STEADY ? lifetime(row)?.value ?? null : null);
+
 export interface Point { at: string; monthly: number; payers: number; moves: Record<Kind, number> }
 /** What it was worth at the end of every slot, and what changed within it. */
 export function pointsOf(all: Iterable<Move[]>, slots: { at: string; start: number }[], from: number, to: number): Point[] {

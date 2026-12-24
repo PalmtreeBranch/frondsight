@@ -152,7 +152,7 @@ A script can run twice: when a site of yours has the domain already, the answer 
 | --- | --- |
 | See what a key may do | `whoami`, with any key |
 | List your sites, each with its tag | `GET /api/v1/sites`, the same as `list_sites` |
-| Rename a site, or give it other domains | `change_site` |
+| Rename a site, give it other domains, count it in another currency or switch on that others are converted | `change_site` |
 | Delete a site | `delete_site`, with its name in `confirm` |
 | Let the script load from a name of your own | `add_name` and `remove_name` |
 | Connect a payment provider and look after it | [`connect_payments`](payments.md#from-a-program) and three more |
