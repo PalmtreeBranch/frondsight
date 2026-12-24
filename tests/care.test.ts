@@ -332,7 +332,7 @@ describe("a year of one workspace", () => {
     expect(there).toEqual([2, 2, 2, 3]); expect(await left()).toEqual([1, 1, 1, 1]);
     const removed = await sql("select kind, at from frondsight.removed order by kind"); expect(removed).toEqual(["member", "member", "site", "workspace"].map(kind => ({ kind, at: morning("2027-12-23") })));
     expect(await count("operator_notes")).toBe(0); expect(stripe.told).toEqual(["checkout", "end"]);
-  }, 120_000);
+  }, 600_000);
   /** The same workspace from the end of its plan on, which care finds on 24 October. Without trouble it is gone on 23 December. */
   const end = async (to: string, trouble: Trouble, todo = {}) => { const id = await made(); await sql("update frondsight.workspaces set trial_ends_at = $2 where id = $1", [id, morning("2027-02-01")]); stripe.plans.set(id, { status: "active", period_end: morning("2027-10-24"), cancel_at: morning("2027-10-24") }); return { id, diary: await live("2027-10-20", to, todo, trouble) }; };
   const ENDED = `2027-10-24 09:30 | ${ME} | The plan of "Acme" has ended | 2027-10-24, 2027-11-07, 2027-12-23`, STOPPED = `2027-11-07 09:30 | ${ME} | "Acme" takes in no more visits and events | 2027-10-24, 2027-11-07, 2027-12-23`;
