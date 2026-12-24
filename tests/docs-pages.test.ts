@@ -1,6 +1,8 @@
 import { signedIn, type Browser } from "./signed-in.ts";
+import { Blocks } from "@/components/public/docs/blocks";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hostedOn, makeMember, makeSite, reset, stop } from "./helpers.ts";
 import PublicLayout from "../app/(public)/layout.tsx";
@@ -11,6 +13,7 @@ import News from "../app/(public)/news/page.tsx";
 import Version, { generateMetadata as versionMetadata } from "../app/(public)/news/[version]/page.tsx";
 import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
 import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
+import { html as elsewhere } from "../lib/docs/html.ts";
 import { newer, releases, releasesIn } from "../lib/docs/news.ts";
 import { pageOf, placeOf } from "../lib/docs/places.ts";
 import { beside, chapters, fill, leads, library, markdown, opening, OWN } from "../lib/docs/read.ts";
@@ -80,12 +83,18 @@ describe("the reader of Markdown", () => {
     const [list] = parse("1. First\n\n   ```bash\n   ls\n   ```\n\n   Then.\n2. Second").blocks as Extract<Block, { kind: "list" }>[]; expect(list.items.map(item => item.map(block => block.kind))).toEqual([["text", "code", "text"], ["text"]]);
     expect(parse("- [ ] Do it").blocks[0]).toMatchObject({ boxes: true, items: [[{ kind: "text", words: ["Do it"] }]] });
   });
+  it("shows a quote as a word on the side", () => {
+    const { blocks, strange } = parse("Before.\n> New, with `code`.\n> Tell [us](accounts.md).\n>\n> - a\n\nAfter."); expect(strange).toEqual([]); expect(blocks.map(block => block.kind)).toEqual(["text", "quote", "text"]);
+    const shown = renderToStaticMarkup(createElement(Blocks, { blocks, about: "", around: { from: "ads", filling: {}, way: to => to } }));
+    expect(shown).toMatch(/^<p>Before\.<\/p><div role="note" class="[^"]+"><p>New, with <code>code<\/code>\. Tell <a [^>]*href="\/docs\/accounts">us<\/a>\.<\/p><ul><li>a<\/li><\/ul><\/div><p>After\.<\/p>$/);
+    expect(elsewhere(blocks, to => to)).toContain("<blockquote><p>New, with <code>code</code>. Tell <a href=\"accounts.md\">us</a>.</p>\n<ul><li>a</li></ul></blockquote>");
+  });
   it("gives headings the addresses that GitHub gives them", () => {
     expect(anchor("What's new, in 0.2.0?")).toBe("whats-new-in-020"); expect(anchor("`data-hosts` and `a_b`")).toBe("data-hosts-and-a_b");
     expect(parse("# Same\n\n## Same\n\n## Same").blocks.map(block => (block as { id: string }).id)).toEqual(["same", "same-1", "same-2"]);
   });
   it("leaves everything else as text, and says so", () => {
-    for (const odd of ["<img src=x onerror=alert(1)>", "> quoted", "Text with <b>tags</b>.", "* star", "---", "A [link] to nothing", "**never closed", "line  \nbreak", "[a]: https://example.com", "| a | b |\n| --- | --- |\n| only one |", "```\nno end"]) expect(parse(odd).strange, odd).not.toEqual([]);
+    for (const odd of ["<img src=x onerror=alert(1)>", "> # A heading", ">", "> said\nand hanging on", "Text with <b>tags</b>.", "* star", "---", "A [link] to nothing", "**never closed", "line  \nbreak", "[a]: https://example.com", "| a | b |\n| --- | --- |\n| only one |", "```\nno end"]) expect(parse(odd).strange, odd).not.toEqual([]);
     expect(parse("<script>alert(1)</script>").blocks).toEqual([{ kind: "text", words: ["<script>alert(1)</script>"] }]);
   });
 });

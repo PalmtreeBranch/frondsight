@@ -61,6 +61,8 @@ export function Blocks({ blocks, around, about }: { blocks: Block[]; around: Aro
     }
     if (block.kind === "text") return <p key={i}><Say words={block.words} around={around} /></p>;
     if (block.kind === "code") return <Code key={i} code={fill(block.code, around.filling)} language={block.language} about={`${said}, lines to copy`} />;
+    // Our guides quote nobody. What stands behind a > in them is a word on the side, such as that something is new.
+    if (block.kind === "quote") return <div key={i} role="note" className={styles.note}><Blocks blocks={block.blocks} around={around} about={said} /></div>;
     if (block.kind === "list" && block.items.every(fieldIn)) return <ul key={i} className={styles.fields}>{block.items.map((item, i) => {
       const { name, kind, words } = fieldIn(item)!; return <li key={i}><code>{name}</code> <span>{kind}</span><p><Say words={words} around={around} /></p>{item.length > 1 && <Blocks blocks={item.slice(1)} around={around} about={said} />}</li>;
     })}</ul>;

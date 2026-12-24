@@ -26,7 +26,7 @@ const sentences = (text: string) => text.split(/(?<=[.?:]) (?=[\p{Lu}`"])/u).red
 /** A row of a table as a sentence: what it is about, and what is said about it. */
 const rowOf = (row: string[]) => row.filter(Boolean).reduce((said, cell, i) => (i ? said + (/[.?!:]$/.test(said) ? " " : i > 1 ? ", " : ": ") : "") + cell, "");
 /** Every line somebody could read: a sentence, a row of a table, a line of code. What stands above a table says least, so it comes last there. Code is asked for on its own. */
-const linesOf = (blocks: Block[], code = false): string[] => blocks.flatMap(block => (block.kind === "list" ? block.items.flatMap(item => linesOf(item, code)) : code !== (block.kind === "code") ? [] : block.kind === "text" ? sentences(plain(block.words)) : block.kind === "table" ? [...block.rows, block.head].map(row => rowOf(row.map(plain))).filter(Boolean) : block.kind === "code" ? block.code.split("\n").map(line => line.trim()).filter(Boolean) : []));
+const linesOf = (blocks: Block[], code = false): string[] => blocks.flatMap(block => (block.kind === "list" ? block.items.flatMap(item => linesOf(item, code)) : block.kind === "quote" ? linesOf(block.blocks, code) : code !== (block.kind === "code") ? [] : block.kind === "text" ? sentences(plain(block.words)) : block.kind === "table" ? [...block.rows, block.head].map(row => rowOf(row.map(plain))).filter(Boolean) : block.kind === "code" ? block.code.split("\n").map(line => line.trim()).filter(Boolean) : []));
 /** What is explained beside it: the first cell of a row, and what a paragraph or a point begins with, in bold or as the name of a field. */
 const termsOf = (blocks: Block[]): string[] => blocks.flatMap(block => {
   if (block.kind === "table") return block.rows.map(row => plain(row[0] ?? []));

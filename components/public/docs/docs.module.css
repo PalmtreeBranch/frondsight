@@ -34,6 +34,7 @@
 .back a { color: var(--text-secondary); font-size: var(--text-sm); text-decoration: none; }
 .back a:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
 .note { padding: 8px 14px; border-radius: var(--radius-control); background: var(--surface-muted); }
+.note > * + * { margin-top: 10px; }
 :is(.text, .news section) > :is(p, ul, ol, div, figure) { margin: 0 0 16px; }
 .text p { text-wrap: pretty; }
 /* A sentence stays close to the list, the lines or the table it leads to. */
@@ -59,6 +60,7 @@
 .text code { font-family: var(--font-code); font-size: .875em; letter-spacing: 0; }
 .text :not(pre) > code { padding: .12em .35em; border-radius: 6px; background: var(--surface-muted); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .text a > code { color: inherit; }
+.text .note :not(pre) > code { background: var(--surface); }
 .text :is(h2, h3, h4) code { padding: 0; background: none; font-size: .9em; }
 /* The button has a column of its own, so it never stands in front of a line. */
 .code { display: grid; grid-template-columns: minmax(0, 1fr) auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-muted); }
