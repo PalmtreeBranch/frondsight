@@ -20,11 +20,14 @@ async function unanswered({ hosted, support }: Service): Promise<string> {
  */
 export function useAct() {
   const [busy, start] = useTransition(), [error, setError] = useState<string>(), service = useService();
-  const act = <T extends object>(call: () => Promise<Result<T>>, then: (result: T) => void = () => {}, failed: (error: string) => void = setError) => start(async () => {
+  const act = <T extends object>(call: () => Promise<Result<T>>, then: (result: T) => void = () => {}, failed: (error: string) => void = setError) => {
+    // Before the transition: what is set in there shows only once it is over, and until then the old reason would stand beside a new try.
     setError(undefined);
-    let result: Result<T>;
-    try { result = await call(); } catch (problem) { unstable_rethrow(problem); result = { ok: false, error: await unanswered(service) }; }
-    if (result.ok) then(result); else failed(result.error);
-  });
+    start(async () => {
+      let result: Result<T>;
+      try { result = await call(); } catch (problem) { unstable_rethrow(problem); result = { ok: false, error: await unanswered(service) }; }
+      if (result.ok) then(result); else failed(result.error);
+    });
+  };
   return { busy, error, setError, act };
 }

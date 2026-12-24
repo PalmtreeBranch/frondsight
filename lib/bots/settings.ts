@@ -11,8 +11,10 @@ export interface BotSettings {
   proven: boolean;
   /** The page and its place in the menu are not shown. What comes is counted all the same. */
   hidden: boolean;
+  /** What the page does not show, in the same words as `off`. It is counted all the same, and takes its room in the month. */
+  unseen: string[];
 }
-const read = (value: unknown): BotSettings => { const found = (value ?? {}) as Partial<Record<keyof BotSettings, unknown>>; return { off: wordsIn(found.off), proven: found.proven === true, hidden: found.hidden === true }; };
+const read = (value: unknown): BotSettings => { const found = (value ?? {}) as Partial<Record<keyof BotSettings, unknown>>; return { off: wordsIn(found.off), proven: found.proven === true, hidden: found.hidden === true, unseen: wordsIn(found.unseen) }; };
 
 export const botSettings = (site: Pick<Site, "id"> & { bots?: unknown }): BotSettings => read(site.bots);
 /** Whoever calls this has checked that the person may change settings (`manage`). What is left out stays as it was. */
