@@ -76,17 +76,21 @@ interface Loaded { people: Map<string, Person>; payments: Payment[]; customers: 
 export const epoch = (value: string) => `(extract(epoch from ${value}) * 1000)::float8`;
 const PAYER = "coalesce('a:' || e.account_id, 'u:' || e.user_id)";
 /**
- * Payments up to the end of the range, by whoever made them, when each of them paid for the first time, and when each of them
- * became a customer. A subscription that ended after a few days does not make a customer, when the site is set to skip those.
- * `only` is the parameter that holds whom to look at.
+ * `money` is every payment up to the end of the range, with whoever made it, when they paid for the first time (`first_at`), and
+ * when they became a customer (`won_at`). `won` has one row for each customer. A subscription that ended after a few days does not
+ * make a customer, when the site is set to skip those. `only` is the parameter that holds whom to look at.
+ *
+ * All of it is read in one go, sorted by who it is. Joined to a list of customers, each payment was held against each of them:
+ * Postgres expects a handful of payments here, however many there are.
  */
-const moneySql = (site: Site, only?: string) => `money as (
-    select ${PAYER} as who, e.ts, e.revenue::float8 as revenue from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
-    where e.site_id = $1 and e.revenue is not null and e.currency = $4 and e.ts < $3 and not coalesce(a.excluded, false)${only ? ` and ${PAYER} = any(${only})` : ""}),
-  firsts as (select who, min(ts) as at from money where revenue > 0 and who is not null group by who),
-  won as (select who, min(at) as at from (select who, at from firsts union all
-    select 'a:' || s.account_id, c.at from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id
-    where s.site_id = $1 and s.account_id is not null${only ? ` and 'a:' || s.account_id = any(${only})` : ""} and s.currency = $4 and c.monthly > 0 and c.how <> 'planned' and c.at < $3 and not coalesce(a.excluded, false) and not coalesce(s.status = 'ended' and s.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)) x group by who)`;
+const moneySql = (site: Site, only?: string) => `known as (
+    select who, ts, revenue, case when who is not null then min(ts) filter (where revenue > 0) over (partition by who) end as first_at, case when who is not null then min(ts) filter (where revenue > 0 or revenue is null) over (partition by who) end as won_at
+    from (select ${PAYER} as who, e.ts, e.revenue::float8 as revenue from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+        where e.site_id = $1 and e.revenue is not null and e.currency = $4 and e.ts < $3 and not coalesce(a.excluded, false)${only ? ` and ${PAYER} = any(${only})` : ""}
+      union all select 'a:' || s.account_id, c.at, null from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id
+        where s.site_id = $1 and s.account_id is not null${only ? ` and 'a:' || s.account_id = any(${only})` : ""} and s.currency = $4 and c.monthly > 0 and c.how <> 'planned' and c.at < $3 and not coalesce(a.excluded, false) and not coalesce(s.status = 'ended' and s.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)) x),
+  money as (select * from known where revenue is not null),
+  won as (select who, min(won_at) as at from known where won_at is not null group by who)`;
 /** When everybody who became a customer before `to` did so. */
 export async function wonBefore(site: Site, to: Date): Promise<Map<string, number>> {
   return new Map((await ask<{ who: string; at: number }>(site.id, `with ${moneySql(site)} select who, ${epoch("at")} as at from won where at >= $2`, [site.id, new Date(0), to, site.currency])).map(row => [row.who, row.at]));
@@ -152,8 +156,8 @@ export async function load(site: Site, range: Range, { by, filters = {}, goal, s
     ask<Payment>(site.id,
       `with ${money}
        select m.who, to_char(date_trunc('${range.bucket}', m.ts at time zone $5), 'YYYY-MM-DD"T"HH24:MI') as slot, sum(m.revenue) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0), 0) as gross,
-         coalesce(sum(m.revenue) filter (where m.ts = f.at and m.revenue > 0), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, count(*) filter (where m.revenue > 0) as count, ${epoch("min(w.at)")} as won
-       from money m left join firsts f using (who) left join won w using (who) where m.ts >= $2${paid.and} group by 1, 2`, paid.values),
+         coalesce(sum(m.revenue) filter (where m.ts = m.first_at and m.revenue > 0), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, count(*) filter (where m.revenue > 0) as count, ${epoch("min(m.won_at)")} as won
+       from money m where m.ts >= $2${paid.and} group by 1, 2`, paid.values),
     ask<Customer>(site.id,
       `with ${money}
        select w.who, ${epoch("w.at")} as at, coalesce(r.monthly, 0)::float8 as monthly from won w ${MONTHLY}
@@ -354,9 +358,9 @@ export async function moneyTotals(site: Site, range: Range, filters: Filters = {
   const paid = peopleTests(params, site.id, filters, "m.who"), won = peopleTests(params, site.id, filters, "w.who"), and = (tests: string[]) => tests.map(test => ` and ${test}`).join("");
   return (await ask<MoneyTotals>(site.id,
     `with ${moneySql(site)}
-     select coalesce(sum(m.revenue), 0) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts = f.at), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts is distinct from f.at), 0) as repeat,
+     select coalesce(sum(m.revenue), 0) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts = m.first_at), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts is distinct from m.first_at), 0) as repeat,
        coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, coalesce(sum(m.revenue) filter (where m.who is null), 0) as unlinked, count(distinct m.who) filter (where m.revenue > 0) as payers, (select count(*) from won w where w.at >= $2${and(won)}) as customers
-     from money m left join firsts f using (who) where m.ts >= $2${and(paid)}`, params.values))[0];
+     from money m where m.ts >= $2${and(paid)}`, params.values))[0];
 }
 function creditedTotals({ people, payments, customers }: Loaded, model: Model, narrowed: boolean): MoneyTotals {
   const totals: MoneyTotals = { revenue: 0, fresh: 0, repeat: 0, refunds: 0, unlinked: 0, payers: 0, customers: 0 }, payers = new Map<string, number>();
@@ -430,7 +434,8 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
     by, model, totals: totals ?? creditedTotals(loaded, model, narrowed), previous, truncated, unknown, untold, otherCurrencies, recent: recent as MoneyReport["recent"], ads: adsOf(paid, earned),
     rows: [...rows.values()].sort((a, b) => b.revenue - a.revenue || (b.cost ?? 0) - (a.cost ?? 0) || (a.value < b.value ? -1 : 1)),
     series: [...series.values()],
-    paths: [...byPath.values()].sort((a, b) => b.customers - a.customers || b.revenue - a.revenue).slice(0, 12).map(({ days, ...rest }) => ({ ...rest, days: median(days) })),
+    // Of two that are worth the same the shorter one goes first, so that the list is the same every time.
+    paths: [...byPath.values()].sort((a, b) => b.customers - a.customers || b.revenue - a.revenue || a.steps.length - b.steps.length || (a.steps.join() < b.steps.join() ? -1 : 1)).slice(0, 12).map(({ days, ...rest }) => ({ ...rest, days: median(days) })),
     timing: { days: median(took), visits: median(needed), known: needed.length, byVisits: spread(VISITS, needed, false), byDays: spread(DAYS, took, true) },
   };
 }
