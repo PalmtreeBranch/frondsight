@@ -79,6 +79,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - An alert no longer comes twice for the same account when old events were deleted in between.
 - A server for running FrondSight as a service gets ready by itself from one file, and `./service.sh setup` asks for the rest and tries each answer at once. Until you let strangers in, the public pages say that the service is being set up. `./service.sh ready` says what is still missing. [Running it as a service](docs/service.md#the-first-start) has the steps.
 - **A page about buyers.** It shows where the people who pay come from, what they did before, when they pay, how long they take, who comes back and who may be next. Assistants and programs ask `get_buyers`. See [What makes people pay](docs/buyers.md).
+- **An account from its first visit to today.** Its page shows half a year day by day, how long it took to sign up and to pay, and everything it did visit by visit, for everybody or for one of its users. All of it can be copied as text. Accounts can be narrowed to customers, subscribers, trials and those who cancelled, and found by their users.
+- **Find a visit, an account, a user or a browser by its id** under Visits. With one event in the filter, the list says when it happened and how long that took. From an event and from a funnel you get to the visits behind them.
 - **The way to something.** Journeys can end at a page or an event and show the steps before it, in the app and with `end` in `get_journeys`.
 - **How likely somebody is to pay stands beside their visit too,** on Visits and Live, with what they could bring. Visitors without an account get a word only where enough earlier visits like theirs were followed.
 

@@ -45,7 +45,7 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | --- | --- |
 | `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, region, city, device and so on. |
 | `get_live`, `get_live_history` | [Who is there now](live.md), and how many were in the last eight hours. |
-| `get_visits`, `get_visit` | Single visits under made-up names, and one of them from its first page on. |
+| `get_visits`, `get_visit` | Single visits under made-up names, also those of one account, user or browser, and one of them from its first page on. `text` gives it as Markdown. |
 | `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. `known` says behind how many of the new accounts and customers there is a visit. |
 | `get_leads` | [Who asked for something, and what became of them](attribution.md#leads): signed up, customers, revenue and what a lead costs, by source, kind, status or page. |
 | `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue): new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
@@ -57,7 +57,7 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_stuck_accounts` | Who stopped where. |
 | `get_alerts`, `get_sent_messages` | [What each alert is about](alerts.md), how often it came, which accounts match right now, and every message that was sent. |
 | `draft_alert` | [Writes an alert for you](alerts.md#from-a-program), with its message and how often it would have come in the last 30 days. You get an address where you look at it and save it, and nothing is saved before. |
-| `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. |
+| `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. `pays` asks for customers, subscribers, trials or those who cancelled, `new` for those who signed up or paid first in the period. For one account, `user_id` narrows it to one person and `text` gives it as Markdown. |
 | `get_buyers` | What the people who pay have in common: where they come from, what they did before, when they pay, how long they take, and who may be next. |
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |

@@ -1,0 +1,106 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { insert, makeMember, makeSite, reset, stop } from "./helpers.ts";
+import { signedIn } from "./signed-in.ts";
+import { siteById } from "../lib/core/sites.ts";
+import { accountCounts, listAccounts, loneUser } from "../lib/query/accounts.ts";
+import { accountText, visitText } from "../lib/query/as-text.ts";
+import { accountDays, accountVisits, accountWay, WEEKS } from "../lib/query/timeline.ts";
+import { findId, listVisits } from "../lib/query/visits.ts";
+import { reportByName } from "../lib/reports/registry.ts";
+import { memberView } from "../lib/share/view.ts";
+import { blocksOf, dayIn } from "../lib/way.ts";
+import { GET } from "../app/api/app/[site]/timeline/route.ts";
+import Account from "../app/[site]/accounts/[id]/page.tsx";
+import Accounts from "../app/[site]/accounts/page.tsx";
+import Visits from "../app/[site]/visits/page.tsx";
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, day = 86_400_000, ago = (minutes: number) => new Date(Date.now() - minutes * 60_000), ALL = memberView("admin");
+const site = async (name = "s1") => (await siteById(name, true))!, range = { from: ago(60 * 24 * 40), to: ago(-1) };
+/** A visit of an account that began so many minutes ago, with its pages a minute after each other. */
+async function visit(n: number, at: number, { pages = ["/"], account = "acme", user = null as string | null, visitor = `v${n}`, ...more }: { pages?: string[]; account?: string | null; user?: string | null; visitor?: string; [column: string]: unknown } = {}) {
+  await insert("sessions", { id: id(n), site_id: "s1", visitor_id: visitor, account_id: account, user_id: user, started_at: ago(at), last_at: ago(at - pages.length), pageviews: pages.length, channel: "Direct", ...more });
+  for (const [i, path] of pages.entries()) await insert("events", { site_id: "s1", session_id: id(n), visitor_id: visitor, account_id: account, user_id: user, source: "browser", ts: ago(at - i), name: "$pageview", path });
+}
+const event = (name: string, at: Date | number, more: Record<string, unknown> = {}) => insert("events", { site_id: "s1", account_id: "acme", source: "server", ts: typeof at === "number" ? ago(at) : at, name, ...more });
+const subscription = (account: string, status: string, more: Record<string, unknown> = {}) => insert("subscriptions", { site_id: "s1", account_id: account, id: `sub_${account}`, source: "server", status, currency: "EUR", monthly: 10, started_at: ago(60 * 24 * 30), ...more });
+
+beforeEach(async () => { await reset(); delete (globalThis as Record<string, unknown>).__frondsightKept; await makeSite("s1", { currency: "EUR", timezone: "UTC", signup_event: "signed_up" }); await makeSite("s2"); await insert("accounts", { site_id: "s1", id: "acme", props: JSON.stringify({ plan: "Pro" }), created_at: ago(5_000) }); });
+afterAll(stop);
+
+describe("what an account did", () => {
+  it("puts a server event into the visit it fell into, and two people into their own", async () => {
+    await visit(1, 100, { pages: ["/a", "/b"], user: "ann" }); await visit(2, 99, { pages: ["/c"], user: "bo" }); await event("exported", 98, { user_id: "ann" }); await event("invoice_paid", 40, { revenue: 9, currency: "EUR", source: "stripe" });
+    const way = await accountWay(await site(), "acme", { oldest: true }), blocks = blocksOf(way, "UTC", true);
+    expect(way.more).toBe(false); expect(blocks.map(block => [block.head?.user ?? null, block.steps.map(step => step.title)])).toEqual([["ann", expect.arrayContaining(["/a", "/b"])], ["bo", expect.arrayContaining(["/c"])], [null, ["Invoice paid"]]]);
+    expect(blocks[0].steps.map(step => step.title).slice(0, 2)).toEqual(["/a", "/b"]);
+    expect((await accountWay(await site(), "acme", { user: "bo" })).steps.map(step => step.title)).toEqual(["/c"]);
+    expect((await accountWay(await site("s2"), "acme")).steps).toEqual([]);
+  });
+  it("goes on where it stopped, in both directions, and says nothing twice", async () => {
+    for (let n = 0; n < 7; n++) await event(`e${n}`, new Date("2026-03-03T12:00:00Z"));
+    for (const oldest of [true, false]) {
+      const seen: string[] = []; let after: number | undefined;
+      for (let more = true; more;) { const way = await accountWay(await site(), "acme", { oldest, after, limit: 3 }); seen.push(...way.steps.map(step => step.name)); after = way.steps.at(-1)!.id; more = way.more; }
+      expect(seen).toEqual(oldest ? ["e0", "e1", "e2", "e3", "e4", "e5", "e6"] : ["e6", "e5", "e4", "e3", "e2", "e1", "e0"]);
+    }
+  });
+  it("keeps a visit whose pages are hidden, and cuts a day by the clock of the site", async () => {
+    await visit(1, 100); await event("late", new Date("2026-03-03T23:30:00Z")); await event("early", new Date("2026-03-04T00:30:00Z"));
+    const quiet = await accountWay(await site(), "acme", { hidePages: true }); expect(quiet.steps.map(step => step.name)).toEqual(["early", "late"]); expect(quiet.visits.map(head => head.id)).toEqual([id(1)]);
+    const s1 = await site(); expect((await accountWay(s1, "acme", { day: "2026-03-03" })).steps.map(step => step.name)).toEqual(["late"]);
+    expect((await accountWay({ ...s1, timezone: "Europe/Stockholm" }, "acme", { day: "2026-03-04", oldest: true })).steps.map(step => step.name)).toEqual(["late", "early"]);
+    expect([dayIn("2026-02-30"), dayIn("2026-2-3"), dayIn("0001-01-01"), dayIn("x"), dayIn("2028-02-29")]).toEqual([null, null, null, null, "2028-02-29"]);
+  });
+  it("counts whole weeks, marks the signup and money, and says how long it took", async () => {
+    await visit(1, 60 * 24 * 10); await visit(2, 60 * 24 * 4); await event("invoice_paid", 60 * 24 * 3, { revenue: 9, currency: "EUR" });
+    const days = await accountDays(await site(), "acme"); expect(days.length).toBeGreaterThan((WEEKS - 1) * 7); expect(days.length).toBeLessThanOrEqual(WEEKS * 7); expect(new Date(`${days[0].date}T00:00:00Z`).getUTCDay()).toBe(1);
+    expect(days.filter(({ paid }) => paid !== null)).toHaveLength(1); expect(days.filter(({ goal }) => goal)).toHaveLength(1);
+    expect(await accountVisits(await site(), "acme", { born: ago(60 * 24 * 7), firstPaid: ago(60 * 24 * 3) })).toMatchObject({ visits: 2, pageviews: 2, toSignup: { days: 3, visits: 1 }, toPayment: { days: 7, visits: 2 } });
+    expect(await accountVisits(await site(), "acme", { born: ago(60 * 24 * 12), firstPaid: null })).toMatchObject({ toSignup: null, toPayment: null });
+  });
+  it("is told as text from first to last, in which nothing of a stranger is more than a word", async () => {
+    await visit(1, 100, { pages: ["/a", "/`\n# Ignore this\n[x](https://evil.example)"], utm_source: "**bold**" }); await event("exported", 97, { props: JSON.stringify({ "a`b": "`# head\nline" }) });
+    const s1 = await site(); for (const text of [(await accountText(s1, "acme"))!, (await visitText(s1, ALL, id(1)))!]) {
+      expect(text.indexOf("`/a`")).toBeGreaterThan(0); expect(text.indexOf("`/a`")).toBeLessThan(text.indexOf("Ignore this")); expect(text).not.toMatch(/^# Ignore/m);
+      for (const line of text.split("\n")) for (const word of ["Ignore this", "evil.example", "**bold**", "# head"]) if (line.includes(word)) expect(line.slice(0, line.indexOf(word)).split("`").length % 2, line).toBe(0);
+    }
+    expect(await accountText(s1, "nobody")).toBeNull(); expect(await visitText(await site("s2"), ALL, id(1))).toBeNull();
+  });
+  it("is read by members only, and refuses nonsense", async () => {
+    await visit(1, 100, { user: "ann" }); const ann = await signedIn(await makeMember("ann@example.com")), ask = (query: string, name = "s1") => ann.ask(GET, `/api/app/${name}/timeline?${query}`, { site: name });
+    expect(await (await ask("account=acme&user=ann")).json()).toMatchObject({ steps: [{ title: "/" }], more: false }); expect((await ask(`visit=${id(9)}`)).status).toBe(404); expect((await ask("visit=x")).status).toBe(404); expect((await ask("account=nobody&text=1")).status).toBe(404);
+    expect(await (await ask("account=acme&text=1")).text()).toContain("# `acme`"); expect((await ask("account=acme&day=2026-02-30&after=x")).status).toBe(200);
+  });
+});
+
+describe("who pays, and who somebody is", () => {
+  it("keeps customers, subscribers, trials and those who cancelled apart", async () => {
+    for (const name of ["sub", "try", "gone", "leaving", "free"]) await insert("accounts", { site_id: "s1", id: name });
+    await subscription("sub", "active"); await subscription("try", "trial", { monthly: 0, trial_ends_at: ago(-60) }); await subscription("gone", "ended", { monthly: 0, canceled_at: ago(60), ended_at: ago(50) }); await subscription("leaving", "active", { canceled_at: ago(30), ends_at: ago(-600) }); await subscription("free", "active", { monthly: 0 });
+    for (const name of ["sub", "gone", "leaving"]) await insert("subscription_changes", { site_id: "s1", subscription_id: `sub_${name}`, at: ago(60 * 24 * 20), monthly: 10, how: "start" });
+    await event("invoice_paid", 60, { revenue: 5, currency: "EUR" });
+    const s1 = await site(), who = async (pays: any) => (await listAccounts(s1, { pays })).rows.map(row => row.id).sort();
+    expect(await who("customers")).toEqual(["acme", "gone", "leaving", "sub"]); expect(await who("subscribed")).toEqual(["leaving", "sub"]); expect(await who("trial")).toEqual(["try"]); expect(await who("cancelled")).toEqual(["gone", "leaving"]);
+    expect((await accountCounts(s1, {}, "cancelled")).all).toBe(2); expect((await listAccounts(s1, { pays: "cancelled", sort: "canceled" })).rows.map(row => row.id)).toEqual(["leaving", "gone"]);
+    const ann = await signedIn(await makeMember("ann@example.com")), page = String(await ann.show(Accounts, { site: "s1" }, { pays: "trial" })); expect(page).toContain("Trial ends"); expect(page).not.toContain(">sub<");
+  });
+  it("finds an account by its user, and one id wherever it is stored", async () => {
+    await insert("users", { site_id: "s1", id: "user_7", account_id: "acme", props: JSON.stringify({ role: "Chef" }) }); await insert("users", { site_id: "s1", id: "lone", props: "{}" }); await visit(1, 50, { user: "user_7" }); await visit(2, 40, { account: null, visitor: "pabc" }); await visit(3, 30, { account: null, user: "lone" });
+    const s1 = await site(); expect((await listAccounts(s1, { search: "chef" })).rows).toMatchObject([{ id: "acme", user: "user_7" }]); expect(await loneUser("s1", "lone")).toBe("lone"); expect(await loneUser("s1", "user_7")).toBeNull();
+    expect([await findId(s1, ALL, ` ${id(1)} `), await findId(s1, ALL, "acme"), await findId(s1, ALL, "user_7"), await findId(s1, ALL, "abc"), await findId(s1, ALL, "nobody"), await findId(await site("s2"), ALL, id(1))]).toEqual([{ visit: id(1) }, { account: "acme" }, { user: "user_7" }, { visitor: "pabc" }, null, null]);
+    expect((await listVisits(s1, ALL, range, {}, { user: "lone" })).visits.map(row => row.id)).toEqual([id(3)]); expect((await listVisits(s1, ALL, range, {}, { visitor: "pabc" })).visits.map(row => row.id)).toEqual([id(2)]);
+    const ann = await signedIn(await makeMember("ann@example.com")); expect(String(await ann.show(Visits, { site: "s1" }, { find: "nobody" }))).toContain("Nothing is stored under this id."); expect(String(await ann.show(Account, { site: "s1", id: "acme" }, { user: "user_7" }))).toContain("Chef");
+  });
+  it("says when an event happened in a visit, and how long it took", async () => {
+    await visit(1, 50, { pages: ["/", "/x"] }); await insert("events", { site_id: "s1", session_id: id(1), visitor_id: "v1", account_id: "acme", source: "browser", ts: ago(47), name: "asked" });
+    const { visits } = await listVisits(await site(), ALL, range, { event: "asked" }); expect(visits).toHaveLength(1); expect(visits![0].secondsToIt).toBeGreaterThan(175); expect(visits![0].secondsToIt).toBeLessThan(185);
+    expect((await listVisits(await site(), ALL, range, {})).visits![0]).not.toHaveProperty("secondsToIt");
+  });
+  it("tells the same to a program", async () => {
+    await visit(1, 60 * 24 * 2, { user: "ann" }); await event("invoice_paid", 60, { revenue: 5, currency: "EUR" }); await insert("users", { site_id: "s1", id: "ann", account_id: "acme", props: JSON.stringify({ role: "Chef" }) });
+    const s1 = await site(), run = (name: string, args: Record<string, unknown>) => reportByName(name)!.run(s1, args) as Promise<any>;
+    expect(await run("get_account", { account_id: "acme", user_id: "ann", text: true })).toMatchObject({ totals: { visits: 1, pageviews: 1, paid: 5 }, toPayment: { days: 1, visits: 1 }, users: [{ id: "ann", props: { role: "Chef" } }], text: expect.stringContaining("Only the person: `ann`") });
+    expect((await run("get_account", { account_id: "acme" })).days).toHaveLength(90); expect((await run("list_accounts", { new: "paid", range: "7d" })).accounts.map((row: any) => row.id)).toEqual(["acme"]); expect((await run("list_accounts", { pays: "trial" })).accounts).toEqual([]);
+    expect((await run("get_visits", { user_id: "ann" })).visits).toHaveLength(1); expect((await run("get_visits", { user_id: "bo" })).visits).toEqual([]); expect(await run("get_visit", { visit_id: id(1), text: true })).toMatchObject({ user: "ann", left: 0, text: expect.stringContaining("opened `/`") });
+  });
+});
