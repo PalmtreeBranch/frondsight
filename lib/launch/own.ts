@@ -9,9 +9,11 @@ import { checkWorkspaceName } from "../workspace/workspaces.ts";
 /** What whoever runs a service has in it themselves: a way in before anybody could sign up, and a site that counts the visits to the public pages. */
 
 /** Their workspace. Nobody makes a contract with themselves, so it is the one with an admin and without an agreement, and it has no limit and no end. An install that was for one team before brings it along. */
-export interface Own { id: string; name: string; /** The longest there is first. Somebody without a password has never signed in. */ admins: { email: string; password: boolean }[] }
+export interface Own { id: string; name: string; /** The longest there is first. */ admins: { email: string; password: boolean; /** They have signed in before, also without a password. */ came: boolean }[] }
+/** Whether `m` has ever signed in. A link by mail leaves a word about it, because nothing else tells that account from one that was made for nobody yet. */
+const CAME = "(m.password_hash is not null or m.prefs ? 'came' or exists (select 1 from frondsight.member_logins l where l.member_id = m.id))";
 export async function ownWorkspace(db?: Queryable): Promise<Own | undefined> {
-  const text = `select w.id, w.name, jsonb_agg(jsonb_build_object('email', m.email, 'password', m.password_hash is not null) order by p.created_at, m.email) as admins
+  const text = `select w.id, w.name, jsonb_agg(jsonb_build_object('email', m.email, 'password', m.password_hash is not null, 'came', ${CAME}) order by p.created_at, m.email) as admins
     from frondsight.workspaces w join frondsight.workspace_members p on p.workspace_id = w.id and p.role = 'admin' join frondsight.members m on m.id = p.member_id
     where w.closed_at is null and not exists (select 1 from frondsight.agreements a where a.workspace_id = w.id) group by w.id order by w.created_at, w.id limit 1`;
   return (db ? (await db.query(text)).rows : await sql(text))[0];
@@ -31,7 +33,7 @@ export const letIn = (email: string, sure: boolean): Promise<{ own: Own; made: M
   await db.query("select pg_advisory_xact_lock(7823, 3)");
   const before = await ownWorkspace(db), inside = !!before?.admins.some(admin => admin.email === email);
   // As long as nobody has ever signed in, another address puts right the one of before. It may be that of a stranger, who could ask for a password by mail.
-  const instead = before && !inside && !sure && before.admins.every(admin => !admin.password) ? before.admins.map(admin => admin.email) : [];
+  const instead = before && !inside && !sure && before.admins.every(admin => !admin.came) ? before.admins.map(admin => admin.email) : [];
   if (before && !inside && !sure && !instead.length) throw new Error(`${before.name} is your own workspace already, and it belongs to ${new Intl.ListFormat("en-GB").format(before.admins.map(admin => admin.email))}. ${email} would read and change everything in it too. If that is right: account ${email} --yes`);
   await db.query("insert into frondsight.members (email) values ($1) on conflict do nothing", [email]);
   const { id: member } = (await db.query("select id from frondsight.members where email = $1 for no key update", [email])).rows[0];
@@ -40,7 +42,7 @@ export const letIn = (email: string, sure: boolean): Promise<{ own: Own; made: M
   if (instead.length) {
     await db.query("update frondsight.workspaces set owner_id = $2 where id = $1", [workspace, member]);
     await db.query("delete from frondsight.workspace_members p using frondsight.members m where m.id = p.member_id and p.workspace_id = $1 and m.email = any($2)", [workspace, instead]);
-    await db.query("delete from frondsight.members m where email = any($1) and password_hash is null and not exists (select 1 from frondsight.workspace_members p where p.member_id = m.id)", [instead]);
+    await db.query(`delete from frondsight.members m where email = any($1) and not ${CAME} and not exists (select 1 from frondsight.workspace_members p where p.member_id = m.id)`, [instead]);
   }
   return { own: (await ownWorkspace(db))!, made: { workspace: !before, place: !inside, instead } };
 });
@@ -71,4 +73,4 @@ export async function inviteLink(email: string): Promise<string> {
 /** Whether customers are here already. Then nothing is being set up any more, whatever keeps new ones out. Also when nobody can tell. */
 export const hasCustomers = async (): Promise<boolean> => { try { return !!(await one("select 1 from frondsight.agreements limit 1")); } catch { return true; } };
 /** A service where nobody can sign in yet, not even whoever runs it. */
-export const isEmpty = async (): Promise<boolean> => { try { return !(await one("select 1 from frondsight.members where password_hash is not null limit 1")); } catch { return false; } };
+export const isEmpty = async (): Promise<boolean> => { try { return !(await one(`select 1 from frondsight.members m where ${CAME} limit 1`)); } catch { return false; } };

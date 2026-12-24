@@ -10,10 +10,14 @@ import { hostedOn, makeMember, reset, sql, stop } from "./helpers.ts";
 import { TITLE, PUBLIC_PAGES } from "../components/public/pages.ts";
 import { alert, link, monday, pictures } from "../components/public/pictures.ts";
 import { startSession } from "../lib/auth/session.ts";
-import { plans, TRIAL_DAYS } from "../lib/billing/plans.ts";
+import { LARGER, plans, sizes, TRIAL_DAYS } from "../lib/billing/plans.ts";
 import { pool } from "../lib/core/db.ts";
 import { opening } from "../lib/docs/read.ts";
+import { GUIDES } from "../lib/install.ts";
 import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
+import { exampleLink, LETTER, makersLetter, pageProblems, signupOpen, statusPage } from "../lib/operator.ts";
+import { PAYMENT_PROVIDERS } from "../lib/payments/all.ts";
+import { PROVIDERS, TRIED } from "../lib/payments/names.ts";
 import config from "../next.config.ts";
 import { proxy } from "../proxy.ts";
 import { SCRIPTS } from "../tracker/files.ts";
@@ -43,9 +47,11 @@ const words = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, "").r
 const attributes = (html: string, name: string) => [...html.matchAll(new RegExp(` ${name}="([^"]*)"`, "g"))].map(match => match[1].replaceAll("&amp;", "&"));
 
 const NO_BILLING = { BILLING_STRIPE_KEY: "none", BILLING_STRIPE_WEBHOOK_SECRET: undefined };
+/** What an operator can add to the public pages, and nobody has to. */
+const ADDED = { EXAMPLE_LINK: "https://stats.example.com/share/abcDEF123456_-", STATUS_URL: "https://status.example.net/frondsight", OPERATOR_LETTER: "I am Jo. I make this.\\nAnd I answer.\\n\\nWrite to me." };
 /** The ways in which a service can be set up, finished or not. */
 const SERVICES: Record<string, Record<string, string | undefined>> = {
-  "with everything": {}, "with tax added by the operator": { BILLING_TAX: "automatic" }, "without tax": { BILLING_TAX: "off" }, "that counts its own visits": { OWN_SITE: "own-site" }, "without billing": NO_BILLING,
+  "with everything": {}, "with a live example, a status page and a letter": ADDED, "with tax added by the operator": { BILLING_TAX: "automatic" }, "without tax": { BILLING_TAX: "off" }, "that counts its own visits": { OWN_SITE: "own-site" }, "without billing": NO_BILLING,
   "with none wherever it can stand": { ...NO_BILLING, OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", DATA_REGION: "none", SUBPROCESSORS: "none", OUTGOING_IP: "none", OWN_SITE: "none", BACKUP_DAYS: "0" },
   "that does not know who sells it": { OPERATOR_NAME: undefined, BILLING_TAX: "automatic" }, "that nobody can write to": { SUPPORT_EMAIL: undefined }, "that does not know its address": { PUBLIC_URL: undefined },
   "that was only just switched on": Object.fromEntries(["PUBLIC_URL", "SMTP_URL", "MAIL_FROM", "OPERATOR_NAME", "OPERATOR_ADDRESS", "OPERATOR_NUMBER", "OPERATOR_VAT", "OPERATOR_LAW", "SUPPORT_EMAIL", "DATA_REGION", "SUBPROCESSORS", "BACKUP_DAYS", "BILLING_STRIPE_KEY", "BILLING_STRIPE_WEBHOOK_SECRET"].map(name => [name, undefined])),
@@ -107,7 +113,7 @@ describe("what search engines see of a service", () => {
     service();
     const html = await show("/"), data = told(html);
     expect(data).toMatchObject({ "@type": "SoftwareApplication", url: "https://stats.example.com", provider: { name: "Acme AB", email: "support@example.com" } });
-    expect(data.offers.map((offer: any) => [offer.name, offer.price, offer.priceCurrency])).toEqual(plans.map(plan => [plan.name, plan.month, "EUR"]));
+    expect(data.offers.map((offer: any) => [offer.name, offer.price, offer.priceCurrency])).toEqual(plans.map(plan => [`${plan.events.toLocaleString("en")} events a month`, plan.month, "EUR"]));
     for (const text of [data.description, data.provider.name, data.provider.address, data.provider.vatID]) expect(words(html)).toContain(text);
     service({ ...NO_BILLING, OPERATOR_NAME: "Acme </script><script>alert(1)</script>" });
     const hostile = await show("/");
@@ -124,8 +130,8 @@ describe.each(Object.keys(SERVICES))("the pages of a service %s", name => {
       const html = await show(path), text = words(html);
       if (path === "/" || path === "/pricing") {
         expect(text, path).not.toMatch(/undefined|null|NaN|\[object|—|–|!| {2}| \.|[A-Z]+_[A-Z]+/);
-        // The legal texts cannot keep what these words promise.
-        expect(text.toLowerCase()).not.toMatch(/anonymous|gdpr compliant|no personal data|no consent|cookie banner|never stored|for good/);
+        // The legal texts cannot keep what these words promise. Asking about one of them promises nothing.
+        expect(text.replace("Do I need a cookie banner?", "").toLowerCase()).not.toMatch(/anonymous|gdpr compliant|no personal data|no consent|cookie banner|never stored|for good/);
       }
       expect(html, path).not.toMatch(/<(p|dd|dt|li|h[1-6]|figcaption|td|th|a|span|strong)\b[^>]*>\s*<\/\1>/);
       // One title, and no level is left out on the way down.
@@ -135,7 +141,7 @@ describe.each(Object.keys(SERVICES))("the pages of a service %s", name => {
       expect(new Set(ids[path]).size, path).toBe(ids[path].length);
       expect(ids[path]).toEqual(expect.arrayContaining(attributes(html, "aria-labelledby")));
       for (const href of attributes(html, "href")) {
-        if (/^(mailto:|https:\/\/github\.com\/PalmtreeBranch\/frondsight$|https:\/\/stripe\.com\/privacy$)/.test(href)) continue;
+        if (/^(mailto:|https:\/\/github\.com\/PalmtreeBranch\/frondsight$|https:\/\/stripe\.com\/privacy$)/.test(href) || (SERVICES[name] === ADDED && [ADDED.STATUS_URL, "/share/abcDEF123456_-"].includes(href))) continue;
         const [to] = href.split(/[?#]/), [, part] = href.split("#");
         if (to.startsWith("/docs/")) { expect(opening(href.slice("/docs/".length)), `${path}: ${href}`).toBeDefined(); continue; }
         expect([...PUBLIC_PAGES, "/login", "/signup", "", ...LEGAL.map(text => `${text}/text`)], `${path}: ${href}`).toContain(to);
@@ -151,28 +157,31 @@ describe.each(Object.keys(SERVICES))("the pages of a service %s", name => {
 });
 
 describe("the prices", () => {
-  const table = (html: string) => [...html.matchAll(/<tr>(?:<th scope="row">)([^<]*)<\/th><td>([^<]*)<\/td><td>€([^<]*)<\/td><td>€([^<]*)<\/td><\/tr>/g)].map(row => row.slice(1));
+  const table = (html: string) => [...html.matchAll(/<tr><th scope="row">(?:<span>)?([\d,]+)(<\/span> <a href="mailto:[^"]*">Write to us<\/a>)?<\/th><td>€([^<]*)<\/td><td>€([^<]*)<\/td><\/tr>/g)].map(([, events, write, ...prices]) => [events, !!write, ...prices]);
   it("are the ones that are charged, on both pages", async () => {
     service();
-    const sold = plans.map(plan => [plan.name, plan.events.toLocaleString("en"), String(plan.month), String(plan.year)]);
+    // Whoever grows reads what the sizes will cost that nobody can buy yet, and whom to ask for them.
+    const sold = sizes.map(plan => [plan.events.toLocaleString("en"), LARGER.includes(plan), String(plan.month), String(plan.year)]);
     for (const path of PAGES) { const html = await show(path); expect(table(html), path).toEqual(sold); expect(words(html)).toContain(`${TRIAL_DAYS} days`); }
     expect(words(await show("/pricing"))).toContain(`From €${Math.min(...plans.map(plan => plan.month))} a month`);
     // "A year costs as much as ten months" has to be true of every plan.
-    for (const plan of plans) expect(plan.year / plan.month, plan.name).toBe(plans[0].year / plans[0].month);
+    for (const plan of sizes) expect(plan.year / plan.month, plan.id).toBe(plans[0].year / plans[0].month);
+    // Without anybody to write to, only what can be bought stands there.
+    service({ SUPPORT_EMAIL: undefined }); expect(table(await show("/pricing"))).toEqual(sold.slice(0, plans.length)); expect(await show("/pricing")).not.toContain("under full load");
   });
   it("come with an example that adds up", async () => {
     service();
     const rows = [...(await show("/pricing")).matchAll(/<th scope="row">([^<]*)<\/th><td>([\d,]+)<\/td><\/tr>/g)].map(([, what, events]) => [what, Number(events.replaceAll(",", ""))] as const), numbers = rows.map(([, events]) => events), together = rows.findIndex(([what]) => what === "Together");
     expect(together).toBeGreaterThan(1); expect(numbers.slice(0, together).reduce((a, b) => a + b)).toBe(numbers[together]);
     expect(rows[0]).toEqual(["10,000 visits with four pages each", 10_000 * 4]); expect(rows[1]).toEqual(["500 people who do 100 things that you track", 500 * 100]);
-    const plan = plans.find(plan => rows[together + 1][0].startsWith(plan.name))!;
+    const plan = plans.find(plan => rows[together + 1][0] === `The plan for €${plan.month} a month has room for`)!;
     expect(rows[together + 1][1]).toBe(plan.events); expect(plan.events).toBeGreaterThanOrEqual(numbers[together]);
   });
   it("say everything that happens with a plan", async () => {
     for (const tax of ["managed", "automatic", "off"]) {
       service({ BILLING_TAX: tax });
       const text = words(await show("/pricing")), fact = facts();
-      for (const name of ["trial", "trialEnds", "trialOnce", "trialRoom", "trialPlan", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "gaps", "past", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
+      for (const name of ["trial", "trialEnds", "trialOnce", "trialRoom", "trialPlan", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "launch", "gaps", "past", "bots", "invoices", "alone", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
     }
   });
   it("are none without billing, and the page says so", async () => {
@@ -216,7 +225,7 @@ describe("what the front page says about visitors and messages", () => {
     const text = words(await show("/"));
     expect(alert.subject).toMatch(/: 1 account$/); expect(alert.lines).toHaveLength(1); expect(monday.lines.length).toBeGreaterThan(3);
     for (const line of [alert.subject, alert.intro, ...alert.lines, monday.intro, ...monday.lines]) expect(text).toContain(line);
-    expect(text).not.toContain("right now"); expect(text.indexOf(alert.subject)).toBeLessThan(text.indexOf(monday.intro));
+    expect([alert.intro, ...alert.lines, monday.intro, ...monday.lines].join("\n")).not.toContain("right now"); expect(text.indexOf(alert.subject)).toBeLessThan(text.indexOf(monday.intro));
   });
 });
 
@@ -238,6 +247,79 @@ describe("signing up", () => {
   });
 });
 
+describe("the website that somebody writes down right there", () => {
+  const forms = (html: string) => [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map(([form]) => form);
+  it("goes to the sign-up by a plain form, at the top and at the end of the front page", async () => {
+    service();
+    const html = await show("/"), found = forms(html); expect(found).toHaveLength(2);
+    for (const form of found) {
+      expect(form).toMatch(/^<form\b[^>]* action="\/signup"/); expect(form).not.toMatch(/^<form\b[^>]* method=/); expect(words(form).trim().split(/\n+/)).toEqual(["Your website", "Start a free trial"]);
+      const field = /<input\b[^>]*>/.exec(form)![0]; expect(attributes(field, "name")).toEqual(["site"]); expect(attributes(form, "for")).toEqual(attributes(field, "id"));
+      // Whoever only wants to look sends nothing, and no browser may hold up or turn round what somebody types.
+      expect(field).not.toMatch(/required|pattern|type="url"/); expect(attributes(field, "autoCapitalize")).toEqual(["none"]); expect(form).toMatch(/<button\b[^>]*type="submit"/);
+    }
+    // The name comes first, then what is asked for. Below it stands what it costs to try.
+    expect(html.indexOf("<h1")).toBeLessThan(html.indexOf("<form")); expect(words(html.slice(html.indexOf("</form>"))).trim()).toMatch(/^You can try everything for 14 days\./);
+    expect(forms(await show("/pricing"))).toEqual([]); service(NO_BILLING); expect(forms(await show("/")).map(form => words(form).trim().split(/\n+/)[1])).toEqual(["Create an account", "Create an account"]);
+  });
+  it("is asked of nobody who cannot sign up, or who already has an account", async () => {
+    service({ SMTP_URL: undefined }); expect(forms(await show("/"))).toEqual([]);
+    service(); await reset(); await startSession(await makeMember("jo@example.com", "admin", null)); expect(forms(await show("/"))).toEqual([]);
+  });
+});
+
+describe("what somebody finds out before they sign up", () => {
+  const part = (html: string, id: string) => html.split(`aria-labelledby="${id}"`)[1].split("</section>")[0];
+  it("names every website that has a guide, and every payment provider with what nobody has tried", async () => {
+    service();
+    const html = part(await show("/"), "connect");
+    for (const { key, label } of GUIDES) { expect(html).toContain(`<a href="/docs/install/${key}">${key === "html" ? "Anything else that can load a script" : label.replaceAll("&", "&amp;")}</a>`); expect(opening(`install/${key}`), key).toBeDefined(); }
+    const [tried, untried] = /<p>([^<]*), and as test versions ([^<]*)\. We have not tried those with a real account yet\.<\/p>/.exec(html)!.slice(1).map(names => names.split(/, | and /));
+    expect([...tried, ...untried].sort()).toEqual(Object.values(PROVIDERS).sort()); expect(tried).toEqual(TRIED.map(key => PROVIDERS[key]));
+  });
+  it("promises no less rights for a key, and no other yes of a visitor, than there are", async () => {
+    service();
+    const html = await show("/"), more = PAYMENT_PROVIDERS.filter(({ rights }) => rights.some(right => /write/.test(right)));
+    // Creem lets nobody hear of a payment at once whose key may not set up a webhook.
+    expect(more.map(({ id }) => id)).toEqual(["creem"]); for (const { rights } of more) expect(rights.filter(right => /write/.test(right) && !/^webhooks/.test(right))).toEqual([]);
+    expect(words(part(html, "connect"))).not.toMatch(/key that can only read|only reads? key/); expect(words(part(html, "connect"))).toContain("a key that can read your payments and change none of them");
+    // The site says that somebody agreed, by a word on the tag or in its code. The visitor never tells the script.
+    expect(words(part(html, "questions"))).toContain("until you tell it that they agreed");
+  });
+  it("has an answer for each question, in the words of the contract where it is about that", async () => {
+    service();
+    const text = words(part(await show("/"), "questions")), fact = facts();
+    for (const name of ["ties", "trial", "selfhost", "over", "ceiling", "alone", "support"] as const) { expect(fact[name], name).not.toBe(""); expect(text, name).toContain(fact[name]); }
+    expect(text).toContain("Acme AB runs it."); expect(text).not.toContain("status page");
+    // Without plans there is none that could be free, and nobody can send too much.
+    service(NO_BILLING); const free = words(part(await show("/"), "questions")); expect(free).not.toMatch(/free plan|too many visitors/); expect(free).toContain("Do I have to write code?");
+    service({ SUPPORT_EMAIL: undefined }); expect(words(part(await show("/"), "questions"))).not.toMatch(/Who runs this|Write to us/);
+  });
+});
+
+describe("what an operator adds to the public pages", () => {
+  it("leads to the page that says whether the service works, in the foot and among the questions", async () => {
+    service({ STATUS_URL: ` ${ADDED.STATUS_URL} ` });
+    for (const path of [...PAGES, ...LEGAL]) expect((await show(path)).split("<footer")[1], path).toContain(`<a href="${ADDED.STATUS_URL}" rel="noreferrer">Status</a>`);
+    expect(words(await show("/"))).toContain("\nDoes it work right now?\n");
+    // What stands here is gone together with the service.
+    for (const url of ["http://status.example.net", "https://stats.example.com/status", "status.example.net", "javascript:alert(1)", "none", "https://", ""]) { service({ STATUS_URL: url }); expect(statusPage(), url).toBeUndefined(); expect(await show("/"), url).not.toMatch(/>Status<|status page/); }
+  });
+  it("shows the words of whoever makes it as they are, and nothing where there are none", async () => {
+    service(ADDED);
+    expect(await show("/")).toMatch(/<h2 id="maker">Who makes this<\/h2><div><p>I am Jo\. I make this\.<br\/>And I answer\.<\/p><p>Write to me\.<\/p><\/div>/); expect(await show("/pricing")).not.toContain("I am Jo");
+    // Between double quotes, Docker has already made the breaks.
+    service({ OPERATOR_LETTER: "One.\nTwo.\n \n\nThree <b>four</b>." }); expect(makersLetter()).toEqual([["One.", "Two."], ["Three <b>four</b>."]]); expect(await show("/")).toContain("<p>Three &lt;b&gt;four&lt;/b&gt;.</p>");
+    for (const text of ["", " \\n \\n ", "none", "x".repeat(LETTER + 1)]) { service({ OPERATOR_LETTER: text }); expect(makersLetter(), text.slice(0, 9)).toEqual([]); expect(await show("/")).not.toContain("Who makes this"); }
+  });
+  it("can be wrong without closing the door, and then the operator hears of it", () => {
+    service(ADDED); expect(pageProblems()).toEqual([]); expect([exampleLink(), statusPage(), makersLetter().length]).toEqual(["/share/abcDEF123456_-", ADDED.STATUS_URL, 2]); service(); expect(pageProblems()).toEqual([]);
+    service({ EXAMPLE_LINK: "https://stats.example.com/demo", STATUS_URL: "https://stats.example.com/status", OPERATOR_LETTER: "x".repeat(LETTER + 1) });
+    expect(pageProblems()).toEqual([expect.stringMatching(/^EXAMPLE_LINK /), expect.stringMatching(/^STATUS_URL /), expect.stringMatching(/^OPERATOR_LETTER .* 2,001 letters, and there is room for 2,000\.$/)]); expect(signupOpen()).toBe(true);
+    service({ ...ADDED, HOSTED: undefined }); expect([exampleLink(), statusPage(), makersLetter(), pageProblems()]).toEqual([undefined, undefined, [], []]);
+  });
+});
+
 describe("somebody who is signed in", () => {
   const ALL = [...PAGES, ...LEGAL], signIn = async () => { await reset(); const member = await makeMember("jo@example.com", "admin", null); await startSession(member); return member; };
   /** The ways in that a page offers, by their words. */
@@ -256,8 +338,8 @@ describe("somebody who is signed in", () => {
     const session = new Map(asked.cookies), stranger: Record<string, string[]> = {};
     asked.cookies.clear(); for (const path of ALL) stranger[path] = ways(await show(path));
     const door = "Sign in /login", start = "Start a free trial /signup";
-    // On the front page at the top, under the one line that somebody has to write, and at the end.
-    expect(stranger["/"]).toEqual([door, start, start, start, door]); expect(stranger["/pricing"]).toEqual([door, start, start, door]);
+    // On the front page only under the one line that somebody has to write. At the top and at the end it asks for the website.
+    expect(stranger["/"]).toEqual([door, start, door]); expect(stranger["/pricing"]).toEqual([door, start, start, door]);
     for (const [name, value] of session) asked.cookies.set(name, `${value}0`);
     await like("a signature that is not ours");
     for (const [name, value] of session) asked.cookies.set(name, value);
@@ -285,6 +367,14 @@ describe("the frame of the public pages", () => {
     // The address to write to is known all the same.
     service({ OPERATOR_LAW: undefined });
     expect(await foot()).toContain("support@example.com"); expect(await foot()).not.toContain("Acme");
+  });
+  it("has every public page in its foot, in groups with a name, and none of them twice", async () => {
+    service(ADDED);
+    const foot = (await show("/terms")).split("<footer")[1], groups = [...foot.matchAll(/<h2 id="([^"]*)">([^<]*)<\/h2><ul aria-labelledby="\1">([\s\S]*?)<\/ul>/g)].map(([, , name, list]) => [name, attributes(list, "href")] as const);
+    expect(groups.map(([name]) => name)).toEqual(["FrondSight", "Learn", "Free to use", "Legal"]); const all = groups.flatMap(([, links]) => links);
+    expect(new Set(all).size).toBe(all.length); expect(all).toEqual(expect.arrayContaining(PUBLIC_PAGES.filter(path => path !== "/"))); expect(all).toEqual(expect.arrayContaining(["/share/abcDEF123456_-", ADDED.STATUS_URL, "/login"]));
+    // At the top stands only what somebody needs first.
+    expect(attributes((await show("/")).split('aria-label="Main"')[1].split("</nav>")[0], "href")).toEqual(["/docs", "/pricing", "/share/abcDEF123456_-", "/login"]);
   });
   it("marks the page that is open, also with campaign tags in its address", async () => {
     service();

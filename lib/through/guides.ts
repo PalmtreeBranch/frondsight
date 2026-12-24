@@ -15,7 +15,7 @@ export interface PathGuide {
   code: (target: string) => string;
 }
 const SRC = { src: "/stats/f.js", api: "/stats/e" };
-export const pathTag = (guide: Pick<PathGuide, "src" | "api">, siteId: string) => `<script>${QUEUE}</script>\n<script defer src="${guide.src}" data-site="${siteId}" data-api="${guide.api}"></script>`;
+export const pathTag = (guide: Pick<PathGuide, "src" | "api">, siteId: string) => `<script>${QUEUE}</script>\n<script async src="${guide.src}" data-site="${siteId}" data-api="${guide.api}"></script>`;
 
 /** The part that is the same wherever Request and Response are known. */
 const pass = (target: string, typed: boolean) => `const FRONDSIGHT = "${target}";

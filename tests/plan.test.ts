@@ -29,12 +29,12 @@ describe("the actions", () => {
     const { ok, address } = await ann.run(() => goToCheckout(id.toUpperCase(), "growth", "month")); expect(ok).toBe(true); expect(address).toMatch(/\/pay\/cs_/);
     // Whoever pays is the one who pressed.
     expect(stripe.sentTo(/POST \/v1\/customers/).at(-1)!.params.email ?? stripe.sentTo(/POST \/v1\/checkout/).at(-1)!.params.customer_email).toBe("ann@example.com");
-    const sub = stripe.pay(address); await refreshForPage(id, "stripe"); expect((await planView(id, "admin")).title).toBe("Growth");
+    const sub = stripe.pay(address); await refreshForPage(id, "stripe"); expect((await planView(id, "admin")).title).toBe("500,000 events a month");
 
-    const { change, lines } = await ann.run(() => askChange(id, "scale", "month")); expect(lines).toHaveLength(2); expect(lines[0]).toMatch(/^EUR [\d.]+ is charged now/); expect(lines[1]).toMatch(/^Scale starts/);
+    const { change, lines } = await ann.run(() => askChange(id, "scale", "month")); expect(lines).toHaveLength(2); expect(lines[0]).toMatch(/^EUR [\d.]+ is charged now/); expect(lines[1]).toMatch(/^The plan with 1,000,000 events a month starts/);
     // It comes back from a browser. With another amount it is no longer what was seen.
     expect(await ann.run(() => switchPlan(id, "scale", "month", { ...change, due: 1 }))).toEqual({ ok: false, error: "The amounts have changed since you looked at them. Look at the change once more." });
-    expect(await ann.run(() => switchPlan(id, "scale", "month", structuredClone(change)))).toEqual({ ok: true, address: undefined }); expect((await planView(id, "admin")).title).toBe("Scale");
+    expect(await ann.run(() => switchPlan(id, "scale", "month", structuredClone(change)))).toEqual({ ok: true, address: undefined }); expect((await planView(id, "admin")).title).toBe("1,000,000 events a month");
 
     expect(await steps()).toEqual(["cancel", "portal"]); expect(await ann.run(() => stopPlan(id))).toEqual({ ok: true }); expect(await steps()).toEqual(["keep", "portal"]);
     expect(await ann.run(() => resumePlan(id))).toEqual({ ok: true }); expect(await steps()).toEqual(["cancel", "portal"]); expect(sub.status).toBe("active");
@@ -43,8 +43,8 @@ describe("the actions", () => {
   it("lead to the bank when a payment needs that, and change nothing before it is paid", async () => {
     const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)), { customer } = stripe.pay((await ann.run(() => goToCheckout(id, "starter", "month"))).address); await refreshForPage(id, "stripe");
     stripe.card(customer, "confirm"); const { change } = await ann.run(() => askChange(id, "scale", "year")), { ok, address } = await ann.run(() => switchPlan(id, "scale", "year", change));
-    expect(ok).toBe(true); expect(address).toMatch(/\/invoice\/in_/); expect((await planView(id, "admin")).title).toBe("Starter");
-    stripe.payInvoice(address); await refreshForPage(id, "stripe"); expect((await planView(id, "admin")).title).toBe("Scale");
+    expect(ok).toBe(true); expect(address).toMatch(/\/invoice\/in_/); expect((await planView(id, "admin")).title).toBe("100,000 events a month");
+    stripe.payInvoice(address); await refreshForPage(id, "stripe"); expect((await planView(id, "admin")).title).toBe("1,000,000 events a month");
   });
   it("answer nonsense in a sentence", async () => {
     const id = await workspaceIn("active"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)), junk = [null, undefined, "", "x", 7, {}, []] as any[];
@@ -59,7 +59,7 @@ const show = (who: Browser, Page: unknown, params: Record<string, string>, query
 const tab = async (who: Browser, id: string, query: Record<string, string> = {}) => (await show(who, WorkspacePage, { id }, { tab: "plan", ...query })).split(/data-value="people".*?<\/button>(?:<button[^>]*data-value="data".*?<\/button>)?|<p[^>]*>Something does not work/s)[1];
 const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
 /** Everything that can be pressed or followed. */
-const pressable = (html: string) => [...html.matchAll(/<(button|a) .*?<\/\1>/gs)].map(([found]) => words(found));
+const pressable = (html: string) => [...html.matchAll(/<(button|a) .*?<\/\1>/gs)].map(([found]) => /^<[^>]* aria-label="([^"]*)"/.exec(found)?.[1] ?? words(found));
 
 /** A plan that was bought and paid for, as it is known here afterwards. */
 async function bought(plan: PlanId = "growth", interval: Interval = "month") {
@@ -71,7 +71,8 @@ async function bought(plan: PlanId = "growth", interval: Interval = "month") {
   return { id, sub, meet, price };
 }
 const people = async (id: string) => ({ ann: await signedIn(await makeMember("ann@example.com", "admin", id)), vic: await signedIn(await makeMember("vic@example.com", "viewer", id)) });
-const EVERY = ["By the month", "By the year"], CHOOSE = [...EVERY, "Choose Starter", "Choose Growth", "Choose Scale"];
+/** Three sizes have a price already and are not sold yet. */
+const EVERY = ["By the month", "By the year"], LATER = ["Write to us", "Write to us", "Write to us"], CHOOSE = [...EVERY, "Choose 100,000 events a month", "Choose 500,000 events a month", "Choose 1,000,000 events a month", ...LATER];
 /** How a workspace can stand, and what an admin can do then, in the order of the page. */
 const PLACES: [string, () => Promise<string>, string[]][] = [
   ["open", () => workspaceIn("open"), []],
@@ -79,11 +80,11 @@ const PLACES: [string, () => Promise<string>, string[]][] = [
   ["ended", () => workspaceIn("ended"), CHOOSE],
   ["new", () => workspaceIn("new"), CHOOSE],
   ["suspended", () => workspaceIn("suspended"), ["Write to support@example.com"]],
-  ["active", async () => (await bought()).id, ["Cancel the plan", "Invoices and payment", ...EVERY, "Change to Starter", "Change to Scale"]],
-  ["cancelled", async () => { const { id, sub, meet } = await bought(); await meet(() => stripe.portalCancel(sub.id)); return id; }, ["Keep the plan", "Invoices and payment", ...EVERY]],
+  ["active", async () => (await bought()).id, ["Cancel the plan", "Invoices and payment", ...EVERY, "Change to 100,000 events a month", "Change to 1,000,000 events a month", ...LATER]],
+  ["cancelled", async () => { const { id, sub, meet } = await bought(); await meet(() => stripe.portalCancel(sub.id)); return id; }, ["Keep the plan", "Invoices and payment", ...EVERY, ...LATER]],
   ["past due", async () => { const { id, sub, meet } = await bought(); await meet(() => { stripe.card(sub.customer, "declined"); stripe.pass(31, sub.customer); }); return id; }, ["Pay", "Pay or change the card", "End the plan now"]],
-  // Nobody has a card of its own then, and all three are something else than what there is.
-  ["a size made by hand", async () => { const { id, price, meet } = await bought(); await meet(() => price({ unit_amount: 900, metadata: { plan: "growth", interval: "month", events: "750000" } })); return id; }, ["Cancel the plan", "Invoices and payment", ...EVERY, "Change to Starter", "Change to Growth", "Change to Scale"]],
+  // No line is the one of this workspace then, and all three are something else than what there is.
+  ["a size made by hand", async () => { const { id, price, meet } = await bought(); await meet(() => price({ unit_amount: 900, metadata: { plan: "growth", interval: "month", events: "750000" } })); return id; }, ["Cancel the plan", "Invoices and payment", ...EVERY, "Change to 100,000 events a month", "Change to 500,000 events a month", "Change to 1,000,000 events a month", ...LATER]],
 ];
 
 describe("the tab", () => {
@@ -95,22 +96,22 @@ describe("the tab", () => {
     }
   });
   it("says what is paid as Stripe has it, and does without while Stripe is silent", async () => {
-    const { id, sub, price } = await bought(), { ann } = await people(id), card = (costs: string) => `Growth ${costs} a month 500,000 events a month This is the plan you have.`; price({ unit_amount: 900 });
-    const said = words(await tab(ann, id)); expect(said).toMatch(/EUR 9 a month, without tax\. The next payment is EUR 11\.25 on /); expect(said).toContain(card("EUR 9"));
+    const { id, sub, price } = await bought(), { ann } = await people(id), line = (costs: string) => `500,000 ${costs} a month Your plan`; price({ unit_amount: 900 });
+    const said = words(await tab(ann, id)); expect(said).toMatch(/EUR 9 a month, without tax\. The next payment is EUR 11\.25 on /); expect(said).toContain(line("EUR 9"));
     // A change that waits for the bank comes before everything else, with the page where it is paid.
     stripe.card(sub.customer, "confirm"); const { change } = await ann.run(() => askChange(id, "scale", "month")), { address } = await ann.run(() => switchPlan(id, "scale", "month", change)), waits = await tab(ann, id);
-    expect(words(waits)).toMatch(/^The change to Scale waits for a payment of EUR [\d.]+\. Until it is paid nothing changes/); expect(waits).toContain(`href="${address}"`); expect(pressable(waits)[0]).toBe("Pay");
+    expect(words(waits)).toMatch(/^The change to 1,000,000 events a month waits for a payment of EUR [\d.]+\. Until it is paid nothing changes/); expect(waits).toContain(`href="${address}"`); expect(pressable(waits)[0]).toBe("Pay");
     vi.spyOn(console, "error").mockImplementation(() => {}); stripe.before = () => "lost";
-    const silent = words(await tab(ann, id)); expect(silent).toMatch(/^Growth The plan Growth is paid by the month\./); expect(silent).toContain(card("EUR 12")); expect(silent).not.toMatch(/next payment|waits/);
+    const silent = words(await tab(ann, id)); expect(silent).toMatch(/^500,000 events a month The plan with 500,000 events is paid by the month\./); expect(silent).toContain(line("EUR 12")); expect(silent).not.toMatch(/next payment|waits/);
   });
   it("begins with the prices that somebody pays by", async () => {
-    const { id } = await bought("growth", "year"), said = words(await tab((await people(id)).ann, id)); expect(said).toContain("Starter EUR 50 a year"); expect(said).toContain("Growth EUR 120 a year"); expect(said).not.toContain("EUR 5 a month");
+    const { id } = await bought("growth", "year"), said = words(await tab((await people(id)).ann, id)); expect(said).toContain("100,000 EUR 50 a year"); expect(said).toContain("500,000 EUR 120 a year Your plan"); expect(said).toContain("10,000,000 EUR 990 a year Write to us"); expect(said).not.toContain("EUR 5 a month");
   });
   it("knows what was paid when somebody comes back, before Stripe has told us", async () => {
     const id = await workspaceIn("ended"), { ann } = await people(id), { address } = await ann.run(() => goToCheckout(id, "growth", "month"));
     // With the back button, so nothing is paid.
     const begun = await tab(ann, id); expect(words(begun)).toContain("A purchase was begun, and no payment has arrived yet."); expect(pressable(begun)).toEqual(CHOOSE);
-    stripe.pay(address); expect(words(await tab(ann, id, { from: "stripe" }))).toMatch(/^Growth The plan Growth is paid by the month\./);
+    stripe.pay(address); expect(words(await tab(ann, id, { from: "stripe" }))).toMatch(/^500,000 events a month The plan with 500,000 events is paid by the month\./);
   });
 });
 

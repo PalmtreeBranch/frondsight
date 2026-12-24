@@ -60,11 +60,12 @@ describe("looking something up", () => {
   it("finds the page of all versions, which stands beside the docs", () => {
     for (const ask of ["what is new?", "What's new", "changelog", "release notes", "news"]) expect(search(ask)[0], ask).toEqual({ to: "/news", page: "What is new", line: [["Every version of FrondSight with what it brought.", false]] });
     expect(places("new accounts")).not.toContain("/news"); expect(existsSync(new URL("../app/(public)/news/page.tsx", import.meta.url))).toBe(true);
+    for (const ask of ["list of bots", "which bots are there", "keep out a bot", "block bots with robots.txt"]) expect(places(ask), ask).toContain("/bots");
   });
   it("leads only to places that exist, up to ten of them and three on one page", () => {
     for (const [says] of WORDS) for (const say of says.split(", ")) {
       const found = search(say); expect(found.length, say).toBeGreaterThan(0); expect(found.length).toBeLessThanOrEqual(10); expect(new Set(found.map(({ to }) => to)).size).toBe(found.length);
-      for (const { to, page, heading, line } of found.filter(({ to }) => to !== "/news")) {
+      for (const { to, page, heading, line } of found.filter(({ to }) => to.startsWith("/docs/"))) {
         const [path, id] = to.slice("/docs/".length).split("#"), sheet = library().all.get(path); expect(sheet?.title, to).toBe(page);
         if (id) expect(sheet!.blocks.some(block => block.kind === "heading" && block.id === id), to).toBe(true); else expect(heading).toBeUndefined();
         expect(line.map(([text]) => text).join("").trim(), to).not.toBe(""); expect(line.map(([text]) => text).join("").length, to).toBeLessThan(170);

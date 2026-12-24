@@ -4,6 +4,7 @@ import { reset } from "@/app/actions/auth";
 import styles from "@/components/account/account.module.css";
 import { Help } from "@/components/account/help";
 import { DeadLink } from "@/components/account/note-page";
+import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { OtherAccount } from "@/components/account/sign-out";
 import { AuthForm, NewPassword, Username } from "@/components/app/auth-form";
 import { resetPage } from "@/lib/accounts/password.ts";
@@ -22,5 +23,6 @@ export default async function Reset({ searchParams }: { searchParams: Search }) 
     {member && member.email !== page.email && <OtherAccount email={member.email} />}
     <input type="hidden" name="token" value={token} />
     <Username email={page.email} /><NewPassword label={page.first ? "Password" : "New password"} />
+    {page.google && <Checkbox name="alone" label="Google no longer signs in here" description="A Google account opens your account too. Tick this if it is not yours." />}
   </AuthForm>;
 }

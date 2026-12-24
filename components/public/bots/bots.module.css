@@ -1,0 +1,25 @@
+/* The list of bots: a field to search in, and a line for each. */
+.tools { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
+.tools > :first-child { flex: 1 1 16rem; max-width: 26rem; }
+.found { margin-block: 14px 6px; color: var(--text-secondary); font-size: var(--text-sm); }
+@media (scripting: none) { .tools, .found { display: none; } }
+
+.list { margin: 0 0 56px; padding: 0; border-block: 1px solid var(--border); list-style: none; }
+.list li { display: grid; gap: 2px 24px; padding-block: 12px; }
+.list li + li { border-top: 1px solid var(--border-subtle); }
+.list a { display: inline-block; font-weight: 500; text-underline-offset: 3px; }
+.list div > span { margin-left: 8px; }
+.list :is(span, p) { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; text-wrap: pretty; }
+@media (min-width: 800px) { .list li { grid-template-columns: 17rem 8rem minmax(0, 1fr); align-items: baseline; } .list div > span { display: block; margin: 0; } }
+@media (pointer: coarse) { .list a { padding-block: 6px; } }
+
+/* What is known about one of them, in short. */
+.facts { display: grid; border-block: 1px solid var(--border); }
+.facts > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 2px 20px; padding-block: 10px; }
+/* Names that have no space in them. */
+.facts[data-wide] > div { grid-template-columns: 11rem minmax(0, 1fr); }
+.facts > div + div { border-top: 1px solid var(--border-subtle); }
+.facts dt { color: var(--text-secondary); }
+.facts dd { margin: 0; }
+@media (max-width: 30rem) { .facts:is(*, [data-wide]) > div { grid-template-columns: minmax(0, 1fr); } }
+@media print { .tools, .found { display: none; } .list li { break-inside: avoid; } }

@@ -10,8 +10,19 @@
 .start { --control-height-md: var(--control-height-lg); --text-sm: var(--text-lg); --space-4: 1.5rem; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 16px; }
 .start > a { text-align: center; white-space: normal; }
 .note { max-width: 46ch; }
+/* The address and the button in one line where both have room, and as wide as the page on a phone. */
+.site { display: flex; width: 100%; max-width: 560px; flex-wrap: wrap; align-items: end; gap: 12px 8px; }
+.site > :first-child { flex: 1 1 15rem; }
+.site > :first-child input { min-height: var(--control-height-md); font-size: var(--text-lg); }
+@media (max-width: 40rem) { .site > button { flex: 1 1 100%; } }
 
+.table { display: grid; gap: 16px; }
 .prices tbody th { font-weight: 500; }
+/* Beside the number, and below it where there is no room. */
+.prices tbody th span { margin-right: 8px; }
+.prices tbody th a { display: inline-block; font-size: var(--text-sm); font-weight: 400; }
+/* Room for a finger, without making the rows higher. */
+@media (pointer: coarse) { .prices tbody th a { position: relative; } .prices tbody th a::after { position: absolute; inset: -11px -8px; content: ""; } }
 
 @media (max-width: 60rem) { .offer { grid-template-columns: minmax(0, 1fr); } }
-@media print { .offer { padding-bottom: 0; } .start a { display: none; } }
+@media print { .offer { padding-bottom: 0; } .start :is(a, form) { display: none; } }

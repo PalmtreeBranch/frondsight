@@ -173,6 +173,21 @@ docker compose exec app mv /data/GeoLite2-City.new /data/GeoLite2-City.mmdb
 
 On a host without a lasting disk, such as Railway or Render, the file is fetched again after each deploy.
 
+## How much room it takes
+
+An event takes about 730 bytes in the database, with its share of the visits and of all indexes. A page view is an event like any other. This is what 24 months come to:
+
+| Events a month | Room in the database |
+| --- | --- |
+| 100,000 | 1.8 GB |
+| 500,000 | 9 GB |
+| 1 million | 18 GB |
+| 2 million | 35 GB |
+| 5 million | 88 GB |
+| 10 million | 175 GB |
+
+Keep a quarter of the disk free beside that, for what Postgres writes while it works. Backups on the same disk come on top.
+
 ## Update
 
 ```bash

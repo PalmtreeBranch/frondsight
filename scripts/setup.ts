@@ -4,12 +4,13 @@ import { target } from "../lib/domain/name.ts";
 import { tryCompany } from "../lib/launch/company.ts";
 import { type Found } from "../lib/launch/found.ts";
 import { tryFront } from "../lib/launch/front.ts";
+import { tryGoogle } from "../lib/launch/google.ts";
 import { tryMail } from "../lib/launch/mail.ts";
 import { leadsHere, mailLines } from "../lib/launch/names.ts";
 import { tryStorage } from "../lib/launch/storage.ts";
 import { tryStripe } from "../lib/launch/stripe.ts";
 import { printable } from "../lib/operator-notes.ts";
-import { hostedProblems } from "../lib/operator.ts";
+import { hostedProblems, pageProblems } from "../lib/operator.ts";
 
 /**
  * Tries the settings of a service, one part at a time. deploy/hosted/service.sh asks the questions, writes the answers into .env
@@ -46,8 +47,11 @@ const CHECKS: Record<string, (words: string[]) => Promise<Found & { offers?: [st
   lines: ([verified]) => mailLines(sender(), verified === "verified"),
   company: () => tryCompany(),
   async stripe() { const found = await tryStripe(); return { ...found, offers: found.test ? [["key", "test"]] : [] }; },
+  google: () => tryGoogle(),
   /** What still keeps customers out. */
   async missing() { const text = hostedProblems(); return { fine: !text.length, text }; },
+  /** What the public pages leave out, because there is a mistake in it. */
+  async pages() { const text = pageProblems(); return { fine: !text.length, text }; },
 };
 
 const [name, ...words] = process.argv.slice(2), check = CHECKS[name];

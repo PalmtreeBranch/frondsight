@@ -6,7 +6,7 @@ import type { Result } from "@/app/actions/run";
 import { useAct } from "@/components/app/act";
 import { LinkButton } from "@/components/app/link-button";
 import { useService, useToast } from "@/components/app/providers";
-import { Section, ui } from "@/components/app/ui";
+import { cx, Section, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/arc/dialog/dialog";
@@ -16,6 +16,7 @@ import type { Change } from "@/lib/billing/billing.ts";
 import type { Offer, Step } from "@/lib/billing/plan-view.ts";
 import type { Interval } from "@/lib/billing/plans.ts";
 import { count, money } from "@/lib/format.ts";
+import styles from "./plan-offers.module.css";
 import { Price } from "./plan-price";
 
 /** Says in the address that somebody comes from Stripe. With it the page asks there how things stand before it shows anything. */
@@ -84,11 +85,15 @@ function StepDialog({ workspaceId, does, label, asks }: Asked & { workspaceId: s
   return <Ask title={`${label}?`} text={asks} confirm={label} danger={does !== "keep"} busy={busy} held={busy} error={error} done={done} onConfirm={() => act(sure(() => DOES[does].act(workspaceId)), () => { setDone(true); toast(DOES[does].done); })} />;
 }
 
-/** The plans that are sold, by the month or by the year. `costs` is what the one that runs costs, which can be another price than the one of today. */
+/** Every size with its price, by the month or by the year. `costs` is what the one that runs costs, which can be another price than the one of today. */
 export function PlanOffers({ workspaceId, offers, costs, needed, children }: { workspaceId: string; offers: Offer[]; costs: ReactNode; /** What there is now does not do any more. */ needed: boolean; /** What holds for every price. */ children: ReactNode }) {
-  const { busy, error, setError, act } = useAnswer(), [leaving, leave] = useLeave(), now = offers.find(offer => offer.current), can = (does: Offer["does"]) => offers.some(offer => offer.does === does);
+  const { busy, error, setError, act } = useAnswer(), [leaving, leave] = useLeave(), { support } = useService(), now = offers.find(offer => offer.current), can = (does: Offer["does"]) => offers.some(offer => offer.does === does);
   const [interval, choose] = useState<Interval>(now?.interval ?? "month"), [pressed, setPressed] = useState<Offer>(), [asked, setAsked] = useState<{ turn: number; offer: Offer; label: string }>();
-  const shown = offers.filter(offer => offer.interval === interval), notes = new Set(shown.filter(offer => offer.does).map(offer => offer.note)), [same] = notes.size === 1 ? notes : [];
+  const shown = offers.filter(offer => offer.interval === interval), open = shown.filter(offer => offer.does && offer.does !== "write");
+  // What holds for every size that is not theirs stands once, above the table. On a phone it would push the buttons out of sight.
+  const notes = new Set(shown.filter(offer => !offer.current && offer.does !== "write").map(offer => offer.note)), [same] = notes.size === 1 ? notes : [];
+  // One button stands out: the smallest size that is enough.
+  const fits = can("buy") || needed ? open.find(offer => !offer.small) : undefined;
   const press = (offer: Offer, label: string) => {
     if (offer.does === "change") return setAsked(last => ({ turn: (last?.turn ?? 0) + 1, offer, label }));
     setPressed(offer); act(() => goToCheckout(workspaceId, offer.plan, offer.interval), ({ address }) => leave(address));
@@ -97,15 +102,18 @@ export function PlanOffers({ workspaceId, offers, costs, needed, children }: { w
     {/* It can say that there is something to pay first, and then the plans have gone. */}
     {error && !shown.length && <Alert tone="danger" title={error} />}
     {shown.length > 0 && <Section title={can("buy") ? "Choose a plan" : can("change") ? "Change the plan" : "Plans"} hint={same} action={<SegmentedControl label="How to pay" value={interval} onValueChange={value => { choose(value as Interval); setError(undefined); }} options={[{ value: "month", label: "By the month" }, { value: "year", label: "By the year" }]} />}>
-      <ul className={ui.plans}>{shown.map(offer => { const { plan, name, does, note, small, current } = offer, mine = pressed?.plan === plan, going = busy || leaving, label = does === "buy" ? `Choose ${name}` : plan === now?.plan ? `Pay by the ${interval}` : `Change to ${name}`; return <li key={plan} className={ui.plan} data-current={current || undefined}>
-        <h3 className={ui.cardTitle}>{name}</h3>
-        {current ? costs : <Price text={`${money(offer.price, "EUR")} a ${interval}`} />}
-        <p>{count(offer.events)} events a month</p>
-        {small && <p className={ui.hint}>{small}</p>}
-        {note && note !== same && <p className={ui.hint}>{note}</p>}
-        {error && mine && <p role="alert" style={{ color: "var(--danger)" }}>{error}</p>}
-        {does && <Button variant={(does === "buy" || needed) && !small ? "primary" : "secondary"} loading={going && mine} disabled={going && !mine} onClick={() => press(offer, label)}>{label}</Button>}
-      </li>; })}</ul>
+      <div className={cx(ui.card, ui.flush, ui.tableScroll)} tabIndex={0} role="region" aria-label="Plans and prices"><table className={cx(ui.table, styles.offers)}>
+        <thead><tr><th scope="col">Events a month</th><th scope="col">Price</th><th scope="col" aria-label="What you can do" /></tr></thead>
+        <tbody>{shown.map(offer => {
+          const { plan, events, does, note, small, current } = offer, mine = pressed?.plan === plan, going = busy || leaving, size = `${count(events)} events a month`, label = does === "buy" ? `Choose ${size}` : plan === now?.plan ? `Pay by the ${interval}` : `Change to ${size}`;
+          return <tr key={plan} data-current={current || undefined}>
+            <th scope="row">{count(events)}{[small, does && note !== same && note].map(text => text && <span key={text} className={styles.note}>{text}</span>)}{error && mine && <span role="alert" className={styles.note} style={{ color: "var(--danger)" }}>{error}</span>}</th>
+            <td>{current ? costs : <Price text={`${money(offer.price, "EUR")} a ${interval}`} />}</td>
+            <td>{current ? "Your plan" : does === "write" ? <a href={`mailto:${support}`}>Write to us</a>
+              : does ? <Button variant={offer === fits ? "primary" : "secondary"} loading={going && mine} disabled={going && !mine} aria-label={label} onClick={() => press(offer, label)}>{does === "buy" ? "Choose" : plan === now?.plan ? label : "Change"}</Button>
+              : note !== same && <span className={ui.hint}>{note}</span>}</td>
+          </tr>; })}</tbody>
+      </table></div>
       {children}
     </Section>}
     {asked && <ChangeDialog key={asked.turn} workspaceId={workspaceId} {...asked} />}

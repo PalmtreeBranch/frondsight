@@ -66,7 +66,7 @@ it("lets somebody with an account in with the link, from the list, or says no", 
   const workspace = await workspaceIn("active", { name: "Acme" }), other = await workspaceIn("active", { name: "Other" }), boss = await signedIn(await makeMember("boss@example.com", "admin", workspace)), sam = await signedIn(await makeMember("sam@example.com", "admin", other)), nobody = await signedIn();
   await boss.run(() => people.invite(workspace, { email: "sam@example.com", role: "admin", sites: null }));
   const link = token("sam@example.com");
-  expect(await nobody.run(() => auth.joinWorkspace(null, form({ token: link, password: PASSWORD })))).toEqual(refused("There is an account for sam@example.com already. Sign in with its password."));
+  expect(await nobody.run(() => auth.joinWorkspace(null, form({ token: link, password: PASSWORD })))).toEqual(refused("There is an account for sam@example.com already. Sign in with it."));
   expect(await nobody.run(() => account.acceptInvitation({ token: link }))).toBe("/login");
   expect(await boss.run(() => account.acceptInvitation({ token: link }))).toEqual(refused("This invitation is for sam@example.com. Sign out, then open the link again."));
   // Signed out, and back at the link. It leads nowhere else.

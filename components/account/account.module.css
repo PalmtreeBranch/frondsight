@@ -21,5 +21,10 @@
 .way > button { margin-left: 17px; }
 .way label > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
 
+/* What asks who somebody is, inside of another form. */
+.proof { display: grid; min-width: 0; align-content: start; gap: 8px; }
+/* Its words stand below the edge of the field, and not its own edge. */
+.proof .instead { margin-left: -13px; }
+
 /* Arc leaves two pixels more under the name of a password than under any other, and that shows when they stand side by side. */
 .pair.pair label { margin-bottom: 6px; }

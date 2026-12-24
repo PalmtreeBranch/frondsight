@@ -1,4 +1,4 @@
-import { runInNewContext } from "node:vm";
+import { runInContext, runInNewContext } from "node:vm";
 import { brotliCompressSync } from "node:zlib";
 import { buildSync } from "esbuild";
 import { describe, expect, it } from "vitest";
@@ -13,14 +13,14 @@ const built = (name: keyof typeof SCRIPTS, options = {}) => buildSync({ ...SCRIP
 /** The script as sites get it that pass it on by themselves: both files in one. Then the first one, which asks for the second, and that second one. */
 const WHOLE = built("f-all.js"), FIRST = built("f.js").replace("import(", "bring("), SECOND = built("f-more.js", { format: "iife", globalName: "second" });
 type Options = {
-  referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean; /** Loaded ahead of time. */ early?: boolean; /** In a tab behind another one. */ hidden?: boolean; /** What is on the page. */ body?: any;
+  referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean; /** Loaded ahead of time. */ early?: boolean; /** The rest of the page is still on its way. */ arriving?: boolean; /** In a tab behind another one. */ hidden?: boolean; /** What is on the page. */ body?: any;
   /** In a frame of another site. */ frame?: boolean; /** The pages of this site before this one in the tab. A browser hides the address of a page that does not want to be named. */ trail?: (string | null)[]; /** What the server answers, as a status or as its two headers. */ answer?: (message: any) => number | [answer: string, why?: string] | undefined;
   /** In two files, as it comes from the server itself. "never": the second one does not arrive. */ split?: "yes" | "never";
 };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 /** As much of a browser as the script needs. `sent` holds every message, in the order it left. Time stands still until the test lets it `pass`. */
-function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, hidden = early, body, frame, trail, answer, split }: Options = {}) {
+function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, arriving, hidden = early, body, frame, trail, answer, split }: Options = {}) {
   const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {}, waits: { at: number; run?: () => void }[] = [], brought: string[] = [], went: string[] = [];
   /** Each part of the script that looks at the page has an observer of its own, and hears only of what it asked for. */
   const sights: { run: (list: any[]) => void; of: Set<any> }[] = [], changes: (() => void)[] = [];
@@ -43,7 +43,7 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
     history: { state: null, pushState: turn, replaceState: turn }, navigation: trail && { currentEntry: { index: trail.length }, entries: () => [...trail, url].map(url => ({ url })) },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, text: string) => { requests.push({ address, beacon: true }); took(JSON.parse(text)); return true; } },
-    document: { referrer, prerendering: early, hidden, currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [], querySelector: (what: string) => (what === ":target" ? null : body?.querySelectorAll(what)[0] ?? null), getElementById: (id: string) => body?.querySelectorAll("").find((one: any) => one.getAttribute("id") === id) ?? null },
+    document: { referrer, readyState: arriving ? "loading" : "interactive", prerendering: early, hidden, currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [], querySelector: (what: string) => (what === ":target" ? null : body?.querySelectorAll(what)[0] ?? null), getElementById: (id: string) => body?.querySelectorAll("").find((one: any) => one.getAttribute("id") === id) ?? null },
     IntersectionObserver: class { of = new Set<any>(); constructor(run: (list: any[]) => void) { sights.push({ run, of: this.of }); } observe(what: any) { this.of.add(what); } unobserve(what: any) { this.of.delete(what); } disconnect() { this.of.clear(); } }, MutationObserver: class { constructor(run: () => void) { changes.push(run); } observe() {} },
   };
   window.window = window; window.top = frame ? { get location() { throw new Error("another site"); } } : window;
@@ -124,6 +124,35 @@ describe("the script on a website", () => {
     for (const auto of ["true", "false"]) {
       const page = open("https://shop.example/", { early: true, data: { auto }, before: `${QUEUE};${auto === "false" ? "frondsight('page');" : ""}` }); expect(page.sent).toEqual([]);
       page.window.document.prerendering = false; page.fire("prerenderingchange"); expect(page.sent.map(message => message.n)).toEqual(["$pageview"]);
+    }
+  });
+  it("runs while the page still arrives, and hears what stands further down before it sends anything", async () => {
+    const there = (page: ReturnType<typeof open>) => { page.window.document.readyState = "interactive"; page.fire("readystatechange"); page.window.document.readyState = "complete"; page.fire("readystatechange"); };
+    for (const split of [undefined, "yes"] as const) {
+      const page = open("https://shop.example/t/qf7zk2lmn9xb?utm_source=news", { arriving: true, split, before: QUEUE }); page.fire("click", click(el("a", { href: "https://else.example/" }))); page.pass(2_000);
+      expect(page.sent).toEqual([]); expect(page.watched.size).toBe(0);
+      page.api("identify", { userId: "u1" }); there(page); await settle(); expect(page.sent).toMatchObject([{ n: "$identify", uid: "u1", us: "news" }, { n: "$pageview", uid: "u1" }]); page.go("/next"); expect(page.sent).toHaveLength(3);
+      // An address that opens something for whoever knows it is not told to anybody.
+      const secret = open("https://shop.example/t/qf7zk2lmn9xb", { arriving: true, split, before: QUEUE }); secret.api("page", null); there(secret); secret.hide(); await settle(); expect(secret.sent).toEqual([]);
+      const given = open("https://shop.example/t/qf7zk2lmn9xb", { arriving: true, split, before: QUEUE }); given.api("page", "/t"); there(given); expect(given.sent.map(message => message.u)).toEqual(["https://shop.example/t"]);
+    }
+  });
+  it("knows the campaign also when an app has moved on before the script was there", async () => {
+    const came = (address: string) => `${QUEUE};performance = { getEntriesByType: () => [{ name: ${JSON.stringify(address)} }] };`, told = (page: ReturnType<typeof open>) => page.sent.map(({ u, us, uc, ci }) => [new URL(u).pathname, us, uc, ci]);
+    const from = "https://shop.example/start?utm_source=news&utm_campaign=spring&gclid=1";
+    const page = open("https://shop.example/home?via=menu", { before: came(from) }); page.go("/next?ref=menu"); expect(told(page)).toEqual([["/home", "news", "spring", "gclid"], ["/next", undefined, undefined, undefined]]);
+    // What the app wrote into the address by itself is no campaign.
+    expect(told(open("https://shop.example/home?via=menu", { before: came("https://shop.example/") }))).toEqual([["/home", undefined, undefined, undefined]]);
+    // An address that the page gives stands in place of all others, and an old browser knows only the one it shows.
+    expect(told(open("https://shop.example/home", { before: `${came(from)}frondsight("page", "/t?utm_source=own");` }))).toEqual([["/t", "own", undefined, undefined]]);
+    for (const none of ["", "performance = { getEntriesByType: () => [] };"]) expect(told(open(from, { before: none }))).toEqual([["/start", "news", "spring", "gclid"]]);
+  });
+  it("leaves every name of the page alone, however short", () => {
+    const letters = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"], names = [...letters, ...letters.flatMap(first => [...letters, ..."0123456789"].map(second => first + second))].filter(name => !["as", "do", "if", "in", "is", "of"].includes(name));
+    for (const name of ["f.js", "f-all.js", "f-moved.js"] as const) {
+      const { window } = open("https://shop.example/"), own = new Set(Object.getOwnPropertyNames(window)); runInNewContext(`let ${names.map(name => `${name} = "theirs"`)};`, window); delete window.frondsight;
+      runInContext(built(name).replace("import(", "bring("), window); expect(runInContext(`[${names}].every(value => value === "theirs")`, window), name).toBe(true);
+      expect(Object.getOwnPropertyNames(window).filter(key => !own.has(key)), name).toEqual(name === "f-moved.js" ? ["datafast"] : []);
     }
   });
   it("counts the address that the page gives, and sends nothing of the one in the address bar", () => {

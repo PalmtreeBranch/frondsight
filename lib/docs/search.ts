@@ -34,13 +34,16 @@ const termsOf = (blocks: Block[]): string[] => blocks.flatMap(block => {
   const first = block.kind === "text" ? block.words[0] : ""; return typeof first !== "object" ? [] : "strong" in first ? [plain(first.strong)] : "code" in first ? [first.code] : [];
 }).filter(term => term && term.length <= 60);
 
-/** The page of all versions stands beside the docs, at an address of its own, and is found like a chapter. */
-const NEWS: Sheet = { path: "/news", title: "What is new", name: "What is new", about: "Every version of FrondSight with what it brought.", description: "", blocks: [], text: "", group: "", below: [], source: "CHANGELOG.md" };
+/** The page of all versions and the list of bots stand beside the docs, at addresses of their own, and are found like a chapter. */
+const BESIDE: Sheet[] = [
+  { path: "/news", title: "What is new", name: "What is new", about: "Every version of FrondSight with what it brought.", source: "CHANGELOG.md" },
+  { path: "/bots", title: "Bots that read websites", name: "List of bots", about: "Who sends each bot, how to prove that it is the real one, and how to keep it out with robots.txt.", source: "lib/bots/data.ts" },
+].map(one => ({ ...one, description: "", blocks: [], text: "", group: "", below: [] }));
 
 function build(): Index {
   const places: Place[] = [], words: Index["words"] = new Map();
   const count = (text: string, at: number, weight: number, whole = false) => { for (const name of namesIn(text)) for (const word of new Set([name, ...(whole ? [] : partsOf(name))])) { let where = words.get(word); if (!where) words.set(word, (where = new Map())); const now = where.get(at) ?? 0; where.set(at, weight > now ? weight : now + weight * .1); } };
-  for (const sheet of [...library().all.values(), NEWS]) {
+  for (const sheet of [...library().all.values(), ...BESIDE]) {
     // The guides for all platforms say the same below their first part, and one of them is enough to find it. The pages of the
     // API are for whoever looks for a report or a field by its name. A chapter answers everybody else.
     const guide = sheet.above === "install", worth = sheet.above === "api" ? .45 : guide ? .6 : sheet.group === OWN ? .6 : 1, parts: { heading?: Extract<Block, { kind: "heading" }>; blocks: Block[] }[] = [{ blocks: [] }];
@@ -149,7 +152,7 @@ export function search(asks: string, limit = 10): Found[] {
   return [...worth].filter(([, one]) => one.things === whole).sort(([a, one], [b, two]) => two.score - one.score || a - b).flatMap(([at]) => {
     const place = all.places[at], times = many.get(place.sheet) ?? 0; if (times === 3) return [];
     many.set(place.sheet, times + 1);
-    return [{ to: `${place.sheet === NEWS ? "" : "/docs/"}${place.sheet.path}${place.id ? `#${place.id}` : ""}`, page: place.sheet.title, ...(place.heading && { heading: place.heading }), line: lineOf(place, hits, [...asked].some(name => partsOf(name).length > 1)) }];
+    return [{ to: `${place.sheet.path.startsWith("/") ? "" : "/docs/"}${place.sheet.path}${place.id ? `#${place.id}` : ""}`, page: place.sheet.title, ...(place.heading && { heading: place.heading }), line: lineOf(place, hits, [...asked].some(name => partsOf(name).length > 1)) }];
   }).slice(0, limit);
 }
 
