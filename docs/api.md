@@ -133,6 +133,59 @@ Give everything an `id` of your own when it has one. What comes again under the 
 
 [Send events from your server](server.md) has a small library for JavaScript that does this by itself. It also says which events are worth sending.
 
+## Raw rows every night
+
+For a warehouse of your own, take the rows and not the reports. The key needs the right "Take raw rows", which only an admin can give.
+
+| Address | One row for each |
+| --- | --- |
+| `/api/v1/export/visits` | Visit, with its source, its first and last page, and where it came from. |
+| `/api/v1/export/events` | Page view and event, with its properties. |
+| `/api/v1/export/payments` | Payment and refund. |
+| `/api/v1/export/leads` | Lead, with what became of it. |
+| `/api/v1/export/accounts` | Account, with its properties and its first source. |
+| `/api/v1/export/subscriptions` | Subscription, with what it brings in a month. |
+
+`from` and `to` are days, both included. Accounts and subscriptions always come whole and take neither. The answer has one JSON object in a line, at most 5,000 of them. When there are more, the header `x-after` says where to go on: send it as `after`. It is missing on the last page.
+
+Save this as `rows.mjs` and run it every night with `node rows.mjs`:
+
+```js
+import { appendFile, writeFile } from "node:fs/promises";
+
+const week = 7 * 24 * 60 * 60 * 1000;
+const from = new Date(Date.now() - week).toISOString().slice(0, 10);
+const headers = {
+  Authorization: `Bearer ${process.env.FRONDSIGHT_ROWS_KEY}`,
+};
+const byDay = ["visits", "events", "payments", "leads"];
+for (const table of [...byDay, "accounts", "subscriptions"]) {
+  await writeFile(`${table}.jsonl`, "");
+  let after;
+  while (after !== null) {
+    const url = new URL(
+      `https://analytics.example.com/api/v1/export/${table}`,
+    );
+    if (byDay.includes(table)) url.searchParams.set("from", from);
+    if (after) url.searchParams.set("after", after);
+    const response = await fetch(url, { headers });
+    if ([429, 503].includes(response.status)) {
+      const seconds = Number(response.headers.get("retry-after") ?? 10);
+      await new Promise(done => setTimeout(done, seconds * 1000));
+      continue;
+    }
+    const text = await response.text();
+    if (!response.ok) throw new Error(text);
+    await appendFile(`${table}.jsonl`, text);
+    after = response.headers.get("x-after");
+  }
+}
+```
+
+It takes the last seven days again every night, because a visit goes on and an event can arrive late. In your warehouse, replace the rows that have the same `id`. Take everything once more, without `from`, after you connected a payment provider or a database, because those fill in what was before.
+
+One request at a time runs for a workspace, beside the files that somebody downloads. Rows never say where on the map a visitor was, which ad was clicked, or a town or region where fewer than 100,000 people live. Erase somebody in FrondSight, and [erase them in your copy too](privacy.md).
+
 ## When something goes wrong
 
 An answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right. `code` says the same in one word, for a program. `field` names the setting that was wrong, and `known` lists what could stand there.

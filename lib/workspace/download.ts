@@ -13,7 +13,7 @@ import { zip } from "../zip.ts";
  * empty text was nothing and which number was a text.
  */
 
-interface File {
+export interface File {
   /** For the page that offers it. */
   title: string; holds: string;
   /** Where it comes from, when the table goes by another name. */
@@ -27,7 +27,7 @@ interface File {
   /** Leaves out rows that only the program needs. */
   only?: string;
 }
-const CAME = "channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term";
+export const CAME = "channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term";
 
 const files: Record<string, File> = {
   events: { title: "Events", holds: "Every page view and every event, with its properties and what was paid.", by: ["ts", "id"], at: "ts",
@@ -83,12 +83,13 @@ const MANY = 25;
 const PATIENCE = 5 * 60_000;
 // Pages and routes each have a copy of this file. In two copies, two files of one workspace would run beside each other.
 const holder = globalThis as unknown as { __frondsightDownloads?: { running: Set<string>; pages: Gate } };
-const { running, pages } = (holder.__frondsightDownloads ??= { running: new Set(), pages: new Gate({ each: 1, all: 2 }) });
+/** Which workspaces have a file on its way, and the line for the pages of it. Pages for programs stand in the same one. */
+export const { running, pages } = (holder.__frondsightDownloads ??= { running: new Set(), pages: new Gate({ each: 1, all: 2 }) });
 
 const midnight = (day: string, timeZone: string, later = 0) => { const [year, month, date] = day.split("-").map(Number); return localMidnight(year, month, date + later, timeZone); };
-const isDay = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && isoDate(midnight(text, "UTC"), "UTC") === text;
+export const isDay = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && isoDate(midnight(text, "UTC"), "UTC") === text;
 
-interface Chosen { file: File; from?: string; to?: string }
+export interface Chosen { file: File; from?: string; to?: string }
 function chosen(table: string, { from, to }: Days): Chosen {
   if (!Object.hasOwn(files, table)) throw new Error("There is no such file.");
   const file = files[table];
@@ -110,13 +111,13 @@ export function mayDownload(site: Pick<Site, "workspace_id">, table: string, day
   limits.download.allow(site.workspace_id, -1);
 }
 
-interface Page { bytes: Uint8Array; rows: number; /** Where the next one begins, when there is one. */ after?: unknown[] }
+export interface Page { bytes: Uint8Array; rows: number; /** Where the next one begins, when there is one. */ after?: unknown[] }
 const NOTHING: Page = { bytes: new Uint8Array(), rows: ROWS };
 /** With all six digits. A date in JavaScript has three, and a page that begins after a rounded moment repeats rows or leaves some out. */
 const MOMENT = /(^|_)at$|^(ts|since|hour)$/, column = (name: string) => (MOMENT.test(name) ? `to_char(t.${name} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ${name}` : `t.${name}`);
 
 /** Postgres writes the lines, so no number is rounded on the way, and it ends a page that gets too large to hold. */
-async function read(table: string, { file, from, to }: Chosen, site: Place, before: Page): Promise<Page> {
+export async function read(table: string, { file, from, to }: Chosen, site: Place, before: Page): Promise<Page> {
   const order = file.by.map(name => `t.${name}`).join(", "), values: unknown[] = [site.id], given = (value: unknown) => `$${values.push(value)}`;
   const where = [`t.${table === "settings" ? "id" : "site_id"} = $1`, ...(file.only ? [file.only] : []), ...(before.after ? [`(${order}) > (${before.after.map(given).join(", ")})`] : [])];
   // Costs are written for days and not for moments, and one of them can reach over many days.

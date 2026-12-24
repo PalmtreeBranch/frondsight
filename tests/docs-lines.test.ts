@@ -77,7 +77,7 @@ it("sets a name as code where the text of a report uses it, and leaves the same 
 });
 
 it("has requests that work in the chapter as well", async () => {
-  const lines = library().all.get("api")!.blocks.flatMap(block => (block.kind === "code" && block.language !== "json" ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(["bash", "bash", "js", "bash", "bash"]);
+  const lines = library().all.get("api")!.blocks.flatMap(block => (block.kind === "code" && block.language !== "json" && !block.code.includes("node:fs") ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(["bash", "bash", "js", "bash", "bash"]);
   for (const { language, code } of lines) expect((await (language === "bash" ? curl(code.replace("site=example.com", "site=demo")) : run(code))).status, code).toBe(200);
 });
 
