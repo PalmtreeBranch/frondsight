@@ -67,6 +67,7 @@ What somebody made can go on without them: a key still opens, a link still shows
 
 - **A key does what its maker may do at that moment.** When an admin becomes a viewer, a key of theirs that sent events is refused from then on. When somebody loses a site, their keys and connected apps lose it too. An old key whose maker nobody wrote down goes on as it was.
 - **Notes and funnels** stay. They belong to the site.
+- **Connections to payments, databases and ad accounts** stay as well. Whoever made one knows its key or password. To shut them out, make a new one there and connect again.
 - **Alerts and summaries** stop coming to them, by mail and on their phone.
 - **The connection to Search Console** ends when it stands on their Google account.
 - **A channel in a chat** has members of its own. Look whether they can still read it.
