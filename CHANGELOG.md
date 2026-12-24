@@ -79,6 +79,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - An alert no longer comes twice for the same account when old events were deleted in between.
 - A server for running FrondSight as a service gets ready by itself from one file, and `./service.sh setup` asks for the rest and tries each answer at once. Until you let strangers in, the public pages say that the service is being set up. `./service.sh ready` says what is still missing. [Running it as a service](docs/service.md#the-first-start) has the steps.
 - **Events have names, notes and colours of your own**, which stand wherever the event does, and you can hide those that are in the way. The page Events draws up to eight of them in one chart and says what share of your visitors and accounts did each. The page of an event shows all its properties at once and has a menu for what comes next. [Events](docs/events.md) has the rest, also for programs.
+- **Funnels say what each step brought in**, and open at every step: who stopped there, who came that far, where they came from and the visit of each. A step can match a page in five ways and on one host, stand for every payment, or ask for something that did *not* happen. Funnels can be put in order and switched off, and a program can save and change them. A funnel of visitors that ends in a payment now says why it shows nobody. [How](docs/funnels.md)
 
 ## 0.2.0
 

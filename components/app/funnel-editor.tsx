@@ -11,7 +11,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import { Select } from "@/components/arc/select/select";
 import { count, duration, percent } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
-import { conditionLabel, isWritten, type Step } from "@/lib/query/conditions.ts";
+import { isWritten, stepLabel, type Step } from "@/lib/query/conditions.ts";
 import type { Followed } from "@/lib/query/funnel-insights.ts";
 import type { Entity, FunnelDraft, FunnelResult } from "@/lib/query/funnels.ts";
 import type { Known } from "@/lib/query/known.ts";
@@ -20,10 +20,12 @@ import { useAct } from "./act";
 import { ConditionFields } from "./condition-fields";
 import { useTitles } from "./event-titles";
 import { LinkButton } from "./link-button";
+import { Notice } from "./notice";
 import { cx, ui } from "./ui";
+import styles from "./funnels.module.css";
 
 interface Item { key: number; step: Step }
-type Preview = Pick<FunnelResult, "steps" | "entered" | "completed" | "small" | "truncated"> & { next: Followed[] };
+type Preview = Pick<FunnelResult, "steps" | "entered" | "completed" | "small" | "truncated"> & { next: Followed[]; /** Steps that no visitor can reach, and why. */ beyond: { step: number; text: string }[] };
 const filled = ({ step }: Item) => !!(step.page || step.event);
 
 /** The numbers of the funnel as it stands, asked for again a moment after the last change. */
@@ -43,17 +45,19 @@ function usePreview(siteId: string, body: string | null) {
   return { ...state, fresh: state.of === of };
 }
 
-function StepCard({ item, index, total, first, live, siteId, known, onChange, onRemove, onMove, focus }: { item: Item; index: number; total: number; first?: FunnelResult["steps"][number]; live?: FunnelResult["steps"][number]; siteId: string; known: Known; onChange: (step: Step) => void; onRemove: () => void; onMove: (by: number) => void; focus: boolean }) {
+function StepCard({ item, index, total, first, live, siteId, known, ordered, onChange, onRemove, onMove, focus }: { item: Item; index: number; total: number; first?: FunnelResult["steps"][number]; live?: FunnelResult["steps"][number]; siteId: string; known: Known; /** The steps follow each other, so something can be asked not to happen in between. */ ordered: boolean; onChange: (step: Step) => void; onRemove: () => void; onMove: (by: number) => void; focus: boolean }) {
   const { step } = item, titles = useTitles(), drag = useDragControls(), still = useReducedMotion(), [naming, setNaming] = useState(!!step.label), box = useRef<HTMLDivElement>(null), n = index + 1;
   useEffect(() => { if (focus) box.current?.querySelector("input")?.focus(); }, [focus]);
   const keys = (event: KeyboardEvent) => { const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0; if (by && index + by >= 0 && index + by < total) { event.preventDefault(); onMove(by); } };
   return <Reorder.Item as="li" value={item} dragListener={false} dragControls={drag} transition={still ? { duration: 0 } : undefined} className={ui.builderStep}>
-    {index > 0 && live && <p className={ui.goOn}>{live.count ? <>{percent(live.fromPrevious)} went on{live.medianSeconds !== null && <span className={ui.muted}>, usually after {duration(live.medianSeconds)}</span>}</> : "Nobody went on"}</p>}
+    {index > 0 && live && <p className={ui.goOn}>{live.count ? <>{percent(live.fromPrevious)} {live.absent ? "did not do this" : "went on"}{live.medianSeconds !== null && <span className={ui.muted}>, usually after {duration(live.medianSeconds)}</span>}</> : live.absent ? "Nobody yet of whom that is certain" : "Nobody went on"}</p>}
     <div className={ui.builderCard}>
       <Button variant="ghost" size="sm" iconOnly className={ui.handle} aria-label={`Move step ${n}. Drag it, or press the arrow keys`} onPointerDown={event => drag.start(event)} onKeyDown={keys}><Icon icon={DragDropVerticalIcon} /><span>{n}</span></Button>
       <div ref={box} className={ui.builderFields}>
-        <ConditionFields siteId={siteId} label={`Step ${n}`} hideLabel value={step} known={known} onChange={next => onChange({ ...next, label: step.label })} />
-        {naming && <Input label="Shown as" value={step.label ?? ""} placeholder={conditionLabel(step, titles)} maxLength={60} onChange={event => onChange({ ...step, label: event.target.value })} />}
+        {(() => { const fields = <ConditionFields siteId={siteId} label={`Step ${n}`} hideLabel value={step} known={known} onChange={next => onChange({ ...next, label: step.label, absent: step.absent })} />; return index > 0 && (ordered || step.absent) ? <div className={styles.did}>
+          <Select label={`Whether step ${n} should happen`} value={step.absent ? "not" : "did"} onValueChange={next => onChange({ ...step, absent: next === "not" ? true : undefined })} options={[{ value: "did", label: "Did" }, { value: "not", label: "Did not" }]} />{fields}</div> : fields; })()}
+        {step.absent && <p className={ui.hint}>{index === total - 1 ? "Reached by whoever has not done it when the time to finish is over." : "Whoever does it before the next step is out."}</p>}
+        {naming && <Input label="Shown as" value={step.label ?? ""} placeholder={stepLabel({ ...step, label: undefined }, titles)} maxLength={60} onChange={event => onChange({ ...step, label: event.target.value })} />}
       </div>
       <div className={ui.builderCount} aria-hidden={!live}>{live && <><b>{count(live.count)}</b><span className={ui.track}><i style={{ width: `${first?.count ? (live.count / first.count) * 100 : 0}%` }} /></span></>}</div>
       <div className={ui.row} style={{ gap: 0, flexWrap: "nowrap" }}>
@@ -87,10 +91,12 @@ export function FunnelEditor({ siteId, id, draft, known, noun, nouns, period }: 
       <div><h2 className={ui.cardTitle}>Steps</h2>
         <p className={cx(ui.hint, body !== null && !fresh && ui.pending)} role="status">{!body ? "Choose what people do first. The numbers appear as you go." : unread && fresh ? unread : !result ? "Counting…" : !result.entered ? `No ${people} took the first step. ${period}.` : ready.length < 2 ? `${count(result.entered)} ${who(result.entered)} took the first step. ${period}.` : `${count(result.completed)} of ${count(result.entered)} ${who(result.entered)} finished${result.small ? "" : `, ${percent(result.completed / result.entered)}`}. ${period}.`}{result?.truncated && " Only the first million events were read."}</p></div>
       <Reorder.Group as="ol" axis="y" values={items} onReorder={setItems} className={cx(ui.builder, !fresh && ui.pending)}>
-        {items.map((item, index) => <StepCard key={item.key} item={item} index={index} total={items.length} first={result?.steps[0]} live={live(item)} siteId={siteId} known={known} focus={item.key === added} onMove={by => move(index, by)} onRemove={() => setItems(items.filter(other => other.key !== item.key))}
+        {items.map((item, index) => <StepCard key={item.key} item={item} index={index} total={items.length} ordered={form.ordering === "sequential"} first={result?.steps[0]} live={live(item)} siteId={siteId} known={known} focus={item.key === added} onMove={by => move(index, by)} onRemove={() => setItems(items.filter(other => other.key !== item.key))}
           onChange={step => setItems(items.map(other => (other.key === item.key ? { ...other, step } : other)))} />)}
       </Reorder.Group>
       <span className={ui.unseen} role="status">{moved}</span>
+      {fresh && form.entity === "visitor" && !!result?.beyond.length && <Notice tone="warning" title={result.beyond[0].text} action={<Button variant="secondary" size="sm" onClick={() => setForm({ ...form, entity: "mixed" })}>Follow visitors into the {noun} they create</Button>}>
+        {result.beyond.length > 1 ? `This is so for the steps ${result.beyond.map(({ step }) => items.indexOf(ready[step]) + 1).join(" and ")}.` : `This is step ${items.indexOf(ready[result.beyond[0].step]) + 1}.`} Follow visitors into the {noun} they create, and it can be counted.</Notice>}
       {items.length < 12 && <div className={ui.stack} style={{ gap: 10 }}>
         <div><Button variant="secondary" size="sm" onClick={() => add()}><Icon icon={PlusSignIcon} />Add a step</Button></div>
         {!!result?.next.length && ready.length === result.steps.length && <div className={ui.row} role="group" aria-label="What usually comes next"><span className={ui.hint}>Usually next:</span>{result.next.map(item => <button key={item.label} type="button" className={ui.chip} style={{ paddingRight: 12 }} onClick={() => add(item.step)}><span>{item.label}</span><i>{percent(item.share)}</i></button>)}</div>}

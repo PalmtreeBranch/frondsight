@@ -83,15 +83,28 @@ export const runFunnel = (site: Site, funnel: FunnelShape, range: Pick<Range, "f
  * The same for a page and its files, where one click follows the other: who reached which step is worked out once and good for
  * five minutes. A program asks anew each time, because it may have sent something in between.
  */
-export const seeFunnel = (site: Site, funnel: FunnelShape, range: Range, by?: Split, filters: Filters = {}): Promise<FunnelResult> => tell(site, funnel, range, by, null, () => recent(site, funnel, range, filters, "now", now => follow(site, funnel, range, now, filters)));
+export const seeFunnel = (site: Site, funnel: FunnelShape, range: Range, by?: Split, filters: Filters = {}): Promise<FunnelResult> => tell(site, funnel, range, by, null, () => followed(site, funnel, range, filters, "now", now => follow(site, funnel, range, now, filters)));
 export const seeBefore = (site: Site, funnel: FunnelShape, range: Range, filters: Filters = {}): Promise<FunnelResult> => {
   const earlier = { from: range.previousFrom, to: range.previousTo };
-  return tell(site, funnel, earlier, undefined, null, () => recent(site, funnel, range, filters, "before", now => follow(site, funnel, earlier, asBefore(range, now), filters)));
+  return tell(site, funnel, earlier, undefined, null, () => followed(site, funnel, range, filters, "before", now => follow(site, funnel, earlier, asBefore(range, now), filters)));
 };
+/** For a list of funnels, which shows how many there are and nobody by themselves. So little can be kept however many visitors a site has. */
+export async function seeSteps(site: Site, funnel: FunnelShape, range: Range, filters: Filters = {}, before = false): Promise<Omit<FunnelResult, "progress">> {
+  const [short, called] = await Promise.all([kept(site.id, keyOf(funnel, range, filters, before ? "steps before" : "steps"), 300, async () => { const { progress: _, ...rest } = await (before ? seeBefore(site, funnel, range, filters) : seeFunnel(site, funnel, range, undefined, filters)); return rest; }), titles(site.id)]);
+  return { ...short, steps: short.steps.map((step, i) => ({ ...step, label: stepLabel(funnel.steps[i], called) })) };
+}
 const asBefore = (range: Range, now: Date) => new Date(now.getTime() - (range.from.getTime() - range.previousFrom.getTime()));
 /** What the kept answers about a funnel depend on. A period that goes on ends at another moment each time that somebody looks. */
 const keyOf = ({ entity, ordering, window_hours, steps }: FunnelShape, range: Range, filters: Filters, what: string) => JSON.stringify(["funnel", what, entity, ordering, window_hours, steps.map(({ label: _, ...step }) => step), range.from, range.previousFrom, isRunning(range) ? "" : range.to, filters]);
 const recent = <T>(site: Site, funnel: FunnelShape, range: Range, filters: Filters, what: string, work: (now: Date) => Promise<T>): Promise<T> => kept(site.id, keyOf(funnel, range, filters, what), 300, () => workOut(site.id, () => work(new Date())));
+/** Somebody as they are kept: with whole millionths of a second, and what follows counted from the start, so that they take up a third of the room. */
+type Packed = [entity: string, entered: number, reached: number, out: 0 | 1, ...since: number[]];
+const pack = ({ entity, entered, reached, out, times }: FunnelProgress): Packed => { const start = Math.round(entered * 1_000); return [entity, start, reached, out ? 1 : 0, ...times.map(time => Math.round(time * 1_000) - start)]; };
+const unpack = ([entity, start, reached, out, ...since]: Packed): FunnelProgress => ({ entity, reached, times: since.map(time => (start + time) / 1_000), entered: start / 1_000, ...(out ? { out: true as const } : {}) });
+async function followed(site: Site, funnel: FunnelShape, range: Range, filters: Filters, what: string, work: (now: Date) => Promise<Followed>): Promise<Followed> {
+  const { progress, ...rest } = await recent(site, funnel, range, filters, what, async now => { const all = await work(now); return { ...all, progress: all.progress.map(pack) }; });
+  return { ...rest, progress: progress.map(unpack) };
+}
 
 /** Everybody who started, with how far they came. It takes long, and holds nothing that depends on how it is shown. */
 interface Followed { progress: FunnelProgress[]; truncated: boolean; silent: Silent | null; now: string }
@@ -203,12 +216,12 @@ export async function revenueOf(site: Site, funnel: FunnelShape, range: Pick<Ran
   const { entity } = funnel, people = new Map(progress.map(entry => [entry.entity, entry])), accounts = [...new Set(paid.flatMap(({ account }) => account ?? []))], members = new Map<string, string[]>();
   // An account pays, and in a funnel of visitors or users those behind it are the ones who went through.
   if (accounts.length && (entity === "visitor" || entity === "user")) for (const { account, id } of await ask<{ account: string; id: string }>(site.id, entity === "user" ? "select account_id as account, id from frondsight.users where site_id = $1 and account_id = any($2)" : "select distinct account_id as account, visitor_id as id from frondsight.sessions where site_id = $1 and account_id = any($2) and visitor_id is not null", [site.id, accounts])) if (people.has(id)) members.set(account, [...members.get(account) ?? [], id]);
-  const total = funnel.steps.map(() => 0);
+  const total = funnel.steps.map(() => 0); let any = false;
   for (const { account, visitor, user, at, amount } of paid) {
     const names = entity === "account" ? [account] : entity === "mixed" ? [account ? `a:${account}` : `v:${visitor}`] : [entity === "user" ? user : visitor, ...(account ? members.get(account) ?? [] : [])], who = names.flatMap(name => people.get(name ?? "") ?? []);
-    if (who.length) funnel.steps.forEach((_, i) => { if (who.some(entry => entry.reached > i && at >= entry.times[lastDone(funnel.steps, i)] && at <= entry.entered + windowMs)) total[i] += amount; });
+    if (who.length) funnel.steps.forEach((_, i) => { if (who.some(entry => entry.reached > i && at >= entry.times[lastDone(funnel.steps, i)] && at <= entry.entered + windowMs)) { total[i] += amount; any = true; } });
   }
-  return total.map(sum => Math.round(sum * 100) / 100);
+  return any ? total.map(sum => Math.round(sum * 100) / 100) : null;
 }
 /** What an event with money counts for. A refund is below zero and takes off by itself. */
 const worth = (alias: string) => `${alias}.revenue`;
@@ -227,7 +240,7 @@ export async function beyondVisitors(site: Site, { entity, steps }: Pick<FunnelS
   }));
   return found.filter(row => row !== null);
 }
-export const beyondText = (money: boolean) => `${money ? "Payments belong to accounts" : "This event comes from your server and names an account"}, so no visitor can reach this step.`;
+export const beyondText = (money: boolean) => `${money ? "Payments belong to accounts" : "This event comes from your server and names an account"}, so no visitor is seen doing it.`;
 
 export interface Origin { by: Dimension; rows: { value: string; people: number; /** How many of them reached the step after it. Null at the last one. */ wentOn: number | null }[] }
 const BEST: Dimension[] = ["channel", "country", "entry"];

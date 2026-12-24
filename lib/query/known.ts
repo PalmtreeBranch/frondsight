@@ -24,13 +24,14 @@ export const sentNames = async (siteId: string): Promise<string[]> => (await ask
   )
   select name from names where name !~ '^\\$' and exists (select 1 from (select source from frondsight.events e where e.site_id = $1 and e.name = names.name order by ts desc limit 300) s where source <> 'sync')`, [siteId])).map(row => row.name);
 
-export interface Known { events: string[]; pages: string[]; /** How often each of them was seen lately. */ counts: Record<string, number> }
+export interface Known { events: string[]; pages: string[]; /** How often each of them was seen lately. */ counts: Record<string, number>; /** The names that the website answers to, the most common first. */ hosts?: string[] }
 
 /** Names to choose from in editors: every event that nobody hid, and the pages viewed most among the latest fifty thousand views. */
 export async function known(siteId: string): Promise<Known> {
-  const [names, hidden, pages] = await Promise.all([eventNames(siteId), hiddenEvents(siteId), ask<{ path: string; count: number }>(siteId, "select path, count(*) as count from (select path from frondsight.events where site_id = $1 and name = '$pageview' order by ts desc limit 50000) e where path is not null group by 1 order by 2 desc, 1 limit 200", [siteId])]);
+  const [names, hidden, pages, hosts] = await Promise.all([eventNames(siteId), hiddenEvents(siteId), ask<{ path: string; count: number }>(siteId, "select path, count(*) as count from (select path from frondsight.events where site_id = $1 and name = '$pageview' order by ts desc limit 50000) e where path is not null group by 1 order by 2 desc, 1 limit 200", [siteId]),
+    ask<{ hostname: string }>(siteId, "select hostname from (select hostname from frondsight.events where site_id = $1 and name = '$pageview' order by ts desc limit 50000) e where hostname is not null group by 1 order by count(*) desc, 1 limit 20", [siteId])]);
   const events = names.filter(row => !row.name.startsWith("$"));
-  return { events: events.filter(row => !hidden.has(row.name)).map(row => row.name), pages: pages.map(row => row.path), counts: Object.fromEntries([...events.map(row => [row.name, row.count]), ...pages.map(row => [row.path, row.count])]) };
+  return { events: events.filter(row => !hidden.has(row.name)).map(row => row.name), pages: pages.map(row => row.path), hosts: hosts.map(row => row.hostname), counts: Object.fromEntries([...events.map(row => [row.name, row.count]), ...pages.map(row => [row.path, row.count])]) };
 }
 
 export interface KnownProp { key: string; values: { value: string; count: number }[] }

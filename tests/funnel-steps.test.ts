@@ -4,7 +4,7 @@ import { Params } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { conditionSql, parseCondition, stepLabel, type Condition } from "../lib/query/conditions.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
-import { beyondVisitors, originsAt, parseShape, peopleAt, revenueOf, runFunnel, seeFunnel, type FunnelShape } from "../lib/query/funnels.ts";
+import { beyondVisitors, originsAt, parseShape, peopleAt, revenueOf, runFunnel, seeFunnel, seeSteps, type FunnelShape } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { changeByName, runChange } from "../lib/reports/changes.ts";
 import { reportByName } from "../lib/reports/registry.ts";
@@ -123,6 +123,7 @@ it("works out who reached which step once for a page, and anew for a program", a
   const funnel = shape([{ event: "a" }, { event: "b" }]), first = await seeFunnel(site, funnel, range); expect(first.steps.map(step => step.count)).toEqual([1, 1]);
   await event("a", "2026-12-02T10:00:00Z", { account_id: "two" });
   expect((await seeFunnel(site, { ...funnel, steps: [{ event: "a", label: "Began" }, { event: "b" }] }, range)).steps[0]).toMatchObject({ count: 1, label: "Began" });
+  expect((await seeFunnel(site, funnel, range)).progress).toEqual(first.progress); expect(await seeSteps(site, funnel, range)).toMatchObject({ entered: 1, steps: first.steps });
   expect((await runFunnel(site, funnel, range)).steps[0].count).toBe(2); expect((await seeFunnel(site, funnel, range, undefined, { channel: "Direct" })).entered).toBe(0);
 });
 
