@@ -8,12 +8,25 @@ import styles from "./docs.module.css";
 /** Where a text stands, and for whom. */
 export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; way: (to: string) => string; place?: (said: string) => string | undefined }
 
-/** A long address may go on in the next line after a slash, and a long host after a dot, and so leaves room for what stands beside it in a table. An option such as --dry stays in one piece, which a browser would tear after its first hyphen. */
+/** A piece of code as long as this has room on a line of its own, on a phone too. */
+const FITS = 26;
+/**
+ * Where a piece of code among words may go on in the next line: after a gap, a long address after a slash, a long host after a dot, and whatever else
+ * is long after a sign such as =. A browser would tear it after a hyphen and a question mark as well. So --dry and ?utm_source stay in one piece,
+ * a date does, and a bracket at either end stays with what is beside it. In a table on a phone a name such as data-click-ids gives way, because the
+ * sentence beside it needs the room more.
+ */
 const written = (code: string): ReactNode => {
-  const after = code.length <= 20 ? undefined : /^(?:https?:\/)?\/\S+$/.test(code) ? /(?<=[^/:]\/)(?=[^/])/ : /^[a-z\d-]+(?:\.[a-z\d-]+){2,}$/.test(code) ? /(?<=\.)/ : undefined;
-  if (after) return code.split(after).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
-  const parts = code.split(/(?<=^|\s)(-\S{1,20})(?=\s|$)/);
-  return parts.length > 1 ? parts.map((part, i) => (i % 2 ? <span key={i} className={styles.whole}>{part}</span> : part)) : code;
+  const out: ReactNode[] = [];
+  for (const word of code.length <= 12 ? [code] : code.match(/^[[{(]+\s+\S+|\S+(?:\s+[\])}]+)+$|\S+|\s+/g) ?? []) {
+    const after = word.length <= 20 || /\s/.test(word) ? undefined : /^(?:https?:\/)?\/./.test(word) ? /(?<=[^/:]\/)(?=[^/])/ : /^[a-z\d-]+(?:\.[a-z\d-]+){2,}$/.test(word) ? /(?<=\.)/ : word.length > FITS ? /(?<=[=&(,])(?=[\w{"])/ : undefined;
+    for (const [i, part] of (after ? word.split(after) : [word]).entries()) {
+      if (i) out.push(<wbr key={out.length} />);
+      if (part.length <= FITS && /[-?\s]./.test(part)) out.push(<span key={out.length} className={cx(styles.whole, part.length > 12 && !/^[-?]/.test(part) && styles.gives)}>{part}</span>);
+      else if (typeof out.at(-1) === "string") out[out.length - 1] += part; else out.push(part);
+    }
+  }
+  return out;
 };
 
 /** A link in a sentence, which has a line below it as well as a colour of its own. */

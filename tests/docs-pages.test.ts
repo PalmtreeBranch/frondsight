@@ -206,11 +206,17 @@ describe("the examples", () => {
     expect(looked).toBeGreaterThan(100);
     const html = await open("/docs/own-domain", browser); expect(html).toContain("<code>stats.<wbr/>example.<wbr/>com.<wbr/>example.<wbr/>com</code>"); expect(html).toContain("<code>names.example.net.</code>");
   });
-  it("tear neither an option of a command nor a cell of two or three words", async () => {
-    off = hostedOn(); const browser = await signedIn(), html = await open("/docs/service", browser), whole = (option: string) => new RegExp(`<span class="[^"]*whole[^"]*">${option}</span>`);
-    expect(html).toMatch(new RegExp(`<code>docker compose logs ${whole("--tail").source} 50 caddy</code>`)); expect(html).toMatch(new RegExp(`<code>${whole("--dry").source}</code>`));
-    // What is longer than a line of a narrow table has to break somewhere, and a hyphen inside of a word is no option.
-    expect(html).toContain("<code>pg_dump --exclude-table-data=frondsight.daily_salts</code>"); expect(html).toContain("<code>cloud-init.yml</code>");
+  it("tear neither an option, a date or the name of a header nor a cell of two or three words", async () => {
+    off = hostedOn(); const browser = await signedIn(), html = await open("/docs/service", browser), whole = (piece: string) => `<span class="[^"]*whole[^"]*">${piece}</span>`;
+    for (const code of [`docker compose logs ${whole("--tail")} 50 caddy`, whole("--dry"), whole("cloud-init\\.yml"), `pg_dump ${whole("--exclude-table-data=")}<wbr/>frondsight\\.daily_salts`]) expect(html).toMatch(new RegExp(`<code>${code}</code>`));
+    expect(await open("/docs/database", browser)).toMatch(new RegExp(`<code>${whole("\\{ &quot;pro&quot;:")} ${whole("49 \\}")}</code>`));
+    // A browser goes on in the next line after a hyphen and a question mark. Where a piece is short enough for a line of its own, it must not.
+    let pieces = 0;
+    for (const path of library().all.keys()) for (const [, code] of (await open(`/docs/${path}`, browser)).replace(/<pre\b.*?<\/pre>/gs, "").matchAll(/<code[^>]*>(.*?)<\/code>/gs)) {
+      pieces += code.match(/<span class="[^"]*whole/g)?.length ?? 0; const left = code.replace(/<span class="[^"]*whole[^"]*">.*?<\/span>/gs, " ").replace(/<wbr\/?>/g, " ").replace(/&(?:amp|lt|gt|quot|#x27);/g, "_");
+      for (const word of left.split(/\s+/)) if (word.length <= 26) expect(word, `${path}: ${code}`).not.toMatch(/[-?]./);
+    }
+    expect(pieces).toBeGreaterThan(200);
     const kinds = { brief: 0, long: 0 };
     for (const path of library().all.keys()) for (const [, tag, said] of (await open(`/docs/${path}`, browser)).matchAll(/<(?:td|th)\b(?![^>]*scope="col")([^>]*)>(.*?)<\/t[hd]>/gs)) {
       const words = said.replace(/<[^>]+>/g, "").replace(/&(?:amp|lt|gt|quot|#x27);/g, "_"); if (/short/.test(tag) || !words) continue;
