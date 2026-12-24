@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { POST as mcp } from "../app/api/mcp/route.ts";
+import * as elsewhere from "../app/api/v1/[...rest]/route.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { GET as report } from "../app/api/v1/reports/[name]/route.ts";
+import { ADDRESSES } from "../lib/api/nowhere.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { makeKey, type Hand, type Wanted } from "../lib/auth/making.ts";
 import type { Right } from "../lib/auth/roles.ts";
@@ -121,4 +125,20 @@ describe("ids of another site of the same workspace", () => {
 it("answers every message of an assistant or none, and never leaves some out", async () => {
   const key = await make(["read"]), say = async (many: number) => { const answer = await mcp(call(key, Array.from({ length: many }, (_, id) => ({ jsonrpc: "2.0", id, method: "ping" })))); return [answer.status, await answer.json() as any] as const; };
   const [status, all] = await say(20); expect([status, all.map((one: any) => one.id)]).toEqual([200, Array.from({ length: 20 }, (_, id) => id)]); expect(await say(21)).toEqual([400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send up to 20 messages at once." } }]);
+});
+
+describe("an address that does not exist", () => {
+  const at = async (path: string, method: "GET" | "POST" = "GET") => { const answer = await elsewhere[method](new Request(`https://analytics.example.com/api/v1/${path}`, { method })); return { status: answer.status, type: answer.headers.get("content-type"), open: answer.headers.get("access-control-allow-origin"), body: await answer.json() as any }; };
+  it("answers a program in JSON, and names the address that was meant", async () => {
+    expect(await at("get_live?log=all")).toEqual({ status: 404, type: "application/json", open: "*", body: { error: 'There is nothing at "/api/v1/get_live". Did you mean "/api/v1/reports/get_live"?', code: "not_found", known: ADDRESSES } });
+    for (const [path, meant] of [["report/get_overview", "reports/get_overview"], ["get_overveiw", "reports/get_overview"], ["create_key", "changes/create_key"], ["exports/visits", "export/visits"], ["visits", "export/visits"], ["event", "events"], ["events/order_placed", "events"], ["Sites", "sites"]]) expect((await at(path, "POST")).body.error, path).toContain(`Did you mean "/api/v1/${meant}"?`);
+    expect((await at("zzzzzzzzzz")).body.error).toBe('There is nothing at "/api/v1/zzzzzzzzzz".');
+  });
+  it("costs little, however long it is, and says no more of it back than a line", async () => {
+    const from = performance.now(), { status, body } = await at(Array.from({ length: 4_000 }, (_, i) => `a${i}`).join("/")); expect(status).toBe(404); expect(body.error.length).toBeLessThan(200); expect(performance.now() - from).toBeLessThan(500);
+  });
+  it("knows every address there is", () => {
+    const root = fileURLToPath(new URL("../app/api/v1", import.meta.url)), files = (readdirSync(root, { recursive: true }) as string[]).filter(file => file.endsWith("/route.ts") && !file.startsWith("[...rest]"));
+    expect(files.map(file => `/api/v1/${file.slice(0, -"/route.ts".length).replace(/\[(\w+)\]/g, "{$1}")}`).sort()).toEqual([...ADDRESSES].sort());
+  });
 });

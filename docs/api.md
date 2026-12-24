@@ -231,7 +231,7 @@ Nothing is guessed. A setting that is misspelt, empty, written twice or of the w
 | 401 | There is no key, or it opens nothing: it was revoked, it has ended, or whoever made it is gone. `no_key`. |
 | 402 | A service answers this when a plan has ended or a month is full. `locked`. |
 | 403 | The key is good, but not for this: `no_right`, and `error` says which right it needs. Or whoever made it [may not do this any more](people.md#change-or-remove-somebody). `full`: there are as many as there can be. `switched_off`: the site does not keep what you ask for, or nobody has opened it to programs. |
-| 404 | There is no report of that name, `unknown_name`. The key opens no such site, `unknown_site`. Or there is nothing under the id or name that you gave, `not_found`. The answer lists what there is. |
+| 404 | There is no report of that name, `unknown_name`. The key opens no such site, `unknown_site`. Or there is nothing under the id, the name or the address that you gave, `not_found`. The answer lists what there is. |
 | 409 | Something else has that name or address already. `taken`. |
 | 413 | The body is too large. Send it in parts. `too_large`. |
 | 429 | Too many requests, `too_many`, or questions that took too long together, `too_much_work`. Wait for the seconds in the header `retry-after`. |

@@ -400,8 +400,8 @@ describe("a route of the dashboard", () => {
 });
 
 describe("an address that takes a key", () => {
-  // What programs read to make their own calls holds nothing of any site, so it asks for no key. Raw rows and the lists of sites, reports and changes ask something else of a key, see tests/api-rows.test.ts and tests/api-sites.test.ts.
-  const folder = fileURLToPath(new URL("../app/api/", import.meta.url)), names = [...readdirSync(`${folder}v1/`, { recursive: true }).map(String).filter(name => name.endsWith("route.ts") && !/^(openapi\.json|export|sites|(reports|changes)\/route)/.test(name)).map(name => `v1/${name}`), "mcp/route.ts"], reads = names.filter(name => /reports|mcp/.test(name));
+  // What programs read to make their own calls holds nothing of any site, and neither does the answer at an address that does not exist, so they ask for no key. Raw rows and the lists of sites, reports and changes ask something else of a key, see tests/api-rows.test.ts and tests/api-sites.test.ts.
+  const folder = fileURLToPath(new URL("../app/api/", import.meta.url)), names = [...readdirSync(`${folder}v1/`, { recursive: true }).map(String).filter(name => name.endsWith("route.ts") && !/^(openapi\.json|\[\.\.\.rest\]|export|sites|(reports|changes)\/route)/.test(name)).map(name => `v1/${name}`), "mcp/route.ts"], reads = names.filter(name => /reports|mcp/.test(name));
   beforeEach(service);
 
   it("opens what whoever made the key may do at that very moment, and nothing once the site is not theirs", async () => {
