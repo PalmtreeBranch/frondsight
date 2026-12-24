@@ -72,6 +72,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A connection pooler is recognised by its address, and also where the database of Supabase switches a setting off that FrondSight looked at before.
 - Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.
 - Reports of a site with a long history are faster when they are filtered by page or event.
+- Journeys are drawn on small phones too, also with five or six steps.
 - An alert no longer comes twice for the same account when old events were deleted in between.
 - A server for running FrondSight as a service gets ready by itself from one file, and `./service.sh setup` asks for the rest and tries each answer at once. Until you let strangers in, the public pages say that the service is being set up. `./service.sh ready` says what is still missing. [Running it as a service](docs/service.md#the-first-start) has the steps.
 
