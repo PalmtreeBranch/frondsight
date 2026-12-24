@@ -16,6 +16,7 @@ import { outcomes } from "../lib/query/outcomes.ts";
 import { isoDate, resolveRange, type Range } from "../lib/query/range.ts";
 import { fitWithout, neverSeen, type Counted } from "../lib/query/nothing.ts";
 import { recurringReport, recurringTotals } from "../lib/query/recurring.ts";
+import { notSingly } from "../lib/query/singly.ts";
 import { retention } from "../lib/query/retention.ts";
 import { listVisits } from "../lib/query/visits.ts";
 import { breakdown, isOptional, webOverview, type BreakdownKey } from "../lib/query/web.ts";
@@ -219,6 +220,8 @@ describe("the reports for programs", () => {
     get_buyers: ["money", {}, ({ visitors, customers, revenue, where, time }) => [visitors, customers, revenue, where.rows.length + where.tooFewToTell.length, time.customers], async (filters, range) => { const { totals, rows } = await sourceReport(world.site, range, { filters }), { buyers } = await boughtIn(world.site, range, filters); return [totals.visitors, two(totals.customers), two(totals.revenue), rows.filter(row => !row.value.startsWith("(") && (row.visitors || row.customers || row.revenue)).length, buyers.length]; }],
     get_leads: ["money", {}, ({ totals, before }) => [totals.leads, before.leads], async (filters, range) => { const { totals, previous } = await leadReport(world.site, range, { filters }); return [two(totals.leads), two(previous.leads)]; }],
     get_revenue: ["money", {}, ({ totals, previous, untold = 0 }) => [totals.revenue, totals.payers, previous.revenue, untold], async (filters, range) => { const { totals, previous, untold } = await moneyReport(world.site, range, { filters }); return [two(totals.revenue), totals.payers, two(previous.revenue), two(untold)]; }],
+    // The page lists the same ones, and neither names anybody where few people live.
+    get_payments: ["money", { limit: 1_000 }, ({ payments }) => payments && payments.map((row: any) => [row.id, row.amount]), async (filters, range) => (notSingly(filters) ? null : (await moneyReport(world.site, range, { filters, latest: 1_000 })).recent.map(row => [String(row.id), two(row.revenue)]))],
     get_recurring: ["accounts", {}, ({ totals, before }) => [totals.monthly, totals.paying, before.monthly], async (filters, range) => { const { totals, previous } = await recurringReport(world.site, range, { filters }); return [two(totals.closing), two(totals.payers), two(previous.closing)]; }],
     get_retention: ["accounts", { period: "month", cohorts: 6 }, ({ total }) => total, async filters => (await retention(world.site, { entity: "account", period: "month", cohorts: 6, start: "created", back: "any", mode: "on" }, filters)).total],
     get_journeys: ["visits", {}, ({ total }) => total, async (filters, range) => (await journeys(world.site, range, { unit: "session", show: "pages", depth: 4 }, filters)).total],

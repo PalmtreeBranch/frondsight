@@ -62,7 +62,7 @@ These stand under **Revenue → Recurring revenue**, below what [came and went](
 | --- | --- |
 | Lost per month | Of a hundred accounts that pay, how many leave in a month, at the pace of this period. |
 | Still there from the start | What those who paid at the start of the period pay at its end, out of what they paid then. Upgrades count, so it can be more than 100%. Below it stands the same without upgrades. |
-| Value of an account | What one pays until it leaves: its amount a month, divided by the share that leaves in a month. Before five have left, nobody can say. |
+| Value of an account | What one pays until it leaves: its amount a month, divided by the share that leaves in a month. Before five have left, nobody can say. For one source or plan it takes ten customers as well. |
 | Trials that went on to pay | Of the trials that ended in the period, how many pay now. |
 | In a year, as it is now | Recurring revenue of a month, times twelve. |
 | Trials now | Trials that still run today, and what they bring in a month if all of them stay. |
