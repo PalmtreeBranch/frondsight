@@ -3,7 +3,7 @@ import { isUuid, one, tx } from "../core/db.ts";
 import { hashPassword, hmac } from "../core/secret.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { sendMail } from "../mail.ts";
-import { billingReady, signupOpen } from "../operator.ts";
+import { billingReady, signupOpen, signupReady } from "../operator.ts";
 import { checkParty, makeWorkspace, type Party } from "../workspace/workspaces.ts";
 import { COUNTRIES } from "./countries.ts";
 import { goIn, invitationsFor, type Arrived, type Asked } from "./invitations.ts";
@@ -13,14 +13,15 @@ import { hasAccount, holdMe, newMember, type Signed } from "./people.ts";
 
 /** Signing up: an address, a link to it, then a password with a company or with an invitation. And one more workspace for somebody who is signed in. */
 
-function mustBeOpen(): void { if (!signupOpen()) throw new Error(`Signing up is not open yet. ${orWrite("Try again later")}`); }
+/** A link that somebody holds works as long as nothing is missing, also while strangers cannot ask for one. */
+function mustBeOpen(open = signupReady()): void { if (!open) throw new Error(`Signing up is not open yet. ${orWrite("Try again later")}`); }
 
 /**
  * Asks for the link. The answer is the address as it was understood, or a sentence that is the same for every address: what is
  * known about it is looked up once the answer is out. `trap` is the field that people do not see and scripts fill in.
  */
 export function askToSignUp(given: { email: unknown; trap?: unknown; headers: Headers }, later: Later): string {
-  mustBeHosted(); mustBeOpen();
+  mustBeHosted(); mustBeOpen(signupOpen());
   const email = checkEmail(given.email);
   if (!limits.signupAddress.allow(network(given.headers))) throw new Error(TOO_MANY);
   if (given.trap) return email;

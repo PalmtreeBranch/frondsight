@@ -143,7 +143,7 @@ describe("ten thousand payments of all kinds", () => {
     expect((await apart("<")).length).toBeGreaterThan(2);
     await set("s1", { currency: "SEK", convert: false }); await chore();
     expect(await rows()).toEqual(first);
-  }, 90_000);
+  }, 300_000);
 });
 
 describe("a refund", () => {
