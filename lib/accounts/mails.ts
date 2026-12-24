@@ -27,9 +27,9 @@ const address = (email: string) => (/^(?!www\.)[\w.+-]+@[\p{L}\d.-]+$/u.test(ema
 
 /** `google`: they come with a Google account, and need no password. */
 export const signupMail = (url: string, google = false): Mail => ({
-  subject: "Finish signing up for FrondSight", intro: google ? "Name your company, and your workspace is ready. From then on Google signs you in." : "Choose a password and name your company, and your workspace is ready.",
+  subject: "Finish signing up for FrondSight", intro: google ? "Name your company, and your workspace is ready. From then on Google signs you in. Open the link in the browser where you chose your Google account, because in any other one you choose a password instead." : "Choose a password and name your company, and your workspace is ready.",
   lines: [{ text: `The link works once, for ${hours(LINK_HOURS)}.` }], link: { label: "Finish signing up", url },
-  why: "You get this because somebody, most likely you, wrote this address on our signup page. If it was not you, do nothing: without the link nothing is set up, and the address is deleted after a day.",
+  why: `You get this because somebody, most likely you, ${google ? "wanted to sign up with a Google account that has this address" : "wrote this address on our signup page"}. If it was not you, do nothing: without the link nothing is set up, and the address is deleted after a day.`,
 });
 export const knownMail = (): Mail => ({
   subject: "You already have a FrondSight account", intro: "Somebody, most likely you, wanted to sign up with this address. It has an account already, so nothing was changed.",

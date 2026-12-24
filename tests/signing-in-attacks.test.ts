@@ -84,4 +84,9 @@ describe("a Google account", () => {
     const first = tx(async db => { await joinGoogle(db, jo.id, "42"); there(); await held; }); await joined; const second = tx(db => joinGoogle(db, jo.id, "43")); await new Promise(done => setTimeout(done, 200)); go(); await Promise.all([first, second]);
     expect(await sql("select subject from frondsight.member_logins")).toEqual([{ subject: "43" }]);
   });
+  it("is what the mail speaks of when Google does not vouch for the address", async () => {
+    const here = await signedIn(); expect(await withGoogle(here, gmail("new@company.example"))).toMatch(/^\/login\/code/); const said = last("new@company.example")!.text.replace(/\s+/g, " ");
+    // Nobody wrote anything on our signup page, and in another browser Google does not come along.
+    expect(said).toContain("wanted to sign up with a Google account that has this address"); expect(said).not.toContain("wrote this address on our signup page"); expect(said).toContain("Open the link in the browser where you chose your Google account, because in any other one you choose a password instead.");
+  });
 });
