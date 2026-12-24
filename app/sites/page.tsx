@@ -27,7 +27,7 @@ export default async function Sites({ searchParams }: { searchParams: Search }) 
   const places = [...new Set(sites.map(site => site.workspace_id))], closed = new Set<string>();
   await Promise.all(places.map(async place => { if (!(await standing(place)).reports) closed.add(place); }));
   const figures = await figuresOfAll(sites.filter(site => !closed.has(site.workspace_id)), key);
-  const open = sites.filter(site => !closed.has(site.workspace_id)), begun = [...figures.values()].filter(one => one.started);
+  const open = sites.filter(site => !closed.has(site.workspace_id)), begun = open.flatMap(site => figures.get(site.id) ?? []).filter(one => one.started);
   const cards = (place: string) => <div className={ui.sites}>{sites.filter(site => site.workspace_id === place).map(site => <Card key={site.id} site={site} range={key} figures={figures.get(site.id)} closed={closed.has(place)} />)}</div>;
   return <Frame member={member}>
     <Page title="All sites" lead={WORDS[key].lead} actions={<QueryTabs name="range" label="Period" options={CARD_RANGES.map(value => ({ value, label: WORDS[value].tab }))} value={key} fallback="7d" />}>

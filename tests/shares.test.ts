@@ -170,6 +170,18 @@ describe("what a link shows", () => {
     expect(rateOf({ key: "revenue", unit: "money" }, three.board.previousTotals)).toBeNull(); expect(rateOf({ key: "revenue", unit: "money" }, three.board.totals)).toBeCloseTo(123 / 12);
   });
 
+  it("says what buyers have in common only together with amounts, and nothing of one or two of them", async () => {
+    await make({ shows: ["web", "buyers"] }); expect((await listShares("s1"))[0].shows).toEqual(["web"]);
+    await come(0, 60, { channel: "Organic search", utm_campaign: "spring" }); await come(100, 40, { channel: "Email" }); for (let i = 0; i < 24; i++) await buys(i, 10); await buys(100, 9_999);
+    for (let i = 0; i < 5; i++) await insert("events", { site_id: "s1", ts: at(27.5), name: i < 3 ? "saw_demo" : "asked_jo", source: "server", account_id: `c${i}` });
+    const id = await make({ shows: ["web", "money", "buyers"] }), shown = String(await see(id, nobody, { view: "buyers", by: "utm_campaign", service: "Google" })), words = shown.replace(/<style.*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/&nbsp;|\u00a0/g, " ").replace(/\s+/g, " ");
+    expect(words).toMatch(/Most money came from Organic search\./); expect(words).toMatch(/Organic search 60 24 40(\.0)?% EUR 240/); expect(words).toContain("What brought fewer than 30 visitors or 3 customers is left out."); expect(words).toMatch(/saw demo/i);
+    expect(words).toContain("Half of them pay"); expect(words).toContain("Without consent everybody is new on the next day"); expect(shown).toMatch(/title="[^"]*: 2[56] payments"/); expect(shown).toMatch(/title="[^"]*: Fewer than 3 payments"/);
+    expect(shown).not.toMatch(/9,999|asked.jo|spring|Email|href="\/s1|>c\d+</i);
+    // Campaigns have a tick of their own, and without the one for buyers there is only the overview.
+    expect(String(await see(await make({ shows: ["web", "money", "buyers", "sources"] }), nobody, { view: "buyers", by: "utm_campaign" }))).toContain("spring"); expect(String(await see(await make({ shows: ["web", "money"] }), nobody, { view: "buyers" }))).not.toMatch(/Where they come from|>Buyers</);
+  });
+
   it("is how many are there now and where, without a word about one of them", async () => {
     for (let i = 0; i < 3; i++) { const id = `00000000-0000-4000-9000-${String(90 + i).padStart(12, "0")}`, then = new Date(Date.now() - 60_000); await insert("sessions", { id, site_id: "s1", visitor_id: `n${i}`, account_id: i ? null : "acme", started_at: then, last_at: then, pageviews: 1, entry_path: "/secret", exit_path: "/secret", channel: "Direct", country: i ? "SE" : "JP", referrer_host: "mail.example" }); }
     const plain = await make(), live = await make({ shows: ["live"] }), both = await make({ shows: ["web", "live"] }), said = await now(live);

@@ -14,20 +14,18 @@ import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Input } from "@/components/arc/input/input";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import { Select } from "@/components/arc/select/select";
-import { SHOWS, type Shows } from "@/lib/share/shows.ts";
+import { SHOWS, stands, type Shows } from "@/lib/share/shows.ts";
 import styles from "./sharing.module.css";
 
 export interface ShareItem { id: string; name: string; shows: Shows[]; password: boolean; ended: boolean; /** What else there is to say about it. */ text: string }
 type Ends = { value: string; label: string }[];
 interface Form { name: string; shows: Shows[]; password: string; ends: string }
 const EMPTY: Form = { name: "", shows: ["web"], password: "", ends: "30" };
-/** What is only about the overview can be ticked only with it. */
-const BESIDE: Shows[] = ["sources", "money", "filter"];
 
 function Ticks({ shows, onChange }: { shows: Shows[]; onChange: (shows: Shows[]) => void }) {
   return <fieldset className={styles.part}><legend>What it shows</legend>
-    {(Object.keys(SHOWS) as Shows[]).map(key => <Checkbox key={key} label={SHOWS[key].label} description={SHOWS[key].hint} checked={shows.includes(key)} disabled={BESIDE.includes(key) && !shows.includes("web")}
-      onCheckedChange={on => onChange(on === true ? [...shows, key] : shows.filter(other => other !== key && !(key === "web" && BESIDE.includes(other))))} />)}
+    {(Object.keys(SHOWS) as Shows[]).map(key => <Checkbox key={key} label={SHOWS[key].label} description={SHOWS[key].hint} checked={shows.includes(key)} disabled={!stands(key, shows)}
+      onCheckedChange={on => onChange(on === true ? [...shows, key] : shows.filter(other => other !== key).filter((other, _, left) => stands(other, left)))} />)}
   </fieldset>;
 }
 

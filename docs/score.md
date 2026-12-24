@@ -12,7 +12,15 @@ Below the list stands how good the steps are: "Tried on accounts it had not seen
 
 An [alert](alerts.md) can tell you when an account comes up to *Very likely*.
 
-With ten customers who came at least a year ago, the page of an account also says what it could bring in its first year.
+With ten customers who came at least a year ago, the page of an account also says what it could bring in its first year. That is what a customer brought on average, times the share that paid at this step.
+
+The same step stands beside the visits of the account on Visits and on Live, for members only and never on a shared page. Live also adds up what those who are here could bring in a year.
+
+## Visitors without an account
+
+Of a visitor who has not signed in, only the visit is known. So nobody gets a step there. FrondSight looks at what came of earlier visits like this one, from the same channel and with as many pages: "Of 1,000 visits with the channel Email and 4 pages or more, 42 led to a customer within 30 days. Of all visits 9." When that is clearly more than usual, the visit says *Likelier than usual* or, from four times on, *Much likelier than usual*. Otherwise it says nothing.
+
+It learns this every night from the visits of 90 days, up to 30 days ago, and needs 1,000 of them and ten customers who had no account when their visit began. A group of visits counts from 100 visits and three that led to a customer. Nothing is stored about the visitor: the word is worked out when somebody looks.
 
 ## What it goes by
 
@@ -22,7 +30,7 @@ With ten customers who came at least a year ago, the page of an account also say
 - The steps of your first funnel. If you know what matters, put it there.
 - The channel it came by.
 
-Never the country, the device, or the properties that you send along, because nobody should be rated by where they live.
+For accounts, that is. Never the country, the device, or the properties that you send along, because nobody should be rated by where they live.
 
 ## What it needs
 
@@ -34,4 +42,4 @@ Never the country, the device, or the properties that you send along, because no
 - Where people are your accounts, it rates single people. Say so on your privacy page, and leave out who objects: on the page of the account, "Leave out of reports".
 - Do not refuse or decide anything about a person by it.
 - Whoever pays loses the step at once. Switching it off deletes all steps.
-- Your assistant reads the same as `likely` in `list_accounts` and `get_account`.
+- Your assistant reads the same as `likely` in `list_accounts` and `get_account`, with the signs and the amount, and as `chance` in `get_visits` and `get_live`.

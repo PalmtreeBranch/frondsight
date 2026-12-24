@@ -14,7 +14,7 @@ import { DEMO, DEMO_HOME } from "./open.ts";
 export const GUEST: Insider = Object.freeze({ id: "00000000-0000-4000-8000-000000000000", email: "", session_epoch: 0, password: false, role: "viewer", all: true });
 
 /** All pages that a guest may open. Settings, imports and whatever makes or changes something are not there for them, and neither is a new page before it stands here. */
-const LISTS = ["live", "visits", "sources", "leads", "revenue", "events", "funnels", "retention", "journeys", "accounts", "alerts", "bots", "notes"], SINGLE = ["visits", "events", "accounts", "funnels", "alerts"];
+const LISTS = ["live", "visits", "sources", "leads", "revenue", "buyers", "events", "funnels", "retention", "journeys", "accounts", "alerts", "bots", "notes"], SINGLE = ["visits", "events", "accounts", "funnels", "alerts"];
 const PAGES = new RegExp(`^/${DEMO}(?:/(?:${LISTS.join("|")})|/(?:${SINGLE.join("|")})/(?!new$)[^/]+)?$`);
 export const forGuests = (path: string): boolean => PAGES.test(path.split("?")[0]);
 

@@ -19,13 +19,15 @@ A link shows the numbers of one site to people without an account, such as inves
 | Services and campaigns | In the first card also the services, such as Google or Hacker News, and your campaigns. Without the tick there are only channels, such as Organic search |
 | Live | How many people are there now, the last 30 minutes, and where they are, on a map or a globe, also as a full screen for a wall. It updates every half a minute. With the overview it also has the sums of today |
 | Amounts of money and paying customers | Revenue, recurring revenue and new customers, in all and for each source, page and country |
+| What buyers have in common | A page of its own with the sums of [Buyers](buyers.md): where buyers came from, what they did before they paid, on which days and at which hours they pay, how long they take, and who comes back. Never who they are, and not who is likely to pay next |
 | They may filter | A click on a row narrows the page to it, by anything that stands in the lists |
 
-The overview and Live can each be shared alone. The other three belong to the overview.
+The overview and Live can each be shared alone. The others belong to the overview, and what buyers have in common belongs to the amounts.
 
 The page is made of sums. It never shows single visits, accounts, users, properties, search terms or notes, and nothing closer than by the hour. On top of that it keeps back what could tell something about one person:
 
 - What fewer than three visitors share is left out of the lists.
+- What brought fewer than 30 visitors or three customers does not stand among the sources of buyers, and neither does what fewer than three of them did.
 - Where fewer than three customers paid, a row says neither how many they were nor how much, and neither does a page that somebody narrowed to them. The amount for all together is there as soon as you tick amounts.
 - With a filter, it shows nothing at all unless ten visitors fit on at least one day of the period. Otherwise somebody could ask for one phone in one small town and follow it. Of each list one row can be chosen at a time.
 - On the map of Live a dot is the middle of a large city, or else of the region or country. It says nothing about who that is, what they look at or where they came from.

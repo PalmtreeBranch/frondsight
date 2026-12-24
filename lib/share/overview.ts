@@ -25,14 +25,15 @@ export const CROWD = 10;
 export const MOST = 100;
 
 /** The part of a link that its numbers depend on. */
-type Asked = Pick<Opened, "id" | "site" | "viewer" | "shows">;
+export type Asked = Pick<Opened, "id" | "site" | "viewer" | "shows">;
 /** The same question from two links with the same ticks has one answer. */
-const asked = (what: string, { viewer, shows }: Asked, range: Range, filters: Filters, ...more: unknown[]) =>
+export const asked = (what: string, { viewer, shows }: Asked, range: Range, filters: Filters, ...more: unknown[]) =>
   JSON.stringify([what, viewer.money, shows.includes("sources"), range.key, range.bucket, range.versus, ...(range.key === "custom" || range.key === "all" ? [range.from.toISOString(), range.to.toISOString().slice(0, 10)] : []), testsOf(filters).map(askedOf).sort(), ...more]);
 /** Whoever only gets what is there already does not count, however many they are. */
-const anew = ({ id }: Asked) => { if (!limits.shared.allow(id)) throw new Crowded(); };
+export const anew = ({ id }: Asked) => { if (!limits.shared.allow(id)) throw new Crowded(); };
 
-const FROM = ["service", "utm_campaign"];
+/** What only a tick of its own tells. */
+export const FROM: readonly string[] = ["service", "utm_campaign"];
 /** The cards that a link shows. */
 export const sharedCards = async ({ shows }: Pick<Asked, "shows">): Promise<Card[]> => (!shows.includes("web") ? [] : cardsOf(!!(await placesShown())).map(card => ({ ...card, tabs: card.tabs.filter(({ key }) => shows.includes("sources") || !FROM.includes(key)) })));
 

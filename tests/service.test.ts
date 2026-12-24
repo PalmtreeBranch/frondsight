@@ -1,7 +1,7 @@
 /**
  * What takes several engines at once: people, plans, counting, reading from customers, care and deleting. Nothing of ours is
  * replaced here. Made up is only what stands outside: the Stripe that sells our plans and the one of a customer, the mail
- * server, and the clock. The database of the customer is a second one of the same Postgres.
+ * server, the room on the disk, and the clock. The database of the customer is a second one of the same Postgres.
  */
 import { createHmac } from "node:crypto";
 import pg from "pg";
@@ -41,6 +41,9 @@ import { listSources } from "../lib/sync/status.ts";
 import { storing, usageByMonth, usageOf, written } from "../lib/usage/meter.ts";
 import { closeWorkspace } from "../lib/workspace/close.ts";
 import { standing } from "../lib/workspace/standing.ts";
+
+// Whoever runs the tests may have a full disk, and the operator would be told of it in the middle of a story.
+vi.mock("node:fs/promises", async original => { const real = await original<typeof import("node:fs/promises")>(); return { ...real, statfs: async (place: string) => ({ ...(await real.statfs(place)), blocks: 100, bfree: 50, bavail: 50 }) }; });
 
 const HERE = "https://stats.example.com", START = new Date("2026-01-10T09:00:00Z"), MINUTE = 1 / 1_440, PASSWORD = "open-sesame", KEY = "rk_live_working1234567890", SECRET = "whsec_shop1234567890";
 const SHOP = `${new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)}_shop`, READER = own("test_reads"), ADDRESS = `postgres://${READER}:${PASSWORD}@db.example.com:5432/${SHOP}`;

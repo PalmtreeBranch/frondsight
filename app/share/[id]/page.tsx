@@ -24,6 +24,8 @@ import { periodOf } from "@/lib/query/period.ts";
 import { chartPeriod, farther } from "@/lib/query/range.ts";
 import { wasSeen } from "@/lib/share/links.ts";
 import { CROWD, FEWEST, sharedCards, sharedFilters, sharedOverview } from "@/lib/share/overview.ts";
+import { byOf, sharedBuyers, sharedBy } from "@/lib/share/buyers.ts";
+import { Buyers } from "./buyers";
 import { isCrowded, opened } from "./open.ts";
 
 export const dynamic = "force-dynamic";
@@ -51,14 +53,19 @@ export default async function Shared({ params, searchParams }: { params: Params;
   if (!it.open) return <AuthForm title="This page needs a password" lead="Whoever sent you the link knows it." action={openShared} submit="Open">
     <input type="hidden" name="id" value={id} /><PasswordField label="Password" name="password" autoComplete="off" required />
   </AuthForm>;
-  const { site, shows } = it, web = shows.includes("web"), live = shows.includes("live") && (!web || text(query.view) === "live");
+  const { site, shows } = it, web = shows.includes("web"), live = shows.includes("live") && (!web || text(query.view) === "live"), buyers = web && shows.includes("buyers") && text(query.view) === "buyers";
   if (!web && !live) notFound();
   if (await counts(query)) after(() => wasSeen(id));
-  const tabs = web && shows.includes("live") && <QueryTabs name="view" label="Page" options={[{ value: "overview", label: "Overview" }, { value: "live", label: "Live" }]} value={live ? "live" : "overview"} fallback="overview" />;
+  const views = [{ value: "overview", label: "Overview" }, ...(shows.includes("live") ? [{ value: "live", label: "Live" }] : []), ...(shows.includes("buyers") ? [{ value: "buyers", label: "Buyers" }] : [])];
+  const tabs = web && views.length > 1 && <QueryTabs name="view" label="Page" options={views} value={live ? "live" : buyers ? "buyers" : "overview"} fallback="overview" />;
   if (live) return <SharedFrame><SharedLive id={id} name={site.name} timezone={site.timezone} today={web} tabs={tabs} credit={<PlacesCredit />} wallCredit={<PlacesCredit short />} /></SharedFrame>;
 
   const range = await periodOf(site, farther(timeOf(query))), cards = await sharedCards(it), filters = sharedFilters(it, cards, query);
   const frame = { title: site.name, lead: "Shared with you by a link. The numbers are a minute old at most.", actions: <>{tabs}<RangePicker {...rangeProps(range, site.timezone)} closer={false} /></> };
+  if (buyers) {
+    const by = byOf(it, text(query.by)), found = await sharedBuyers(it, range, by).catch(error => { if (isCrowded(error)) return null; throw error; });
+    return <SharedFrame><Page {...frame}>{found ? <Buyers site={site} shown={found} by={by} splits={sharedBy(it)} /> : <p className={ui.hint}>Many people are looking at this right now. Try again in a minute.</p>}</Page></SharedFrame>;
+  }
   if (!filters) return <SharedFrame><Page {...frame} actions={tabs}><p className={ui.hint}>This page cannot be narrowed like that. <Link className={ui.link} href={`/share/${id}`}>Show all visitors</Link></p></Page></SharedFrame>;
   const shown = await sharedOverview(it, range, cards, filters).catch(error => { if (isCrowded(error)) return null; throw error; });
   if (!shown) return <SharedFrame><Page {...frame}><p className={ui.hint}>Many people are looking at this right now. Try again in a minute.</p></Page></SharedFrame>;

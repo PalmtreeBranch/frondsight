@@ -83,7 +83,10 @@ describe("the open demo of a service", () => {
   }, 120_000);
 
   it("lets in what has happened, once, however often and by however many it is asked", async () => {
-    const from = Date.parse(ahead.made), to = from + 5 * HOUR, before = await count("events"), visits = await count("sessions"), accounts = await count("accounts");
+    const from = Date.parse(ahead.made), until = (rows: unknown[][], at: number, column: number) => rows.filter(row => Date.parse(row[column] as string) <= at).length;
+    // Nights are quiet, so how long it takes until enough has happened depends on the hour.
+    let to = from + 5 * HOUR; while (to < from + 24 * HOUR && (until(ahead.events, to, 1) <= 20 || until(ahead.accounts, to, 3) < 1 || until(ahead.sessions, to, 6) <= 20)) to += HOUR;
+    const before = await count("events"), visits = await count("sessions"), accounts = await count("accounts");
     const due = ahead.events.filter(row => Date.parse(row[1] as string) <= to).length, signups = ahead.accounts.filter(row => Date.parse(row[3] as string) <= to).length;
     expect(due).toBeGreaterThan(20); expect(signups).toBeGreaterThan(0);
     await Promise.all([letIn(ahead, from, to), letIn(ahead, from, to), letIn(ahead, from, to)]); await letIn(ahead, from, to);

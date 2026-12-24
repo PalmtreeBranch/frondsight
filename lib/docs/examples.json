@@ -7,32 +7,32 @@
       "timezone": "Europe/Stockholm",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:12.914Z",
+        "to": "2026-12-24T16:57:52.434Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:12.914Z"
+          "to": "2026-11-24T16:57:52.434Z"
         }
       },
       "web": {
-        "visitors": 2598,
-        "visits": 3352,
-        "pageviews": 7979,
-        "bounceRate": 0.3967780429594272,
-        "duration": 192.3337983293556,
+        "visitors": 2599,
+        "visits": 3356,
+        "pageviews": 7984,
+        "bounceRate": 0.39690107270560193,
+        "duration": 192.053002681764,
         "imported": 0,
-        "visitorsBy": { "new": 44, "returning": 71, "unknown": 2483 }
+        "visitorsBy": { "new": 45, "returning": 70, "unknown": 2484 }
       },
       "webBefore": {
-        "visitors": 2370,
-        "visits": 2989,
-        "pageviews": 6977,
-        "bounceRate": 0.41518902643024425,
-        "duration": 190.23226965540314,
+        "visitors": 2375,
+        "visits": 2994,
+        "pageviews": 6990,
+        "bounceRate": 0.4151636606546426,
+        "duration": 190.23380728122913,
         "imported": 0
       },
       "results": {
         "leads": 76,
-        "signups": 60,
+        "signups": 61,
         "customers": 24,
         "recurring": 2410,
         "payments": 49,
@@ -40,7 +40,7 @@
         "refunds": 0,
         "firstPayments": 5409,
         "laterPayments": 3625,
-        "signupRate": 0.0231,
+        "signupRate": 0.0235,
         "conversionRate": 0.0092,
         "revenuePerVisitor": 3.48
       },
@@ -54,13 +54,13 @@
         "refunds": 0,
         "firstPayments": 3023,
         "laterPayments": 3696,
-        "signupRate": 0.0203,
+        "signupRate": 0.0202,
         "conversionRate": 0.0038,
-        "revenuePerVisitor": 2.84
+        "revenuePerVisitor": 2.83
       },
       "product": {
         "active": 115,
-        "created": 60,
+        "created": 61,
         "leads": 76,
         "revenue": 9034,
         "paying": 48
@@ -76,15 +76,15 @@
       "series": [
         {
           "at": "2026-11-25T00:00",
-          "visitors": 101,
-          "visits": 102,
-          "pageviews": 251,
-          "bounceRate": 0.38235294117647056,
-          "duration": 190.54714705882353,
+          "visitors": 102,
+          "visits": 104,
+          "pageviews": 255,
+          "bounceRate": 0.38461538461538464,
+          "duration": 188.56761538461538,
           "imported": 0,
-          "visitorsBy": { "new": 1, "returning": 23, "unknown": 77 },
-          "leads": 4,
-          "signups": 1,
+          "visitorsBy": { "new": 2, "returning": 23, "unknown": 77 },
+          "leads": 3,
+          "signups": 2,
           "customers": 1,
           "recurring": 129,
           "payments": 1,
@@ -92,9 +92,9 @@
           "refunds": 0,
           "firstPayments": 129,
           "laterPayments": 0,
-          "signupRate": 0.0099,
-          "conversionRate": 0.0099,
-          "revenuePerVisitor": 1.28
+          "signupRate": 0.0196,
+          "conversionRate": 0.0098,
+          "revenuePerVisitor": 1.26
         },
         {
           "at": "2026-11-26T00:00",
@@ -102,10 +102,10 @@
           "visits": 106,
           "pageviews": 225,
           "bounceRate": 0.44339622641509435,
-          "duration": 160.806,
+          "duration": 161.2265754716981,
           "imported": 0,
           "visitorsBy": { "new": 2, "returning": 21, "unknown": 80 },
-          "leads": 5,
+          "leads": 6,
           "signups": 0,
           "customers": 0,
           "recurring": 0,
@@ -127,17 +127,17 @@
       "currency": "EUR",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.052Z",
+        "to": "2026-12-24T16:57:52.497Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.052Z"
+          "to": "2026-11-24T16:57:52.497Z"
         }
       },
       "rows": [
         {
           "value": "/",
-          "visitors": 1595,
-          "share": 0.6139337952270978,
+          "visitors": 1593,
+          "share": 0.6129280492497114,
           "extra": 2043,
           "leads": 41,
           "signups": 36,
@@ -151,18 +151,18 @@
         },
         {
           "value": "/pricing",
-          "visitors": 1122,
-          "share": 0.43187066974595845,
-          "extra": 1354,
+          "visitors": 1126,
+          "share": 0.4332435552135437,
+          "extra": 1357,
           "leads": 36,
-          "signups": 33,
+          "signups": 34,
           "customers": 19,
           "recurring": 1998,
           "payments": 36,
           "revenue": 5686,
-          "signupRate": 0.0294,
+          "signupRate": 0.0302,
           "conversionRate": 0.0169,
-          "revenuePerVisitor": 5.07
+          "revenuePerVisitor": 5.05
         }
       ]
     }
@@ -172,16 +172,16 @@
     "answer": {
       "period": {
         "from": "2026-12-17T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.126Z",
+        "to": "2026-12-24T16:57:52.552Z",
         "comparedWith": {
           "from": "2026-12-10T23:00:00.000Z",
-          "to": "2026-12-17T16:19:13.126Z"
+          "to": "2026-12-17T16:57:52.552Z"
         }
       },
       "visits": [
         {
-          "id": "7626b540-5bdd-479f-8600-d07288a8f529",
-          "name": "Cosy civet",
+          "id": "8582fb27-baf6-4e5a-8e91-f9f1ebf7aa9c",
+          "name": "Mossy tamarin",
           "lasting": false,
           "account": null,
           "page": "/customers",
@@ -192,47 +192,49 @@
           "device": "Desktop",
           "browser": "Chrome",
           "os": "Windows",
-          "since": "2026-12-24T16:17:53.131Z",
-          "last": "2026-12-24T16:18:26.992Z",
+          "since": "2026-12-24T16:56:34.225Z",
+          "last": "2026-12-24T16:57:08.086Z",
           "pages": 1,
           "events": 0,
           "entry": "/customers",
           "campaign": null,
           "did": [],
           "more": 0,
-          "paid": null
+          "paid": null,
+          "user": null
         },
         {
-          "id": "2f92fb1a-bc7c-4fb1-8545-455ca092210b",
-          "name": "Lively warbler",
+          "id": "1f906579-4803-4084-8392-a2137b4fc056",
+          "name": "Serene ibis",
           "lasting": false,
           "account": null,
           "page": "/",
           "source": "kitchen-table",
           "channel": "Podcast",
           "country": "DE",
-          "place": "Frankfurt am Main, Germany",
+          "place": "Berlin, Germany",
           "device": "Mobile",
           "browser": "Chrome",
           "os": "iOS",
-          "since": "2026-12-24T16:17:21.063Z",
-          "last": "2026-12-24T16:18:47.762Z",
+          "since": "2026-12-24T16:56:02.157Z",
+          "last": "2026-12-24T16:57:28.856Z",
           "pages": 1,
           "events": 0,
           "entry": "/",
           "campaign": "autumn-season",
           "did": [],
           "more": 0,
-          "paid": null
+          "paid": null,
+          "user": null
         }
       ],
-      "next": "2f92fb1a-bc7c-4fb1-8545-455ca092210b"
+      "next": "1f906579-4803-4084-8392-a2137b4fc056"
     }
   },
   "get_visit": {
-    "ask": { "visit_id": "74d33a16-0073-4a7d-8e71-69b8ab48a1b7" },
+    "ask": { "visit_id": "31a759c5-33f0-4060-8925-383f85e2e892" },
     "answer": {
-      "id": "74d33a16-0073-4a7d-8e71-69b8ab48a1b7",
+      "id": "31a759c5-33f0-4060-8925-383f85e2e892",
       "name": "Ivory trout",
       "lasting": false,
       "account": {
@@ -247,8 +249,8 @@
       "device": "Desktop",
       "browser": "Chrome",
       "os": "macOS",
-      "since": "2026-12-23T12:37:47.209Z",
-      "last": "2026-12-23T12:42:03.932Z",
+      "since": "2026-12-23T13:16:28.303Z",
+      "last": "2026-12-23T13:20:45.026Z",
       "pages": 4,
       "events": 0,
       "entry": "/pricing",
@@ -257,8 +259,20 @@
       "more": 0,
       "paid": 0,
       "user": "cc2e601f-7125-4b70-8c67-7af1f96f5ed6",
+      "chance": {
+        "score": 3,
+        "name": "Possible",
+        "signs": [
+          "Was here on fewer than 2 of the last 7 days, as 0 of 100 who paid and 88 of 100 others.",
+          "Not yet: Number connected, as 0 of 100 who paid and 83 of 100 others.",
+          "Not yet: First real call, as 0 of 100 who paid and 86 of 100 others."
+        ],
+        "couldBring": null
+      },
       "known": "account",
       "cut": false,
+      "left": 0,
+      "clickIds": {},
       "referrer": "linkedin.com",
       "hostname": null,
       "tags": {
@@ -270,7 +284,7 @@
       },
       "others": [
         {
-          "id": "aa6d13aa-4568-4f01-8f93-3c6c17880cdb",
+          "id": "27e0eec9-33a0-4994-8b96-07e34f5ccbe6",
           "name": "Ivory trout",
           "lasting": false,
           "account": {
@@ -285,16 +299,16 @@
           "device": "Desktop",
           "browser": "Firefox",
           "os": "Windows",
-          "since": "2026-12-23T12:56:58.436Z",
-          "last": "2026-12-23T13:01:55.278Z",
+          "since": "2026-12-23T13:35:39.530Z",
+          "last": "2026-12-23T13:40:36.372Z",
           "pages": 3,
           "events": 0
         }
       ],
       "entries": [
         {
-          "id": 56334,
-          "at": "2026-12-23T12:37:47.209Z",
+          "id": 56352,
+          "at": "2026-12-23T13:16:28.303Z",
           "name": "$pageview",
           "title": "/pricing",
           "path": "/pricing",
@@ -305,8 +319,8 @@
           "open": 21
         },
         {
-          "id": 56335,
-          "at": "2026-12-23T12:38:08.368Z",
+          "id": 56353,
+          "at": "2026-12-23T13:16:49.462Z",
           "name": "$pageview",
           "title": "/signup",
           "path": "/signup",
@@ -317,16 +331,16 @@
           "open": 73
         }
       ],
-      "story": "Somebody from “Pro (70c1bdcc)” in Oslo, Norway (estimated) came from LinkedIn on 23 Dec 2026 at 13:37, on a computer. They opened “/pricing” twice for 52s in all, then “/signup” for 1m 13s and “/” for 2m 12s. They signed up (after 4m 17s). Later they came back once, on 23 Dec 2026."
+      "story": "Somebody from “Pro (70c1bdcc)” in Oslo, Norway (estimated) came from LinkedIn on 23 Dec 2026 at 14:16, on a computer. They opened “/pricing” twice for 52s in all, then “/signup” for 1m 13s and “/” for 2m 12s. They signed up (after 4m 17s). Later they came back once, on 23 Dec 2026."
     }
   },
   "get_live": {
     "ask": {},
     "answer": {
-      "visitors": 17,
+      "visitors": 16,
       "minutes": [0, 1, 1, 4, 3],
       "pages": [
-        { "path": "/", "visitors": 8 },
+        { "path": "/", "visitors": 7 },
         { "path": "/customers", "visitors": 4 },
         { "path": "/pricing", "visitors": 2 },
         { "path": "/app/settings", "visitors": 1 }
@@ -339,46 +353,46 @@
       ],
       "channels": [
         { "channel": "Organic search", "visitors": 7 },
-        { "channel": "Direct", "visitors": 5 },
+        { "channel": "Direct", "visitors": 4 },
         { "channel": "Organic social", "visitors": 2 },
         { "channel": "Referral", "visitors": 2 }
       ],
       "countries": [
-        { "country": "SE", "visitors": 12 },
+        { "country": "SE", "visitors": 11 },
         { "country": "DK", "visitors": 2 },
         { "country": "NO", "visitors": 2 },
         { "country": "DE", "visitors": 1 }
       ],
       "devices": [
         { "device": "Desktop", "visitors": 9 },
-        { "device": "Mobile", "visitors": 7 },
+        { "device": "Mobile", "visitors": 6 },
         { "device": "Tablet", "visitors": 1 }
       ],
       "browsers": [
         { "browser": "Chrome", "visitors": 11 },
-        { "browser": "Edge", "visitors": 3 },
-        { "browser": "Safari", "visitors": 3 }
+        { "browser": "Safari", "visitors": 3 },
+        { "browser": "Edge", "visitors": 2 }
       ],
       "places": [
+        {
+          "country": "SE",
+          "name": "Malmö, Sweden",
+          "lat": 55.6,
+          "lon": 13,
+          "visitors": 4
+        },
         {
           "country": "SE",
           "name": "Gothenburg, Sweden",
           "lat": 57.7,
           "lon": 12,
-          "visitors": 4
+          "visitors": 3
         },
         {
           "country": "SE",
           "name": "Stockholm, Sweden",
           "lat": 59.3,
           "lon": 18.1,
-          "visitors": 4
-        },
-        {
-          "country": "SE",
-          "name": "Uppsala, Sweden",
-          "lat": 59.8,
-          "lon": 17.6,
           "visitors": 2
         },
         {
@@ -395,35 +409,35 @@
           "name": "Lilac wombat",
           "lasting": false,
           "account": null,
-          "page": "/customers",
-          "source": "linkedin.com",
-          "channel": "Organic social",
+          "page": "/",
+          "source": "duckduckgo.com",
+          "channel": "Organic search",
           "country": "SE",
           "place": "Uppsala, Sweden",
           "device": "Mobile",
           "browser": "Chrome",
-          "os": "iOS",
-          "since": "2026-12-24T16:17:04.331Z",
-          "last": "2026-12-24T16:19:08.670Z",
+          "os": "Android",
+          "since": "2026-12-24T16:55:58.294Z",
+          "last": "2026-12-24T16:57:49.764Z",
           "pages": 1,
           "events": 0,
           "visits": 1
         },
         {
-          "id": "85a02723-a793-4226-80c2-934def861c48",
-          "name": "Coral oryx",
+          "id": "79254edd-f455-4298-84a0-a517599d7f8a",
+          "name": "Ivory sandpiper",
           "lasting": false,
           "account": null,
-          "page": "/",
-          "source": "duckduckgo.com",
-          "channel": "Organic search",
+          "page": "/customers",
+          "source": "linkedin.com",
+          "channel": "Organic social",
           "country": "SE",
-          "place": "Malmö, Sweden",
+          "place": "Sweden",
           "device": "Mobile",
           "browser": "Chrome",
-          "os": "Android",
-          "since": "2026-12-24T16:17:17.200Z",
-          "last": "2026-12-24T16:19:08.670Z",
+          "os": "iOS",
+          "since": "2026-12-24T16:55:45.425Z",
+          "last": "2026-12-24T16:57:49.764Z",
           "pages": 1,
           "events": 0,
           "visits": 1
@@ -432,7 +446,7 @@
       "events": [
         {
           "id": 57149,
-          "ts": "2026-12-24T16:17:53.131Z",
+          "ts": "2026-12-24T16:56:34.225Z",
           "name": "$pageview",
           "source": "browser",
           "path": "/customers",
@@ -441,14 +455,14 @@
           "props": {},
           "amount": null,
           "currency": null,
-          "visit": "7626b540-5bdd-479f-8600-d07288a8f529",
-          "who": "Cosy civet",
+          "visit": "8582fb27-baf6-4e5a-8e91-f9f1ebf7aa9c",
+          "who": "Mossy tamarin",
           "accountId": null,
           "accountProps": null
         },
         {
           "id": 57148,
-          "ts": "2026-12-24T16:17:21.063Z",
+          "ts": "2026-12-24T16:56:02.157Z",
           "name": "$pageview",
           "source": "browser",
           "path": "/",
@@ -457,8 +471,8 @@
           "props": {},
           "amount": null,
           "currency": null,
-          "visit": "2f92fb1a-bc7c-4fb1-8545-455ca092210b",
-          "who": "Lively warbler",
+          "visit": "1f906579-4803-4084-8392-a2137b4fc056",
+          "who": "Serene ibis",
           "accountId": null,
           "accountProps": null
         }
@@ -470,25 +484,11 @@
     "answer": {
       "steps": [
         {
-          "at": "2026-12-24T08:15:00.000Z",
-          "visitors": 0,
-          "pages": [],
-          "sources": [],
-          "countries": []
-        },
-        {
-          "at": "2026-12-24T08:30:00.000Z",
-          "visitors": 0,
-          "pages": [],
-          "sources": [],
-          "countries": []
-        },
-        {
           "at": "2026-12-24T08:45:00.000Z",
-          "visitors": 1,
-          "pages": [{ "path": "/features/calls", "visitors": 1 }],
-          "sources": [{ "source": "google.com", "visitors": 1 }],
-          "countries": [{ "country": "Sweden", "visitors": 1 }]
+          "visitors": 0,
+          "pages": [],
+          "sources": [],
+          "countries": []
         },
         {
           "at": "2026-12-24T09:00:00.000Z",
@@ -496,6 +496,20 @@
           "pages": [],
           "sources": [],
           "countries": []
+        },
+        {
+          "at": "2026-12-24T09:15:00.000Z",
+          "visitors": 1,
+          "pages": [{ "path": "/pricing", "visitors": 1 }],
+          "sources": [{ "source": "google", "visitors": 1 }],
+          "countries": [{ "country": "Denmark", "visitors": 1 }]
+        },
+        {
+          "at": "2026-12-24T09:30:00.000Z",
+          "visitors": 1,
+          "pages": [{ "path": "/customers", "visitors": 1 }],
+          "sources": [{ "source": "google.com", "visitors": 1 }],
+          "countries": [{ "country": "Finland", "visitors": 1 }]
         }
       ]
     }
@@ -510,17 +524,17 @@
       "currency": "EUR",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.218Z",
+        "to": "2026-12-24T16:57:52.597Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.218Z"
+          "to": "2026-11-24T16:57:52.597Z"
         }
       },
       "known": {
         "newAccounts": {
-          "total": 60,
-          "visitKnown": 60,
-          "onlyDirectVisits": 4,
+          "total": 61,
+          "visitKnown": 61,
+          "onlyDirectVisits": 5,
           "toldWithoutVisit": 0,
           "neverSeen": 0
         },
@@ -532,25 +546,25 @@
           "neverSeen": 0
         }
       },
-      "visitorsWithoutSource": 625,
+      "visitorsWithoutSource": 626,
       "truncated": false,
       "totals": {
-        "visitors": 2598,
+        "visitors": 2599,
         "leads": 76,
-        "signups": 60,
+        "signups": 61,
         "goals": 0,
         "customers": 24,
         "recurring": 2410,
         "revenue": 9034,
         "payments": 49,
-        "signupRate": 0.0231,
+        "signupRate": 0.0235,
         "conversionRate": 0.0092,
         "revenuePerVisitor": 3.48
       },
       "rows": [
         {
           "value": "Organic search",
-          "visitors": 714,
+          "visitors": 719,
           "leads": 15,
           "signups": 19,
           "goals": 0,
@@ -559,26 +573,247 @@
           "revenue": 2875,
           "payments": 16,
           "cost": 0,
-          "signupRate": 0.0266,
-          "conversionRate": 0.0112,
-          "revenuePerVisitor": 4.03
+          "signupRate": 0.0264,
+          "conversionRate": 0.0111,
+          "revenuePerVisitor": 4
         },
         {
           "value": "Direct",
-          "visitors": 625,
+          "visitors": 626,
           "leads": 8,
-          "signups": 9,
+          "signups": 10,
           "goals": 0,
           "customers": 6,
           "recurring": 614,
           "revenue": 1528,
           "payments": 12,
           "cost": 0,
-          "signupRate": 0.0144,
+          "signupRate": 0.016,
           "conversionRate": 0.0096,
           "revenuePerVisitor": 2.44
         }
       ]
+    }
+  },
+  "get_buyers": {
+    "ask": { "range": "90d", "by": "channel" },
+    "answer": {
+      "period": {
+        "from": "2026-09-25T22:00:00.000Z",
+        "to": "2026-12-24T16:57:52.620Z",
+        "comparedWith": {
+          "from": "2026-06-27T22:00:00.000Z",
+          "to": "2026-09-25T15:57:52.620Z"
+        }
+      },
+      "currency": "EUR",
+      "visitors": 6915,
+      "customers": 45,
+      "payments": 111,
+      "revenue": 20896,
+      "enough": true,
+      "needs": { "visitors": 200, "payments": 5 },
+      "where": {
+        "by": "channel",
+        "percentPaidOfAll": 0.65,
+        "mostRevenue": "Organic search",
+        "largestSharePaid": null,
+        "rows": [
+          {
+            "value": "Organic search",
+            "visitors": 1992,
+            "customers": 17,
+            "percentPaid": 0.85,
+            "revenue": 7475,
+            "percentOfRevenue": 35.77,
+            "revenuePerVisitor": 3.75
+          },
+          {
+            "value": "Direct",
+            "visitors": 1587,
+            "customers": 11,
+            "percentPaid": 0.69,
+            "revenue": 3614,
+            "percentOfRevenue": 17.3,
+            "revenuePerVisitor": 2.28
+          }
+        ],
+        "tooFewToTell": [
+          {
+            "value": "Referral",
+            "visitors": 463,
+            "customers": 2,
+            "percentPaid": 0.43,
+            "revenue": 2548,
+            "percentOfRevenue": 12.19,
+            "revenuePerVisitor": 5.5
+          },
+          {
+            "value": "Paid search",
+            "visitors": 1099,
+            "customers": 2,
+            "percentPaid": 0.18,
+            "revenue": 2012,
+            "percentOfRevenue": 9.63,
+            "revenuePerVisitor": 1.83
+          }
+        ],
+        "withoutKnownVisit": { "customers": 0, "revenue": 0 }
+      },
+      "before": {
+        "customers": 45,
+        "compared": {
+          "paidLater": 27,
+          "others": 77,
+          "firstHours": 407.58,
+          "enough": true
+        },
+        "rows": [
+          {
+            "what": "Call answered",
+            "customers": 45,
+            "percentOfCustomers": 100,
+            "timesEach": 37.27,
+            "revenue": 13536,
+            "besideOthers": {
+              "percentOfThosePaidLater": 100,
+              "percentOfOthers": 9.09,
+              "says": "more often"
+            }
+          },
+          {
+            "what": "Booking created",
+            "customers": 45,
+            "percentOfCustomers": 100,
+            "timesEach": 14.96,
+            "revenue": 13536,
+            "besideOthers": {
+              "percentOfThosePaidLater": 100,
+              "percentOfOthers": 9.09,
+              "says": "more often"
+            }
+          }
+        ]
+      },
+      "when": {
+        "timezone": "Europe/Stockholm",
+        "onlyDates": false,
+        "firstPayments": [
+          {
+            "weekday": "Monday",
+            "hours": {
+              "00:00-04:00": { "payments": 1, "revenue": 129 },
+              "04:00-08:00": { "payments": 1, "revenue": 480 },
+              "08:00-12:00": { "payments": 1, "revenue": 129 },
+              "12:00-16:00": { "payments": 6, "revenue": 1965 },
+              "16:00-20:00": { "payments": 1, "revenue": 49 },
+              "20:00-24:00": { "payments": 2, "revenue": 98 }
+            }
+          },
+          {
+            "weekday": "Tuesday",
+            "hours": {
+              "00:00-04:00": { "payments": 0, "revenue": 0 },
+              "04:00-08:00": { "payments": 2, "revenue": 178 },
+              "08:00-12:00": { "payments": 1, "revenue": 49 },
+              "12:00-16:00": { "payments": 0, "revenue": 0 },
+              "16:00-20:00": { "payments": 1, "revenue": 129 },
+              "20:00-24:00": { "payments": 0, "revenue": 0 }
+            }
+          }
+        ],
+        "allPayments": [
+          {
+            "weekday": "Monday",
+            "hours": {
+              "00:00-04:00": { "payments": 2, "revenue": 258 },
+              "04:00-08:00": { "payments": 1, "revenue": 480 },
+              "08:00-12:00": { "payments": 1, "revenue": 129 },
+              "12:00-16:00": { "payments": 13, "revenue": 3148 },
+              "16:00-20:00": { "payments": 1, "revenue": 49 },
+              "20:00-24:00": { "payments": 4, "revenue": 196 }
+            }
+          },
+          {
+            "weekday": "Tuesday",
+            "hours": {
+              "00:00-04:00": { "payments": 0, "revenue": 0 },
+              "04:00-08:00": { "payments": 3, "revenue": 527 },
+              "08:00-12:00": { "payments": 5, "revenue": 705 },
+              "12:00-16:00": { "payments": 2, "revenue": 698 },
+              "16:00-20:00": { "payments": 3, "revenue": 307 },
+              "20:00-24:00": { "payments": 0, "revenue": 0 }
+            }
+          }
+        ],
+        "peakOfFirstPayments": { "weekday": "Monday", "hours": "12:00-16:00" },
+        "peakNeeds": 20
+      },
+      "time": {
+        "customers": 45,
+        "firstVisitKnown": 45,
+        "usualDays": 23.07,
+        "usualVisits": 8,
+        "paidOnFirstVisit": 0,
+        "byDays": [
+          { "label": "The same day", "customers": 0 },
+          { "label": "1 day", "customers": 0 },
+          { "label": "2 days", "customers": 0 },
+          { "label": "3 days", "customers": 0 }
+        ],
+        "byVisits": [
+          { "label": "1 visit", "customers": 0 },
+          { "label": "2 visits", "customers": 0 },
+          { "label": "3 visits", "customers": 1 },
+          { "label": "4 visits", "customers": 3 }
+        ]
+      },
+      "back": {
+        "new": 145,
+        "returning": 41,
+        "unknown": 6729,
+        "percentReturning": 22.04,
+        "percentKnown": 2.69,
+        "pagesPerNew": 22.07,
+        "pagesPerReturning": 74.63,
+        "points": [
+          { "at": "2026-09-26T00:00", "new": 2, "returning": 16, "unknown": 35 },
+          { "at": "2026-09-27T00:00", "new": 0, "returning": 13, "unknown": 31 },
+          { "at": "2026-09-28T00:00", "new": 4, "returning": 18, "unknown": 79 },
+          { "at": "2026-09-29T00:00", "new": 1, "returning": 18, "unknown": 69 }
+        ]
+      },
+      "likely": {
+        "accounts": [
+          {
+            "id": "e386d83a-6d27-4089-899a-50bfdc38740b",
+            "name": "Starter (e386d83a)",
+            "likely": 5,
+            "step": "Very likely",
+            "signs": [
+              "Was here on 2 of the last 7 days or more, as 100 of 100 who paid did and 12 of 100 others.",
+              "Came on 10 days or more, as 81 of 100 who paid did and 9 of 100 others.",
+              "First real call, as 100 of 100 who paid did and 14 of 100 others."
+            ],
+            "couldBring": null,
+            "lastSeen": "2026-12-24T16:57:49.764Z"
+          },
+          {
+            "id": "e95f6995-909e-4e84-8722-197763e47775",
+            "name": "Business (e95f6995)",
+            "likely": 5,
+            "step": "Very likely",
+            "signs": [
+              "Was here on 2 of the last 7 days or more, as 100 of 100 who paid did and 12 of 100 others.",
+              "Came on 10 days or more, as 81 of 100 who paid did and 9 of 100 others.",
+              "First real call, as 100 of 100 who paid did and 14 of 100 others."
+            ],
+            "couldBring": null,
+            "lastSeen": "2026-12-24T12:57:21.466Z"
+          }
+        ],
+        "why": "Tried on accounts it had not seen: of 9 it called very likely 8 paid within 30 days, of 16 it called unlikely none."
+      }
     }
   },
   "get_leads": {
@@ -589,10 +824,10 @@
       "currency": "EUR",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.263Z",
+        "to": "2026-12-24T16:57:52.712Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.263Z"
+          "to": "2026-11-24T16:57:52.712Z"
         }
       },
       "totals": {
@@ -750,10 +985,10 @@
       "currency": "EUR",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.300Z",
+        "to": "2026-12-24T16:57:52.735Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.300Z"
+          "to": "2026-11-24T16:57:52.735Z"
         }
       },
       "rows": [
@@ -788,14 +1023,14 @@
       ],
       "latestPayments": [
         {
-          "ts": "2026-12-24T16:14:12.837Z",
+          "ts": "2026-12-24T16:52:52.397Z",
           "account_id": "8c38897f-2538-4135-8c1b-f6037b378cad",
           "name": "invoice_paid",
           "revenue": 249,
           "channel": "AI assistants"
         },
         {
-          "ts": "2026-12-24T16:09:12.777Z",
+          "ts": "2026-12-24T16:47:52.362Z",
           "account_id": "5daa65b3-754c-45b5-8528-a566f662b1e0",
           "name": "invoice_paid",
           "revenue": 149,
@@ -810,10 +1045,10 @@
       "currency": "EUR",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.336Z",
+        "to": "2026-12-24T16:57:52.752Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.336Z"
+          "to": "2026-11-24T16:57:52.752Z"
         }
       },
       "totals": {
@@ -831,7 +1066,7 @@
         "keptWithUpgradesPercent": 82.2,
         "perPayingCustomer": 122.72,
         "aYear": 73632,
-        "perCustomer": { "months": 5.67, "pays": 696.13 }
+        "perCustomer": { "months": 5.68, "pays": 696.64 }
       },
       "before": {
         "monthly": 4376,
@@ -895,7 +1130,7 @@
             "monthly": 105
           },
           {
-            "at": "2026-12-26T17:07:31.115Z",
+            "at": "2026-12-26T17:46:12.209Z",
             "what": "trial",
             "accountId": "34970c14-7bcd-4992-84bf-4c46fb1f30e0",
             "customer": "cus_demo25",
@@ -907,7 +1142,7 @@
       "changes": 33,
       "latestChanges": [
         {
-          "at": "2026-12-23T07:02:44.423Z",
+          "at": "2026-12-23T07:41:25.517Z",
           "accountId": "215a7180-61e2-4465-8fed-e4b4302ff880",
           "customer": "cus_demo94",
           "kind": "lost",
@@ -917,7 +1152,7 @@
           "to": null
         },
         {
-          "at": "2026-12-21T13:45:26.318Z",
+          "at": "2026-12-21T14:24:07.412Z",
           "accountId": "5c525416-3fa9-4536-8908-6e986cea1d29",
           "customer": "cus_demo49",
           "kind": "new",
@@ -936,9 +1171,9 @@
   "list_events": {
     "ask": {},
     "answer": [
-      { "name": "call_answered", "count": 10200, "last": "2026-12-24T16:13:42.011Z" },
-      { "name": "booking_created", "count": 4064, "last": "2026-12-24T16:14:42.011Z" },
-      { "name": "signup_clicked", "count": 360, "last": "2026-12-24T16:14:44.836Z" },
+      { "name": "call_answered", "count": 10200, "last": "2026-12-24T16:52:23.105Z" },
+      { "name": "booking_created", "count": 4064, "last": "2026-12-24T16:53:23.105Z" },
+      { "name": "signup_clicked", "count": 360, "last": "2026-12-24T16:53:25.930Z" },
       { "name": "demo_played", "count": 291, "last": "2026-12-24T13:21:19.841Z" }
     ]
   },
@@ -947,14 +1182,14 @@
     "answer": {
       "event": "report_exported",
       "sentFrom": ["Website"],
-      "first": "2026-07-18T05:17:28.258Z",
-      "last": "2026-12-24T14:43:34.267Z",
+      "first": "2026-07-18T05:56:09.352Z",
+      "last": "2026-12-24T15:22:15.361Z",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.379Z",
+        "to": "2026-12-24T16:57:52.776Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.379Z"
+          "to": "2026-11-24T16:57:52.776Z"
         }
       },
       "totals": { "count": 96, "accounts": 52, "visitors": 0, "revenue": 0 },
@@ -998,33 +1233,33 @@
         {
           "account": "434d9672-4eb9-42b9-88c0-cd3ee4d523ef",
           "times": 6,
-          "last": "2026-12-18T08:27:05.858Z"
+          "last": "2026-12-18T09:05:46.952Z"
         },
         {
           "account": "4406fafe-1c6d-42c1-8192-9b00145727e0",
           "times": 5,
-          "last": "2026-12-22T13:38:15.868Z"
+          "last": "2026-12-22T14:16:56.962Z"
         },
         {
           "account": "0e76fe44-a47e-49fb-8fbf-3c61e1a9781f",
           "times": 5,
-          "last": "2026-12-14T05:06:41.035Z"
+          "last": "2026-12-14T05:45:22.129Z"
         },
         {
           "account": "54e29d80-6877-43a7-8659-29ae9aa3a0e9",
           "times": 4,
-          "last": "2026-12-22T18:19:05.468Z"
+          "last": "2026-12-22T18:57:46.562Z"
         }
       ],
       "latest": [
         {
-          "ts": "2026-12-24T14:43:34.267Z",
+          "ts": "2026-12-24T15:22:15.361Z",
           "from": "browser",
           "account": "e386d83a-6d27-4089-899a-50bfdc38740b",
           "props": { "format": "pdf" }
         },
         {
-          "ts": "2026-12-24T03:42:09.619Z",
+          "ts": "2026-12-24T04:20:50.713Z",
           "from": "browser",
           "account": "8afe074c-b401-4721-8e9e-1628ebf00667",
           "props": { "format": "pdf" }
@@ -1079,10 +1314,10 @@
           { "event": "call_answered" }
         ],
         "reached": [
-          { "label": "Signup completed", "count": 60 },
-          { "label": "Test call made", "count": 44 },
-          { "label": "Number connected", "count": 29 },
-          { "label": "Call answered", "count": 19 }
+          { "label": "Signup completed", "count": 61 },
+          { "label": "Test call made", "count": 45 },
+          { "label": "Number connected", "count": 30 },
+          { "label": "Call answered", "count": 20 }
         ],
         "open": "https://analytics.example.com/your-site-id/funnels/new?draft=%7B%22name%22%3A%22Signup%20to%20first%20payment%22%2C%22entity%22%3A%22account%22%2C%22ordering%22%3A%22sequential%22%2C%22window_hours%22%3A720%2C%22steps%22%3A%5B%7B%22event%22%3A%22signup_completed%22%7D%2C%7B%22event%22%3A%22test_call_made%22%7D%2C%7B%22event%22%3A%22number_connected%22%7D%2C%7B%22event%22%3A%22call_answered%22%7D%2C%7B%22event%22%3A%22invoice_paid%22%7D%5D%7D"
       },
@@ -1097,8 +1332,8 @@
           { "event": "signup_completed" }
         ],
         "reached": [
-          { "label": "Visited the website", "count": 2598 },
-          { "label": "Looked at the prices", "count": 675 },
+          { "label": "Visited the website", "count": 2599 },
+          { "label": "Looked at the prices", "count": 677 },
           { "label": "Signup completed", "count": 49 }
         ],
         "open": "https://analytics.example.com/your-site-id/funnels/new?draft=%7B%22name%22%3A%22Visit%20to%20signup%22%2C%22entity%22%3A%22mixed%22%2C%22ordering%22%3A%22sequential%22%2C%22window_hours%22%3A720%2C%22steps%22%3A%5B%7B%22page%22%3A%22%2F*%22%2C%22label%22%3A%22Visited%20the%20website%22%7D%2C%7B%22page%22%3A%22%2Fpricing%22%2C%22label%22%3A%22Looked%20at%20the%20prices%22%7D%2C%7B%22event%22%3A%22signup_completed%22%7D%5D%7D"
@@ -1117,16 +1352,16 @@
       "window_hours": 336,
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.629Z",
+        "to": "2026-12-24T16:57:52.872Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.629Z"
+          "to": "2026-11-24T16:57:52.872Z"
         }
       },
       "steps": [
         {
           "label": "Signup completed",
-          "count": 60,
+          "count": 61,
           "fromPrevious": 100,
           "fromStart": 100,
           "waiting": 3,
@@ -1136,23 +1371,23 @@
         },
         {
           "label": "Website imported",
-          "count": 56,
-          "fromPrevious": 93.3,
-          "fromStart": 93.3,
+          "count": 57,
+          "fromPrevious": 93.4,
+          "fromStart": 93.4,
           "waiting": 9,
           "dropped": 3,
-          "medianSeconds": 1999.5839999999998,
+          "medianSeconds": 2008.646,
           "before": 41
         }
       ],
-      "entered": 60,
-      "completed": 19,
-      "medianSeconds": 373149.261,
+      "entered": 61,
+      "completed": 20,
+      "medianSeconds": 339789.41949999996,
       "small": false,
       "truncated": false,
       "segments": [
         { "value": "Desktop", "counts": [48, 46, 34, 23, 16] },
-        { "value": "Mobile", "counts": [12, 10, 10, 6, 3] }
+        { "value": "Mobile", "counts": [13, 11, 11, 7, 4] }
       ],
       "units": "fromPrevious and fromStart are percentages",
       "open": "https://analytics.example.com/your-site-id/funnels/57848b5d-2f2f-4404-8a06-b2eda90ad62d"
@@ -1164,10 +1399,10 @@
       "name": "Signup to first real call",
       "period": {
         "from": "2026-09-25T22:00:00.000Z",
-        "to": "2026-12-24T16:19:13.652Z",
+        "to": "2026-12-24T16:57:52.880Z",
         "comparedWith": {
           "from": "2026-06-27T22:00:00.000Z",
-          "to": "2026-09-25T15:19:13.652Z"
+          "to": "2026-09-25T15:57:52.880Z"
         }
       },
       "entered": 153,
@@ -1249,24 +1484,24 @@
     "answer": {
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.693Z",
+        "to": "2026-12-24T16:57:52.896Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.693Z"
+          "to": "2026-11-24T16:57:52.896Z"
         }
       },
-      "total": 3352,
+      "total": 3356,
       "paths": [
-        { "steps": ["/"], "count": 541 },
-        { "steps": ["/pricing"], "count": 276 },
+        { "steps": ["/"], "count": 539 },
+        { "steps": ["/pricing"], "count": 280 },
         { "steps": ["/features/calls"], "count": 177 },
-        { "steps": ["/customers"], "count": 111 }
+        { "steps": ["/customers"], "count": 112 }
       ],
       "links": [
-        { "from": "/", "to": "Stopped", "value": 541 },
-        { "from": "/pricing", "to": "Stopped", "value": 276 },
-        { "from": "Other", "to": "Other", "value": 237 },
-        { "from": "Other", "to": "Stopped", "value": 198 }
+        { "from": "/", "to": "Stopped", "value": 539 },
+        { "from": "/pricing", "to": "Stopped", "value": 280 },
+        { "from": "Other", "to": "Other", "value": 238 },
+        { "from": "Other", "to": "Stopped", "value": 197 }
       ]
     }
   },
@@ -1290,16 +1525,31 @@
             "sold_by": "Website",
             "team_size": "2-5"
           },
-          "created_at": "2026-12-08T00:19:37.049Z",
-          "first_seen_at": "2026-12-08T00:27:24.137Z",
-          "last_seen_at": "2026-12-24T16:19:08.670Z",
+          "created_at": "2026-12-08T00:58:18.143Z",
+          "first_seen_at": "2026-12-08T01:06:05.231Z",
+          "last_seen_at": "2026-12-24T16:57:49.764Z",
           "excluded": false,
           "channel": "Organic search",
           "events": 89,
           "activeDays": 14,
           "users": 1,
           "revenue": 0,
-          "likely": 5
+          "country": "GB",
+          "device": "Desktop",
+          "browser": "Firefox",
+          "os": "Windows",
+          "firstPaid": null,
+          "firstVisit": "2026-11-13T10:22:34.608Z",
+          "trialEnds": "2026-12-26T22:52:19.355Z",
+          "canceled": null,
+          "runsUntil": null,
+          "likely": 5,
+          "signs": [
+            "Was here on 2 of the last 7 days or more, as 100 of 100 who paid did and 12 of 100 others.",
+            "Came on 10 days or more, as 81 of 100 who paid did and 9 of 100 others.",
+            "First real call, as 100 of 100 who paid did and 14 of 100 others."
+          ],
+          "couldBring": null
         },
         {
           "id": "e95f6995-909e-4e84-8722-197763e47775",
@@ -1309,16 +1559,31 @@
             "sold_by": "Website",
             "team_size": "1"
           },
-          "created_at": "2026-12-04T10:56:00.173Z",
-          "first_seen_at": "2026-12-04T11:02:55.136Z",
-          "last_seen_at": "2026-12-24T12:18:40.372Z",
+          "created_at": "2026-12-04T11:34:41.267Z",
+          "first_seen_at": "2026-12-04T11:41:36.230Z",
+          "last_seen_at": "2026-12-24T12:57:21.466Z",
           "excluded": false,
           "channel": "Organic search",
           "events": 66,
           "activeDays": 14,
           "users": 1,
           "revenue": 0,
-          "likely": 5
+          "country": "SE",
+          "device": "Desktop",
+          "browser": "Firefox",
+          "os": "Windows",
+          "firstPaid": null,
+          "firstVisit": "2026-12-04T11:32:36.230Z",
+          "trialEnds": null,
+          "canceled": "2026-12-19T06:31:27.184Z",
+          "runsUntil": "2026-12-23T09:13:04.190Z",
+          "likely": 5,
+          "signs": [
+            "Was here on 2 of the last 7 days or more, as 100 of 100 who paid did and 12 of 100 others.",
+            "Came on 10 days or more, as 81 of 100 who paid did and 9 of 100 others.",
+            "First real call, as 100 of 100 who paid did and 14 of 100 others."
+          ],
+          "couldBring": null
         }
       ]
     }
@@ -1335,9 +1600,9 @@
           "sold_by": "Partner",
           "team_size": "2-5"
         },
-        "created_at": "2026-12-04T13:45:51.080Z",
-        "first_seen_at": "2026-12-04T13:53:23.491Z",
-        "last_seen_at": "2026-12-24T16:19:08.670Z",
+        "created_at": "2026-12-04T14:24:32.174Z",
+        "first_seen_at": "2026-12-04T14:32:04.585Z",
+        "last_seen_at": "2026-12-24T16:57:49.764Z",
         "excluded": false,
         "excluded_by": null,
         "channel": "Organic search",
@@ -1372,15 +1637,16 @@
         { "date": "2026-09-29", "events": 0 }
       ],
       "topEvents": [
-        { "name": "call_answered", "count": 20, "last": "2026-12-24T15:57:16.326Z" },
-        { "name": "booking_created", "count": 7, "last": "2026-12-23T06:56:35.044Z" },
-        { "name": "invoice_paid", "count": 2, "last": "2026-12-24T16:09:12.777Z" },
-        { "name": "first_real_call", "count": 1, "last": "2026-12-07T13:19:11.329Z" }
+        { "name": "call_answered", "count": 20, "last": "2026-12-24T16:35:57.420Z" },
+        { "name": "booking_created", "count": 7, "last": "2026-12-23T07:35:16.138Z" },
+        { "name": "invoice_paid", "count": 2, "last": "2026-12-24T16:47:52.362Z" },
+        { "name": "first_real_call", "count": 1, "last": "2026-12-07T13:57:52.423Z" }
       ],
       "users": [
         {
           "id": "5dc657dc-1e57-4b4e-806d-23f7437218d0",
-          "last_seen_at": "2026-12-24T16:19:08.670Z",
+          "last_seen_at": "2026-12-24T16:57:49.764Z",
+          "props": {},
           "events": 21
         }
       ],
@@ -1396,15 +1662,75 @@
             "First real call"
           ],
           "reached": 5,
-          "since": "2026-12-07T13:19:11.329Z",
+          "since": "2026-12-07T13:57:52.423Z",
           "waiting": false
         }
       ],
       "likely": null,
+      "totals": { "visits": 6, "pageviews": 15, "paid": 498 },
+      "toSignup": { "days": 15, "visits": 3 },
+      "toPayment": { "days": 32, "visits": 6 },
+      "source": "Came with the visit of 19 Nov 2026.",
+      "visits": [
+        {
+          "id": "60bbaa1d-8893-44d8-85ad-e257c8f11bca",
+          "name": "Ruby chinchilla",
+          "lasting": false,
+          "account": {
+            "id": "5daa65b3-754c-45b5-8528-a566f662b1e0",
+            "name": "Business (5daa65b3)"
+          },
+          "page": "/app/calls",
+          "source": null,
+          "channel": "Direct",
+          "country": "US",
+          "place": "San Francisco, United States",
+          "device": "Desktop",
+          "browser": "Chrome",
+          "os": "Windows",
+          "since": "2026-12-11T17:10:12.541Z",
+          "last": "2026-12-11T17:15:43.528Z",
+          "pages": 3,
+          "events": 0,
+          "entry": "/app/inbox",
+          "campaign": null,
+          "did": [],
+          "more": 0,
+          "paid": 498,
+          "user": "5dc657dc-1e57-4b4e-806d-23f7437218d0"
+        },
+        {
+          "id": "9087bdd9-3329-4d64-8f9e-7973b819f036",
+          "name": "Ruby chinchilla",
+          "lasting": false,
+          "account": {
+            "id": "5daa65b3-754c-45b5-8528-a566f662b1e0",
+            "name": "Business (5daa65b3)"
+          },
+          "page": "/app/settings",
+          "source": null,
+          "channel": "Direct",
+          "country": "US",
+          "place": "San Francisco, United States",
+          "device": "Desktop",
+          "browser": "Edge",
+          "os": "macOS",
+          "since": "2026-12-10T07:07:46.293Z",
+          "last": "2026-12-10T07:13:17.526Z",
+          "pages": 4,
+          "events": 0,
+          "entry": "/app/inbox",
+          "campaign": null,
+          "did": [],
+          "more": 0,
+          "paid": 498,
+          "user": "5dc657dc-1e57-4b4e-806d-23f7437218d0"
+        }
+      ],
       "path": {
         "steps": [
           {
-            "at": "2026-11-19T11:27:44.489Z",
+            "at": "2026-11-19T12:06:25.583Z",
             "channel": "Organic search",
             "source": null,
             "medium": null,
@@ -1416,7 +1742,7 @@
             "day": false
           },
           {
-            "at": "2026-11-26T19:32:44.816Z",
+            "at": "2026-11-26T20:11:25.910Z",
             "channel": "Organic search",
             "source": null,
             "medium": null,
@@ -1429,12 +1755,12 @@
           }
         ],
         "more": 0,
-        "born": "2026-12-04T13:45:51.080Z",
-        "firstPaid": "2026-12-21T13:19:11.329Z"
+        "born": "2026-12-04T14:24:32.174Z",
+        "firstPaid": "2026-12-21T13:57:52.423Z"
       },
       "leads": [
         {
-          "at": "2026-11-19T11:29:13.171Z",
+          "at": "2026-11-19T12:07:54.265Z",
           "kind": "Phone",
           "status": null,
           "page": "/pricing",
@@ -1447,7 +1773,7 @@
       "timeline": [
         {
           "id": 57150,
-          "ts": "2026-12-24T16:09:12.777Z",
+          "ts": "2026-12-24T16:47:52.362Z",
           "name": "invoice_paid",
           "source": "server",
           "path": null,
@@ -1459,8 +1785,8 @@
           "country": null
         },
         {
-          "id": 57073,
-          "ts": "2026-12-24T15:57:16.326Z",
+          "id": 57074,
+          "ts": "2026-12-24T16:35:57.420Z",
           "name": "call_answered",
           "source": "sync",
           "path": null,
@@ -1488,32 +1814,34 @@
         {
           "entity": "8fe2e707-0ea2-4bbd-868b-9d3e3e866301",
           "accountId": "8fe2e707-0ea2-4bbd-868b-9d3e3e866301",
-          "since": "2026-12-23T03:36:05.994Z",
-          "deadline": "2027-01-06T03:13:41.166Z",
+          "since": "2026-12-23T04:14:47.088Z",
+          "deadline": "2027-01-06T03:52:22.260Z",
           "waiting": true,
-          "lastSeen": "2026-12-24T03:14:37.904Z",
+          "lastSeen": "2026-12-24T03:53:18.998Z",
           "props": {
             "plan": "Pro",
             "country": "DE",
             "sold_by": "Partner",
             "team_size": "1"
           },
-          "channel": "Paid social"
+          "channel": "Paid social",
+          "visit": null
         },
         {
           "entity": "0b514cb0-d1b5-45eb-86cf-4788b23317d5",
           "accountId": "0b514cb0-d1b5-45eb-86cf-4788b23317d5",
-          "since": "2026-12-22T02:54:49.711Z",
-          "deadline": "2027-01-05T02:11:25.671Z",
+          "since": "2026-12-22T03:33:30.805Z",
+          "deadline": "2027-01-05T02:50:06.765Z",
           "waiting": true,
-          "lastSeen": "2026-12-22T09:02:46.616Z",
+          "lastSeen": "2026-12-22T09:41:27.710Z",
           "props": {
             "plan": "Starter",
             "country": "SE",
             "sold_by": "Website",
             "team_size": "1"
           },
-          "channel": "Paid search"
+          "channel": "Paid search",
+          "visit": null
         }
       ]
     }
@@ -1521,6 +1849,20 @@
   "get_alerts": {
     "ask": {},
     "answer": [
+      {
+        "id": "43b0b6f7-c72b-46d4-9455-22321415a8e2",
+        "name": "Large payments",
+        "enabled": true,
+        "kind": "payment",
+        "rule": "Every payment from EUR 100",
+        "conditions": { "from": 100, "only": [], "which": "all" },
+        "subject": null,
+        "text": null,
+        "where": null,
+        "sent30": 2,
+        "lastSent": "2026-12-24T16:52:52.405Z",
+        "open": "https://analytics.example.com/your-site-id/alerts/43b0b6f7-c72b-46d4-9455-22321415a8e2"
+      },
       {
         "id": "6926e274-ed58-47e4-8c4e-b0ce803bb9d1",
         "name": "New customer",
@@ -1532,22 +1874,8 @@
         "text": null,
         "where": null,
         "sent30": 1,
-        "lastSent": "2026-12-24T16:14:12.849Z",
+        "lastSent": "2026-12-24T16:52:52.405Z",
         "open": "https://analytics.example.com/your-site-id/alerts/6926e274-ed58-47e4-8c4e-b0ce803bb9d1"
-      },
-      {
-        "id": "7a2a05cd-0741-4215-9ff8-6a8ee711e9c6",
-        "name": "Large payments",
-        "enabled": true,
-        "kind": "payment",
-        "rule": "Every payment from EUR 100",
-        "conditions": { "from": 100, "only": [], "which": "all" },
-        "subject": null,
-        "text": null,
-        "where": null,
-        "sent30": 2,
-        "lastSent": "2026-12-24T16:14:12.849Z",
-        "open": "https://analytics.example.com/your-site-id/alerts/7a2a05cd-0741-4215-9ff8-6a8ee711e9c6"
       }
     ]
   },
@@ -1557,24 +1885,7 @@
       "messages": [
         {
           "id": 3,
-          "at": "2026-12-24T16:14:12.849Z",
-          "kind": "payment",
-          "alert": {
-            "id": "7a2a05cd-0741-4215-9ff8-6a8ee711e9c6",
-            "name": "Large payments"
-          },
-          "events": 1,
-          "account_id": "8c38897f-2538-4135-8c1b-f6037b378cad",
-          "subject": "New customer: EUR 249 from Starter (8c38897f)",
-          "text": "Plan: Starter.\nCame from claude.ai, first visit on 18 October. Sweden, desktop.",
-          "lines": [],
-          "places": [
-            { "kind": "slack", "state": "sent", "at": "2026-12-24T16:14:15.849Z" }
-          ]
-        },
-        {
-          "id": 2,
-          "at": "2026-12-24T16:14:12.849Z",
+          "at": "2026-12-24T16:52:52.405Z",
           "kind": "payment",
           "alert": {
             "id": "6926e274-ed58-47e4-8c4e-b0ce803bb9d1",
@@ -1586,7 +1897,24 @@
           "text": "Plan: Starter.\nCame from claude.ai, first visit on 18 October. Sweden, desktop.",
           "lines": [],
           "places": [
-            { "kind": "slack", "state": "sent", "at": "2026-12-24T16:14:15.849Z" }
+            { "kind": "slack", "state": "sent", "at": "2026-12-24T16:52:55.405Z" }
+          ]
+        },
+        {
+          "id": 2,
+          "at": "2026-12-24T16:52:52.405Z",
+          "kind": "payment",
+          "alert": {
+            "id": "43b0b6f7-c72b-46d4-9455-22321415a8e2",
+            "name": "Large payments"
+          },
+          "events": 1,
+          "account_id": "8c38897f-2538-4135-8c1b-f6037b378cad",
+          "subject": "New customer: EUR 249 from Starter (8c38897f)",
+          "text": "Plan: Starter.\nCame from claude.ai, first visit on 18 October. Sweden, desktop.",
+          "lines": [],
+          "places": [
+            { "kind": "slack", "state": "sent", "at": "2026-12-24T16:52:55.405Z" }
           ]
         }
       ],
@@ -1603,7 +1931,7 @@
         "subject": "New customer: EUR 249 from Starter (8c38897f)",
         "text": "Plan: Starter.\nCame from claude.ai, first visit on 18 October. Sweden, desktop.",
         "lines": [],
-        "madeWith": "With what happened today at 17:14."
+        "madeWith": "With what happened today at 17:52."
       },
       "open": "https://analytics.example.com/your-site-id/alerts/new?draft=%7B%22name%22%3A%22Every%20payment%20from%20EUR%20100%22%2C%22kind%22%3A%22payment%22%2C%22config%22%3A%7B%22which%22%3A%22all%22%2C%22from%22%3A100%2C%22only%22%3A%5B%5D%7D%7D"
     }
@@ -1615,21 +1943,21 @@
       "lastVisit": "2026-12-24T16:00:00.000Z",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:13.993Z",
+        "to": "2026-12-24T16:57:53.057Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:13.993Z"
+          "to": "2026-11-24T16:57:53.057Z"
         }
       },
-      "totals": { "fetches": 4134, "shareWithError": 0.06 },
-      "before": { "fetches": 3509, "shareWithError": 0.06 },
+      "totals": { "fetches": 4137, "shareWithError": 0.06 },
+      "before": { "fetches": 3511, "shareWithError": 0.06 },
       "unconfirmed": 30,
       "estimated": false,
       "classes": [
-        { "class": "answer", "fetches": 1137, "shareWithError": 0.06, "before": 671 },
+        { "class": "answer", "fetches": 1140, "shareWithError": 0.06, "before": 671 },
         { "class": "search", "fetches": 1623, "shareWithError": 0.05, "before": 1470 },
         { "class": "training", "fetches": 899, "shareWithError": 0.08, "before": 896 },
-        { "class": "other", "fetches": 475, "shareWithError": 0.03, "before": 472 }
+        { "class": "other", "fetches": 475, "shareWithError": 0.03, "before": 474 }
       ],
       "companies": [
         {
@@ -1707,26 +2035,26 @@
     "answer": {
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T16:19:14.007Z",
+        "to": "2026-12-24T16:57:53.066Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T16:19:14.007Z"
+          "to": "2026-11-24T16:57:53.066Z"
         }
       },
       "pages": [
         {
           "path": "/",
           "fetches": 1119,
-          "before": 902,
+          "before": 904,
           "bots": ["ChatGPT-User", "Googlebot", "GPTBot", "Claude-User", "ClaudeBot"],
           "answers": [{ "status": 200, "fetches": 1119 }]
         },
         {
           "path": "/pricing",
-          "fetches": 670,
+          "fetches": 673,
           "before": 624,
           "bots": ["Googlebot", "ChatGPT-User", "ClaudeBot", "OAI-SearchBot", "GPTBot"],
-          "answers": [{ "status": 200, "fetches": 670 }]
+          "answers": [{ "status": 200, "fetches": 673 }]
         }
       ],
       "pagesInAll": 11,
@@ -1751,8 +2079,8 @@
       "neverRead": [
         { "path": "/features/calls", "views": 917 },
         { "path": "/app/inbox", "views": 622 },
-        { "path": "/customers", "views": 604 },
-        { "path": "/blog/missed-calls", "views": 541 }
+        { "path": "/customers", "views": 606 },
+        { "path": "/blog/missed-calls", "views": 538 }
       ],
       "open": "https://analytics.example.com/your-site-id/bots"
     }
@@ -1762,12 +2090,12 @@
     "answer": {
       "segments": [
         {
-          "id": "7712feb7-7aa3-4046-bf85-cfa1c778271e",
+          "id": "cc765a31-a519-4c24-9735-c54782a685cc",
           "name": "Nordics",
           "filters": { "country": ["SE", "NO", "DK", "FI"] }
         },
         {
-          "id": "45392bb4-0c67-45cc-aaf8-b8425b8e2652",
+          "id": "6f0c60b8-517a-4468-b9de-c4e68ac4a02c",
           "name": "Paying from search",
           "filters": { "channel": "Organic search", "reached": "paid" }
         }
@@ -1790,14 +2118,14 @@
       {
         "name": "Product database",
         "enabled": true,
-        "last_ok_at": "2026-12-24T16:16:12.759Z",
+        "last_ok_at": "2026-12-24T16:54:52.355Z",
         "last_error": null,
         "warnings": ["accounts: 2 rows have no id, so they were left out."]
       },
       {
         "name": "stats.example.com",
         "enabled": true,
-        "last_ok_at": "2026-12-24T16:17:12.897Z",
+        "last_ok_at": "2026-12-24T16:55:52.428Z",
         "last_error": null,
         "warnings": []
       }
@@ -1821,8 +2149,8 @@
               "value": "names.example.net"
             }
           ],
-          "certificateUntil": "2027-02-22T16:19:12.897Z",
-          "lastVisit": "2026-12-24T16:17:12.897Z"
+          "certificateUntil": "2027-02-22T16:57:52.428Z",
+          "lastVisit": "2026-12-24T16:55:52.428Z"
         }
       ],
       "throughSite": null,

@@ -11,6 +11,9 @@ Every figure that FrondSight shows, and how it is counted. All days are days in 
 | Page views | How often a page was opened, also by an app that changes pages without a reload. |
 | Bounce rate | The share of visits with one page and nothing else. Whoever clicked something that you [count as an event](tracking.md#events) has not bounced. |
 | Visit time | From opening the first page to leaving the last one, on average over all visits. |
+| New | Visitors who came for the first time. Only of people who signed in or [agreed to be recognised](tracking.md#returning-visitors) can that be told. |
+| Returning | Visitors who had been here before the period. |
+| Not known | All others. Without a sign-in or consent everybody looks new on the next day, so they are kept apart. |
 
 Programs that say they are bots are left out. What they read has [a page of its own](bots.md).
 
@@ -40,6 +43,7 @@ On the overview all of this stands with the first visit of whoever did it, also 
 | Active accounts | Accounts that did something in the period. A renewal that Stripe collects by itself is not something they did. |
 | Paying accounts | On the overview, how many have a subscription that costs something at the end of the period. On **Revenue**, how many paid in the period, for whatever it was. |
 | Recurring revenue a month | What all subscriptions together are worth a month, at the end of the period. A yearly plan counts for a twelfth. [More about it](attribution.md#recurring-revenue). |
+| New customers | On [Buyers](buyers.md), accounts that paid for the first time in the period. The same as **New paying accounts**. |
 | Per paying account | Revenue of the period, divided by the accounts that paid. Under **Recurring revenue** it is what one of them pays a month. |
 | Refunds | What you paid back in the period, also for older sales. A payment that a bank took back is one too. |
 | Return on ad spend | What the channels that you paid for earned, out of what they cost. At 121% every euro brought back 1.21. |
@@ -78,6 +82,7 @@ These stand under **Revenue → Recurring revenue**, below what [came and went](
 | Last seen | When the account, or somebody in it, last did something. |
 | Created | The day of its [signup event](settings.md#site), or the one that your database has. |
 | Active days, 30 days | On how many of the last 30 days it did something. Three people on one day are one active day. |
+| Paid | Everything that the account has paid, less what was paid back. |
 | Times | How often an event came in. |
 | Started | How many did the first step of [a funnel](funnels.md) in the period. |
 | Finished | How many of those did the last step, in the time that the funnel gives them. |
