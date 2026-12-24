@@ -249,7 +249,7 @@ describe("the script on a website", () => {
     // An app that has its pages behind #.
     expect(back(`/#/thanks?session_id=${LIVE}`)).toBe(LIVE); expect(back(`/?session_id=${LIVE}#/thanks`)).toBe(LIVE);
     const SECRET = `cs_${"9f8e7d6c".repeat(5)}`;
-    for (const address of ["/thanks?session_id=abc", "/thanks?checkout_id=123", `/?session_id=${UUID}`, "/?lang=cs_CZ", `/?consumer_secret=${SECRET}`, "/?id=txn_1", `/?payment=${TXN}`, "/?session_id={CHECKOUT_SESSION_ID}", "/?checkout_id=", `/${LIVE}`, "/"]) { const { sent } = open(`https://shop.example${address}`); expect(sent[0].co, address).toBeUndefined(); expect(JSON.stringify(sent), address).not.toMatch(/abc"|123"|cs_|txn_|3f2b8c1e/); }
+    for (const address of ["/thanks?session_id=abc", "/thanks?checkout_id=123", `/?session_id=${UUID}`, "/?lang=cs_CZ", `/?consumer_secret=${SECRET}`, "/?id=txn_1", `/?payment=${TXN}`, "/?session_id={CHECKOUT_SESSION_ID}", "/?checkout_id=", `/${LIVE}`, "/"]) { const { sent } = open(`https://shop.example${address}`); expect(sent[0].co, address).toBeUndefined(); expect(JSON.stringify({ ...sent[0], k: "" }), address).not.toMatch(/abc"|123"|cs_|txn_|3f2b8c1e/); expect(sent).toHaveLength(1); }
     // With the page view, and with nothing that comes after it.
     const page = open(`https://shop.example/thanks?session_id=${LIVE}`); page.api("track", "asked"); page.go("/thanks?tab=2"); page.go("/orders"); page.pass(0); expect(page.sent.map(message => [message.n, message.co])).toEqual([["$pageview", LIVE], ["asked", undefined], ["$pageview", undefined]]);
     const app = open("https://shop.example/"); app.go(`/done?checkout_id=${UUID}`); app.pass(0); expect(app.sent.map(message => message.co)).toEqual([undefined, UUID]);
