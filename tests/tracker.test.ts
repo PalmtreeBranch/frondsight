@@ -93,7 +93,7 @@ describe("the script on a website", () => {
     for (const address of ["anna@example.com", "anna%40example.com"]) expect(open(`https://shop.example/people/${address}/orders`).sent[0].u).toBe("https://shop.example/people/:redacted/orders");
   });
   it("keeps the year in the address of a post, like the server, and no longer number", () => {
-    for (const [path, stands] of [["/2026/12/24/care-for-ropes", "/2026/12/24/care-for-ropes"], ["/archive/1999", "/archive/1999"], ["/orders/20261224", "/orders/:id"], ["/orders/2126", "/orders/:id"], ["/orders/12026", "/orders/:id"]]) {
+    for (const [path, stands] of [["/2026/12/24/care-for-ropes", "/2026/12/24/care-for-ropes"], ["/archive/1999", "/archive/1999"], ["/orders/20261224", "/orders/:id"], ["/orders/2126", "/orders/:id"], ["/orders/12026", "/orders/:id"], ["/activate/3f2b8c1e0123456789abcdef01234567-1735040000", "/activate/:id"]]) {
       expect(open(`https://shop.example${path}`).sent[0].u).toBe(`https://shop.example${stands}`); expect(scrubPath(path)).toBe(stands);
     }
   });

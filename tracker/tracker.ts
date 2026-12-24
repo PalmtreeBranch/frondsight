@@ -40,7 +40,7 @@ declare const WHOLE: boolean;
   /** Ids, tokens and addresses never leave the page, and neither does the query string. A year stays: the address of a post often has one. */
   const scrub = (path: string) => path.split("/").map(part => {
     const text = tried(() => decodeURIComponent(part)) || part;
-    return /@/.test(text) ? ":redacted" : /^([\da-f]{8}-?([\da-f]{4}-?){3}[\da-f]{12}|(?!(19|20)..$)\d{4,}|[\da-f]{16,}|[^-_.]{20,})$/i.test(text) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
+    return /@/.test(text) ? ":redacted" : /^([\da-f]{8}-?([\da-f]{4}-?){3}[\da-f]{12}|(?!(19|20)..$)\d{4,}|[\da-f]{16,}(-\d+)?|[^-_.]{20,})$/i.test(text) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
   }).join("/");
 
   /** The site that linked here, and the campaign in the address. */
