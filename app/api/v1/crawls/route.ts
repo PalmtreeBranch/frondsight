@@ -1,6 +1,5 @@
 import { after } from "next/server";
-import { json, noKey } from "@/lib/api/http.ts";
-import { siteForKey } from "@/lib/auth/keys.ts";
+import { forKey, json } from "@/lib/api/http.ts";
 import { ARRAY, holdBody, LINES } from "@/lib/bots/bodies.ts";
 import { hurryWhenStopped, isFull, written } from "@/lib/bots/count.ts";
 import { readFound } from "@/lib/bots/fetched.ts";
@@ -19,8 +18,8 @@ const later = { "retry-after": "5" };
  * the month is full: whoever sends would try again for ever, and some senders switch themselves off.
  */
 export async function POST(request: Request) {
-  const site = await siteForKey(request.headers, "write", "bots");
-  if (!site) return noKey("write", request);
+  const door = await forKey(request, "bots", { loose: true }); if (door instanceof Response) return door;
+  const { site } = door;
   if (!limit().allow(limitKey(site))) return json({ error: "Too many requests. Send several visits in one." }, 429, later);
   if (!(await standing(site.workspace_id)).collects) return json({ error: "This workspace has no plan, or its time is over, so nothing is taken in. An admin can choose a plan." }, 402);
   if (isFull()) return json({ error: "There is a lot going on right now. Try again in a few seconds." }, 503, later);

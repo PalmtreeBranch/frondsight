@@ -1,3 +1,4 @@
+import { LISTS, MOST_ROWS } from "../reports/lists.ts";
 /**
  * What each report answers, with a sentence for every field, and what its example asks. The pages of the API and its description
  * for programs are made from this. A test asks every report of the made-up site and fails for a field without a sentence, for a
@@ -17,7 +18,7 @@ export interface Answered {
   /** What the example asks. A word that begins with a colon is an id, which the script finds in the made-up site. */ ask: Record<string, string>;
   /** The chapters that explain what stands in it, as Markdown. */ more: string;
   /** What a setting means that the report itself leaves without a word, as Markdown. */ settings?: Record<string, string>;
-  /** Most answers are an object, and some a list of them. */ answer: Fields; list?: true; /** A report that answers with a plain list as long as nobody sets anything: when that is, and what each entry holds. */ bare?: { says: string; answer: Fields };
+  /** Most answers are an object, and some a list of them. */ answer: Fields; list?: true; /** A report that answers with a plain list as long as nobody sets anything: when that is, and what each entry holds. */ bare?: { says: string; answer: Fields }; /** An example written by hand, for what the made-up site cannot have. */ given?: unknown;
 }
 /** The headings in the list of all reports, in their order. */
 export const PARTS = ["Visitors", "Customers and money", "What people do", "Accounts", "Everything else"] as const;
@@ -38,7 +39,7 @@ const GAP: Fields = {
 const PERIOD: Fields = {
   ...GAP,
   period: group("The days that were asked for.", {
-    from: moment("When it begins."), to: moment("When it ends. For a period that still goes on, that is now."),
+    from: moment("When it begins."), to: moment("When it ends. For a period that still goes on, that is now."), timezone: text("The time zone in which its days begin and end."),
     comparedWith: maybe(group("The earlier period. Null when there is none to compare with.", { from: moment("When it begins."), to: moment("When it ends.") })),
   }),
 };
@@ -198,6 +199,9 @@ const SUM = (says: string): Field => group(says, { subscriptions: number("How ma
 const FETCHED: Fields = { fetches: number("How many pages and files they fetched."), shareWithError: maybe(number("The share of those that your server answered with an error, from 0 to 1. Null when it did not say.")) };
 const FETCHES_BEFORE = sometimes(number("Fetches in the earlier period."));
 
+/** What Google counts for a term, a page, a country or a device. */
+const FOUND: Fields = { clicks: number("How often somebody clicked."), shown: number("How often Google showed the site."), rate: maybe(number("Clicks by times shown, from 0 to 1.")), position: maybe(number("The average place among the answers, 1 for the first.")) };
+const SOUGHT: Fields = { value: maybe(text("The term, the page, the country or the device. Null when Google does not know it.")), ...FOUND, before: maybe(group("The same in the period before. Null when Google does not say it.", FOUND)) };
 export const ANSWERS: Record<string, Answered> = {
   get_overview: {
     part: "Visitors", about: "Visitors, leads, signups, customers and revenue of a period, beside the one before.", ask: { range: "30d" },
@@ -344,7 +348,7 @@ export const ANSWERS: Record<string, Answered> = {
       kinds: list("The kinds of lead there are.", { kind: text("The kind. The setting `kind` takes it."), everRecorded: number("How many of them ever came.") }), details: list("What else leads can be split by. `size` in this list is `by=prop:size`.", "text"),
       rows: list("One for each source, or whatever you asked for.", { value: text("The channel, the kind, or whatever you asked for. `(unknown)` is a lead without a recorded visit."), ...LINK_PARTS, ...LEADS, cost: COST }),
       ads: maybe(group("What ads cost and brought. Null when no cost is known.", { spent: number("What was spent."), leads: number("Leads of the channels that it was spent on.") })),
-      latest: maybe(list("The latest leads one by one. Null when `notListed` is there.", { ...LEAD, customer: maybe(text("Whether they pay: `after 12 days`, `on the same day`, or `before this lead`. Null while they do not.")) })), truncated: yes(MORE_THAN_READ), ...OPEN,
+      latest: maybe(list("The latest leads one by one. Null when `notListed` is there.", { ...LEAD, customer: maybe(text("Whether they pay: `after 12 days`, `on the same day`, or `before this lead`. Null while they do not.")) })), next: maybe(text("Send it as `after` to get older ones. Null when there are none.")), truncated: yes(MORE_THAN_READ), ...OPEN,
     },
   },
   get_revenue: {
@@ -533,11 +537,11 @@ export const ANSWERS: Record<string, Answered> = {
     more: "[Accounts](../accounts.md) says what active, quiet and inactive mean, and [Who is likely to pay](../score.md) where `likely` comes from.",
     settings: {
       status: "`active` was seen in the last 7 days, `quiet` in the last 30 but not the last 7, and `inactive` not for 30 days or more. `excluded` ones count in no report, and `all` is everybody but them. Left out, it is `all`.",
-      sort: "What comes first: who was seen last, the newest, the most events in the last 30 days, the most revenue, who is most likely to pay, who paid for the first time last, whose trial ends next, or who cancelled last. Left out, it is `last_seen`.", page: "An answer holds 50 accounts. With `page=2` come the next 50. Left out, it is 1.",
+      sort: "What comes first: who was seen last, the newest, the most events in the last 30 days, the most revenue, who is most likely to pay, who paid for the first time last, whose trial ends next, or who cancelled last. Left out, it is `last_seen`.", page: "An answer holds as many accounts as `limit` says. With `page=2` come the next ones. Left out, it is 1.",
     },
     answer: {
       ...GAP, ...NOTHING_FITS, ...NOT_KNOWN, ...NOT_LISTED, period: sometimes(PERIOD.period), counts: group("How many accounts there are. `new` and `search` change nothing here.", { all: number("All that are not left out."), active: number("Did something in the last 7 days."), quiet: number("Did something in the 23 days before those."), inactive: number("Did nothing for 30 days, or never did."), excluded: number("Left out of all reports.") }),
-      total: number("How many match what you asked. A page holds 50, and `page` takes you to the next."),
+      total: number("How many match what you asked. `page` takes you to the next ones."),
       accounts: maybe(list("The accounts. Null when `notListed` is there.", {
         id: text("Your own id for it."), props: PROPS, created_at: maybe(moment("When it was created, as you told it.")), first_seen_at: maybe(moment("When something was heard of it for the first time.")), last_seen_at: maybe(moment("And for the last.")), excluded: yes("Whether it is left out of all reports."),
         channel: maybe(text("The channel that brought it.")), events: number("What it did in the last 30 days."), activeDays: number("On how many of those days."), users: number("How many people it has."), revenue: number("What it has paid in all, less what was paid back."),
@@ -673,7 +677,7 @@ export const ANSWERS: Record<string, Answered> = {
     answer: {
       ...GAP, period: group("The days that were asked for, both included.", { from: day("The first."), to: day("The last.") }), unusual: sometimes(maybe(text("In which way the day was unlike others. Only for a single day, and null when it was not."))),
       notes: list("The newest first.", {
-        day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("`note`, `release`, `commit`, `mention` or `source`, which is the first visit from another site."), text: text("What it says."),
+        id: number("The note, for `change_note` and `delete_note`."), day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("`note`, `release`, `commit`, `mention` or `source`, which is the first visit from another site."), text: text("What it says."),
         link: sometimes(text("Where it leads.")), where: sometimes(maybe(text("The place that the link leads to, such as `Bluesky`."))), from: sometimes(text("What found it, such as `github`.")), found_by: sometimes(text("The word that it was found by.")),
       }),
       more: sometimes(yes("True when there are older ones. Ask for an earlier period, or raise `limit`.")),
@@ -702,4 +706,42 @@ export const ANSWERS: Record<string, Answered> = {
       open: text("The page in the app."),
     },
   },
+  list_links: {
+    part: "Everything else", about: "The links with campaign tags that somebody saved.", ask: {}, list: true, more: "[`get_breakdown`](get_breakdown.md) with `by=whole_link` says what each of them brought.",
+    answer: {
+      id: text("The link."), name: text("Its name."), url: text("Where it leads, with its tags."), source: text("Its `utm_source`."), medium: maybe(text("Its `utm_medium`.")), campaign: maybe(text("Its `utm_campaign`.")), content: maybe(text("Its `utm_content`.")), term: maybe(text("Its `utm_term`.")), added: moment("When it was saved."),
+    },
+  },
+  list_exclusions: {
+    part: "Everything else", about: "Which pages, countries and sites are left out of every report.", ask: {}, more: "Network addresses are left out too. An address can be a person, so only their number is here.",
+    answer: {
+      pages: list("The pages, where `*` stands for anything.", "text"), countries: list("The countries, in two letters.", "text"), referrers: list("The sites whose visits are left out.", "text"), addresses: number("How many network addresses are left out."),
+      leftOut: list("What was left out in the last 30 days, the most first.", { why: text("`page`, `address`, `country` or `host`, which is the site that somebody came from."), hits: number("How many visits and events that was.") }), open: text("The page in the app."),
+    },
+  },
+  get_search_terms: {
+    part: "Visitors", about: "What people typed into Google before they came, from Search Console.", ask: { range: "30d" }, more: "Whoever connected Search Console decides in FrondSight whether programs may read this, and it is off until then. [Search Console](../search-console.md) says how to connect it.",
+    answer: {
+      ...NARROWED, ...PERIOD, by: text("What the list is split by."), property: text("The property at Google."), countedUntil: maybe(day("The last day that Google has counted. Null when it has counted none of these yet.")), total: group("All of it.", FOUND), before: maybe(group("The same in the period before. Null when Google does not say it.", FOUND)),
+      rows: list("What brought clicks, the most first.", SOUGHT), unclicked: list("What was shown and nobody clicked, the most shown first.", SOUGHT), rest: maybe(group("Everything beyond the rows. For terms it is also what Google keeps to itself, because few people typed it.", FOUND)),
+      left: list("The filters that Google cannot follow, so the numbers are for everybody.", "text"), notes: list("What has to be said beside the numbers, in sentences.", "text"), askedAt: maybe(moment("When Google said it.")),
+    },
+    given: {
+      period: { from: "2026-11-24T23:00:00.000Z", to: "2026-12-24T09:30:00.000Z", timezone: "Europe/Stockholm", comparedWith: { from: "2026-10-26T09:30:00.000Z", to: "2026-11-24T23:00:00.000Z" } }, by: "query", property: "example.com", countedUntil: "2026-12-22",
+      total: { clicks: 412, shown: 9800, rate: 0.042, position: 8.4 }, before: { clicks: 380, shown: 9100, rate: 0.0418, position: 8.9 }, rows: [{ value: "answering service", clicks: 96, shown: 1210, rate: 0.0793, position: 3.2, before: { clicks: 81, shown: 1150, rate: 0.0704, position: 3.6 } }],
+      unclicked: [{ value: "phone robot", clicks: 0, shown: 64, rate: 0, position: 22.1, before: null }], rest: { clicks: 210, shown: 5400, rate: 0.0389, position: 9.7 }, left: [], notes: [], askedAt: "2026-12-24T06:12:00.000Z",
+    },
+  },
+  get_ad_costs: {
+    part: "Customers and money", about: "What was spent on ads, per campaign.", ask: { range: "30d", limit: "3" }, more: "[Ads](../ads.md) says where costs come from. [`get_sources`](get_sources.md) holds them against the visitors and the revenue.",
+    answer: {
+      ...GAP, period: group("The days that were asked for, both included.", { from: day("The first."), to: day("The last.") }), currency: text("The currency of the site, in which all amounts are."), spent: number("All of it, also what is not listed."), campaigns: number("How many campaigns cost something."),
+      rows: list("The most expensive first.", {
+        channel: text("The channel."), source: maybe(text("Its `utm_source`.")), campaign: maybe(text("Its `utm_campaign`.")), title: maybe(text("What the ad account calls it.")), spent: number("What it cost in these days."), shown: maybe(number("How often an ad was shown, when the ad account said it.")), clicks: maybe(number("How often one was clicked, by the count of the ad account.")),
+      }),
+    },
+  },
 };
+// What was cut says so, in every report with such a list.
+for (const [name, { cut }] of Object.entries(LISTS)) if (cut) ANSWERS[name].answer.more = sometimes(yes(`There are more than are listed in \`${cut}\`. Ask with a larger \`limit\`, up to ${MOST_ROWS.toLocaleString("en")}, or narrow the question down.`));
+

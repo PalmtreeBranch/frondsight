@@ -2,6 +2,7 @@ import { isUuid, sql, tx, type Queryable } from "./core/db.ts";
 import type { Site } from "./core/sites.ts";
 import { areAboutCustomers, filterLabel, filtersFor, MOST_FILTERS, NO_RIGHT, ofSegment, SEGMENT_NAME, testsOf, together, TOO_MANY, type Asked, type Filters, type Subject } from "./query/filters.ts";
 import { roomFor } from "./workspace/caps.ts";
+import { Wrong } from "./reports/wrong.ts";
 
 /**
  * Filters with a name, for everybody who can open the site. An address and a question name one as `segment`, and its filters
@@ -70,7 +71,7 @@ const inTurn = <T>(siteId: string, work: (db: Queryable) => Promise<T>, dry = fa
 }).catch(error => { if (error instanceof Tried) return error.result; throw error; });
 async function free(db: Queryable, siteId: string, name: string, except: string | null) {
   const { rows } = await db.query("select name from frondsight.segments where site_id = $1 and lower(name) = lower($2) and id is distinct from $3::uuid", [siteId, name, except]);
-  if (rows.length) throw new Error(`There is a segment called “${rows[0].name}” already. Choose another name.`);
+  if (rows.length) throw new Wrong("taken", `There is a segment called “${rows[0].name}” already. Choose another name.`, { field: "name" });
 }
 
 /** A new one, at the end of the list. `on` is the id of the segment that the filters stand on. */

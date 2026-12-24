@@ -3,8 +3,7 @@ import { parseCost, type Cost } from "@/lib/ads/costs.ts";
 import { costsCame } from "@/lib/ads/quiet.ts";
 import { loneChannels } from "@/lib/ads/names.ts";
 import { doubledBy, saveCosts } from "@/lib/ads/save.ts";
-import { json, noKey, parse, readBody } from "@/lib/api/http.ts";
-import { siteForKey } from "@/lib/auth/keys.ts";
+import { forKey, json, parse, readBody } from "@/lib/api/http.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { isBusy } from "@/lib/core/gate.ts";
 import { applyRulesSoon } from "@/lib/core/rules.ts";
@@ -14,8 +13,8 @@ import { refusal, written } from "@/lib/usage/meter.ts";
 
 /** Ad spend from a script or a workflow tool. The same day and campaign again replaces the amount, and 0 takes it away. */
 export async function POST(request: Request) {
-  const site = await siteForKey(request.headers, "write", "spend");
-  if (!site) return noKey("write", request);
+  const door = await forKey(request, "spend"); if (door instanceof Response) return door;
+  const { site } = door;
   if (!limits.spend.allow(limitKey(site))) return json({ error: "Too many requests. Send up to 1,000 rows at a time." }, 429, { "retry-after": "10" });
   const text = await readBody(request, 1_000_000);
   if (text === null) return json({ error: "The body is larger than 1 MB." }, 413);

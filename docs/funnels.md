@@ -61,7 +61,7 @@ The first funnel in the list is the **main funnel**. The weekly message compares
 
 ## From outside
 
-Claude and your own code can run a funnel, saved or not. With the write key of the site, your code also looks after the list, with four changes: `save_funnel`, `switch_funnel`, `order_funnels` and `delete_funnel`.
+Claude and your own code can run a funnel, saved or not. With a [key that may change settings](api.md#get-a-key), your code also looks after the list, with four changes: `save_funnel`, `switch_funnel`, `order_funnels` and `delete_funnel`.
 
 ```bash
 curl https://analytics.example.com/api/v1/changes/save_funnel \

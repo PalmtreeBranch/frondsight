@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, searchChoices, takeInSearch } from "@/app/actions/search";
+import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, letSearchOut, searchChoices, takeInSearch } from "@/app/actions/search";
 import { useAct } from "@/components/app/act";
 import { ConfirmButton } from "@/components/app/confirm";
 import { LinkButton } from "@/components/app/link-button";
@@ -10,6 +10,7 @@ import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Select } from "@/components/arc/select/select";
+import { Switch } from "@/components/arc/switch/switch";
 import { Textarea } from "@/components/arc/textarea/textarea";
 
 /** The two ways to connect Search Console: signing in at Google, when this install can offer it, and the key of a service account. */
@@ -30,7 +31,7 @@ export function ConnectSearch({ siteId, hosts, signIn, back, hosted }: { siteId:
   </div>;
 }
 
-export interface Connected { property: string | null; siteUrl: string | null; key: string | null; text: string; problem: { text: string; link: string | null; choose: boolean; again: boolean } | null; signIn: boolean; /** Whether they connected it themselves. */ mine: boolean; /** Who did. */ by: string | null; /** Domains whose terms are left out. */ later: string[] }
+export interface Connected { property: string | null; siteUrl: string | null; key: string | null; text: string; problem: { text: string; link: string | null; choose: boolean; again: boolean } | null; signIn: boolean; /** Whether they connected it themselves. */ mine: boolean; /** Who did. */ by: string | null; /** Domains whose terms are left out. */ later: string[]; /** Whether keys and assistants may read the terms. */ out: boolean; /** Only whoever signed in at Google can agree to that. */ lets: boolean }
 const OTHERS = "Other websites that this account can read are shown only to whoever connected it.";
 const names = (hosts: string[]) => new Intl.ListFormat("en-GB").format(hosts);
 /** Domains that the site got after it was connected. Whoever connected it lets them in, because it shows what their account can read. */
@@ -48,6 +49,8 @@ export function SearchConnection({ siteId, now }: { siteId: string; now: Connect
     <div className={ui.item}><div className={ui.itemText}><strong>{now.property ?? "No property chosen"}</strong><span className={ui.hint}>{now.text}</span></div>
       <div className={ui.itemActions}><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => checkSearchNow(siteId))}>Check</Button><Button size="sm" variant="secondary" disabled={busy} onClick={look}>{now.property ? "Change" : "Choose"}</Button>
         <ConfirmButton title="Disconnect Search Console?" text="The search terms go from here at once. Your websites at Google stay as they are." confirm="Disconnect" action={async () => { const result = await endSearchConsole(siteId); if (result.ok) toast("Search Console is disconnected", result.told); return result; }}>Disconnect</ConfirmButton></div></div>
+    <div className={ui.panel}><Switch label="Programs and assistants may read the terms" checked={now.out} disabled={busy || !now.lets} onCheckedChange={on => act(() => letSearchOut(siteId, on))} />
+      <p className={ui.hint}>{now.lets ? "Every key and every connected app that may read the reports of this site." : `Only ${now.by ?? "whoever connected Search Console"} can change this, because it is their Google account.`}</p></div>
     {(now.problem || now.later.length > 0 || now.key || choices || error) && <div className={ui.panel}><div className={ui.stack}>
       {now.problem && <Alert tone="warning" title={now.problem.text}>{(now.problem.link || (now.problem.again && now.signIn)) && <span className={ui.row}>{now.problem.link && <LinkButton href={now.problem.link} external variant="secondary">Open it at Google</LinkButton>}{now.problem.again && now.signIn && <LinkButton href={`/api/app/${siteId}/search/connect`} plain variant="secondary">Connect once more</LinkButton>}</span>}</Alert>}
       {now.later.length > 0 && <LeftOut siteId={siteId} now={now} />}

@@ -23,7 +23,7 @@ afterAll(stop);
 describe("a filter that cannot be followed", () => {
   it("is refused when it does not exist, or its value cannot be read", async () => {
     const wrong: [object, string][] = [
-      [{ contry: "SE" }, 'There is no filter called "contry". The keys are channel, service,'], [{ "country.is": "SE" }, "There is no filter called"], [{ __proto__: null, constructor: "x" }, 'There is no filter called "constructor"'], [{ "visits.has": "2" }, "There is no filter called"], [{ "reached.has": "paid" }, "Each can end in .not, all but reached and visits in .has or .hasnt, and visits in .least or .most."], [{ "account:": "x" }, "There is no filter called"],
+      [{ contry: "SE" }, 'There is no filter called "contry". Did you mean "country"? The keys are channel, service,'], [{ "country.is": "SE" }, "There is no filter called"], [{ __proto__: null, constructor: "x" }, 'There is no filter called "constructor"'], [{ "visits.has": "2" }, "There is no filter called"], [{ "reached.has": "paid" }, "Each can end in .not, all but reached and visits in .has or .hasnt, and visits in .least or .most."], [{ "account:": "x" }, "There is no filter called"],
       [{ visits: "many" }, "visits wants a whole number from 1 to 1000."], [{ "visits.least": 0 }, "visits.least wants a whole number from 1 to 1000."], [{ visits: ["1", "2.5"] }, "visits wants a whole number"],
       [{ channel: null }, 'channel wants a text, or a list of them. "(none)" stands for those without it.'], [{ channel: { is: "Email" } }, "channel wants a text"], [{ channel: ["Email", 7] }, "channel wants a text"], [{ "account:plan": { a: 1 } }, "account:plan wants a text"],
       [{ country: "Swedn" }, 'There is no country called "Swedn". Write its two letters, such as SE.'], [{ "country.not": ["SE", "Europe"] }, 'There is no country called "Europe"'],
@@ -44,19 +44,19 @@ describe("a filter that cannot be followed", () => {
   });
   it("is refused where it stands among the settings, because nothing reads it there", async () => {
     await expect(reportByName("get_overview")!.run(site, { ...DAYS, country: "SE" })).rejects.toThrow('country is a filter. Write it as {"filters":{"country":"…"}}, or over HTTP as filter.country=…');
-    for (const address of ["&country=SE", "&country.not=SE", "&account%3Aplan=Pro", "&country=SE&filter.channel=Email"]) expect(await over("get_overview", address), address).toEqual([400, { error: expect.stringContaining(" is a filter. Write it as ") }]);
-    expect(await over("get_data_status", "&country=SE")).toEqual([400, { error: "get_data_status knows no filters. It is about connections and not about visitors." }]);
-    // What a report has as a setting of its own stays one, and a word that is no filter changes nothing.
-    expect(await ask("get_event", {}, { event: "looked" })).toMatchObject({ totals: { count: 4 } }); expect(await ask("list_accounts", {}, { page: 2 })).toMatchObject({ total: 3, accounts: [] }); expect((await over("get_overview", "&_=17"))[1].web.visitors).toBe(3);
+    for (const address of ["&country=SE", "&country.not=SE", "&account%3Aplan=Pro", "&country=SE&filter.channel=Email"]) expect(await over("get_overview", address), address).toEqual([400, { error: expect.stringContaining(" is a filter. Write it as "), code: "unknown_argument", field: expect.any(String) }]);
+    expect(await over("get_data_status", "&country=SE")).toMatchObject([400, { error: "get_data_status knows no filters. It is about connections and not about visitors.", code: "unknown_argument" }]);
+    // What a report has as a setting of its own stays one, and a word that nobody knows is refused.
+    expect(await ask("get_event", {}, { event: "looked" })).toMatchObject({ totals: { count: 4 } }); expect(await ask("list_accounts", {}, { page: 2 })).toMatchObject({ total: 3, accounts: [] }); expect(await over("get_overview", "&_=17")).toMatchObject([400, { code: "unknown_argument", field: "_" }]);
   });
   it("is refused to a key that may not see customers, when it asks about them", async () => {
     const few = keyView(["read"]);
     for (const filters of [{ reached: "paid" }, { reached: "invoice_paid" }, { "reached.not": "signed_up" }, { "account:plan": "Pro" }, { event: "invoice_paid" }, { "event.has": "invoice" }, ...LIFECYCLE.flatMap(name => [{ reached: name }, { event: name }])]) { await expect(narrowedBy(site, { filters }, "visits", few), JSON.stringify(filters)).rejects.toThrow(`This report cannot follow ${Object.keys(filters)[0]}. ${NO_RIGHT}`); await expect(narrowedBy(site, { filters }, "visits", FULL)).resolves.toMatchObject({ any: true }); }
     await expect(narrowedBy(site, { filters: { reached: "looked", "visits.least": 2, channel: "Email" } }, "visits", few)).resolves.toMatchObject({ filters: { reached: "looked", "visits.least": "2", channel: "Email" } });
   });
-  it("is no filter when it is empty", async () => {
+  it("is refused when it is empty, and is none when it is null", async () => {
     const everybody = await ask("get_overview");
-    for (const filters of [{ channel: "" }, { channel: [] }, { channel: ["", " "], page: "" }, null as unknown as object]) expect((await ask("get_overview", filters)).web, JSON.stringify(filters)).toEqual(everybody.web);
+    for (const filters of [{ channel: "" }, { channel: [] }, { channel: ["", " "], page: "" }]) await expect(ask("get_overview", filters), JSON.stringify(filters)).rejects.toThrow("The filter channel is empty."); expect((await ask("get_overview", null as unknown as object)).web).toEqual(everybody.web);
     expect(everybody.product).toMatchObject({ created: 3, paying: 2, revenue: 140 }); for (const name of ["filtersFollowedInPart", "nothingFits", "notKnown", "productLeftOut"]) expect(everybody).not.toHaveProperty(name);
   });
 });
@@ -64,10 +64,10 @@ describe("a filter that cannot be followed", () => {
 describe("what an answer says about its filters", () => {
   it("over HTTP every name can be written, and written twice", async () => {
     const visitors = async (address: string) => (await over("get_overview", address))[1].web.visitors;
-    expect([await visitors(""), await visitors("&filter.channel="), await visitors("&filter.country=SE&filter.country=NO"), await visitors("&filter.country.not=SE"), await visitors("&filter.account:plan=Pro"), await visitors("&filter.account%3Aplan.not=Pro"), await visitors("&filter.visits.least=2"), await visitors("&filter.reached=paid"), await visitors("&filter.city=Kiruna"), await visitors(`&filters=${encodeURIComponent('{"country":["SE"],"city.not":"Kiruna"}')}`)]).toEqual([3, 3, 2, 1, 1, 0, 1, 1, 1, 1]);
-    for (const name of ["contry", "constructor", "__proto__"]) expect(await over("get_overview", `&filter.${name}=SE`)).toEqual([400, { error: expect.stringContaining(`There is no filter called "${name}"`) }]);
-    expect(await over("get_recurring", "&filter.city=Kiruna")).toEqual([400, { error: expect.stringContaining("This report cannot follow city. An account keeps") }]);
-    expect(await over("get_data_status", "&filter.city=Kiruna")).toEqual([400, { error: "get_data_status knows no filters. It is about connections and not about visitors." }]);
+    expect([await visitors(""), await visitors("&filter.country=SE&filter.country=NO"), await visitors("&filter.country.not=SE"), await visitors("&filter.account:plan=Pro"), await visitors("&filter.account%3Aplan.not=Pro"), await visitors("&filter.visits.least=2"), await visitors("&filter.reached=paid"), await visitors("&filter.city=Kiruna"), await visitors(`&filters=${encodeURIComponent('{"country":["SE"],"city.not":"Kiruna"}')}`)]).toEqual([3, 2, 1, 1, 0, 1, 1, 1, 1]);
+    for (const name of ["contry", "constructor", "__proto__"]) expect(await over("get_overview", `&filter.${name}=SE`)).toMatchObject([400, { error: expect.stringContaining(`There is no filter called "${name}"`), code: "unknown_argument", field: `filter.${name}` }]);
+    expect(await over("get_recurring", "&filter.city=Kiruna")).toMatchObject([400, { error: expect.stringContaining("This report cannot follow city. An account keeps") }]);
+    expect(await over("get_data_status", "&filter.city=Kiruna")).toMatchObject([400, { error: "get_data_status knows no filters. It is about connections and not about visitors.", code: "unknown_argument" }]);
   });
   it("the overview tells of the accounts that fit, or why it cannot", async () => {
     expect(await ask("get_overview", { "account:plan": "Pro" })).toMatchObject({ web: { visitors: 1 }, product: { active: 1, created: 1, paying: 1 }, productBefore: { active: 0, created: 0, paying: 0 } }); expect((await ask("get_overview", { "account:plan": "Pro" })).product).not.toHaveProperty("revenue");

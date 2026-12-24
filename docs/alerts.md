@@ -78,7 +78,7 @@ Every mail of an alert or a summary ends with a link that stops them for that on
 
 ## From a program
 
-A program changes alerts with the write key of a site, the one that begins with `fs_write_`:
+A program changes alerts with [a key](api.md#get-a-key) that may change settings:
 
 ```bash
 curl https://analytics.example.com/api/v1/changes/save_alert \
@@ -128,7 +128,7 @@ The same name again changes that alert and adds no second one, and what you leav
 
 The first three also take `only`, a list of up to five such as `{"field": "country", "op": "is", "value": "SE"}`. `field` is `country`, `source`, `device`, `page`, `plan`, `amount` or `property:` with a name behind it. `op` is `is`, `is_not`, `contains` or `at_least`.
 
-What there is, and what was sent, comes with a read key:
+What there is, and what was sent, comes with a key that may read customers and money:
 
 ```bash
 curl -G https://analytics.example.com/api/v1/reports/get_sent_messages \

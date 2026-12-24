@@ -6,7 +6,7 @@ import { eventTitle, type Titles } from "./conditions.ts";
 import { accountSql, filterSql, notExcluded, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
-export interface JourneyQuery { unit: "session" | "account"; show: "pages" | "events" | "both"; start?: string; /** The way to this page or event, instead of the way on from one. */ end?: string; depth: number }
+export interface JourneyQuery { unit: "session" | "account"; show: "pages" | "events" | "both"; start?: string; /** The way to this page or event, instead of the way on from one. */ end?: string; depth: number; /** Events that whoever asks may not hear of. */ without?: readonly string[] }
 export interface JourneyResult { nodes: { id: string; label: string; column: number }[]; links: { source: string; target: string; value: number }[]; total: number; /** Whether these are a random part of all, because the period holds more. */ sampled: boolean; paths: { steps: string[]; count: number }[]; starts: { value: string; label: string; count: number }[] }
 
 /** More than this would take long to read and not change the picture. */
@@ -23,7 +23,7 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery, fi
   const depth = Math.min(6, Math.max(3, query.depth)), session = query.unit === "session", { end } = query, start = end ?? query.start, back = end !== undefined, show = showWith(query.show, start), stop = back ? BEGAN : END;
   const only = show === "pages" ? "e.name = '$pageview'" : show === "events" ? "e.name <> '$pageview'" : "true";
   // What somebody hid stands in no chart and no menu, unless it is where they begin or end.
-  const hidden = [...await hiddenEvents(site.id)].filter(name => name !== start);
+  const hidden = [...[...await hiddenEvents(site.id)].filter(name => name !== start), ...query.without ?? []];
   const base = (params: Params, start?: string, kind = only) => {
     const id = params.add(site.id), from = params.add(range.from), to = params.add(range.to), inside = `e.site_id = ${id} and e.ts >= ${from} and e.ts < ${to} and ${kind}`;
     // The id of a visit is random already. The ids of accounts may be numbers in a row, so those are mixed first.

@@ -132,10 +132,10 @@ describe("a place that a guide names", () => {
     }
   });
   it("can be one of a service, and is one for whoever has it", () => {
-    const here = { hosted: true, member: true, workspace: "7f", runs: true }, tabs = [...read("app/workspace/[id]/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)]; expect(tabs).toHaveLength(3);
+    const here = { hosted: true, member: true, workspace: "7f", runs: true }, tabs = [...read("app/workspace/[id]/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)]; expect(tabs).toHaveLength(4);
     for (const [, tab, label] of tabs) { expect(pageOf(`Workspace → ${label}`, here)).toBe(`/workspace/7f?tab=${tab}`); for (const less of [{ ...here, workspace: undefined }, { ...here, hosted: false }]) expect(pageOf(`Workspace → ${label}`, less)).toBeUndefined(); }
     // Only an admin has the tab with the data.
-    expect(["Plan", "People", "Data"].map(label => pageOf(`Workspace → ${label}`, { ...here, runs: false }))).toEqual(["/workspace/7f?tab=plan", "/workspace/7f?tab=people", undefined]);
+    expect(["Plan", "People", "Keys and apps", "Data"].map(label => pageOf(`Workspace → ${label}`, { ...here, runs: false }))).toEqual(["/workspace/7f?tab=plan", "/workspace/7f?tab=people", "/workspace/7f?tab=keys", undefined]);
     expect(pageOf("Your account", here)).toBe("/account"); expect(pageOf("Your account", { hosted: false, member: true })).toBe("/account"); for (const hosted of [true, false]) expect(pageOf("Your account", { hosted, member: false })).toBeUndefined(); expect(pageOf("Pricing", { hosted: true, member: false })).toBe("/pricing"); expect(pageOf("Pricing", { ...here, hosted: false })).toBeUndefined();
     for (const said of ["Workspace", "Workspace → constructor", "Plan", ""]) expect(pageOf(said, here), said).toBeUndefined();
   });

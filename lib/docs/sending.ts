@@ -2,6 +2,7 @@
  * The addresses that take data, with a sentence for every field of a request and of its answer. The pages of the API and its
  * description for programs are made from this. A test sends each example to the real address and holds the answer against it.
  */
+import { RIGHTS, type Right } from "../auth/roles.ts";
 import { day, free, group, list, maybe, moment, number, sometimes, text, yes, type Field, type Fields } from "./answers.ts";
 
 export interface Taking {
@@ -20,11 +21,11 @@ const ORIGIN: Fields = {
   utm_source: sometimes(text("The tags of the link.")), utm_medium: sometimes(text("The tags of the link.")), utm_campaign: sometimes(text("The tags of the link.")), utm_content: sometimes(text("The tags of the link.")), utm_term: sometimes(text("The tags of the link.")),
   referrer: sometimes(text("The site that the link stood on, as an address or as a domain.")), landing_path: sometimes(text("The first page.")), channel: sometimes(text("The channel, when you know it better than the tags do.")),
 };
-const WRITE = "A write key, which begins with `fs_write_`.";
+const needs = (right: Right) => `One that may do this: ${RIGHTS[right].label.toLowerCase()}. The set Server can.`;
 
 export const TAKES: Record<string, Taking> = {
   events: {
-    title: "Send events", about: "What somebody did, told by your server, with a revenue when it was a payment.", key: WRITE, much: "Up to 100 events and 1 MB in one request, and 1,200 requests a minute.",
+    title: "Send events", about: "What somebody did, told by your server, with a revenue when it was a payment.", key: needs("send"), much: "Up to 100 events and 1 MB in one request, and 1,200 requests a minute.",
     says: "Tells of one event, or of up to 100 as a list or in `events`. An event belongs to an account, a person or a visit.", several: "events",
     more: "[Send events from your server](../server.md) has a small library for JavaScript that puts events together and tries again by itself. [Events](../events.md) says which ones are worth sending.",
     body: {
@@ -37,7 +38,7 @@ export const TAKES: Record<string, Taking> = {
     given: { accepted: 2, duplicates: 0, erased: 0, unknownVisits: 0, errors: [], droppedProps: [] },
   },
   identify: {
-    title: "Describe an account", about: "The plan of an account, its size, or where it came from, without counting as something it did.", key: WRITE, much: "One account or person and 100 kB in one request, and 1,200 requests a minute.",
+    title: "Describe an account", about: "The plan of an account, its size, or where it came from, without counting as something it did.", key: needs("send"), much: "One account or person and 100 kB in one request, and 1,200 requests a minute.",
     says: "Sets properties of an account or a person. What you send replaces what was there under the same name, and what you leave out stays. It does not count as activity.",
     more: "[Accounts](../accounts.md) shows what becomes of them. A property of an account can split a funnel and most reports.",
     body: {
@@ -52,7 +53,7 @@ export const TAKES: Record<string, Taking> = {
     given: { ok: true, account: "org_1", user: null, visit: null, created: true, droppedProps: [] },
   },
   leads: {
-    title: "Send leads", about: "Who asked for something, and later what became of it, also for calls and bookings.", key: WRITE, much: "Up to 100 leads and 1 MB in one request. Leads share the 1,200 requests a minute with events.",
+    title: "Send leads", about: "Who asked for something, and later what became of it, also for calls and bookings.", key: needs("send"), much: "Up to 100 leads and 1 MB in one request. Leads share the 1,200 requests a minute with events.",
     says: "Tells of one lead, or of up to 100 as a list or in `leads`. Send the same `id` again when something changed: what you send replaces what was there, and what you leave out stays.", several: "leads",
     more: "[Leads from your server](../server.md#leads) says how a form and your server talk about the same lead.",
     body: {
@@ -65,7 +66,7 @@ export const TAKES: Record<string, Taking> = {
     given: { added: 1, updated: 0, erased: 0, errors: [], droppedProps: [] },
   },
   spend: {
-    title: "Send what ads cost", about: "The cost of a day and a campaign, so that reports can hold it against what it brought.", key: "A write key, which begins with `fs_write_`. One that may only send costs is enough.", much: "Up to 1,000 rows and 1 MB in one request, and 60 requests a minute.",
+    title: "Send what ads cost", about: "The cost of a day and a campaign, so that reports can hold it against what it brought.", key: "One that may do this: send ad costs. The sets Costs only and Server can.", much: "Up to 1,000 rows and 1 MB in one request, and 60 requests a minute.",
     says: "Saves costs, one row for each day and campaign. The same day and campaign again replaces the amount, so a program can send the last week every day. An amount of 0 takes away what was there.", several: "rows",
     more: "[What ads cost](../ads.md) has ready scripts for Google and others. A program that found nothing to send can say `{\"source\": \"google\", \"rows\": []}`, so that nobody is told it has stopped.",
     body: {
@@ -82,7 +83,7 @@ export const TAKES: Record<string, Taking> = {
     given: { saved: 1, errors: [] },
   },
   notes: {
-    title: "Write a note", about: "What happened on a day, such as a release, so that it stands on the chart.", key: WRITE, much: "Up to 100 notes and 1 MB in one request. Notes share 60 requests a minute with costs.",
+    title: "Write a note", about: "What happened on a day, such as a release, so that it stands on the chart.", key: needs("notes"), much: "Up to 100 notes and 1 MB in one request. Notes share 60 requests a minute with costs.",
     says: "Writes one note, or up to 100 as a list. With a `key` of your own the same note is written once, so a build can run again.",
     more: "[Notes](../notes.md) shows where they appear, and how releases come from GitHub or GitLab by themselves.",
     body: {
@@ -93,7 +94,7 @@ export const TAKES: Record<string, Taking> = {
     answer: { notes: list("One for each note that you sent, in the same order.", { id: maybe(number("The note. Null for one that somebody has deleted.")), added: yes("False when it was there already.") }) }, given: { notes: [{ id: 812, added: true }] },
   },
   crawls: {
-    title: "Send visits of bots", about: "Which bots fetched which page, told by your server or the network in front of it.", key: "A write key, which begins with `fs_write_`. One that may only send visits of bots is enough.", much: "Up to 10 MB in one request, plain or packed with gzip, and 1,200 requests a minute. A list in JSON may have 1 MB, and one record a line has no such limit.",
+    title: "Send visits of bots", about: "Which bots fetched which page, told by your server or the network in front of it.", key: "One that may do this: send visits of bots. The sets Bots only, Plugin and Server can.", much: "Up to 10 MB in one request, plain or packed with gzip, and 1,200 requests a minute. A list in JSON may have 1 MB, and one record a line has no such limit.",
     says: "Tells of one request that a bot made to your site, of several as a list, or of many with one JSON object a line. Lines from the log of Nginx or Apache are read too. Requests by people are left out and not stored.",
     more: "[Visits of bots](../bots.md) has ready files for Cloudflare, Next.js, WordPress, Nginx and others.",
     query: { site: text("The address of your site, for lines of a log that do not name it.") },
@@ -109,7 +110,7 @@ export const TAKES: Record<string, Taking> = {
     given: { visits: 1, left: {} }, errors: [[415, "The body is packed in another way than gzip."]],
   },
   erase: {
-    title: "Erase an account or a person", about: "Everything about one account, one person or one visitor who agreed to be recognised, removed for good.", key: WRITE, much: "One id in one request, and 60 requests a minute.",
+    title: "Erase an account or a person", about: "Everything about one account, one person or one visitor who agreed to be recognised, removed for good.", key: needs("erase"), much: "One id in one request, and 60 requests a minute.",
     says: "Removes an account with its people, visits, events, leads and payments, or one person, or what was seen of one visitor who agreed to be recognised. It cannot be undone. Call it when somebody asks you to delete their data. It also works after a plan has ended.",
     more: "[What is deleted](../privacy.md#delete-someone), and what stays so that it cannot come back.",
     body: { accountId: text("Your own id for the account. One of these three is needed, and only one."), userId: text("Your own id for the person."), visitorId: text("The id that [a visitor who agreed](../privacy.md#a-visitor-who-agreed) has in their browser.") }, send: { accountId: "org_1" },

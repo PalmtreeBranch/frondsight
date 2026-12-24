@@ -11,6 +11,7 @@ import { encrypt } from "../lib/core/secret.ts";
 import { forgetSite, siteById, type Site } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
+import { everyChange } from "../lib/reports/all.ts";
 import { changes } from "../lib/reports/changes.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
@@ -67,7 +68,7 @@ describe("reading alerts", () => {
     // Half past eleven at night in Stockholm on the first of December.
     await insert("sent", { site_id: "s1", kind: "weekly", key: "k", place: "slack", at: new Date("2026-12-01T22:30:00Z"), delivered_at: new Date("2026-12-01T22:31:00Z") }); const many = async (query: Record<string, string>) => (await read("get_sent_messages", query)).body.messages.length;
     expect([await many({ from: "2026-12-01", to: "2026-12-01" }), await many({ from: "2026-12-02" }), await many({ to: "2026-11-30" }), await many({ to: "2026-12-01" })]).toEqual([1, 0, 0, 1]);
-    for (const [query, why] of [[{ from: "2026-02-31" }, "from must be a day written as YYYY-MM-DD."], [{ to: "yesterday" }, "to must be a day written as YYYY-MM-DD."], [{ result: "lost" }, "result must be one of sent, waiting, failed, held."], [{ rule: "Signups" }, 'rule must be the id of an alert, or "summaries".'], [{ after: "x" }, "after must be what an answer gave as next."]] as const) expect(await read("get_sent_messages", query)).toEqual({ status: 400, body: { error: why } });
+    for (const [query, why] of [[{ from: "2026-02-31" }, "from must be a day written as YYYY-MM-DD."], [{ to: "yesterday" }, "to must be a day written as YYYY-MM-DD."], [{ result: "lost" }, "result must be one of sent, waiting, failed, held."], [{ rule: "Signups" }, 'rule must be the id of an alert, or "summaries".'], [{ after: "x" }, "after must be what an answer gave as next."]] as const) expect(await read("get_sent_messages", query)).toEqual({ status: 400, body: expect.objectContaining({ error: why }) });
   });
   it("shows nothing of another site", async () => {
     const other = await makeSite("s2", { workspace_id: site.workspace_id }), id = await saveRule(other, { name: "Theirs", kind: "event", config: EVERY }); await insert("sent", { site_id: "s2", rule_id: id, kind: "event", key: "x", place: "slack", delivered_at: new Date() }); const [{ id: sent }] = await sql("select id from frondsight.sent");
@@ -90,7 +91,7 @@ describe("an alert that an assistant writes", () => {
   });
   it("says what is wrong with it", async () => {
     const why = async (args: Record<string, string>) => { const { status, body } = await read("draft_alert", args); expect(status).toBe(400); return body.error; };
-    expect(await why({})).toBe("kind must be one of event, payment, trial, traffic, stuck, quiet, broken."); expect(await why({ kind: "shield" })).toBe("Nothing on this site could notice that yet."); expect(await why({ kind: "event" })).toBe("Choose an event or a page.");
+    expect(await why({})).toMatch(/^kind is missing\. It is one of event, .*payment/); expect(await why({ kind: "shield" })).toMatch(/^kind must be one of event, .*payment/); expect(await why({ kind: "event" })).toBe("Choose an event or a page.");
     for (const conditions of ["{", "[]", '"x"', "7"]) expect(await why({ kind: "event", conditions })).toMatch(/^conditions must be an object/); expect(await why({ kind: "payment", text: "{{nme}}" })).toMatch(/\{\{nme\}\}/);
   });
   it("leaves out words that no address could hold, and says so", async () => {
@@ -115,7 +116,7 @@ describe("changing alerts from a program", () => {
   });
   it("switches one, deletes one, and says which one is meant", async () => {
     const { body: { id } } = await send("save_alert", { name: "Paid", kind: "payment" }); expect((await send("switch_alert", { name: "Paid", on: false })).body).toEqual({ id, name: "Paid", enabled: false, changed: true }); expect((await send("switch_alert", { id, on: false })).body.changed).toBe(false); expect((await getRule("s1", id))!.enabled).toBe(false);
-    for (const [name, body, why] of [["switch_alert", { name: "Other", on: true }, 'No alert is called "Other".'], ["delete_alert", {}, "Give the id of the alert, or its name."], ["delete_alert", { id: "x" }, "No alert has that id."], ["switch_alert", { id }, "on is missing."], ["switch_alert", { id, on: "yes" }, "on must be true or false."], ["save_alert", { kind: "payment" }, "Give the alert a name. The same name again changes that alert, and adds no second one."], ["save_weekly", {}, "Give week, month or both."], ["save_weekly", { week: "on" }, "week must be true or false."]] as const) expect(await send(name, body), name).toEqual({ status: 400, body: { error: why } });
+    for (const [name, body, why] of [["switch_alert", { name: "Other", on: true }, 'No alert is called "Other".'], ["delete_alert", {}, "Give the id of the alert, or its name."], ["delete_alert", { id: "x" }, "No alert has that id. get_alerts gives those there are."], ["switch_alert", { id }, "on is missing."], ["switch_alert", { id, on: "yes" }, "on must be true or false."], ["save_alert", { kind: "payment" }, "Give the alert a name. The same name again changes that alert, and adds no second one."], ["save_weekly", {}, "Give week, month or both."], ["save_weekly", { week: "on" }, "week must be true or false."]] as const) expect(await send(name, body), name).toEqual({ status: why.startsWith("No alert") ? 404 : 400, body: expect.objectContaining({ error: why }) });
     await saveRule(site, { name: "Paid", kind: "payment", config: { which: "refund" } }); expect((await send("delete_alert", { name: "Paid" })).body.error).toBe('2 alerts are called "Paid". Give the id of the one that is meant.'); expect((await send("delete_alert", { id })).body).toEqual({ id, name: "Paid", deleted: true }); expect(await listRules("s1")).toMatchObject([{ config: { which: "refund" } }]);
   });
   it("switches the summaries, each by itself", async () => {
@@ -134,7 +135,7 @@ describe("changing alerts from a program", () => {
   it("says what is wrong, and changes nothing then", async () => {
     expect((await send("save_alert", { name: "x", kind: "payment", hooks: ["https://example.com"] })).body.error).toBe('There is no field called "hooks". The fields are id, name, kind, conditions, subject, text, where, enabled and dry.'); expect((await send("save_alert", { name: "x", kind: "payment", dry: "yes" })).body.error).toBe("dry must be true or false.");
     for (const [body, status] of [["{", 400], ["[]", 400], ["7", 400], ["null", 400], [JSON.stringify({ name: "x".repeat(70_000) }), 413]] as const) expect((await send("save_alert", body)).status).toBe(status);
-    expect(await send("explode", {})).toEqual({ status: 404, body: { error: "There is no such change.", changes: changes.map(change => expect.objectContaining({ name: change.name })) } }); expect((await send("constructor", {})).status).toBe(404); expect(await names()).toEqual([]);
+    expect(await send("explode", {})).toEqual({ status: 404, body: { error: "There is no such change.", code: "unknown_name", known: everyChange().map(({ name }) => name), changes: everyChange().map(change => expect.objectContaining({ name: change.name })) } }); expect((await send("constructor", {})).status).toBe(404); expect(await names()).toEqual([]);
   });
   it("refuses a slip in the conditions, because the alert would say more than somebody asked for", async () => {
     const save = async (kind: string, conditions: unknown) => (await send("save_alert", { name: "x", kind, conditions })).body.error as string, event = { event: "signup" };
@@ -153,22 +154,22 @@ describe("changing alerts from a program", () => {
   });
   it("needs a key that may do everything a server may, for that site", async () => {
     const other = await makeSite("s2", { workspace_id: site.workspace_id }), id = await saveRule(site, { name: "Mine", kind: "payment", config: { which: "all" } }), theirs = await createKey(other.id, "Server", "write"), save = { id, name: "Taken" };
-    for (const key of [null, "fs_write_nothing", await createKey("s1", "Reader", "read"), await createKey("s1", "Bots", "write", undefined, undefined, "bots")]) expect((await send("save_alert", save, key)).status).toBe(401);
-    for (const name of ["save_alert", "switch_alert", "delete_alert"]) expect((await send(name, { ...save, ...(name === "switch_alert" ? { on: false } : {}) }, theirs)).body.error, name).toBe("No alert has that id."); expect((await send("delete_alert", { name: "Mine" }, theirs)).body.error).toBe('No alert is called "Mine".'); expect(await listRules("s1")).toMatchObject([{ name: "Mine", enabled: true }]);
+    for (const key of [null, "fs_write_nothing", await createKey("s1", "Reader", "read"), await createKey("s1", "Bots", "write", undefined, undefined, "bots")]) expect((await send("save_alert", save, key)).status, String(key)).toBe(key && key !== "fs_write_nothing" ? 403 : 401);
+    for (const name of ["save_alert", "switch_alert", "delete_alert"]) expect((await send(name, { ...save, ...(name === "switch_alert" ? { on: false } : {}) }, theirs)).body.error, name).toBe("No alert has that id. get_alerts gives those there are."); expect((await send("delete_alert", { name: "Mine" }, theirs)).body.error).toBe('No alert is called "Mine".'); expect(await listRules("s1")).toMatchObject([{ name: "Mine", enabled: true }]);
   });
   it("is turned away while a plan has ended, and when it asks without end", async () => {
     off = hostedOn(); await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [site.workspace_id]); forgetStanding(site.workspace_id); expect((await send("save_alert", { name: "x", kind: "payment" })).status).toBe(402); expect(await names()).toEqual([]);
-    await sql("update frondsight.workspaces set suspended_at = null"); forgetStanding(site.workspace_id); const calls = vi.spyOn(limits.spend, "allow").mockReturnValue(false); expect((await send("save_alert", { name: "x", kind: "payment" })).status).toBe(429); calls.mockRestore();
+    await sql("update frondsight.workspaces set suspended_at = null"); forgetStanding(site.workspace_id); limits.reports.charge(site.workspace_id, 1_000); expect((await send("save_alert", { name: "x", kind: "payment" })).status).toBe(429); limits.reports.charge(site.workspace_id, 0); (limits.reports as any).buckets.clear();
   });
   it("has room for so many on a service, like the form", async () => {
     off = hostedOn(); const workspace = await workspaceIn("trial"); await sql("update frondsight.sites set workspace_id = $1", [workspace]); await fresh(); await sql("insert into frondsight.alert_rules (site_id, name, kind, config) select 's1', 'Alert ' || n, 'payment', '{\"which\":\"all\"}' from generate_series(1, 20) n");
-    const { status, body } = await send("save_alert", { name: "One more", kind: "payment" }); expect(status).toBe(400); expect(body.error).toMatch(/20 alerts/); expect((await send("save_alert", { name: "Alert 3", subject: "Paid" })).status).toBe(200);
+    const { status, body } = await send("save_alert", { name: "One more", kind: "payment" }); expect(status).toBe(403); expect(body).toMatchObject({ error: expect.stringMatching(/20 alerts/), code: "full" }); expect((await send("save_alert", { name: "Alert 3", subject: "Paid" })).status).toBe(200);
   });
 });
 
 describe("what programs are told about alerts", () => {
   it("has a sentence for every field", () => {
     for (const one of [...changes, ...reports.filter(report => /alert|sent/.test(report.name))]) { expect(one.description, one.name).toMatch(/\.$/); for (const [name, field] of Object.entries(one.input.properties)) expect((field as { description?: string }).description, `${one.name} ${name}`).toMatch(/[.)]$/); }
-    expect(changes.filter(change => change.destroys).map(change => change.name)).toEqual(["delete_alert", "delete_segment", "delete_funnel"]); expect(changes.filter(change => reports.some(report => report.name === change.name))).toEqual([]);
+    expect(changes.filter(change => change.destroys).map(change => change.name)).toEqual(["delete_alert", "delete_segment", "delete_funnel", "delete_note", "delete_site", "remove_name"]); expect(changes.filter(change => reports.some(report => report.name === change.name))).toEqual([]);
   });
 });

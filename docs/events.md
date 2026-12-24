@@ -63,7 +63,7 @@ What must never be in an event is a name, an address or anything a person has wr
 
 ## From a program
 
-Claude and your own code read events with [`list_events` and `get_event`](claude.md). The write key of the site, the one that begins with `fs_write_`, also names and hides them:
+Claude and your own code read events with [`list_events` and `get_event`](claude.md). A [key that may change settings](api.md#get-a-key) also names and hides them:
 
 ```bash
 curl https://analytics.example.com/api/v1/changes/name_event \

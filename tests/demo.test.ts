@@ -63,7 +63,7 @@ describe("the numbers of the demo", () => {
 });
 
 describe("the open demo of a service", () => {
-  let ahead: Ahead, home: string, /** Until when things were let in. */ reached = 0;
+  let ahead: Ahead, home: string, /** Until when things have been let in. */ reached = 0;
   beforeAll(async () => {
     service(); await reset(); forget();
     ahead = (await demoChore.run(null, { state: {} as Ahead, now, signal }) as { state: Ahead }).state; home = (await siteById(DEMO, true))!.workspace_id;

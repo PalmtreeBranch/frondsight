@@ -2,7 +2,7 @@
 
 Google tells a website that somebody came from its search, and not what they typed. Google Search Console knows the terms, as sums. When you connect it, **Sources, Search terms** shows them: clicks, times shown, click rate and position, each held against the period before, by term, page, country and device.
 
-FrondSight may only read. It asks Google when somebody opens the page, and keeps the answers for a day at most. Everybody who may see the site sees the terms. They are not on shared pages, not in downloads, and not given to assistants.
+FrondSight may only read. It asks Google when somebody opens the page, and keeps the answers for a day at most. Everybody who may see the site sees the terms. They are not on shared pages and not in downloads. Programs and assistants get them only when whoever connected it switches that on, beside the connection.
 
 This was tried with a made-up Google only, not with a real account yet.
 

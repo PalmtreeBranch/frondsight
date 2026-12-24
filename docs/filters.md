@@ -25,7 +25,7 @@ A segment is a set of filters with a name, such as "Customers in the Nordics". S
 
 Whoever may only look can use segments. Making and changing them takes an admin or an editor.
 
-A program does it with the write key of the site, the one that begins with `fs_write_`:
+A program does it with [a key](api.md#get-a-key) that may change settings:
 
 ```bash
 curl https://analytics.example.com/api/v1/changes/save_segment \

@@ -4,8 +4,9 @@ import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { allowApp } from "../app/actions/apps.ts";
 import Authorize from "../app/oauth/authorize/page.tsx";
-import { checkRedirect, dropOldApps, endByToken, isHere, isRegistered, letIn, listApps, readAsk, readerFor, receiver, registerApp, renewTokens, tokensForCode, type Ask, type Tokens } from "../lib/auth/oauth.ts";
+import { checkRedirect, dropOldApps, endByToken, isHere, isRegistered, letIn, listApps, readAsk, readerFor, receiver, registerApp, renewTokens, tokensForCode, type Ask, type Choice, type Tokens } from "../lib/auth/oauth.ts";
 import { createKey } from "../lib/auth/keys.ts";
+import type { Right } from "../lib/auth/roles.ts";
 import { setPassword } from "../lib/auth/password.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
 import { closeWorkspace } from "../lib/workspace/close.ts";
@@ -23,16 +24,19 @@ const proof = () => { const verifier = randomBytes(32).toString("base64url"); re
 const person = async (email = "jo@example.com", role: "admin" | "viewer" = "admin") => (await makeMember(email, role)).id;
 const app = async (redirect_uris: unknown = [BACK], client_name: unknown = "Claude") => (await registerApp({ redirect_uris, client_name })).client_id;
 const query = (client_id: string, challenge: string, more: Record<string, unknown> = {}) => ({ client_id, redirect_uri: BACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state: "s 1&2", resource: `${HOME}/api/mcp`, ...more });
-const every = async () => ({ workspace: await homeWorkspace() });
+const ALL: Right[] = ["read", "visits", "money"];
+/** What somebody ticked: one site, or every site of a workspace. */
+const to = async ({ site, workspace }: { site?: string; workspace?: string }): Promise<Choice> => ({ workspace: workspace ?? (await sql<{ id: string }>("select workspace_id as id from frondsight.sites where id = $1", [site]))[0]?.id ?? await homeWorkspace(), sites: site === undefined ? null : [site], rights: ALL });
+const every = () => to({});
 /** From registering to the first tokens, the way an app goes through it. Without a site it is let in to all of them. */
 async function connect(member: string, siteId: string | null, client?: string) {
-  const id = client ?? (await app()), { verifier, challenge } = proof(), asked = await readAsk(query(id, challenge), HOME), url = new URL(await letIn(asked.ask!, HOME, member, siteId ? { site: siteId } : await every())), code = url.searchParams.get("code")!;
+  const id = client ?? (await app()), { verifier, challenge } = proof(), asked = await readAsk(query(id, challenge), HOME), url = new URL(await letIn(asked.ask!, HOME, member, await to(siteId ? { site: siteId } : {}))), code = url.searchParams.get("code")!;
   return { id, verifier, code, url, tokens: await tokensForCode({ app: id, code, redirect: BACK, verifier }) };
 }
 const why = async (work: Promise<unknown>) => { try { await work; } catch (error) { return (error as { kind?: string }).kind; } return "went through"; };
 
 /** The page that asks shows here what it would let somebody choose from. */
-vi.mock("@/components/app/consent", () => ({ Consent: ({ app, host, email, choices, ask }: Record<string, unknown>) => `[${JSON.stringify({ app, host, email, choices, ask })}]` }));
+vi.mock("@/components/app/consent", () => ({ Consent: ({ app, host, email, places }: Record<string, unknown>) => `[${JSON.stringify({ app, host, email, places })}]` }));
 const offered = async (who: Browser, asked: Record<string, string>) => { const shown = String(await who.show(Authorize, {}, asked)), found = /\[\{.*\}\]/s.exec(shown.replaceAll("&quot;", '"')); return found ? JSON.parse(found[0])[0] : shown; };
 
 beforeEach(reset);
@@ -82,7 +86,7 @@ describe("registering", () => {
 describe("asking somebody", () => {
   it("reads a good request, with a way back for a no", async () => {
     const id = await app(), { challenge } = proof(), asked = await readAsk(query(id, challenge), HOME);
-    expect(asked.ask).toEqual({ app: id, name: "Claude", redirect: BACK, state: "s 1&2", challenge });
+    expect(asked.ask).toEqual({ app: id, name: "Claude", redirect: BACK, state: "s 1&2", challenge, rights: ["read", "visits", "money", "notes", "manage"] });
     const back = new URL(asked.back!); expect(back.origin + back.pathname).toBe(BACK); expect(Object.fromEntries(back.searchParams)).toMatchObject({ error: "access_denied", state: "s 1&2", iss: HOME });
   });
   it("sends nobody to an address that is not registered", async () => {
@@ -107,9 +111,9 @@ describe("asking somebody", () => {
 describe("tokens", () => {
   it("opens one site, or every site, and nothing after an hour", async () => {
     await makeSite("s1"); await makeSite("s2"); const me = await person(), one = await connect(me, "s1");
-    expect(one.url.searchParams.get("state")).toBe("s 1&2"); expect(one.url.searchParams.get("iss")).toBe(HOME); expect(one.tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "reports" });
-    expect(await readerFor(bearer(one.tokens.access_token))).toMatchObject({ key: "s1", every: false, sites: [{ id: "s1" }] });
-    const all = await connect(me, null), reader = await readerFor(bearer(all.tokens.access_token)); expect(reader).toMatchObject({ key: me, every: true }); expect(reader!.sites.map(site => site.id).sort()).toEqual(["s1", "s2"]);
+    expect(one.url.searchParams.get("state")).toBe("s 1&2"); expect(one.url.searchParams.get("iss")).toBe(HOME); expect(one.tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "read visits money" });
+    expect(await readerFor(bearer(one.tokens.access_token))).toMatchObject({ every: false, sites: [{ id: "s1" }] });
+    const all = await connect(me, null), reader = await readerFor(bearer(all.tokens.access_token)); expect(reader).toMatchObject({ every: true }); expect(reader!.sites.map(site => site.id).sort()).toEqual(["s1", "s2"]);
     await sql("update frondsight.oauth_grants set access_expires_at = now()"); expect(await readerFor(bearer(all.tokens.access_token))).toBeUndefined();
   });
   it("stores no code and no token", async () => {
@@ -117,7 +121,7 @@ describe("tokens", () => {
     for (const secret of [code, tokens.access_token, tokens.refresh_token]) expect(kept).not.toContain(secret);
   });
   it("wants the same app, address and verifier, and a code that is fresh", async () => {
-    await makeSite(); const me = await person(), id = await app(), other = await app(), { verifier, challenge } = proof(), ask: Ask = { app: id, name: "", redirect: BACK, challenge };
+    await makeSite(); const me = await person(), id = await app(), other = await app(), { verifier, challenge } = proof(), ask: Ask = { app: id, name: "", redirect: BACK, challenge, rights: ALL };
     const code = new URL(await letIn(ask, HOME, me, await every())).searchParams.get("code")!, given = { app: id, code, redirect: BACK, verifier };
     for (const wrong of [{ app: other }, { redirect: "https://claude.ai/other" }, { verifier: proof().verifier }, { verifier: "" }, { verifier: challenge }, { code: "fs_code_x" }, { code: "" }]) expect(await why(tokensForCode({ ...given, ...wrong }))).toBe("invalid_grant");
     await sql("update frondsight.oauth_grants set code_expires_at = now() - interval '1 second'"); expect(await why(tokensForCode(given))).toBe("invalid_grant");
@@ -129,7 +133,7 @@ describe("tokens", () => {
     expect(await why(tokensForCode(again))).toBe("invalid_grant"); expect(await readerFor(bearer(tokens.access_token))).toBeUndefined(); expect(await why(renewTokens({ app: id, token: tokens.refresh_token }))).toBe("invalid_grant");
   });
   it("gives one pair when two ask with one code at the same moment", async () => {
-    await makeSite(); const me = await person(), id = await app(), { verifier, challenge } = proof(), code = new URL(await letIn({ app: id, name: "", redirect: BACK, challenge }, HOME, me, await every())).searchParams.get("code")!;
+    await makeSite(); const me = await person(), id = await app(), { verifier, challenge } = proof(), code = new URL(await letIn({ app: id, name: "", redirect: BACK, challenge, rights: ALL }, HOME, me, await every())).searchParams.get("code")!;
     const said = await Promise.all([1, 2, 3].map(() => why(tokensForCode({ app: id, code, redirect: BACK, verifier })))); expect(said.filter(text => text === "went through")).toHaveLength(1);
   });
   it("renews, and the old token goes with the turn", async () => {
@@ -172,8 +176,8 @@ describe("looking after connections", () => {
   });
   it("lists what can read a site now", async () => {
     await makeSite("s1"); await makeSite("s2"); const me = await person(); await connect(me, "s1"); await connect(me, "s2"); await connect(me, null);
-    await letIn({ app: await app(), name: "", redirect: BACK, challenge: proof().challenge }, HOME, me, await every());
-    expect((await listApps("s1")).map(item => item.site_id).sort()).toEqual([null, "s1"].sort()); expect((await listApps("s1"))[0]).toMatchObject({ name: "Claude", email: "jo@example.com", redirect_uri: BACK });
+    await letIn({ app: await app(), name: "", redirect: BACK, challenge: proof().challenge, rights: ALL }, HOME, me, await every());
+    expect((await listApps({ site: "s1" })).map(item => item.sites?.[0] ?? null).sort()).toEqual([null, "s1"].sort()); expect((await listApps({ site: "s1" }))[0]).toMatchObject({ name: "Claude", email: "jo@example.com", redirect_uri: BACK });
   });
   it("ends with the site, the person, their password and a goodbye", async () => {
     await makeSite("s1"); await makeSite("s2"); const me = await person(), you = await person("sam@example.com"), open = async (tokens: Tokens) => !!(await readerFor(bearer(tokens.access_token)));
@@ -186,7 +190,7 @@ describe("looking after connections", () => {
   it("forgets what ran out, and apps nobody let in", async () => {
     await makeSite(); const me = await person(), live = await connect(me, null), idle = await app(), old = await app(), ended = await connect(me, null);
     await sql("update frondsight.oauth_clients set created_at = now() - interval '91 days' where id = any($1)", [[old, live.id]]); await sql("update frondsight.oauth_clients set used_at = now() - interval '91 days' where id = $1", [ended.id]); await sql("update frondsight.oauth_grants set refresh_expires_at = now() - interval '1 day' where client_id = $1", [ended.id]);
-    await letIn({ app: idle, name: "", redirect: BACK, challenge: proof().challenge }, HOME, me, await every()); await sql("update frondsight.oauth_grants set code_expires_at = now() - interval '2 hours' where turn = 0");
+    await letIn({ app: idle, name: "", redirect: BACK, challenge: proof().challenge, rights: ALL }, HOME, me, await every()); await sql("update frondsight.oauth_grants set code_expires_at = now() - interval '2 hours' where turn = 0");
     await dropOldApps(); expect((await sql("select id from frondsight.oauth_clients")).map(row => row.id).sort()).toEqual([live.id, idle].sort()); expect((await sql("select client_id from frondsight.oauth_grants")).map(row => row.client_id)).toEqual([live.id]);
     await sql("insert into frondsight.oauth_clients (id, name, redirect_uris, created_at) select 'flood_' || n, '', '{}', now() - interval '2 hours' + n * interval '1 second' from generate_series(1, 2100) n");
     await dropOldApps(); expect((await sql("select count(*) as n from frondsight.oauth_clients where id like 'flood%'"))[0].n).toBeLessThanOrEqual(2000); expect(await sql("select 1 from frondsight.oauth_clients where id = $1", [live.id])).toHaveLength(1);
@@ -194,27 +198,31 @@ describe("looking after connections", () => {
 });
 
 describe("the page that asks, on an install of one's own", () => {
-  it("offers every site first, or the only one there is, and never speaks of a workspace", async () => {
-    const jo = await makeMember("jo@example.com", "viewer"), me = await signedIn(jo), id = await app(), asked = query(id, proof().challenge, { resource: undefined }), every = { reach: { workspace: jo.workspace }, label: "Every site, also new ones" }, all = { app: "Claude", host: "claude.ai", email: "jo@example.com", ask: false };
-    delete (asked as Record<string, unknown>).resource; const given = asked as Record<string, string>;
-    expect(await offered(me, given)).toEqual({ ...all, choices: [every] }); await makeSite("s1"); expect(await offered(me, given)).toEqual({ ...all, choices: [{ reach: { site: "s1" }, label: "Test" }] });
-    await makeSite("s2", { name: "Shop" }); expect(await offered(me, given)).toEqual({ ...all, choices: [every, { reach: { site: "s1" }, label: "Test" }, { reach: { site: "s2" }, label: "Shop" }] });
+  it("offers the sites there are, with what the app asked for, and never speaks of a workspace", async () => {
+    const jo = await makeMember("jo@example.com", "viewer"), me = await signedIn(jo), id = await app(), asked = query(id, proof().challenge, { resource: undefined, scope: "read money notes share keys" }); delete (asked as Record<string, unknown>).resource; const given = asked as Record<string, string>;
+    expect(await offered(me, given)).toContain("There is no site here that you can read."); await makeSite("s1", { hostnames: ["example.com"] });
+    // A viewer cannot give away what is not theirs, and nobody gives an app what no app gets.
+    expect(await offered(me, given)).toEqual({ app: "Claude", host: "claude.ai", email: "jo@example.com", places: [{ id: jo.workspace, name: expect.any(String), all: true, rights: ["read", "money"], sites: [{ id: "s1", name: "Test", host: "example.com" }] }] });
     expect(await offered(await signedIn(), given)).toBe("/login"); expect(await offered(me, { ...given, client_id: "fs_client_x" })).toContain("This app cannot connect");
   });
-  it("lets the app in to what was chosen, and to nothing that is not there", async () => {
-    const me = await signedIn(await makeMember()), id = await app(), { challenge } = proof(), asked = Object.fromEntries(Object.entries(query(id, challenge)).filter(([key]) => key !== "resource")) as Record<string, string>, allow = (reach: unknown, who = me) => who.run(() => allowApp(asked, reach as never)); await makeSite("s1");
-    expect(await allow({ site: "s1" })).toMatchObject({ ok: true, address: expect.stringMatching(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?code=fs_code_/) }); expect((await allow({ workspace: await homeWorkspace() })).ok).toBe(true);
-    for (const junk of [{ site: "s2" }, { site: "" }, { site: ["s1"] }, { site: 7 }]) expect(await allow(junk)).toEqual({ ok: false, error: "This site no longer exists. Choose another one." });
-    for (const junk of [undefined, null, "s1", 7, [], {}, { workspace: "s1" }, { workspace: "00000000-0000-4000-8000-000000000000" }, { site: null, workspace: {} }]) expect(await allow(junk)).toEqual({ ok: false, error: "This workspace no longer exists. Choose another one." });
-    for (const junk of [undefined, null, 7, "x", []]) expect(await me.run(() => allowApp(junk as never, { site: "s1" }))).toEqual({ ok: false, error: expect.stringMatching(/^FrondSight does not know this app/) }); expect(await allow({ site: "s1" }, await signedIn())).toBe("/login");
-    expect((await sql("select site_id from frondsight.oauth_grants order by created_at")).map(row => row.site_id)).toEqual(["s1", null]);
+  it("lets the app in to what was ticked, and to nothing that is not there", async () => {
+    const me = await signedIn(await makeMember()), id = await app(), { challenge } = proof(), asked = Object.fromEntries(Object.entries(query(id, challenge, { scope: "read money notes" })).filter(([key]) => key !== "resource")) as Record<string, string>, allow = (choice: unknown, who = me) => who.run(() => allowApp(asked, choice as never)); await makeSite("s1"); await makeSite("s2");
+    const workspace = await homeWorkspace(), last = async () => (await sql("select site_id, sites, rights from frondsight.oauth_grants order by created_at desc limit 1"))[0];
+    expect(await allow({ workspace, sites: ["s1"], rights: [] })).toMatchObject({ ok: true, address: expect.stringMatching(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?code=fs_code_/) }); expect(await last()).toEqual({ site_id: "s1", sites: ["s1"], rights: ["read"] });
+    // Rights that it did not ask for, that no app gets and that nobody knows, all sent by hand.
+    expect((await allow({ workspace, sites: ["s2", "s1"], rights: ["notes", "manage", "visits", "send", "keys", "root", 7] })).ok).toBe(true); expect(await last()).toEqual({ site_id: null, sites: ["s1", "s2"], rights: ["read", "notes"] });
+    expect((await allow({ workspace, sites: null, rights: ["money"] })).ok).toBe(true); expect(await last()).toEqual({ site_id: null, sites: null, rights: ["read", "money"] });
+    for (const sites of [[], undefined, "s1", 7, {}]) expect(await allow({ workspace, sites, rights: [] })).toEqual({ ok: false, error: "Tick at least one site." });
+    for (const sites of [["s3"], ["s1", "s3"], [""], [7], [null]]) expect(await allow({ workspace, sites, rights: [] })).toEqual({ ok: false, error: "One of these sites no longer exists. Load the page again." });
+    for (const junk of [undefined, null, "s1", 7, [], {}, { workspace: "s1" }, { workspace: "00000000-0000-4000-8000-000000000000" }, { sites: null, workspace: {} }]) expect(await allow(junk)).toEqual({ ok: false, error: "This workspace no longer exists. Choose another one." });
+    for (const junk of [undefined, null, 7, "x", []]) expect(await me.run(() => allowApp(junk as never, { workspace, sites: ["s1"], rights: [] }))).toEqual({ ok: false, error: expect.stringMatching(/^FrondSight does not know this app/) }); expect(await allow({ workspace, sites: ["s1"], rights: [] }, await signedIn())).toBe("/login");
   });
 });
 
 describe("apps on a service", () => {
   let off = () => {}, one: string, two: string, jo: string, sam: string;
-  const reach = async (member: string, to: Parameters<typeof letIn>[3], client?: string) => { const id = client ?? (await app()), { verifier, challenge } = proof(), code = new URL(await letIn({ app: id, name: "", redirect: BACK, challenge }, HOME, member, to)).searchParams.get("code")!; return { id, ...(await tokensForCode({ app: id, code, redirect: BACK, verifier })) }; };
-  const reads = async (token: string) => { const found = await readerFor(bearer(token)); return found && { key: found.key, every: found.every, sites: found.sites.map(site => site.id), ...(found.locked ? { locked: found.locked } : {}) }; };
+  const reach = async (member: string, where: { site?: string; workspace?: string }, client?: string) => { const id = client ?? (await app()), { verifier, challenge } = proof(), code = new URL(await letIn({ app: id, name: "", redirect: BACK, challenge, rights: ALL }, HOME, member, await to(where))).searchParams.get("code")!; return { id, ...(await tokensForCode({ app: id, code, redirect: BACK, verifier })) }; };
+  const reads = async (token: string) => { const found = await readerFor(bearer(token)); return found && { workspace: found.turn.workspaceId, every: found.every, sites: found.sites.map(site => site.id), ...(found.locked ? { locked: found.locked } : {}) }; };
   beforeEach(async () => {
     off = hostedOn(); [one, two] = [await workspaceIn("active", { name: "One" }), await workspaceIn("active", { name: "Two" })]; jo = (await makeMember("jo@example.com", "admin", one)).id; await makeMember("jo@example.com", "viewer", two); sam = (await makeMember("sam@example.com", "admin", two)).id;
     await makeSite("s1", { workspace_id: one, name: "Shop" }); await makeSite("s2", { workspace_id: one, name: "Blog" }); await makeSite("s3", { workspace_id: two, name: "App" });
@@ -222,19 +230,19 @@ describe("apps on a service", () => {
   afterEach(() => off());
 
   it("read the workspace or the site that was chosen, and share its limit", async () => {
-    const all = await reach(jo, { workspace: one }), site = await reach(jo, { site: "s3" }); expect(await reads(all.access_token)).toEqual({ key: one, every: true, sites: ["s1", "s2"] }); expect(await reads(site.access_token)).toEqual({ key: two, every: false, sites: ["s3"] });
-    expect((await reads(await createKey("s1", "x", "read")))!.key).toBe(one); expect((await reads(await createKey("s2", "x", "read")))!.key).toBe(one); await makeSite("s4", { workspace_id: one }); await makeSite("s5", { workspace_id: two }); expect((await reads(all.access_token))!.sites).toEqual(["s1", "s2", "s4"]);
+    const all = await reach(jo, { workspace: one }), site = await reach(jo, { site: "s3" }); expect(await reads(all.access_token)).toEqual({ workspace: one, every: true, sites: ["s1", "s2"] }); expect(await reads(site.access_token)).toEqual({ workspace: two, every: false, sites: ["s3"] });
+    expect((await reads(await createKey("s1", "x", "read")))!.workspace).toBe(one); expect((await reads(await createKey("s2", "x", "read")))!.workspace).toBe(one); await makeSite("s4", { workspace_id: one }); await makeSite("s5", { workspace_id: two }); expect((await reads(all.access_token))!.sites).toEqual(["s1", "s2", "s4"]);
   });
   it("are not let in to what somebody may not see, or cannot see right now", async () => {
-    const id = await app(), ask = { app: id, name: "", redirect: BACK, challenge: proof().challenge }, say = (member: string, to: Parameters<typeof letIn>[3]) => letIn(ask, HOME, member, to).catch(error => error.message);
-    for (const site of ["s1", "none"]) expect(await say(sam, { site })).toBe("This site no longer exists. Choose another one."); for (const workspace of [one, "x"]) expect(await say(sam, { workspace })).toBe("This workspace no longer exists. Choose another one.");
-    await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [two]); forgetStanding(two); for (const to of [{ site: "s3" }, { workspace: two }]) expect(await say(sam, to)).toMatch(/^This workspace is suspended\./); expect(await sql("select 1 from frondsight.oauth_grants")).toEqual([]);
+    const id = await app(), ask = { app: id, name: "", redirect: BACK, challenge: proof().challenge, rights: ALL }, say = async (member: string, where: { site?: string; workspace?: string }) => letIn(ask, HOME, member, await to(where)).catch(error => error.message);
+    expect(await say(sam, { site: "s1" })).toBe("This workspace no longer exists. Choose another one."); for (const site of ["s1", "none"]) expect(await say(sam, { workspace: two, site })).toBe("One of these sites no longer exists. Load the page again."); for (const workspace of [one, "x"]) expect(await say(sam, { workspace })).toBe("This workspace no longer exists. Choose another one.");
+    await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [two]); forgetStanding(two); for (const where of [{ site: "s3" }, { workspace: two }]) expect(await say(sam, where)).toMatch(/^This workspace is suspended\./); expect(await sql("select 1 from frondsight.oauth_grants")).toEqual([]);
   });
   it("have a connection for each workspace, and a new one only takes the place of that", async () => {
     const first = await reach(jo, { workspace: one }), other = await reach(jo, { workspace: two }, first.id), again = await reach(jo, { site: "s1" }, first.id); expect([await reads(first.access_token), (await reads(other.access_token))!.sites, (await reads(again.access_token))!.sites]).toEqual([undefined, ["s3"], ["s1"]]);
   });
   it("are listed where they can read, with nobody of another workspace", async () => {
-    await reach(jo, { workspace: one }); await reach(jo, { workspace: two }); await reach(sam, { site: "s3" }); await reach(jo, { site: "s2" }); const list = async (site: string) => (await listApps(site)).map(item => [item.email, item.site_id]);
+    await reach(jo, { workspace: one }); await reach(jo, { workspace: two }); await reach(sam, { site: "s3" }); await reach(jo, { site: "s2" }); const list = async (site: string) => (await listApps({ site })).map(item => [item.email, item.sites?.[0] ?? null]);
     expect(await list("s1")).toEqual([["jo@example.com", null]]); expect(await list("s2")).toEqual([["jo@example.com", "s2"], ["jo@example.com", null]]); expect(await list("s3")).toEqual([["sam@example.com", "s3"], ["jo@example.com", null]]);
   });
   it("lose what their person loses", async () => {
@@ -249,9 +257,9 @@ describe("apps on a service", () => {
   });
   it("ask which workspace is meant when somebody is in several", async () => {
     const id = await app(), given = query(id, proof().challenge) as Record<string, string>, me = await signedIn((await sql("select id, session_epoch from frondsight.members where id = $1", [jo]))[0] as never), you = await signedIn((await sql("select id, session_epoch from frondsight.members where id = $1", [sam]))[0] as never);
-    expect(await offered(me, given)).toEqual({ app: "Claude", host: "claude.ai", email: "jo@example.com", ask: true, choices: [
-      { reach: { workspace: one }, label: "Every site in One, also new ones" }, { reach: { site: "s1" }, label: "Shop, in One" }, { reach: { site: "s2" }, label: "Blog, in One" }, { reach: { workspace: two }, label: "Every site in Two, also new ones" }, { reach: { site: "s3" }, label: "App, in Two" }] });
-    expect(await offered(you, given)).toMatchObject({ ask: false, choices: [{ reach: { site: "s3" }, label: "App" }] }); expect(await you.run(() => allowApp(given, { site: "s1" }))).toEqual({ ok: false, error: "This site no longer exists. Choose another one." }); expect((await you.run(() => allowApp(given, { site: "s3" }))).ok).toBe(true);
+    const shown = async (who: typeof me) => ((await offered(who, given)) as any).places.map((place: any) => [place.name, place.all, place.rights.includes("manage"), place.sites.map((site: any) => site.id)]);
+    expect(await shown(me)).toEqual([["One", true, true, ["s1", "s2"]], ["Two", true, false, ["s3"]]]); expect(await shown(you)).toEqual([["Two", true, true, ["s3"]]]);
+    expect(await you.run(async () => allowApp(given, { workspace: one, sites: ["s1"], rights: [] }))).toEqual({ ok: false, error: "This workspace no longer exists. Choose another one." }); expect((await you.run(() => allowApp(given, { workspace: two, sites: ["s3"], rights: [] }))).ok).toBe(true);
     await sql("delete from frondsight.workspace_members where member_id = $1", [sam]); expect(await offered(you, given)).toContain("There is no site here that you can read.");
   });
 });
@@ -280,7 +288,7 @@ describe("what a connected app is told", () => {
 describe("two generations of the protocol", () => {
   const NEW = "2026-07-28", meta = (version = NEW, more = {}) => ({ _meta: { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}, ...more } });
   let site: Awaited<ReturnType<typeof makeSite>>; beforeEach(async () => { site = await makeSite("s1"); });
-  const send = (method: string, params: object | undefined, headers: Record<string, string>) => answerMcp({ key: "s1", sites: [site], every: false }, { jsonrpc: "2.0", id: 1, method, params }, new Headers(headers));
+  const send = (method: string, params: object | undefined, headers: Record<string, string>) => answerMcp({ turn: { id: "s1", workspaceId: "w" }, sites: [site], every: false, rights: ALL, by: { kind: "key", id: "1", name: "x" } }, { jsonrpc: "2.0", id: 1, method, params }, new Headers(headers));
   const fresh = (method: string, name?: string) => ({ "mcp-protocol-version": NEW, "mcp-method": method, ...(name ? { "mcp-name": name } : {}) });
   it("still opens with initialize for older clients, in a version both know", async () => {
     const { status, body } = await send("initialize", { protocolVersion: "2025-06-18" }, {}) as any; expect(status).toBe(200); expect(body.result.protocolVersion).toBe("2025-06-18"); expect(body.result).not.toHaveProperty("resultType");
@@ -306,7 +314,7 @@ describe("two generations of the protocol", () => {
     expect((await send("tools/list", meta("2025-11-25"), { "mcp-protocol-version": "2025-11-25" })).status).toBe(200);
   });
   it("answers nonsense without falling over", async () => {
-    const reader = { key: "s1", sites: [site], every: false };
+    const reader = { turn: { id: "s1", workspaceId: "w" }, sites: [site], every: false, rights: ALL, by: { kind: "key" as const, id: "1", name: "x" } };
     for (const message of [null, 7, "x", {}, [], { jsonrpc: "2.0" }, { jsonrpc: "2.0", id: 1, method: 7 }]) expect((await answerMcp(reader, message as never, new Headers())).body).toMatchObject({ error: { code: -32600 } });
     expect(await answerMcp(reader, { jsonrpc: "2.0", method: "notifications/initialized" }, new Headers())).toEqual({ status: 202 });
     expect(VERSION).toBe(manifest.version);

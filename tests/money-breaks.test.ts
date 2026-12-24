@@ -81,7 +81,7 @@ describe("get_payments", () => {
     await makeSite("s2"); const other = await insert("events", { site_id: "s2", ts: new Date(), name: "x", source: "server", revenue: 1, currency: "SEK" });
     // Whether the number of an event belongs to somebody else is nothing that an answer may tell.
     for (const after of [String(other.id), "987654321", "99999999999999999999", "-1", "1.5", "x"]) await expect(run({ after }), after).rejects.toThrow("after must be");
-    for (const limit of [0, -3, 1e9, "x"]) await expect(run({ limit }).then(({ payments }) => payments.length <= 1000)).resolves.toBe(true);
+    for (const limit of [0, -3, 1e9, "x"]) await expect(run({ limit }), String(limit)).rejects.toThrow("limit must be a whole number from 1 to 1,000.");
   });
 });
 

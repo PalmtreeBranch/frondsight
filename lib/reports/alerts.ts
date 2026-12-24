@@ -12,6 +12,7 @@ import { forgetSite, siteById, type Site } from "../core/sites.ts";
 import { localMidnight } from "../query/range.ts";
 import { object } from "./args.ts";
 import type { Change, Report } from "./types.ts";
+import { Wrong } from "./wrong.ts";
 
 /**
  * Alerts for programs and assistants: which there are, what they sent, and how to write one. A key that sends can change them.
@@ -160,9 +161,9 @@ async function named(site: Site, name: unknown): Promise<Rule | undefined> {
 }
 /** The alert that is meant, by its id or by its name. */
 async function find(site: Site, { id, name }: Args): Promise<Rule> {
-  if (id !== undefined) { const rule = await getRule(site.id, id); if (rule) return rule; throw new Error("No alert has that id."); }
+  if (id !== undefined) { const rule = await getRule(site.id, id); if (rule) return rule; throw new Wrong("not_found", "No alert has that id. get_alerts gives those there are.", { field: "id" }); }
   if (typeof name !== "string" || !name.trim()) throw new Error("Give the id of the alert, or its name.");
-  const rule = await named(site, name); if (rule) return rule; throw new Error(`No alert is called ${JSON.stringify(nameIn(name))}.`);
+  const rule = await named(site, name); if (rule) return rule; throw new Wrong("not_found", `No alert is called ${JSON.stringify(nameIn(name))}.`, { field: "name" });
 }
 /** Where it goes: people of the workspace, by address or as get_alerts names them. The same places again are no change, so whoever may not choose a channel can still write back what was read. */
 function whereOf(given: unknown, ways: Way[], before?: Rule): string[] | null | undefined {

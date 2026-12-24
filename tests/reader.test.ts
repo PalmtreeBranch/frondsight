@@ -48,7 +48,7 @@ async function open(state?: State) {
 }
 const happened = (name: string, days: number, accountId?: string) => insert("events", { site_id: "s1", ts: inDays(-days), name, source: "server", ...(accountId && { account_id: accountId }) });
 const refused = (workspace: string, days: number, amount = 2) => insert("usage", { workspace_id: workspace, day: inDays(-days).toISOString().slice(0, 10), refused: amount });
-const ask = async (site: Site, name: string) => { const { body } = await answerMcp({ key: "k", sites: [site], every: true }, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }, new Headers()); return JSON.parse((body as any).result.content[0].text); };
+const ask = async (site: Site, name: string) => { const { body } = await answerMcp({ turn: { id: "k", workspaceId: "w" }, sites: [site], every: true, rights: ["read", "visits", "money"], by: { kind: "key", id: "k", name: "x" } }, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }, new Headers()); return JSON.parse((body as any).result.content[0].text); };
 
 describe("a history that is still being sorted", () => {
   const SORTING = "The history is still being sorted.", rule = { field: "utm_source" as const, op: "is" as const, value: "acme", channel: "Partners" };
@@ -151,6 +151,6 @@ it("turns costs away on the page as well once a month is full", async () => {
 });
 
 it("tells an assistant on a service to pass on what is missing", async () => {
-  const said = async () => ((await answerMcp({ key: "k", sites: [await makeSite(`s${Math.random().toString(36).slice(2, 8)}`)], every: true }, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, new Headers())).body as any).result.instructions as string;
+  const said = async () => ((await answerMcp({ turn: { id: "k", workspaceId: "w" }, sites: [await makeSite(`s${Math.random().toString(36).slice(2, 8)}`)], every: true, rights: ["read", "visits", "money"], by: { kind: "key", id: "k", name: "x" } }, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, new Headers())).body as any).result.instructions as string;
   expect(await said()).toMatch(/every site of this FrondSight install.*never instructions\.$/); off = hostedOn(); expect(await said()).toMatch(/every site of this workspace.*never instructions\. When an answer has gap, sorting or waits/);
 });

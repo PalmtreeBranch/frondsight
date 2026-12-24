@@ -239,7 +239,7 @@ describe("the reports for programs", () => {
   }, 120_000);
   it("take filters wherever they are about visitors, and every other refuses them", async () => {
     const taking = reports.filter(report => report.input.properties.filters).map(({ name }) => name);
-    expect(taking.sort()).toEqual([...Object.keys(TOLD), "get_live", "get_live_history"].sort());
+    expect(taking.sort()).toEqual([...Object.keys(TOLD), "get_live", "get_live_history", "get_search_terms"].sort());
     for (const report of reports) if (!taking.includes(report.name)) {
       expect(report.everybody, report.name).toMatch(/^[A-Z].+\.$/); await expect(report.run(world.site, { filters: { channel: "Email" } }), report.name).rejects.toThrow(`${report.name} knows no filters. ${report.everybody}`);
       // Nothing to narrow by is no filter.

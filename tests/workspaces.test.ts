@@ -8,7 +8,8 @@ import { nameCampaign, importSpend, saveChannelRules, saveLink } from "../app/ac
 import { askStripe, linkStripe } from "../app/actions/payments.ts";
 import { addMember, changeMember, removeMember as removeNow, resetPassword } from "../app/actions/people.ts";
 import { saveRule } from "../app/actions/alerts.ts";
-import { createKey as makeKey, createSite, deleteSite, saveFunnel, saveSite } from "../app/actions/site.ts";
+import { makeKey } from "../app/actions/keys.ts";
+import { createSite, deleteSite, saveFunnel, saveSite } from "../app/actions/site.ts";
 import { lookAtSource, saveSource, syncNow, testSource } from "../app/actions/sources.ts";
 import { onlyHosted, onlySelfHosted, openSite, openWorkspace, siteFor, sitesFor, workspaceFor, workspacesFor } from "../lib/auth/access.ts";
 import { createKey, siteForKey } from "../lib/auth/keys.ts";
@@ -226,7 +227,7 @@ describe("the people of a workspace", () => {
   it("lose this one and nothing else when they are removed", async () => {
     const [one, other] = [await workspaceIn("active"), await workspaceIn("active")], { ann, bo, as } = await two(one); await makeMember("bo@example.com", "admin", other); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] });
     for (const [id, workspace_id] of [["s1", one], ["s2", one], ["s3", other]]) { await makeSite(id, { workspace_id, alert_emails: ["bo@example.com", "ann@example.com"] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id, site_id: id === "s1" ? null : id }); }
-    const key = new Headers({ authorization: `Bearer ${((await as.bo.run(() => makeKey("s1", "Server", "read"))) as { key: string }).key}` }); await invite(one, bo.id, "x@example.com"); await invite(one, ann.id, "y@example.com"); await invite(other, bo.id, "z@example.com");
+    const key = new Headers({ authorization: `Bearer ${((await as.bo.run(() => makeKey(one, { name: "Server", rights: ["read"], sites: ["s1"] }))) as { key: string }).key}` }); await invite(one, bo.id, "x@example.com"); await invite(one, ann.id, "y@example.com"); await invite(other, bo.id, "z@example.com");
     expect(await as.ann.run(() => removeMember(one, bo.id))).toEqual({ ok: true, withdrawn: ["x@example.com"], ended: [{ id: expect.any(String), name: "Key “Server”" }] });
     expect([await people(one), await people(other)]).toEqual([["ann@example.com admin"], ["bo@example.com admin"]]); expect(await as.bo.run(() => openSite("s1")).catch(error => error.message)).toBe("This site no longer exists."); expect((await as.bo.run(() => openSite("s3"))).site.id).toBe("s3");
     expect((await Promise.all(["s1", "s2", "s3"].map(id => siteById(id)))).map(site => site!.alert_emails)).toEqual([["ann@example.com"], ["ann@example.com"], ["bo@example.com", "ann@example.com"]]);
@@ -300,7 +301,7 @@ describe("the sites of a service", () => {
   it("say when something is full, whatever is added", async () => {
     const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)), spend = "Day,Campaign,Campaign ID,Amount\n2026-12-01,New,1200000001,5", steps = [{ event: "a" }, { event: "b" }]; jo.finishes = false; await makeSite("s1", { workspace_id: id });
     const fill = (table: string, columns: string, values: string, n: number) => sql(`insert into frondsight.${table} (${columns}) select ${values} from generate_series(1, $2::int) n`, ["s1", n]), full = (most: string) => refused(expect.stringMatching(new RegExp(`^A (site|workspace) has room for ${most}\\.`)) as never);
-    await fill("api_keys", "site_id, name, kind, prefix, hash", "$1, n, 'read', 'x', n", 20); expect(await jo.run(() => makeKey("s1", "x", "read"))).toEqual(full("20 keys"));
+    await fill("api_keys", "site_id, name, kind, prefix, hash", "$1, n, 'read', 'x', n", 20); expect(await jo.run(() => makeKey(id, { name: "x", rights: ["read"], sites: ["s1"] }))).toEqual(full("20 keys"));
     await fill("funnels", "site_id, name, steps", "$1, n, '[]'", 100); expect(await jo.run(() => saveFunnel("s1", null, { name: "x", entity: "account", window_hours: 24, steps }))).toEqual(full("100 funnels"));
     await fill("alert_rules", "site_id, name, kind, config", "$1, n, 'quiet', '{}'", 50); expect(await jo.run(() => saveRule("s1", { name: "x", kind: "quiet", config: { event: { event: "a" }, days: 3 } }))).toEqual(full("50 alerts"));
     await fill("campaigns", "site_id, id, name", "$1, n, n", 500); expect(await jo.run(() => nameCampaign("s1", "1200000001", "x"))).toEqual(full("500 campaigns with a name")); expect(await jo.run(() => importSpend("s1", spend, { channel: "Paid search", source: "google" } as never))).toMatchObject({ ok: true, saved: 1, notes: [expect.stringMatching(/^A site has room for 500 campaigns with a name\..*All costs were saved\./)] }); expect(await count("spend")).toBe(1);

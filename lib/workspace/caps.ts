@@ -1,6 +1,7 @@
 import { sql, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { billingReady, supportEmail } from "../operator.ts";
+import { Wrong } from "../reports/wrong.ts";
 import { standingOf, WORKSPACE, type WorkspaceRow } from "./standing.ts";
 
 /** Ceilings against abuse on a hosted install. Whoever uses it as it is meant never sees them. */
@@ -20,7 +21,7 @@ export async function roomFor(kind: keyof typeof WORDS, id: string, db?: Queryab
   if (!hosted()) return;
   const ask = async (text: string) => (db ? (await db.query(text, [id])).rows : await sql(text, [id]))[0];
   const check = async (place: string, most: number, count: string, out = `Remove what you no longer need${supportEmail() ? `, or write to ${supportEmail()}` : ""}.`) => {
-    if ((await ask(`select ${count} as n`)).n + more > most) throw new Error(`${place} has room for ${most.toLocaleString("en")} ${WORDS[kind]}. ${out}`);
+    if ((await ask(`select ${count} as n`)).n + more > most) throw new Wrong("full", `${place} has room for ${most.toLocaleString("en")} ${WORDS[kind]}. ${out}`);
   };
   const home = kind === "sites" || kind === "people" ? "$1" : "(select workspace_id from frondsight.sites where id = $1)";
   if (db) await ask(`select 1 from frondsight.workspaces where id = ${home} for no key update`);

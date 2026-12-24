@@ -24,6 +24,15 @@ export class Limiter {
     bucket.tokens -= cost;
     return true;
   }
+  /** How it stands for a key, without taking anything: how much is left of how much, and how many seconds until `cost` is there and until all of it is. */
+  look(key: string, cost = 1, now = Date.now()): { of: number; left: number; wait: number; reset: number } {
+    const bucket = this.buckets.get(key), left = bucket ? Math.min(this.burst, bucket.tokens + (Math.max(0, now - bucket.at) / 60_000) * this.perMinute) : this.burst, until = (goal: number) => Math.max(0, Math.ceil(((goal - left) / this.perMinute) * 60));
+    return { of: this.burst, left, wait: until(Math.min(cost, this.burst)), reset: until(this.burst) };
+  }
+  /** Takes what something turned out to cost, once it is done. That can be more than there was, and whoever comes next waits until it is paid. */
+  charge(key: string, cost: number, now = Date.now()): void {
+    this.allow(key, 0, now); const bucket = this.buckets.get(key); if (bucket) bucket.tokens -= Math.max(0, cost);
+  }
 }
 
 const HOUR = 60, DAY = 1_440, registerFew = new Limiter(60, 300, 1), registerMany = new Limiter(1_000, 1_000, 1);
@@ -31,6 +40,8 @@ const HOUR = 60, DAY = 1_440, registerFew = new Limiter(60, 300, 1), registerMan
 const all = () => ({
   hits: new Limiter(240, 480, 50_000), siteHits: new Limiter(6_000, 12_000),
   events: new Limiter(1_200, 2_400), identify: new Limiter(1_200, 2_400), erase: new Limiter(60, 60), reports: new Limiter(120, 120), spend: new Limiter(60, 60),
+  /** What programs ask and change, by key, and the seconds that this takes at the database, by workspace. An install of one's own counts by key alone, and lets twice as much through. */
+  programs: new Limiter(60, 60), programsOwn: new Limiter(120, 120), work: new Limiter(20, 20),
   stripe: new Limiter(600, 1_200, 1_000), badKey: new Limiter(60, 120),
   signInAddress: new Limiter(10, 20), signInEmail: new Limiter(30, 60), setup: new Limiter(10, 20), password: new Limiter(5, 10), preview: new Limiter(120, 120),
   register: new Limiter(10, 30), get registerAll() { return hosted() ? registerMany : registerFew; }, token: new Limiter(60, 120),

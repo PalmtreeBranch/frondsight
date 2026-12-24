@@ -59,7 +59,7 @@ export async function SearchTerms({ site, member, range: asked, query, filters, 
       property: state.property?.name ?? null, siteUrl: state.property?.siteUrl ?? null, key: state.address, signIn: state.signIn && state.kind === "person",
       problem: state.problem || problem ? { text: state.problem?.text ?? problem!, link: state.problem?.link ?? null, choose: state.problem?.why === "choose", again: state.problem ? AGAIN.includes(state.problem.why) : false } : null,
       text: `${state.part ? `Only the terms of ${new Intl.ListFormat("en-GB").format(state.part)} are shown here. ` : ""}${state.by ? `Connected by ${state.by.email}${state.kind === "key" ? " with a key. " : ". It ends when they can no longer open this site. "}` : state.kind === "key" ? "Connected with a key. " : ""}${state.okAt ? `Google last answered ${ago(state.okAt, now).toLowerCase()}.` : ""}${state.until ? ` The permission ends on ${date(state.until, site.timezone)}.` : ""}`,
-      mine: state.by?.id === member.id, by: state.by?.email ?? null, later: state.later,
+      mine: state.by?.id === member.id, by: state.by?.email ?? null, later: state.later, out: state.doors.api, lets: state.kind === "key" || state.by?.id === member.id,
     }} /></Section>}
   </>;
 }

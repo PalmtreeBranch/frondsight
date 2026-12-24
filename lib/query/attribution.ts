@@ -7,6 +7,7 @@ import { kindSql, LISTED, moneyOf, newSql, REVENUE_PARTS, type Listed, type Paid
 import { asNumber, eventPersonSql, personSql, visitorsOf, visitorsPer } from "./people.ts";
 import { byTheClock, isoDate, slotAt, slotsOf, slotSql, startsOf, type Range } from "./range.ts";
 import { WHOLE, wholeSql, writeLink } from "./whole-link.ts";
+import { Wrong } from "../reports/wrong.ts";
 
 /**
  * Where signups and money came from.
@@ -462,7 +463,7 @@ async function listed(site: Site, range: Pick<Range, "from" | "to">, { filters, 
 export async function latestPayments(site: Site, range: Range, { filters = {}, renewals = true, after, ...rest }: { filters?: Filters; renewals?: boolean; only?: Listed; limit: number; after?: number }): Promise<ListedPayment[]> {
   const from = after === undefined ? undefined : (await ask<{ id: number; at: string }>(site.id, "select id, ts::text as at from frondsight.events where site_id = $1 and id = $2 and revenue is not null", [site.id, after]))[0];
   // A payment can leave while somebody reads page by page. Without it nobody knows where to go on, and an empty answer would look like the end.
-  if (after !== undefined && !from) throw new Error("after must be the value of next in the answer before. If it is, that payment is gone, so begin again without it.");
+  if (after !== undefined && !from) throw new Wrong("wrong_value", "after must be the value of next in the answer before. If it is, that payment is gone, so begin again without it.", { field: "after" });
   const loaded = asksVisit(filters) ? await load(site, range, { by: [], filters }) : null;
   return listed(site, range, { filters, renewals, ...rest, after: from, inside: loaded && loaded.payments.filter(payment => partOf(wonBy(loaded.people, payment), "first", wantsVisit(filters)) > 0) });
 }

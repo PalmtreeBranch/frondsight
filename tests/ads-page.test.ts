@@ -37,7 +37,7 @@ describe("a script in the ad account", () => {
   it("gets a key that sends costs and does nothing else", async () => {
     const key = await keyFor(), row = { date: days(1), source: "google", campaign: "spring-launch", campaignId: "21837465910", amount: 250, clicks: 12, impressions: 400 };
     expect(await send(key, { source: "google", rows: [row] })).toEqual({ status: 200, saved: 1, errors: [] });
-    expect((await send(key, { event: "x" }, event)).status).toBe(401);
+    expect((await send(key, { event: "x" }, event)).status).toBe(403);
     expect(await sql("select name, rights from frondsight.api_keys")).toEqual([{ name: "Google Ads script", rights: ["spend"] }]);
     // The same once more changes nothing, 0 takes it away, and an empty list says that the script still runs.
     expect(await send(key, { rows: [row] })).toMatchObject({ saved: 1 }); expect(await saved()).toEqual([{ day: days(1), source: "google", campaign: "spring-launch", amount: 250, clicks: 12 }]);
