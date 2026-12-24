@@ -69,7 +69,9 @@ export interface Lead { id: string; at: number; who: string | null; own: Step | 
 /** One way to split a report, or several visits' values at once. */
 type Asked = MoneyBy | readonly StepBy[];
 const stepsBy = (by: Asked) => (typeof by !== "string" ? by : by.startsWith("prop:") ? [] : [by as SourceBy]).flatMap(partsOf);
-interface Question { by: Asked; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean; /** Whether the steps have to say which visit they were. */ visits?: boolean }
+interface Question { by: Asked; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean; /** Whether the steps have to say which visit they were. */ visits?: boolean; /** Puts the payments into the 42 blocks of a week in place of the points of the chart, see `weekSql`. */ week?: boolean }
+/** The number of a block of four hours, from Monday at midnight on, by the clocks of the place that the parameter `zone` names. */
+const weekSql = (time: string, zone: string) => `((extract(isodow from ${time} at time zone ${zone}) - 1) * 6 + div(extract(hour from ${time} at time zone ${zone})::numeric, 4))::int`;
 interface Loaded { people: Map<string, Person>; payments: Payment[]; customers: Customer[]; /** Accounts that signed up, and when. */ signups: Map<string, number>; goals: Map<string, number>; leads: Lead[]; truncated: boolean; /** Where the points of a chart of this period begin. */ slots: ReturnType<typeof slotsOf> }
 
 /** Milliseconds, as JavaScript counts them. */
@@ -148,14 +150,14 @@ export function wayTo(lead: Lead, people: Map<string, Person>): Step[] {
 }
 
 /** Everything that happened in a period to the people whom the filters let through, and the way everybody took who had a part in it. When nothing is asked about the way, nobody is followed. */
-export async function load(site: Site, range: Range, { by, filters = {}, goal, signups, leads: withLeads, visits = false }: Question): Promise<Loaded> {
+export async function load(site: Site, range: Range, { by, filters = {}, goal, signups, leads: withLeads, visits = false, week = false }: Question): Promise<Loaded> {
   /** One of the questions below, with its values, and what the filters ask about the person of it. */
   const about = (values: unknown[], person: string) => { const params = new Params(); for (const value of values) params.add(value); const tests = peopleTests(params, site.id, filters, person); return { and: tests.map(test => ` and ${test}`).join(""), values: params.values }; };
-  const money = moneySql(site), values = [site.id, range.from, range.to, site.currency], slots = slotsOf(range, site.timezone), paid = about([...values, startsOf(slots)], "m.who"), won = about(values, "w.who"), born = about([site.id, range.from, range.to], "'a:' || a.id"), done = about([site.id, range.from, range.to, goal], eventPersonSql("e"));
+  const money = moneySql(site), values = [site.id, range.from, range.to, site.currency], slots = slotsOf(range, site.timezone), paid = about([...values, week ? site.timezone : startsOf(slots)], "m.who"), won = about(values, "w.who"), born = about([site.id, range.from, range.to], "'a:' || a.id"), done = about([site.id, range.from, range.to, goal], eventPersonSql("e"));
   const [payments, customers, created, goals, leads] = await Promise.all([
     ask<Payment>(site.id,
       `with ${money}
-       select m.who, ${slotSql("m.ts", "$5")} as slot, sum(m.revenue) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0), 0) as gross,
+       select m.who, ${week ? weekSql("m.ts", "$5") : slotSql("m.ts", "$5")} as slot, sum(m.revenue) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0), 0) as gross,
          coalesce(sum(m.revenue) filter (where m.ts = m.first_at and m.revenue > 0), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, count(*) filter (where m.revenue > 0) as count, ${epoch("min(m.won_at)")} as won
        from money m where m.ts >= $2${paid.and} group by 1, 2`, paid.values),
     ask<Customer>(site.id,

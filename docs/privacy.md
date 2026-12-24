@@ -28,6 +28,8 @@ The file is [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) by 
 
 **Personal data by mistake:** emails and phone numbers in ids, properties and paths are dropped, as are properties with names such as `email` and `message`, and texts over 255 characters. An IP address is dropped when it stands alone. One with fewer than eight digits, such as `1.2.3.4`, can be a version, so it is only refused as an id. Ids and tokens in paths become `:id`. That is a safety net and not a guarantee, since a name in an ordinary text field looks like any other word. Do not send free text.
 
+**How likely somebody is to pay** is only worked out where you [switch it on](score.md). An account gets a step out of what it did. For a visitor without an account nothing is kept: the page compares the channel and the number of pages of the visit with sums of earlier visits, when one of you looks at it. It never goes by the country or the device, and a shared page never shows it.
+
 **From Stripe and other payment providers:** amounts, currencies, plan names, dates, and the ids of the customer, the payment and your account. Of the number of a checkout that a buyer comes back from, a hash is kept for three days, to find the visit behind the payment.
 
 **To your payment provider:** a payment link, a button or a checkout can carry a random key of the visit in which it was opened. It says nothing to them. Where somebody is signed in, it can be your own id of their account instead.

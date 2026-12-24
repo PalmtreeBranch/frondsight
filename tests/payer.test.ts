@@ -78,7 +78,11 @@ describe("the page of an account", () => {
   it("opens a customer with one click, and so does each payment in the list", async () => {
     await joined("acme", "cus_1"); await paid(5, { account_id: "acme" }); const html = await show("acme"), page = `${STRIPE}/customers/cus_1`;
     expect(away(html)).toEqual([page, page]); expect(text(html)).toContain("Open in Stripe Actions"); expect(text(html)).not.toContain("At the payment provider");
-    const older = await (await ann.ask(timeline, "/api/app/s1/timeline?account=acme", { site: "s1" })).json(); expect(older[0].payer).toEqual({ provider: "Stripe", what: "customer", id: "cus_1", page });
+    const older = await (await ann.ask(timeline, "/api/app/s1/timeline?account=acme", { site: "s1" })).json(); expect(older.steps[0].payer).toEqual({ provider: "Stripe", what: "customer", id: "cus_1", page });
+  });
+  it("keeps to itself how a payment was tied to its visit", async () => {
+    await joined("acme", "cus_1"); await paid(5, { account_id: "acme", props: { customer: "cus_1", payment: "pi_1", subscription: "sub_1", invoice: "in_1", charge: "pi_1", guess: true, total: 60, via: "link", reason: "subscription_create", plan: "Pro" } });
+    const { steps } = await (await ann.ask(timeline, "/api/app/s1/timeline?account=acme", { site: "s1" })).json(); expect(steps[0].props).toEqual({ reason: "subscription_create", plan: "Pro" }); expect(text(await show("acme"))).not.toMatch(/guess|via|charge|total/);
   });
   it("lists them when there are several, with a number to copy where there is no page", async () => {
     await joined("acme", "cus_1", "cus_2", "dodo:cus_3"); await paid(5, { account_id: "acme", source: "dodo", props: { customer: "dodo:cus_3", payment: "dodo:pay_1" } }); const html = await show("acme"), words = text(html);

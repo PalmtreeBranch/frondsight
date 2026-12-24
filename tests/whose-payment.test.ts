@@ -141,7 +141,7 @@ describe("where a buyer came from", () => {
     await save(site, "polar", told({ payments: [paid("a", 0.03, { customer: "c1", visit: "visit-0001" }), paid("b", 0.02, { customer: "c2" }), paid("c", 0.01, { customer: "c3", account: "old" })] }), {});
     const range = month(), who = ["old", "polar:c1", "polar:c2"], list = (rows: { id?: string; accountId?: string | null; channel: string | null; visited: boolean }[]) => Object.fromEntries(rows.map(row => [row.id ?? row.accountId, [row.channel, row.visited]]));
     const known = { old: [null, true], "polar:c1": ["Paid search", true], "polar:c2": [null, false] };
-    expect(list((await listAccounts(site)).rows)).toEqual(known);
+    expect(list((await listAccounts(site)).rows.map(row => ({ ...row, visited: row.firstVisit !== null })))).toEqual(known);
     expect(list((await moneyReport(site, range)).recent.map(row => ({ ...row, id: row.account_id! })))).toEqual(known);
     // A word for each of them on the page of the event, and in a funnel. What is asked of a visit that nobody knows is not "no campaign".
     const words = async (by: string) => (await splitEvent(site, range, "checkout_paid", by, "account")).rows.map(row => [splitLabel(by, row.value), row.count]);

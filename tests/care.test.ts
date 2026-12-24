@@ -673,7 +673,6 @@ const FILLED: Record<string, (ids: { workspace: string; member: string; site: st
   mail_stops: ({ site }) => ({ site_id: site, kind: "weekly", address_hash: "x" }), push_devices: ({ member, uuid }) => ({ id: uuid, member_id: member, endpoint_hash: uuid, address_enc: "x", name: "x" }), member_logins: ({ member, uuid }) => ({ provider: "google", subject: uuid, member_id: member }),
   mornings: ({ member, site }) => ({ member_id: member, hour: 8, timezone: "Europe/Stockholm", sites: [site], way: "mail", next_at: NOW }),
   changes: ({ workspace, site }) => ({ workspace_id: workspace, site_id: site, by_kind: "key", by_name: "x", what: "x" }), chores: ({ site }) => ({ id: "x", site_id: site }), usage_sites: ({ site }) => ({ site_id: site, day: "2027-03-01", kinds: "{}", names: "{}" }),
-  checkouts: ({ site }) => ({ site_id: site, key: "x", visit: "x", customer_id: "cus_1" }),
   site_icons: ({ site }) => ({ site_id: site, host: "example.com" }),
 };
 /** Nothing of a customer: what ran, what is running, today's salt, apps that people connect, and who had a trial already, as a hash. Rates of exchange, and sign-ins on another machine that wait for some minutes. */

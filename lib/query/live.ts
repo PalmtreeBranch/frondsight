@@ -1,3 +1,4 @@
+import { chancesOf, type Chance } from "../insights/chances.ts";
 import { goalIn, resultsOf, type Result } from "../aim.ts";
 import { Params } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
@@ -39,6 +40,7 @@ export interface LivePerson {
   name: string; look: Look; /** They agreed to be recognised, so the name stays the same tomorrow. */ lasting: boolean;
   account: { id: string; name: string } | null; page: string | null; source: string | null; channel: string; country: string | null; place: string;
   device: string | null; browser: string | null; os: string | null; since: string; last: string; pages: number; /** What they did besides opening pages. */ events: number;
+  /** How likely they are to pay. Only where something is known about it, and only in lists that look it up. */ chance?: Chance;
 }
 export interface LiveEvent {
   id: number; ts: string; name: string; source: string; path: string | null; country: string | null; device: string | null;
@@ -77,7 +79,7 @@ function lists(rows: Count[]): Record<LiveList, LiveCount[]> {
   return { page: of("exit"), source: of("utm_source", "referrer"), channel: of("channel"), country: of("country"), device: of("device"), browser: of("browser") };
 }
 
-const called = ({ country, region, city }: { country: string | null; region?: string; city?: string }) => (country ? placeName(city ? { country, city } : { country, region }) : "Unknown place");
+export const called = ({ country, region, city }: { country: string | null; region?: string; city?: string }) => (country ? placeName(city ? { country, city } : { country, region }) : "Unknown place");
 /** Several cities can be one place here, because only large ones may be named. */
 function places(rows: Spot[]): LivePlace[] {
   const found = new Map<string, LivePlace>();
@@ -105,15 +107,15 @@ export const toPerson = (site: Site, viewer: Viewer, row: PersonRow): LivePerson
 
 /** Who paid, for whoever may ask the provider about it. */
 export const payersIn = <E extends { source: string; props?: Record<string, unknown> | null }>(site: Site, viewer: Viewer, rows: E[]): Promise<E[]> => (viewer.accounts && viewer.money ? withPayers(site.id, rows) : Promise.resolve(rows));
-/** Ids that only the provider knows say nothing to whoever reads along. */
-const HIDDEN = new Set(["customer", "payment", "reason", "subscription", "invoice", "guess", "total", "charge", "via"]);
+/** Of a payment: ids that only the provider knows, and what is noted here to find its visit. Both say nothing to whoever reads along. */
+export const HIDDEN = new Set(["customer", "payment", "subscription", "invoice", "guess", "total", "charge", "via"]);
 const words = (value: unknown) => { const text = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value); return text.length > LONG ? `${text.slice(0, LONG)}…` : text; };
 export function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): LiveEvent {
   const props = Object.entries((row.props ?? {}) as Record<string, unknown>), paid = isProvider(row.source);
   return {
     id: row.id, ts: iso(row.ts), name: row.name, source: row.source, path: row.path, country: row.country, device: row.device, visit: row.session_id, who: row.visitor_id ? visitorName(row.visitor_id) : null, account: accountOf(site, viewer, row.account_id, row.label),
     // Whoever may not see accounts gets no properties either, because a site can write anything into them.
-    props: viewer.accounts ? Object.fromEntries(props.filter(([key]) => !paid || !HIDDEN.has(key)).slice(0, PROPS).map(([key, value]) => [key, words(value)])) : {},
+    props: viewer.accounts ? Object.fromEntries(props.filter(([key]) => !paid || key !== "reason" && !HIDDEN.has(key)).slice(0, PROPS).map(([key, value]) => [key, words(value)])) : {},
     ...(viewer.money ? { amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency } : {}), ...(paid && row.props?.reason === "renewal" ? { renewal: true as const } : {}),
     ...(row.payer && viewer.accounts && viewer.money ? { payer: row.payer } : {}),
   };
@@ -151,10 +153,12 @@ export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promi
   ]);
   const each = Array.from({ length: 30 }, () => 0);
   for (const row of bars) if (row.ago >= 0 && row.ago < 30) each[29 - row.ago] = row.n;
+  const people = now!.people?.map(row => toPerson(site, viewer, row)) ?? null, alone = picked ? toPerson(site, viewer, picked) : null, chances = await chancesOf(site, viewer, [...people ?? [], ...(alone ? [alone] : [])]);
+  for (const somebody of [...people ?? [], ...(alone ? [alone] : [])]) { const chance = chances.get(somebody.id); if (chance) somebody.chance = chance; }
   return {
     at: iso(now!.at as unknown as string), visitors: now!.visitors, lists: lists(now!.counts), places: places(now!.spots), minutes: each,
-    people: now!.people?.map(row => toPerson(site, viewer, row)) ?? null, events: latest?.map(row => toEvent(site, viewer, row)) ?? null,
-    ...(only.visit && follow ? { visit: picked ? toPerson(site, viewer, picked) : null } : {}), ...(may && !follow ? { few: true as const } : {}),
+    people, events: latest?.map(row => toEvent(site, viewer, row)) ?? null,
+    ...(only.visit && follow ? { visit: alone } : {}), ...(may && !follow ? { few: true as const } : {}),
   };
 });
 

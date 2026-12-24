@@ -42,7 +42,7 @@ function useNarrow(accounts: boolean) {
 }
 
 /** `credit` names whoever the places are from, and `wallCredit` does it in a few words. */
-export function LiveView({ siteName, timezone, signup, credit, wallCredit, ...page }: { siteName: string; timezone: string; signup: string; bar: BarProps; credit?: ReactNode; wallCredit?: ReactNode }) {
+export function LiveView({ siteName, timezone, currency, signup, credit, wallCredit, ...page }: { siteName: string; timezone: string; currency: string; signup: string; bar: BarProps; credit?: ReactNode; wallCredit?: ReactNode }) {
   const { siteId, noun, accounts } = page.bar, { filters, visit, asked, search, set, pending, pick } = useNarrow(accounts), router = useRouter(), bar = { ...page.bar, called: { exit: "Page" }, address: { search, set, pending } }, address = `/api/app/${siteId}/live`, [back, setBack] = useState<string | null>(null), [wall, setWall] = useState(false), [shape, setShape] = useRemembered<LiveShape>("live-shape", "map", ["map", "globe"]);
   const query = [asked, visit && `visit=${encodeURIComponent(visit)}`].filter(Boolean).join("&");
   const { data, at, old, failed, signedOut, gone } = usePolling<LiveNow>(query ? `${address}?${query}` : address, wall ? null : 5_000, { keep: true });
@@ -80,10 +80,10 @@ export function LiveView({ siteName, timezone, signup, credit, wallCredit, ...pa
     </section>
     {moment || (!visit && !data.people) ? <>{!moment && <NotSingly few={data.few} />}<div className={ui.columns}>{lists}</div></> : visit ? <div className={ui.split} data-old={old ? "" : undefined}>
       {data.events ? <Log siteId={siteId} events={data.events} at={data.at} timezone={timezone} one onPick={only} /> : <NotSingly few={data.few} />}
-      {data.visit && <Person siteId={siteId} person={data.visit} at={data.at} timezone={timezone} noun={noun} onBack={() => set({ visit: null })} />}
+      {data.visit && <Person siteId={siteId} person={data.visit} at={data.at} timezone={timezone} noun={noun} currency={currency} onBack={() => set({ visit: null })} />}
     </div> : <div className={ui.split}>
       <div className={ui.stack}>
-        {data.people && <People people={data.people} visitors={data.visitors} at={data.at} narrowed={narrowed} onPick={only} />}
+        {data.people && <People people={data.people} visitors={data.visitors} at={data.at} narrowed={narrowed} currency={currency} onPick={only} />}
         {data.events && <Log siteId={siteId} events={data.events} paid={data.paid} at={data.at} timezone={timezone} one={false} onPick={only} />}
       </div>
       <div className={ui.stack}>{lists}</div>

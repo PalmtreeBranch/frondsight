@@ -20,7 +20,7 @@ import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
-import { accountName } from "@/lib/names.ts";
+import { accountName, shortId } from "@/lib/names.ts";
 import { itemTitle, narrowed, openPage, rangeProps, text, timeOf, type Search } from "@/lib/page.ts";
 import { allSilent, propKeys } from "@/lib/query/accounts.ts";
 import { beyondVisitors } from "@/lib/query/conditions.ts";
@@ -117,7 +117,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
       {lost[step] > 0 && <div className={owned ? ui.split : undefined}>
         {owned && (hidden ? <p className={ui.card}>{hidden}</p> : <div className={ui.stack}><Table label={`Stopped after ${steps[step].label}`} head={[{ label: capital(names.one) }, { label: "Reached this step" }, { label: "Status" }, { label: "Last seen" }]}>
           {listed.map(row => <tr key={row.entity}>
-            <td className={ui.nowrap}>{row.accountId ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>{funnel.entity === "user" ? "User without an account" : "Anonymous visitor"}</span>}<span className={ui.cellSub}>{row.channel ?? (row.visited ? "Unknown channel" : "No known visit")}</span></td>
+            <td className={ui.nowrap}>{row.accountId ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : row.visit && site.single_visits ? <Link className={ui.rowLink} href={carry(`/${site.id}/visits/${row.visit}`, query)}>{funnel.entity === "user" ? `User ${shortId(row.entity)}` : "Anonymous visitor"}</Link> : <span className={ui.muted}>{funnel.entity === "user" ? "User without an account" : "Anonymous visitor"}</span>}<span className={ui.cellSub}>{row.channel ?? (row.visited ? "Unknown channel" : "No known visit")}</span></td>
             <td className={ui.nowrap}>{dateTime(row.since, site.timezone)}</td><td>{row.waiting ? <Badge tone="info">Until {dateTime(row.deadline, site.timezone)}</Badge> : <Badge tone="warning">Time ran out</Badge>}</td>
             <td className={ui.nowrap}>{row.accountId ? ago(row.lastSeen, now.getTime()) : ""}</td>
           </tr>)}

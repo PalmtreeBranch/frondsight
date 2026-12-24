@@ -6,42 +6,73 @@ import { ask, askOne } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
 import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, silentTests, type FilterKey, type Filters } from "./filters.ts";
 import { listFunnels } from "./funnels.ts";
+import { accountDays, type ActiveDay } from "./timeline.ts";
 
 export interface AccountRow {
   id: string; props: Record<string, string | number | boolean>; created_at: Date | null; first_seen_at: Date | null; last_seen_at: Date | null; excluded: boolean; channel: string | null;
   events: number; activeDays: number; users: number; revenue: number;
   /** How likely it is to pay, from 1 to 5. Null for whoever paid, and while nobody knows. */ score: number | null;
+  /** Where the visit was that brought it, and on what. */ country: string | null; device: string | null; browser: string | null; os: string | null;
+  /** When it paid first, and when it was seen first in a visit. Without a source it never was, or only long after it began. */ firstPaid: Date | null; firstVisit: Date | null; trialEnds: Date | null; canceled: Date | null; /** Until when it has what it cancelled. */ runsUntil: Date | null;
+  /** The one of its users whom the search is about. */ user: string | null;
 }
-/** `visited` is whether any visit of theirs is known. Somebody without a source was never seen on the website, or only long after their account began. */
-export interface ListedAccount extends AccountRow { visited: boolean }
 export type AccountStatus = "all" | "active" | "quiet" | "inactive" | "excluded";
-export type AccountSort = "last_seen" | "created" | "events" | "revenue" | "likely";
+export type AccountSort = "last_seen" | "created" | "events" | "revenue" | "likely" | "first_paid" | "trial_ends" | "canceled";
+export const SORTS: AccountSort[] = ["last_seen", "created", "events", "revenue", "likely", "first_paid", "trial_ends", "canceled"];
+/** Who pays. Whoever cancelled stays a customer, because they paid. "Subscribed" is for those who pay now. */
+export const PAYS = {
+  customers: { label: "Customers", hint: "Paid at some time, also when they have cancelled since.", sort: "first_paid" },
+  subscribed: { label: "Subscribed", hint: "Pay for a subscription now, in the currency of the site.", sort: "last_seen" },
+  trial: { label: "On trial", hint: "Try a subscription and have not cancelled it. The next to end stands first.", sort: "trial_ends" },
+  cancelled: { label: "Cancelled", hint: "Paid for a subscription, and have ended or cancelled every one. The last to cancel stands first.", sort: "canceled" },
+} as const satisfies Record<string, { label: string; hint: string; sort: AccountSort }>;
+export type Pays = keyof typeof PAYS;
+export const isPays = (value: unknown): value is Pays => typeof value === "string" && Object.hasOwn(PAYS, value);
 
 const STATUS: Record<AccountStatus, string> = {
   all: "not a.excluded", active: "not a.excluded and a.last_seen_at > now() - interval '7 days'",
   quiet: "not a.excluded and a.last_seen_at <= now() - interval '7 days' and a.last_seen_at > now() - interval '30 days'",
   inactive: "not a.excluded and (a.last_seen_at is null or a.last_seen_at <= now() - interval '30 days')", excluded: "a.excluded",
 };
-const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last", likely: "a.score desc nulls last, a.last_seen_at desc nulls last" };
+/** The subscriptions of account `a`. One that costs nothing is none that somebody pays for. */
+const subs = (test: string) => `exists (select 1 from frondsight.subscriptions s where s.site_id = a.site_id and s.account_id = a.id and ${test})`, TRIES = "s.status = 'trial' and s.canceled_at is null and s.ends_at is null and (s.trial_ends_at is null or s.trial_ends_at > now())";
+const COST = "exists (select 1 from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.monthly > 0 and c.how <> 'planned' and c.at <= now())";
+const payTests = (params: Params, siteId: string, pays: Pays, currency: string): string[] => pays === "customers" ? accountSql(params, siteId, { reached: "paid" }) : pays === "subscribed" ? [subs(`s.status in ('active', 'late') and s.monthly > 0 and s.currency = ${params.add(currency)}`)]
+  : pays === "trial" ? [subs(TRIES)] : [subs(COST), `not ${subs(`${COST} and s.status <> 'ended' and s.canceled_at is null and s.ends_at is null`)}`];
+/** When accounts paid first, by the same rule as the path of one. */
+const firstPaid = (site: string, which = "") => `(select account_id, min(at) as value from (select e.account_id, e.ts as at from frondsight.events e where e.site_id = ${site} and e.revenue > 0 and e.account_id is not null${which && ` and e.account_id = ${which}`}
+  union all select s.account_id, c.at from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id where s.site_id = ${site} and s.account_id is not null${which && ` and s.account_id = ${which}`} and c.monthly > 0 and c.how <> 'planned' and c.at <= now()) x group by 1)`;
+const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last", likely: "a.score desc nulls last, a.last_seen_at desc nulls last",
+  first_paid: "most.value desc nulls last", trial_ends: "most.value asc nulls last", canceled: "most.value desc nulls last" };
+const MOST: Partial<Record<AccountSort, string>> = {
+  first_paid: firstPaid("$1"), trial_ends: `(select s.account_id, min(s.trial_ends_at) as value from frondsight.subscriptions s where s.site_id = $1 and ${TRIES} group by 1)`,
+  canceled: "(select s.account_id, max(coalesce(s.canceled_at, s.ended_at)) as value from frondsight.subscriptions s where s.site_id = $1 group by 1)",
+};
+/** Whether one of its users fits a search, by the id or what stands about them. */
+const userFits = (term: string) => `u.site_id = a.site_id and u.account_id = a.id and u.id <> a.id and (position(${term} in lower(u.id)) > 0 or position(${term} in lower(u.props::text)) > 0)`;
 
-/** The accounts of one page are chosen first, and only those are looked up in the events. */
-export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number; filters?: Filters; /** Only these. */ ids?: string[] } = {}): Promise<{ rows: ListedAccount[]; total: number }> {
-  const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50, filters = {}, ids } = options;
+/** Thirty times 24 hours back from noon touch 31 dates, and nobody was active on 31 of 30 days, so the days are counted up to 30. The accounts of one page are chosen first, and only those are looked up in the events. */
+export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number; filters?: Filters; pays?: Pays | null; /** Only these. */ ids?: string[] } = {}): Promise<{ rows: AccountRow[]; total: number }> {
+  const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50, filters = {}, pays, ids } = options, term = search.trim().toLowerCase();
   const which = (params: Params) => {
-    const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status], ...accountSql(params, site.id, filters)];
+    const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status], ...accountSql(params, site.id, filters), ...(pays ? payTests(params, site.id, pays, site.currency) : [])];
     if (ids) where.push(`a.id = any(${params.add(ids)}::text[])`);
-    if (search.trim()) { const term = params.add(search.trim().toLowerCase()); where.push(`(position(${term} in lower(a.id)) > 0 or position(${term} in lower(a.props::text)) > 0 or position(${term} in lower(coalesce(a.channel, ''))) > 0)`); }
+    if (term) { const text = params.add(term); where.push(`(position(${text} in lower(a.id)) > 0 or position(${text} in lower(a.props::text)) > 0 or position(${text} in lower(coalesce(a.channel, ''))) > 0 or exists (select 1 from frondsight.users u where ${userFits(text)}))`); }
     return where.join(" and ");
   };
   const params = new Params(), where = which(params), all = new Params(), currency = params.add(site.currency), month = "ts > now() - interval '30 days' and ts <= now()";
   const most = sort === "events" ? `left join (select account_id, count(*) as value from frondsight.events x where site_id = $1 and account_id is not null and ${month} and ${isActivity("x")} group by 1) most on most.account_id = a.id`
-    : sort === "revenue" ? `left join (select account_id, sum(revenue) as value from frondsight.events where site_id = $1 and revenue is not null and currency = ${currency} group by 1) most on most.account_id = a.id` : "";
+    : sort === "revenue" ? `left join (select account_id, sum(revenue) as value from frondsight.events where site_id = $1 and revenue is not null and currency = ${currency} group by 1) most on most.account_id = a.id` : MOST[sort] ? `left join ${MOST[sort]} most on most.account_id = a.id` : "";
   const [rows, [{ total }]] = await Promise.all([
-    ask<ListedAccount>(site.id, `
+    ask<AccountRow>(site.id, `
       with page as (select a.*, row_number() over (order by ${SORT[sort]}, a.id) as place from frondsight.accounts a ${most} where ${where} order by ${SORT[sort]}, a.id limit ${params.add(perPage)} offset ${params.add((Math.max(1, page) - 1) * perPage)})
-      select a.id, a.props, a.created_at, a.first_seen_at, a.last_seen_at, a.excluded, a.channel, exists (select 1 from frondsight.sessions s where s.site_id = $1 and s.account_id = a.id) as visited, e.events, e.days as "activeDays", u.users, r.revenue, ${scoreOn(site) ? scoreSql(site) : "null::int"} as score
-      from page a,
-        lateral (select count(*) as events, count(distinct (ts at time zone ${params.add(site.timezone)})::date) as days from frondsight.events x where site_id = $1 and account_id = a.id and ${month} and ${isActivity("x")}) e,
+      select a.id, a.props, a.created_at, a.first_seen_at, a.last_seen_at, a.excluded, a.channel, e.events, e.days as "activeDays", u.users, r.revenue, ${scoreOn(site) ? scoreSql(site) : "null::int"} as score, a.country, a.device, a.browser, a.os,
+        p.value as "firstPaid", (select min(s.started_at) from frondsight.sessions s where s.site_id = a.site_id and s.account_id = a.id) as "firstVisit", t.ends as "trialEnds", c.canceled, c.until as "runsUntil",
+        ${term ? `(select u.id from frondsight.users u where ${userFits(params.add(term))} order by u.last_seen_at desc nulls last limit 1)` : "null::text"} as user
+      from page a left join lateral ${firstPaid("$1", "a.id")} p on true
+        left join lateral (select min(s.trial_ends_at) as ends from frondsight.subscriptions s where s.site_id = a.site_id and s.account_id = a.id and ${TRIES}) t on true
+        left join lateral (select max(coalesce(s.canceled_at, s.ended_at)) as canceled, max(coalesce(s.ended_at, s.ends_at)) as until from frondsight.subscriptions s where s.site_id = a.site_id and s.account_id = a.id having bool_and(s.status = 'ended' or s.canceled_at is not null or s.ends_at is not null)) c on true,
+        lateral (select count(*) as events, least(30, count(distinct (ts at time zone ${params.add(site.timezone)})::date)) as days from frondsight.events x where site_id = $1 and account_id = a.id and ${month} and ${isActivity("x")}) e,
         lateral (select count(*) as users from frondsight.users where site_id = $1 and account_id = a.id) u,
         lateral (select coalesce(sum(revenue), 0)::float8 as revenue from frondsight.events where site_id = $1 and account_id = a.id and revenue is not null and currency = ${currency}) r
       order by a.place`, params.values),
@@ -50,43 +81,44 @@ export async function listAccounts(site: Site, options: { search?: string; statu
   return { rows, total };
 }
 
-export async function accountCounts(site: Site, filters: Filters = {}): Promise<Record<AccountStatus, number>> {
-  const params = new Params(), where = [`a.site_id = ${params.add(site.id)}`, ...accountSql(params, site.id, filters)].join(" and ");
+/** A user who belongs to no account, by the whole id. A search among accounts finds nobody then, and can say why. */
+export const loneUser = async (siteId: string, search: string): Promise<string | null> => (search.trim() ? (await askOne<{ id: string }>(siteId, "select id from frondsight.users where site_id = $1 and id = $2 and account_id is null", [siteId, search.trim()]))?.id ?? null : null);
+
+export async function accountCounts(site: Site, filters: Filters = {}, pays?: Pays | null): Promise<Record<AccountStatus, number>> {
+  const params = new Params(), where = [`a.site_id = ${params.add(site.id)}`, ...accountSql(params, site.id, filters), ...(pays ? payTests(params, site.id, pays, site.currency) : [])].join(" and ");
   const row = await askOne(site.id, `select ${Object.entries(STATUS).map(([key, test]) => `count(*) filter (where ${test}) as "${key}"`).join(", ")} from frondsight.accounts a where ${where}`, params.values);
   return row as Record<AccountStatus, number>;
 }
 
 export interface TimelineEvent { id: number; ts: Date; name: string; source: string; path: string | null; props: Record<string, unknown>; user_id: string | null; revenue: number | null; currency: string | null; device: string | null; country: string | null }
 
-export async function accountTimeline(site: Site, accountId: string, options: { before?: number; limit?: number; hidePages?: boolean } = {}): Promise<TimelineEvent[]> {
-  const params = new Params(), { before, limit = 100, hidePages } = options;
+export async function accountTimeline(site: Site, accountId: string, options: { before?: number; limit?: number; hidePages?: boolean; user?: string } = {}): Promise<TimelineEvent[]> {
+  const params = new Params(), { before, limit = 100, hidePages, user } = options;
   return ask<TimelineEvent>(site.id, `
     select id, ts, name, source, path, props, user_id, revenue, currency, device, country from frondsight.events
-    where site_id = ${params.add(site.id)} and account_id = ${params.add(accountId)} ${hidePages ? "and name <> '$pageview'" : ""}
+    where site_id = ${params.add(site.id)} and account_id = ${params.add(accountId)} ${hidePages ? "and name <> '$pageview'" : ""} ${user ? `and user_id = ${params.add(user)}` : ""}
       ${before ? `and (ts, id) < (select ts, id from frondsight.events where id = ${params.add(before)} and site_id = $1)` : ""}
     order by ts desc, id desc limit ${params.add(limit)}`, params.values);
 }
 
 export interface AccountDetail {
-  account: AccountRow & { referrer_host: string | null; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; landing_path: string | null; attributed_by: string | null; score_why: string[] | null };
-  days: { date: string; events: number }[]; topEvents: { name: string; count: number; last: Date }[]; users: { id: string; last_seen_at: Date | null; events: number }[];
+  account: AccountRow & { referrer_host: string | null; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; landing_path: string | null; attributed_by: string | null; score_why: string[] | null; region: string | null; hostname: string | null };
+  /** The last half year, for one person when that was asked. */ days: ActiveDay[]; topEvents: { name: string; count: number; last: Date }[]; users: { id: string; last_seen_at: Date | null; events: number; props: Record<string, unknown> }[];
   funnels: { id: string; name: string; reached: number; steps: string[]; since: string; waiting: boolean }[];
 }
 
-export async function accountDetail(site: Site, accountId: string): Promise<AccountDetail | undefined> {
+export async function accountDetail(site: Site, accountId: string, user?: string | null): Promise<AccountDetail | undefined> {
   const account = await askOne(site.id, `
     select a.*, ${scoreOn(site) ? scoreSql(site) : "null::int"} as score, (select count(*) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as events,
-      (select count(distinct (ts at time zone $3)::date) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as "activeDays",
+      (select least(30, count(distinct (ts at time zone $3)::date)) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as "activeDays",
       (select count(*) from frondsight.users u where u.site_id = a.site_id and u.account_id = a.id) as users,
       (select coalesce(sum(revenue), 0)::float8 from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and e.currency = $4) as revenue
     from frondsight.accounts a where a.site_id = $1 and a.id = $2`, [site.id, accountId, site.timezone, site.currency]);
   if (!account) return undefined;
   const [days, topEvents, users, funnels] = await Promise.all([
-    ask(site.id, `select to_char(d, 'YYYY-MM-DD') as date, coalesce(e.n, 0) as events
-         from generate_series((now() at time zone $3)::date - 89, (now() at time zone $3)::date, interval '1 day') d
-         left join (select (ts at time zone $3)::date as day, count(*) as n from frondsight.events x where site_id = $1 and account_id = $2 and ts > now() - interval '91 days' and ${isActivity("x")} group by 1) e on e.day = d::date order by d`, [site.id, accountId, site.timezone]),
+    accountDays(site, accountId, user),
     ask(site.id, "select name, count(*) as count, max(ts) as last from frondsight.events where site_id = $1 and account_id = $2 and name <> '$pageview' group by 1 order by 2 desc, 1 limit 12", [site.id, accountId]),
-    ask(site.id, "select u.id, u.last_seen_at, (select count(*) from frondsight.events e where e.site_id = u.site_id and e.user_id = u.id) as events from frondsight.users u where site_id = $1 and account_id = $2 order by last_seen_at desc nulls last limit 50", [site.id, accountId]),
+    ask(site.id, "select u.id, u.last_seen_at, u.props, (select count(*) from frondsight.events e where e.site_id = u.site_id and e.user_id = u.id) as events from frondsight.users u where site_id = $1 and account_id = $2 order by last_seen_at desc nulls last limit 50", [site.id, accountId]),
     accountFunnels(site, accountId),
   ]);
   return { account, days, topEvents, users, funnels } as AccountDetail;
