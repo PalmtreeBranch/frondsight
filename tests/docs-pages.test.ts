@@ -198,6 +198,14 @@ describe("the examples", () => {
     off = hostedOn(); const html = await open("/docs/alerts", await signedIn()), codes = [...html.matchAll(/<code>(.*?)<\/code>/g)].map(match => match[1]);
     expect(codes).toContain("/api/<wbr/>v1/<wbr/>changes/<wbr/>save_alert"); expect(codes).toContain("/pricing"); expect(codes).toContain("/blog/*"); expect(codes.filter(code => code.includes("<wbr/>")).every(code => code.startsWith("/api/"))).toBe(true);
   });
+  it("have columns of short words that take no more room than they need, and long hosts that go on after a dot", async () => {
+    off = hostedOn(); const browser = await signedIn(), tables = (html: string) => [...html.matchAll(/<table>(.*?)<\/table>/gs)].map(([, table]) => [...table.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, row]) => [...row.matchAll(/<t[hd]\b([^>]*)>(.*?)<\/t[hd]>/gs)].map(([, tag, said]) => ({ short: /class="[^"]*short/.test(tag), said: said.replace(/<[^>]+>/g, "") }))));
+    const [roles] = tables(await open("/docs/people", browser)); expect(roles[0]).toEqual([{ short: false, said: "" }, { short: true, said: "Viewer" }, { short: false, said: "Editor" }, { short: true, said: "Admin" }]); let looked = 0;
+    // A whole column is of one kind, or its rows would not stand below each other.
+    for (const path of library().all.keys()) for (const table of tables(await open(`/docs/${path}`, browser))) table[0].forEach((_, i) => { const column = table.map(row => row[i]); looked++; expect(new Set(column.map(cell => cell.short)).size, path).toBe(1); if (column[0].short) expect(Math.max(...column.map(cell => cell.said.length)), path).toBeLessThanOrEqual(10); });
+    expect(looked).toBeGreaterThan(100);
+    const html = await open("/docs/own-domain", browser); expect(html).toContain("<code>stats.<wbr/>example.<wbr/>com.<wbr/>example.<wbr/>com</code>"); expect(html).toContain("<code>names.example.net.</code>");
+  });
   it("are for the site somebody chose, and for none that is not theirs", async () => {
     off = hostedOn(); await reset(); const member = await makeMember(), other = await makeMember("ann@example.com"), browser = await signedIn(member), stranger = await signedIn();
     await makeSite("one1", { workspace_id: member.workspace, name: "One <b>" }); await makeSite("theirs1", { workspace_id: other.workspace, name: "Theirs" });

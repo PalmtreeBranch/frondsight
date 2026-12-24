@@ -8,8 +8,11 @@ import styles from "./docs.module.css";
 /** Where a text stands, and for whom. */
 export interface Around { /** The page it is from, for its links. */ from: string; filling: Filling; way: (to: string) => string; place?: (said: string) => string | undefined }
 
-/** A long address may go on in the next line after a slash, and so leaves room for what stands beside it in a table. */
-const written = (code: string): ReactNode => (code.length > 20 && /^(?:https?:\/)?\/\S+$/.test(code) ? code.split(/(?<=[^/:]\/)(?=[^/])/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part])) : code);
+/** A long address may go on in the next line after a slash, and a long host after a dot, and so leaves room for what stands beside it in a table. */
+const written = (code: string): ReactNode => {
+  const after = code.length <= 20 ? undefined : /^(?:https?:\/)?\/\S+$/.test(code) ? /(?<=[^/:]\/)(?=[^/])/ : /^[a-z\d-]+(?:\.[a-z\d-]+){2,}$/.test(code) ? /(?<=\.)/ : undefined;
+  return after ? code.split(after).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part])) : code;
+};
 
 /** A link in a sentence, which has a line below it as well as a colour of its own. */
 export const saying = cx(ui.link, styles.said);
@@ -49,10 +52,12 @@ export function Blocks({ blocks, around, about }: { blocks: Block[]; around: Aro
       const List = block.first === undefined ? "ul" : "ol";
       return <List key={i} start={block.first === 1 ? undefined : block.first} className={block.boxes ? styles.boxes : undefined}>{block.items.map((item, i) => <li key={i}>{item.length === 1 && item[0].kind === "text" ? <Say words={item[0].words} around={around} /> : <Blocks blocks={item} around={around} about={said} />}</li>)}</List>;
     }
+    // A column of short words, such as Yes, takes no more room than they need, and leaves the rest to the sentences beside it.
+    const short = block.head.map((head, i) => ([head, ...block.rows.map(row => row[i] ?? [])].every(cell => plain(cell).length <= 10) ? styles.short : undefined));
     // Whoever hears the page tells two tables under one heading apart by their number.
     return <div key={i} className={`${ui.tableScroll} ${styles.table}`} tabIndex={0} role="region" aria-label={`${said}, ${++tables > 1 ? `table ${tables}` : "a table"}`}><table>
-      <thead><tr>{block.head.map((cell, i) => (cell.length ? <th key={i} scope="col"><Say words={cell} around={around} /></th> : <td key={i} />))}</tr></thead>
-      <tbody>{block.rows.map((row, i) => <tr key={i}>{row.map((cell, i) => (i ? <td key={i}><Say words={cell} around={around} /></td> : <th key={i} scope="row"><Say words={cell} around={around} /></th>))}</tr>)}</tbody>
+      <thead><tr>{block.head.map((cell, i) => (cell.length ? <th key={i} className={short[i]} scope="col"><Say words={cell} around={around} /></th> : <td key={i} className={short[i]} />))}</tr></thead>
+      <tbody>{block.rows.map((row, i) => <tr key={i}>{row.map((cell, i) => (i ? <td key={i} className={short[i]}><Say words={cell} around={around} /></td> : <th key={i} className={short[i]} scope="row"><Say words={cell} around={around} /></th>))}</tr>)}</tbody>
     </table></div>;
   });
 }
