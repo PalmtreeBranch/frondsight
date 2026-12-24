@@ -38,7 +38,7 @@ let counter = 0;
 const event = (type: string, object: any, at: Date) => ({ id: `evt_${++counter}`, object: "event", created: at.getTime() / 1000, livemode: true, type, data: { object } });
 /** What Stripe tells of the same payment. */
 const paid = (id: number, days: number, minor: number, more: Record<string, unknown> = {}) => recordStripe(site, event("payment_intent.succeeded", { id: `pi_${id}`, object: "payment_intent", amount: minor, amount_received: minor, created: ago(days, -1).getTime() / 1000, currency: "eur", customer: `cus_${id}`, latest_charge: `ch_${id}`, metadata: { order_id: String(id) }, status: "succeeded", ...more }, ago(days)));
-const rows = async () => (await sql<{ line: string }>("select concat_ws(' ', source, dedupe_key, revenue::float8, account_id) as line from frondsight.events where revenue is not null order by ts, dedupe_key")).map(row => row.line);
+const rows = async () => (await sql<{ line: string }>("select concat_ws(' ', source, dedupe_key, revenue::float8, account_id) as line from frondsight.events where revenue is not null order by ts, dedupe_key collate \"C\"")).map(row => row.line);
 
 const words = async (key: string) => (await sql<{ props: Record<string, unknown> }>("select props from frondsight.events where dedupe_key = $1", [key]))[0]?.props;
 const accounts = async () => (await sql("select id from frondsight.accounts order by id")).map(row => row.id as string), links = async () => (await sql("select customer_id || ' ' || account_id as line from frondsight.stripe_customers order by 1")).map(row => row.line as string);
