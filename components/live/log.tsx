@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
+import { PayerLink } from "@/components/app/payer";
 import { ui, cx } from "@/components/app/ui";
 import { clock, country, date, money } from "@/lib/format.ts";
 import { ORIGINS, type Origin } from "@/lib/labels.ts";
@@ -34,6 +35,7 @@ export function Log({ siteId, events, paid, at, timezone, one, onPick }: { siteI
           <strong>{event.name === "$pageview" ? event.path ?? "A page" : humanEvent(event.name)}</strong>
           {typeof event.amount === "number" && event.currency && <b>{money(event.amount, event.currency)}</b>}{event.renewal && <Badge size="sm">Renewal</Badge>}
           {props.length > 0 && <p className={ui.props}>{props.map(([key, value]) => <span key={key}>{key} <b>{value}</b></span>)}</p>}
+          {event.payer && <p className={ui.props}><PayerLink payer={event.payer} beside /></p>}
         </div>
         <span className={styles.from}>{[event.source !== "browser" && origin(event.source), !one && event.country && country(event.country), !one && event.device].filter(Boolean).join(", ")}</span>
       </li>];

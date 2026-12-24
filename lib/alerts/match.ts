@@ -3,7 +3,8 @@ import type { Site } from "../core/sites.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { SERVICES } from "../notes/links.ts";
 import { conditionSql } from "../query/conditions.ts";
-import { PROVIDERS } from "../payments/names.ts";
+import { isProvider, PROVIDERS } from "../payments/names.ts";
+import { payersOf, type Payer } from "../payments/payer.ts";
 import { propertyOf, TRIAL_EVENTS, type Happens, type Only, type OnlyField } from "./kinds.ts";
 
 /**
@@ -115,16 +116,17 @@ export interface Happening {
   revenue: number | null; currency: string | null; country: string | null; region: string | null; city: string | null; device: string | null; browser: string | null; os: string | null;
   channel: string | null; referrer_host: string | null; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; utm_content: string | null; utm_term: string | null;
   first_visit: Date | null; plan: string | null; monthly: number | null; monthly_currency: string | null; trial_ends_at: Date | null; ends_at: Date | null;
-  /** Whoever paid is known, and never paid before. */ first: boolean;
+  /** Whoever paid is known, and never paid before. */ first: boolean; /** Who it was, as the payment provider knows them. */ payer?: Payer | null;
 }
 /** By their ids, or by the keys of trials that end. */
 export async function about<Id extends number | string>(db: Queryable, siteId: string, ids: Id[]): Promise<Map<Id, Happening>> {
   const ends = typeof ids[0] === "string";
-  const { rows } = await db.query(`select e.id, e.ts, e.received_at as at, e.name, n.title, e.account_id, e.user_id, e.dedupe_key, coalesce(e.visitor_id, v.visitor_id) as visitor_id, coalesce(e.session_id, v.id) as session_id, e.path, e.props, a.props as account_props,
+  const { rows } = await db.query(`select e.id, e.ts, e.received_at as at, e.name, e.source, n.title, e.account_id, e.user_id, e.dedupe_key, coalesce(e.visitor_id, v.visitor_id) as visitor_id, coalesce(e.session_id, v.id) as session_id, e.path, e.props, a.props as account_props,
       coalesce(e.was, e.revenue)::float8 as revenue, coalesce(e.was_currency, e.currency) as currency, ${COLUMNS.country} as country, v.region, v.city, ${COLUMNS.device} as device, v.browser, v.os,
       ${["channel", "referrer_host", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"].map(name => `${from(name)} as ${name}`).join(", ")},
       case when e.account_id is not null then (select min(s.started_at) from frondsight.sessions s where s.site_id = e.site_id and s.account_id = e.account_id) when e.user_id is not null then (select min(s.started_at) from frondsight.sessions s where s.site_id = e.site_id and s.user_id = e.user_id) end as first_visit,
       ${COLUMNS.plan} as plan, coalesce(b.was_monthly, b.monthly)::float8 as monthly, coalesce(b.was_currency, b.currency) as monthly_currency, b.trial_ends_at, b.ends_at, e.revenue > 0 and coalesce(e.account_id, e.user_id, e.props ->> 'customer') is not null and ${FIRST} as first
     from ${ends ? ENDS("$1", true) : "frondsight.events"} e ${ACCOUNT} ${VISIT} ${PLAN} left join frondsight.event_names n on n.site_id = e.site_id and n.name = e.name where e.site_id = $1 and ${ends ? "e.dedupe_key = any($2::text[])" : "e.id = any($2::bigint[])"}`, [siteId, ids]);
-  return new Map(rows.map(({ dedupe_key, ...row }) => [(ends ? dedupe_key : Number(row.id)) as Id, { ...row, id: Number(row.id) } as Happening]));
+  const payers = rows.some(row => isProvider(row.source as string)) ? await payersOf(siteId, db) : null;
+  return new Map(rows.map(({ dedupe_key, source, ...row }) => [(ends ? dedupe_key : Number(row.id)) as Id, { ...row, id: Number(row.id), payer: payers?.of({ source: source as string, props: row.props as Happening["props"] }) } as Happening]));
 }

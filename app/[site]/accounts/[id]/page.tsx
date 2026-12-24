@@ -9,6 +9,7 @@ import { Badge } from "@/components/arc/badge/badge";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { AccountActions } from "@/components/app/account-actions";
 import { LinkButton } from "@/components/app/link-button";
+import { PAYER } from "@/components/app/payer";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { Timeline } from "@/components/app/timeline";
 import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
@@ -17,6 +18,7 @@ import { plural } from "@/lib/core/sites.ts";
 import { ago, count, date, money } from "@/lib/format.ts";
 import { accountName, STATUS } from "@/lib/names.ts";
 import { fromAddress, openPage, text, type Search } from "@/lib/page.ts";
+import { payersFor, withPayers } from "@/lib/payments/payer.ts";
 import { accountDetail, accountTimeline } from "@/lib/query/accounts.ts";
 import { accountPath } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
@@ -26,7 +28,7 @@ import { accountSubscriptions } from "@/lib/query/recurring.ts";
 export const metadata: Metadata = { title: "Account" };
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", now = Date.now();
-  const [detail, events, path, subscriptions, leads] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id)]), day = (at: Date) => date(at, site.timezone);
+  const [detail, events, path, subscriptions, leads, payers] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }).then(all => withPayers(site.id, all)), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id), payersFor(site.id, id)]), day = (at: Date) => date(at, site.timezone);
   if (!detail) { const real = await joinedTo(site.id, id); if (real) redirect(`/${site.id}/accounts/${encodeURIComponent(real)}`); notFound(); }
   const rating = await ratingOf(site), likely = await likelyOf(site, rating, detail.account);
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), most = Math.max(...days.map(day => day.events), 1);
@@ -37,9 +39,11 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   if (path.born) way.push({ at: path.born, title: "Signed up" });
   if (path.firstPaid) way.push({ at: path.firstPaid, title: "First payment" });
   way.sort((a, b) => a.at.getTime() - b.at.getTime());
+  // One customer at one or two providers has a button for each. Whatever is more than that, or has no page over there, stands in a list.
+  const paged = payers.filter(payer => payer.page), above = paged.length < 3 && new Set(paged.map(payer => payer.provider)).size === paged.length ? paged : [], below = payers.filter(payer => !above.includes(payer));
   return <Page title={accountName(site, id, account.props)} back={{ href: `/${site.id}/accounts`, label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }}
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{id}</span><CopyButton value={id} label="Copy id" iconOnly variant="plain" />{account.excluded && <Badge tone="warning">Left out of reports</Badge>}</span>}
-    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{can(member.role, "manage") && <AccountActions ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
+    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{above.map(payer => <LinkButton key={payer.id} variant="secondary" external href={payer.page!}>Open in {payer.provider}</LinkButton>)}{can(member.role, "manage") && <AccountActions ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
     <Stats>
       <Stat label="Last seen" value={ago(account.last_seen_at, now)} /><Stat label="Created" value={account.created_at ? date(account.created_at, site.timezone) : "Unknown"} />
       <Stat label="Active days, 30 days" value={count(account.activeDays)} /><Stat label="Revenue" value={money(account.revenue, site.currency)} />
@@ -55,6 +59,9 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         {subscriptions.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Subscriptions"><h2 className={ui.cardTitle}>Subscriptions</h2><ul className={ui.list}>{subscriptions.map(own => <li key={own.id}>
           <span className={ui.itemText}><span>{own.plan ?? "No plan"}</span><span className={ui.cellSub}>{own.status === "ended" ? `${day(own.started)} to ${own.ended ? day(own.ended) : "unknown"}` : [STATUS[own.status], own.status === "trial" ? own.trialEnds && `until ${day(own.trialEnds)}` : own.ends ? `ends ${day(own.ends)}` : `since ${day(own.started)}`].filter(Boolean).join(", ")}</span></span>
           <span className={own.status === "ended" ? ui.muted : undefined}>{own.status === "ended" ? "Ended" : `${money(Math.round(own.monthly), own.currency)} a month`}</span></li>)}</ul></section>}
+        {below.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="At the payment provider"><h2 className={ui.cardTitle}>At the payment provider</h2><ul className={ui.list}>{below.map(payer => <li key={`${payer.provider} ${payer.id}`} style={{ alignItems: "center" }}>
+          <span className={ui.itemText}><span>{payer.provider}</span><span className={ui.cellSub}>{PAYER[payer.what]} <span className={ui.code}>{payer.id}</span></span></span>
+          {payer.page ? <a className={cx(ui.link, ui.nowrap)} href={payer.page} target="_blank" rel="noreferrer" aria-label={`Open: ${payer.what} ${payer.id} at ${payer.provider}`}>Open</a> : <CopyButton value={payer.id} label={`Copy the number of the ${payer.what}`} iconOnly variant="plain" />}</li>)}</ul></section>}
         {funnels.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Funnels"><h2 className={ui.cardTitle}>Funnels</h2><ul className={ui.list} style={{ gap: 14 }}>{funnels.map(funnel => <li key={funnel.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
           <span><Link className={ui.rowLink} href={`/${site.id}/funnels/${funnel.id}`}>{funnel.name}</Link> <span className={ui.muted}>{funnel.reached} of {funnel.steps.length}</span></span>
           <span className={ui.track} aria-hidden="true"><i style={{ width: `${(funnel.reached / funnel.steps.length) * 100}%` }} /></span>

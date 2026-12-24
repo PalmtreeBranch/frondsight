@@ -21,6 +21,8 @@ Open **Alerts → New alert**. Say when it comes, what it says and where it goes
 
 The first three can have up to five more conditions: the country is Sweden, the plan contains "pro", or a property of the event is at least 10. An amount in a currency that nobody knows a rate for cannot be held against yours, so it is always told.
 
+Below a message about a payment stands **Open in Stripe**, or the name of whoever else took it. It leads to the customer over there, because FrondSight knows no names. Dodo Payments, Creem and guests of a shop have no page that can be linked to, so the number to look for stands there instead.
+
 There are shorter ways too: **Tell me when this happens** stands on the page of each event and beside each step of a funnel, and fills the form in for you.
 
 ### When it comes

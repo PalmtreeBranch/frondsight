@@ -37,6 +37,7 @@ Your address gets a `POST` with JSON:
     "amount": 49,
     "currency": "EUR",
     "plan": "growth",
+    "payer": { "provider": "Stripe", "what": "customer", "id": "cus_QWERTY12345678", "page": "https://dashboard.stripe.com/customers/cus_QWERTY12345678" },
     "source": "google",
     "channel": "Paid search",
     "campaign": "spring-sale",
@@ -52,9 +53,11 @@ Your address gets a `POST` with JSON:
 
 `site` and `message` are always there. `message` holds the words that a chat gets. What is not known is left out.
 
+`payer` is who paid, the way your payment provider knows them, because no names are stored here. `what` is `customer`, or `order` or `payment` where nobody can name a customer. `page` is their page over there. Dodo Payments and Creem have none that can be linked to, so look for `id` there.
+
 | `type` | When it comes | What else is in `data` |
 | --- | --- | --- |
-| `alert.event` | Something happened that an alert is about. | `rule`, `event`, `at`, `account`, `user`, `amount`, `currency`, `plan`, `source`, `channel`, `medium`, `campaign`, `content`, `term`, `country`, `device`, `browser`, `os`, `page`, `first_visit`, `properties`, `link` |
+| `alert.event` | Something happened that an alert is about. | `rule`, `event`, `at`, `account`, `user`, `amount`, `currency`, `plan`, `payer`, `source`, `channel`, `medium`, `campaign`, `content`, `term`, `country`, `device`, `browser`, `os`, `page`, `first_visit`, `properties`, `link` |
 | `alert.payment` | Somebody paid. When money went back, `amount` is below zero. | The same. |
 | `alert.trial` | A trial or a subscription changed. `amount` is what it brings in a month. | The same, and `until`, the day on which it ends. |
 | `alert.traffic` | Many more visitors than usual, or none. | `rule`, `event` (`jump` or `silence`), `usual`, and `visitors`, `source`, `from_source`, `page` or `since` |

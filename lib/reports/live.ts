@@ -32,7 +32,7 @@ export const getLive: Report = {
     return {
       visitors: now.visitors, minutes: now.minutes, pages: rows("path", now.lists.page), sources: rows("source", now.lists.source), channels: rows("channel", now.lists.channel), countries: rows("country", now.lists.country), devices: rows("device", now.lists.device), browsers: rows("browser", now.lists.browser),
       places: now.places.slice(0, 50).map(({ last: _, ...place }) => place), ...(now.places.length ? await placesNamed() : {}), people: now.people?.map(({ look: _, ...person }) => person) ?? null,
-      events: now.events?.map(({ account, visit, who, ...event }) => ({ ...event, visit, who, accountId: account?.id ?? null, accountProps: (account && props?.get(account.id)) ?? null })) ?? null,
+      events: now.events?.map(({ account, visit, who, payer: _, ...event }) => ({ ...event, visit, who, accountId: account?.id ?? null, accountProps: (account && props?.get(account.id)) ?? null })) ?? null,
     };
   },
 };

@@ -4,6 +4,7 @@ import { kept } from "../core/kept.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { accountName } from "../names.ts";
 import { isProvider } from "../payments/names.ts";
+import { withPayers, type Payer } from "../payments/payer.ts";
 import type { PaidUntil } from "../payments/soon.ts";
 import { mayName, placeName, placeOf } from "../places/show.ts";
 import { setupState } from "../setup.ts";
@@ -42,6 +43,7 @@ export interface LiveEvent {
   id: number; ts: string; name: string; source: string; path: string | null; country: string | null; device: string | null;
   /** The visit it belongs to, and the name that this visitor has here. */ visit: string | null; who: string | null; account: { id: string; name: string } | null;
   props: Record<string, string>; /** Left out for whoever may not see money. */ amount?: number | null; currency?: string | null; /** A payment that came by itself, and not from somebody at work. */ renewal?: true;
+  /** Who it was, as the payment provider knows them. Only for whoever may see both accounts and money. */ payer?: Payer;
 }
 export interface LiveNow extends LiveMoment {
   /** Visitors in each of the last 30 minutes, the oldest first. */ minutes: number[];
@@ -99,6 +101,8 @@ export const toPerson = (site: Site, viewer: Viewer, row: PersonRow): LivePerson
   since: iso(row.started_at), last: iso(row.last_at), pages: row.pageviews, events: row.custom_events,
 });
 
+/** Who paid, for whoever may ask the provider about it. */
+export const payersIn = <E extends { source: string; props?: Record<string, unknown> | null }>(site: Site, viewer: Viewer, rows: E[]): Promise<E[]> => (viewer.accounts && viewer.money ? withPayers(site.id, rows) : Promise.resolve(rows));
 /** Ids that only the provider knows say nothing to whoever reads along. */
 const HIDDEN = new Set(["customer", "payment", "reason", "subscription", "invoice", "guess", "total", "charge", "via"]);
 const words = (value: unknown) => { const text = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value); return text.length > LONG ? `${text.slice(0, LONG)}…` : text; };
@@ -109,6 +113,7 @@ export function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): L
     // Whoever may not see accounts gets no properties either, because a site can write anything into them.
     props: viewer.accounts ? Object.fromEntries(props.filter(([key]) => !paid || !HIDDEN.has(key)).slice(0, PROPS).map(([key, value]) => [key, words(value)])) : {},
     ...(viewer.money ? { amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency } : {}), ...(paid && row.props?.reason === "renewal" ? { renewal: true as const } : {}),
+    ...(row.payer && viewer.accounts && viewer.money ? { payer: row.payer } : {}),
   };
 }
 
@@ -138,7 +143,7 @@ export const liveNow = (site: Site, viewer: Viewer, only: LiveOnly = {}): Promis
     askOne<{ at: Date; visitors: number; counts: Count[]; spots: Spot[]; people: PersonRow[] | null }>(site.id, `with here as materialized (${present})
       select now() as at, (select count(*)::int from here) as visitors, ${all(LISTS)} as counts, ${all(SPOTS)} as spots,
         ${follow ? all(`select ${person(here.add(label))} from here s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id order by s.last_at desc, s.id limit ${PEOPLE}`) : "null::json"} as people`, here.values),
-    ask<{ ago: number; n: number }>(site.id, minutes, times.values), follow ? ask(site.id, events, log.values) : null,
+    ask<{ ago: number; n: number }>(site.id, minutes, times.values), follow ? ask<{ source: string; props: Record<string, unknown> }>(site.id, events, log.values).then(rows => payersIn(site, viewer, rows)) : null,
     follow && only.visit ? askOne<PersonRow>(site.id, `select ${person("$3")} from frondsight.sessions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = $1 and s.id = $2 and ${notExcluded("s")}`, [site.id, only.visit, label]) : null,
   ]);
   const each = Array.from({ length: 30 }, () => 0);

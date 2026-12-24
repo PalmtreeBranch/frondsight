@@ -11,6 +11,7 @@ import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
+import { payersFor } from "../payments/payer.ts";
 import { placesNamed } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
 import { DIMENSIONS } from "../query/filters.ts";
@@ -182,7 +183,7 @@ const every: Report[] = [
       if (!site.single_visits) throw new Error(NO_VISITS);
       const visit = await visitOf(site, FULL, String(args.visit_id));
       if (!visit) throw new Error("No visit has that id.");
-      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain), ...(visit.place ? await placesNamed() : {}) };
+      return { ...plain(visit), entries: visit.entries.map(({ payer: _, ...entry }) => entry), story: visit.story.join(" "), others: visit.others.map(plain), ...(visit.place ? await placesNamed() : {}) };
     },
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },
@@ -262,12 +263,12 @@ const every: Report[] = [
   },
   {
     name: "get_account", title: "One account", input: object({ account_id: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 300 } }, ["account_id"]),
-    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline. A step of the path with day true is an earlier visit that day from the same browser and network, so it can have been somebody else. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on.",
+    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline. A step of the path with day true is an earlier visit that day from the same browser and network, so it can have been somebody else. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on. payers says who it is at each payment provider: the number of the customer over there, and page, which opens it, or null where the provider has none that can be linked to.",
     async run(site, args) {
       const id = String(args.account_id), detail = await accountDetail(site, id);
       if (!detail) throw new Error("No account has that id.");
-      const [timeline, path, leads] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300) }), accountPath(site, id), accountLeads(site.id, id)]), { score, score_why, ...account } = detail.account as typeof detail.account & { score: number | null; score_why: string[] | null }, likely = await likelyOf(site, await ratingOf(site), { score, score_why });
-      return { ...detail, account, likely, path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, leads: leads.map(leadOf), timeline };
+      const [timeline, path, leads, payers] = await Promise.all([accountTimeline(site, id, { limit: limitOf(args.limit, 50, 300) }), accountPath(site, id), accountLeads(site.id, id), payersFor(site.id, id)]), { score, score_why, ...account } = detail.account as typeof detail.account & { score: number | null; score_why: string[] | null }, likely = await likelyOf(site, await ratingOf(site), { score, score_why });
+      return { ...detail, account, likely, path: { ...path, steps: path.steps.map(({ shares: _, ...step }) => step) }, leads: leads.map(leadOf), payers, timeline };
     },
   },
   {

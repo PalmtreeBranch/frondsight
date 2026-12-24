@@ -2,6 +2,7 @@ import Link from "next/link";
 import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { QuerySelect } from "@/components/app/controls";
 import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { PayerLink } from "@/components/app/payer";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
@@ -10,6 +11,7 @@ import { withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
 import { text, type Query } from "@/lib/page.ts";
+import { withPayers } from "@/lib/payments/payer.ts";
 import { doubled } from "@/lib/payments/twice.ts";
 import { twiceWords } from "@/lib/payments/words.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
@@ -25,7 +27,7 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
   const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`;
   const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:");
-  const [report, twice] = await Promise.all([moneyReport(site, range, { by, model }), doubled(site.id)]), { totals, previous, timing } = report, write = (value: number) => money(Math.round(value), site.currency);
+  const [report, twice] = await Promise.all([moneyReport(site, range, { by, model }), doubled(site.id)]), { totals, previous, timing } = report, latest = await withPayers(site.id, report.recent.map(row => ({ ...row, whose: row.props, props: { customer: row.customer, payment: row.payment } }))), paged = latest.some(row => row.payer), write = (value: number) => money(Math.round(value), site.currency);
   const values = (row: Pick<MoneyTotals, "revenue" | "fresh" | "repeat">) => ({ revenue: row.revenue, fresh: row.fresh, repeat: row.repeat });
   const points: BoardPoint[] = report.series.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: {} }));
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost), shown = report.rows.slice(0, 100);
@@ -65,8 +67,8 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
         <section className={cx(ui.card, ui.stack)} aria-label="Visits before the first payment"><div><h3 className={ui.cardTitle}>Visits before the first payment</h3><p className={ui.hint}>Usually {Math.round(timing.visits ?? 0)}. Later direct visits are not counted, because those are people using the product.</p></div><Bars rows={timing.byVisits.map(row => ({ label: row.label, value: row.customers }))} /></section>
       </div>}
     </Section>}
-    {report.recent.length > 0 && <Section title="Latest payments"><Table label="Latest payments" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }]}>
-      {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{humanEvent(row.name)}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td></tr>)}
+    {latest.length > 0 && <Section title="Latest payments"><Table label="Latest payments" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }, ...(paged ? [{ label: "Who paid" }] : [])]}>
+      {latest.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`}>{accountName(site, row.account_id, row.whose)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{humanEvent(row.name)}</td><td>{row.channel ?? <span className={ui.muted}>{row.visited ? "Unknown" : "No known visit"}</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td>{paged && <td className={ui.nowrap}>{row.payer && <PayerLink payer={row.payer} />}</td>}</tr>)}
     </Table></Section>}
   </>;
 }
