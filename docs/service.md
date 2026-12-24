@@ -335,7 +335,7 @@ Then, on the server:
 ./service.sh setup address
 ```
 
-The first one fetches the newest backup and everything that was written after it. The second one shows the line that has to change in the DNS, looks until the name leads here, puts the new address into `OUTGOING_IP`, and sees to the certificate. Customers who opened their firewall for the old address have to know the new one. Make sure that the old server never starts again.
+The first one fetches the newest backup and everything that was written after it. The last five minutes of the old server can be missing. The second one shows what has to change in the DNS: the line of the address, and that of `OWN_DOMAIN_TARGET` when the names of customers lead to another name. It looks until the address leads here, puts the new one into `OUTGOING_IP`, and sees to the certificate. Customers who opened their firewall for the old address have to know the new one. Make sure that the old server never starts again.
 
 ### Back to an earlier moment
 
@@ -398,7 +398,7 @@ This builds the new version while the old one goes on, brings the tables up to d
 
 If `cloud-init.yml` got the name of a tag from you, there is no branch that `git pull` could follow, and it says so. There, `git fetch --tags && git checkout v2.0` gets the version that you name.
 
-An update can be interrupted, by a lost connection or because the server went down. The service then goes on with one of the two versions. Run the update again, or `./service.sh back` for the old one.
+An update can be interrupted, by a lost connection or because the server went down. The service still answers then, with one of the two versions or with both, but the work in the background can stand still, such as messages and what is read from Stripe. So run the update again, or `./service.sh back` for the old version.
 
 Try it once before you rely on it. In one window:
 

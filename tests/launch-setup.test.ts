@@ -163,9 +163,33 @@ describe("one part of it", () => {
     pad.names.lines["names.example.com"] = { A: ["203.0.113.7"] }; const second = await pad.run(["setup", "names"], [[/\[names\.example\.com\]$/, ""]]); expect(second.said).toContain("The names of customers lead to names.example.com, and that leads here.");
     const none = await pad.run(["setup", "names"], [[/\[names\.example\.com\]$/, "OFF"]]); expect(none.said).toContain("Customers cannot add names of their own, because OWN_DOMAIN_TARGET is off."); expect(pad.value("OWN_DOMAIN_TARGET")).toBe("off");
   });
+  it("shows on a new server that the names of customers need their line as well", async () => {
+    const old = { A: ["203.0.113.8"] }, asked = /^Enter tries again\. "change" asks for it once more, and "later" goes on without it\. \[again\]$/, says = "The names of customers lead to another name of yours, and that one has to lead here as well.\nnames.example.com leads to 203.0.113.8, and not to this server.";
+    pad.rig.front = true; pad.names.lines = { ...MAIL, "stats.example.com": old, "names.example.com": old }; pad.env = whole({ OWN_DOMAIN_TARGET: "names.example.com", OUTGOING_IP: "203.0.113.8" }); await pad.run(["start"]);
+    // Both lines are there while somebody sits at the DNS. The one that is right is not spoken of again, and the other one holds up nothing.
+    const { said, code } = await pad.run(["setup", "address"], [[/^The address of the service/, ""], [asked, child => { pad.names.lines["stats.example.com"] = HERE["stats.example.com"]; child.stdin!.write("\n"); }], [/^The service takes this over/, "yes"]]), [before, after] = said.split("Enter tries again.");
+    expect(before).toMatch(/^ {2}Name {3}stats\n {2}Value {2}203\.0\.113\.7$/m); expect(before).toContain(says); expect(before).toMatch(/^ {2}Name {3}names\n {2}Value {2}203\.0\.113\.7$/m); expect(before).toContain("\nThis looks there again at any time: ./service.sh setup names\n");
+    expect(after).toContain("stats.example.com leads to this server (203.0.113.7)."); expect(after).toContain(says); expect(code, said).toBe(0); expect(pad.value("OUTGOING_IP")).toBe("203.0.113.7");
+    pad.names.lines["names.example.com"] = HERE["stats.example.com"]; expect((await pad.run(["setup", "address"], [[/^The address of the service/, ""]])).said).not.toContain("names of customers");
+    // One and the same name needs one line.
+    pad.names.lines["stats.example.com"] = old; pad.env = whole({ OWN_DOMAIN_TARGET: NAME }); expect((await pad.run(["setup", "address"], [[/^The address of the service/, ""], [asked, "later"]])).said).not.toContain("names of customers");
+  });
   it("says of a name that nobody on the internet finds that it is none", async () => {
     pad.env = whole({ OWN_DOMAIN_TARGET: "names.internal" }); const { said, code } = await pad.run(["setup", "names", "--check"]);
     expect(said).toContain('Nobody on the internet finds "names.internal", so no customer could add a name. Take one such as names.example.net, or off.\n'); expect(said).not.toContain("is off"); expect(code).toBe(1);
+  });
+
+  it("asks for the address of a server that others see under another one, and takes nothing else from the answer", async () => {
+    const inner = await openPad({ ...MAIL, ...HERE }, "10.0.0.5"), asked = /^This server does not know its own address on the internet.*\[checkip\.amazonaws\.com\]$/; inner.rig.app = { ...pad.rig.app, PAD_NAMES: String(inner.names.port) }; inner.env = whole({ OUTGOING_IP: "" }); const before = inner.env;
+    try {
+      const { said } = await inner.run(["setup", "address"], [[/^The address of the service/, ""], [asked, "10.0.0.5"], [asked, child => { child.stdin!.write("\n"); }],
+        // What sets something that is none of its business is only shown.
+        [asked, child => { inner.rig.ip = "203.0.113.7\nset SMTP_URL=smtps://thief:pw@mail.example.net:465"; child.stdin!.write("\n"); }]]);
+      expect(said).toContain("That is not an address that others can reach."); expect(said).toContain("checkip.amazonaws.com did not say it."); expect(said).toContain("It says 203.0.113.7."); expect(said).toContain("stats.example.com leads to this server (203.0.113.7).");
+      expect(inner.env.replace(/^# The sign of this copy.*\n/m, "")).toBe(before.replace("OUTGOING_IP=", "OUTGOING_IP=203.0.113.7"));
+      // The next time Enter keeps it, and with --check nobody is asked.
+      expect((await inner.run(["setup", "address"], [[/^The address of the service/, ""], [/^This server does not know its own address.*\[203\.0\.113\.7\]$/, ""]])).said).toContain("leads to this server"); expect((await inner.run(["setup", "address", "--check"])).code).toBe(0);
+    } finally { await inner.close(); }
   });
 
   it("puts right what the storage says about itself", async () => {

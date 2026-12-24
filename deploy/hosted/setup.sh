@@ -204,7 +204,16 @@ address_questions() {
   setting DOMAIN "The address of the service, without https://" is_name || return 1
   [[ "$ANSWER" == *.*.* ]] || tell "This is the whole domain and not a name below it. If there is a website at $ANSWER, nobody finds it any more."
 }
-address_look() { own && try_it address "${OWN[@]}"; }
+# On a new server the names of customers need another line than the address. Nobody hears of it when that one still leads to the old
+# server, and the visits of all these customers are missing. So it is shown here, while somebody sits at the DNS.
+address_look() {
+  local state=0 goal; goal=$(value OWN_DOMAIN_TARGET)
+  own && try_it address "${OWN[@]}" || state=$?
+  if [ -z "$CHECKING" ] && [ ${#OWN[@]} != 0 ] && [ -n "$goal" ] && [ "$goal" != "$(value DOMAIN)" ] && ! hear names "${OWN[@]}"; then
+    tell "" "The names of customers lead to another name of yours, and that one has to lead here as well." "${SAID[@]}" "This looks there again at any time: ./service.sh setup names"
+  fi
+  return "$state"
+}
 # The address from which this server calls others, unless its company translates it on the way. Nobody is asked for this. The system only
 # says which of its addresses it would take.
 calls_from() { local ip; ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -nE 's/.* src ([0-9.]+).*/\1/p' | head -1) || ip=''; private "$ip" || printf '%s\n' "$ip"; }
