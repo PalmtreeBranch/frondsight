@@ -204,4 +204,10 @@ describe("what a server told of an account during a visit", () => {
     const listed = (await breakdown(site, range, "event", {}, 10, [], memberView("viewer"))).map(row => row.value), found = async (event: string) => (await webOverview(site, range, { event })).totals.visitors;
     expect([listed.includes("told_soon"), listed.includes("told_late")]).toEqual([true, false]); expect([await found("told_soon"), await found("told_late")]).toEqual([1, 0]);
   });
+  it("happened once, also when two people of the account were there", async () => {
+    const site = (await siteById("s1"))!, [{ at }] = await sql<{ at: Date }>("select started_at + interval '2 minutes' as at from frondsight.sessions where account_id = 'a1'");
+    await insert("sessions", { site_id: "s1", id: "00000000-0000-4000-8000-000000000009", visitor_id: "p9".padEnd(19, "0"), account_id: "a1", started_at: new Date(+at - 60_000), last_at: new Date(+at + 60_000), channel: "Direct", entry_path: "/", exit_path: "/", pageviews: 1 });
+    await insert("events", { site_id: "s1", ts: at, name: "told_once", source: "server", account_id: "a1", props: "{}" });
+    const [row] = (await breakdown(site, resolveRange({ range: "30d" }, site.timezone), "event", {}, 10, [], memberView("viewer"))).filter(({ value }) => value === "told_once"); expect([row.visitors, row.extra]).toEqual([2, 1]);
+  });
 });
