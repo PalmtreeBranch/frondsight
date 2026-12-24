@@ -58,7 +58,9 @@ describe("asking from a page of the documentation", () => {
   it("is not upset by nonsense", async () => {
     const { vic } = await service(), none = { status: 404, body: { error: "There is no such report." } };
     for (const report of ["nothing", "constructor", "__proto__", "", null, 7, ["get_overview"], { name: "get_overview" }]) expect(await ask(vic, "ours", report), String(report)).toEqual(none);
-    for (const body of ["", "null", "[]", "5", "{", "\0", "x".repeat(50_000), JSON.stringify({ report: "get_overview", settings: "x".repeat(50_000) })]) expect(await ask(vic, "ours", "", "", body), body.slice(0, 10)).toEqual(none);
+    for (const body of ["", "null", "[]", "5", "{", "\0", "x".repeat(40_000)]) expect(await ask(vic, "ours", "", "", body), body.slice(0, 10)).toEqual(none);
+    // A long list of values is a question that was too long, and not a report that is not there.
+    for (const body of ["x".repeat(40_001), JSON.stringify({ report: "get_overview", settings: `filter.page=${"x".repeat(50_000)}` })]) expect(await ask(vic, "ours", "", "", body)).toEqual({ status: 413, body: { error: "The settings are larger than 40 kB. Ask for less at once." } });
     for (const settings of [null, 7, { range: "7d" }]) expect((await ask(vic, "ours", "get_overview", settings)).status, "whatever is no text is no setting").toBe(200);
   });
 });
