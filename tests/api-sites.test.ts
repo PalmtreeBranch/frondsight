@@ -104,7 +104,7 @@ describe("a site by key", () => {
   it("is closed on a service, also when its plan has ended, and everything else waits for a plan", async () => {
     off = hostedOn(); const id = await workspaceIn("ended"), jo = await makeMember("jo@example.com", "admin", id), by = await make({}, { person: jo.id, role: "admin", sites: null }, id); await makeSite("mine", { workspace_id: id, name: "Mine" }); forgetStanding(id); forgetSite("mine");
     for (const [name, body] of [["create_site", NEW], ["change_site", { name: "X" }], ["add_name", { name: "stats.example.com" }], ["create_key", { name: "K", rights: ["read"] }]] as const) expect(await tell(name, body, by), name).toMatchObject({ status: 402, body: { code: "locked" } });
-    expect((await ask("get_plan", by)).body).toMatchObject({ reports: false, events: { used: 0 } }); expect((await ask("get_overview", by)).status).toBe(402); expect((await ask("list_sites", by)).body).toHaveLength(1);
+    expect((await ask("get_plan", by)).body).toMatchObject({ reports: false, events: { used: 0 }, bots: { used: 0, refused: 0 } }); expect((await ask("get_overview", by)).status).toBe(402); expect((await ask("list_sites", by)).body).toHaveLength(1);
     expect((await tell("delete_site", { confirm: "Mine" }, by)).body).toMatchObject({ goneAfterDays: 7 }); expect((await sql("select closed_at, delete_after from frondsight.sites where id = 'mine'"))[0].closed_at).toBeTruthy(); expect((await ask("list_sites", by)).body).toEqual([]);
     expect((await sql("select facts from frondsight.notices where kind = 'closing'").catch(() => [{ facts: { by: "The key" } }]))[0]?.facts.by).toContain("The key");
   });

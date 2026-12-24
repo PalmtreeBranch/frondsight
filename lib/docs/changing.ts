@@ -2,7 +2,7 @@
  * What a program can change over HTTP: an example, and a sentence for every field of the answer. The fields that go in come from
  * the list of changes itself. The pages of the API and its description for programs are made from this, and a test sends each example.
  */
-import { ANSWERS, day, free, FUNNEL, group, list, maybe, moment, number, sometimes, STEP, text, yes, type Fields } from "./answers.ts";
+import { ANSWERS, BOT_SETTINGS, day, free, FUNNEL, group, list, maybe, moment, number, sometimes, STEP, text, yes, type Fields } from "./answers.ts";
 
 export interface Changing { /** For the list of all addresses. */ about: string; /** What else to read, as Markdown. */ more: string; send: Record<string, unknown>; answer: Fields; given: Record<string, unknown> }
 
@@ -54,6 +54,11 @@ export const CHANGES: Record<string, Changing> = {
   hide_event: {
     about: "Takes an event out of lists and menus, or brings it back.", more: "[Events](../events.md#hide-one) says what goes on with a hidden one.", send: { event: "demo_booked" },
     answer: EVENT, given: { event: { name: "demo_booked", title: "Booked a demo", note: "Sent when the form on /demo is saved", color: "teal", hidden: true } },
+  },
+  save_bots: {
+    about: "Changes which visits of bots are counted, and what the page Bots shows.", more: "[Visits of bots](../bots.md) says what each purpose is.", send: { off: ["class:training"] },
+    answer: { settings: group("As they are now, or as they would be with `dry`.", BOT_SETTINGS), noLongerCounted: sometimes(list("What is not counted from now on, by name.", "text")), countedAgain: sometimes(list("What is counted again, by name.", "text")), dry: DRY },
+    given: { settings: { off: ["class:training"], proven: false, hidden: false, unseen: [] }, noLongerCounted: ["Training"] },
   },
   leave_out: {
     about: "Changes which pages, hosts, addresses or countries are not counted.", more: `${LEAVING} says what each list does.`, send: { kind: "pages", add: ["/admin/*"] },

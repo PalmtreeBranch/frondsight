@@ -9,6 +9,7 @@ import type { Site } from "../core/sites.ts";
 import { tagOrigin } from "../domain/names.ts";
 import { count } from "../format.ts";
 import { OWN_NAME, snippet } from "../snippet.ts";
+import { botMonth } from "../bots/count.ts";
 import { usageOf } from "../usage/meter.ts";
 import { PER_WORKSPACE, roomFor } from "../workspace/caps.ts";
 import { addSite, currencyOf, siteName, timezoneOf } from "../workspace/sites.ts";
@@ -46,14 +47,14 @@ export const placeReports: WorkspaceReport[] = [
   },
   {
     scope: "workspace", name: "get_plan", title: "Plan and use", right: "read", input: object({}), everybody: "It is about the workspace.",
-    description: "Only on a service, and only for a key that opens every site: which plan the workspace has, until when, how many events came in this month, how many are in the plan, and where collecting stops. An event is a page view or an event of yours.",
+    description: "Only on a service, and only for a key that opens every site: which plan the workspace has, until when, how many events came in this month, how many are in the plan, and where collecting stops. An event is a page view or an event of yours. Visits of bots have a room of their own, as large as the plan.",
     async run({ opened, sites }) {
       if (!hosted()) throw new Wrong("unknown_name", "There is no plan here.");
       forEvery(opened, "The plan");
-      const now = await standing(opened.workspaceId, true), used = await usageOf(opened.workspaceId);
+      const now = await standing(opened.workspaceId, true), [used, bots] = await Promise.all([usageOf(opened.workspaceId), botMonth(opened.workspaceId)]);
       return {
         state: now.state, plan: planById(now.plan) ? `${count(planById(now.plan)!.events)} events a month` : null, free: now.gift, until: now.until, renews: now.state === "active" && !now.cancels && !now.gift, reports: now.reports, collects: now.collects,
-        month: used.month, events: { used: used.events, inPlan: now.limit, stopsAt: now.ceiling, refused: used.refused }, sites: { used: sites.length, room: PER_WORKSPACE.sites },
+        month: used.month, events: { used: used.events, inPlan: now.limit, stopsAt: now.ceiling, refused: used.refused }, bots: { used: bots.used - bots.over, room: bots.room, refused: bots.over, month: bots.month }, sites: { used: sites.length, room: PER_WORKSPACE.sites },
       };
     },
   },

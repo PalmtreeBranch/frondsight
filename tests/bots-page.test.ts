@@ -10,6 +10,7 @@ import { POST as erase } from "../app/api/v1/erase/route.ts";
 import { siteForKey } from "../lib/auth/keys.ts";
 import { written } from "../lib/bots/count.ts";
 import { botSettings } from "../lib/bots/settings.ts";
+import { changeByName, runChange } from "../lib/reports/changes.ts";
 import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { reportByName } from "../lib/reports/registry.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
@@ -54,6 +55,28 @@ describe("the page Bots", () => {
     expect(await ask("get_bots")).toMatchObject({ connected: true, unconfirmed: 7, totals: { fetches: 45 }, companies: [{ company: "OpenAI", fetches: 45, bots: [{ id: "chatgpt-user", class: "answer" }, { id: "gptbot", shareWithError: 1 }] }] });
     expect(await ask("get_bots", { bot: "company:openai", class: "training" })).toMatchObject({ totals: { fetches: 5 } }); expect(await ask("get_bots", { unconfirmed: true })).toMatchObject({ totals: { fetches: 52 }, unconfirmed: 0 }); await expect(ask("get_bots", { bot: "nobody" })).rejects.toThrow("There is no bot or company by that name");
     expect(await ask("get_bot_pages", { missing: true })).toMatchObject({ pagesInAll: 1, pages: [{ path: "/llms.txt", fetches: 5, bots: ["GPTBot"], answers: [{ status: 404, fetches: 5 }] }] });
+  });
+  it("draws the ticked companies, bots and pages, and leaves out what is none", async () => {
+    const { ann } = await start(); await came("chatgpt-user", "/pricing", 40); await came("gptbot", "/llms.txt", 5); await came("ccbot", "/pricing", 7);
+    const lines = async (query: Record<string, string | string[]>) => words(await ann.show(BotsPage, { site: "s1" }, query));
+    expect(await lines({})).toContain("Tick up to 8 pages"); expect(await lines({ line: ["company:openai", "ccbot"] })).toContain("Take the lines away");
+    expect(await lines({ line: ["class:answer", "constructor", ""] })).toContain("Tick up to 8 companies"); expect(await lines({ read: "/pricing" })).toContain("/pricing over time");
+    const site = (await siteById("s1"))!, { followed } = await import("../lib/query/bots.ts"), { resolveRange } = await import("../lib/query/range.ts"), sums = (await followed(site, resolveRange({ range: "7d" }, site.timezone), {}, ["ccbot", "company:openai", "gptbot"])).lines.map(({ id, values }) => [id, values.reduce((a, b) => a + b, 0)]);
+    expect(sums).toEqual([["ccbot", 7], ["company:openai", 45], ["gptbot", 5]]);
+  });
+  it("gives programs the fetches over time, for a page too, and goes on in a long list", async () => {
+    await start(); await came("chatgpt-user", "/pricing", 40, { ago: 2 }); await came("gptbot", "/a", 5, { ago: 30 }); await came("ccbot", "/b", 3, { ago: 30 }); const site = (await siteById("s1"))!, ask = (name: string, args = {}) => reportByName(name)!.run(site, args) as Promise<any>;
+    const all = await ask("get_bots", { range: "7d" }), sum = (series: any[], key: string) => series.reduce((sum, point) => sum + point[key], 0);
+    expect(all.per).toBe("day"); expect(all.series).toHaveLength(7); expect(["fetches", "answer", "search", "training", "other"].map(key => sum(all.series, key))).toEqual([48, 40, 0, 8, 0]);
+    expect((await ask("get_bots", { range: "30d", per: "week", page: "/a" })).series.reduce((sum: number, point: any) => sum + point.fetches, 0)).toBe(5); expect((await ask("get_bots", { range: "24h", per: "hour" })).series.length).toBeGreaterThan(20);
+    const seen: string[] = []; for (let after: string | null | undefined; after !== null;) { const some: any = await ask("get_bot_pages", { limit: 1, ...(after ? { after } : {}) }); expect(some.pages).toHaveLength(1); seen.push(some.pages[0].path); after = some.next; }
+    expect(seen).toEqual(["/pricing", "/a", "/b"]); await expect(ask("get_bot_pages", { after: "x" })).rejects.toThrow("value of next");
+  });
+  it("lets a program change what is counted, by the whole list, and try it first", async () => {
+    await start(); const change = async (args: object) => runChange(changeByName("save_bots")!, (await siteById("s1"))!, args as Record<string, unknown>, { kind: "key", id: "k", name: "Build" }) as Promise<any>;
+    expect(await change({ off: ["class:training", " GPTBot"], dry: true })).toMatchObject({ dry: true, settings: { off: ["class:training", "gptbot"] } }); expect(botSettings((await siteById("s1"))!).off).toEqual([]);
+    expect((await change({ off: ["class:training"], proven: true })).settings).toEqual({ off: ["class:training"], proven: true, hidden: false, unseen: [] }); expect((await change({ off: [] })).countedAgain).toHaveLength(1);
+    for (const [wrong, why] of [[{ off: ["nobody"] }, "No bot, company or purpose"], [{ off: "gptbot" }, "must be a list"], [{ hidden: "yes" }, "true or false"], [{}, "at least one"]] as const) await expect(change(wrong)).rejects.toThrow(why);
   });
 });
 

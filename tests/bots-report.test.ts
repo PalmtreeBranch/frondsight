@@ -72,9 +72,9 @@ describe("any question", () => {
     for (const page of ["*a*a*a*a*a*a*a*b", "%_%_%", "\\", "\\*", "'; drop table frondsight.crawls; --", "*".repeat(200), "a".repeat(5_000)]) { const from = performance.now(); await botPages(site, range(), { page }); expect(performance.now() - from, page.slice(0, 20)).toBeLessThan(1_000); }
     expect((await botPages(site, range(), { page: "it's" })).of).toBe(1); expect((await botPages(site, range(), { page: "*" })).of).toBe(2);
   });
-  it("cuts pages into parts, and never gives more than a hundred", async () => {
+  it("cuts pages into parts, and gives a hundred when nobody says how many", async () => {
     await store(Array.from({ length: 150 }, (_, i) => ({ path: `/p${String(i).padStart(3, "0")}`, hits: 1_000 - i })).concat([{ path: "", hits: 5_000 }]));
-    const first = await botPages(site, range(), {}, { limit: 1_000 }), second = await botPages(site, range(), {}, { limit: 100, offset: 100 });
+    const first = await botPages(site, range(), {}, { limit: 100 }), second = await botPages(site, range(), {}, { limit: 100, offset: 100 });
     expect([first.pages.length, first.of, first.pages[0].path, second.pages.length, second.pages.at(-1)!.path, second.of]).toEqual([100, 151, "/p000", 51, "", 151]);
     expect((await botPages(site, range(), {}, { limit: 1, offset: 900 })).pages).toEqual([]); expect((await botPages(site, range(), {}, { limit: Number.NaN, offset: -5 })).pages).toHaveLength(100);
   });

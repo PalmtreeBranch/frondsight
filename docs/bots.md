@@ -469,6 +469,30 @@ The visits stay by the hour for 90 days. After that what stays is one number a m
 
 Bots are never counted as visitors, and the numbers of your visitors do not change with any of this.
 
+## Compare bots and pages
+
+The chart of the page Bots has a line for each purpose. Tick up to eight companies and bots below it, and it shows a line for each of those. Tick pages under "What they read", and a second chart shows how often each was fetched. The ticks are in the address, so a link to the page keeps them.
+
+## Ask from a program
+
+`get_bots` has the same numbers for a program or an assistant, with the fetches over time and by purpose, for one bot, one company, one purpose or one page. `get_bot_pages` lists up to 1,000 pages at a time and goes on with `after`. With `missing` it lists what bots asked for in vain, and with `unconfirmed` it adds visits that only claim to be a bot.
+
+```bash
+curl "https://analytics.example.com/api/v1/reports/get_bot_pages?missing=true&limit=1000" \
+  -H "Authorization: Bearer fs_..."
+```
+
+`save_bots` changes what is counted. It needs a key with the right to change settings, and takes the whole list. Take the list that `get_bots` has under `settings`, and send it back with your change. With `dry` it only says what would be different.
+
+```bash
+curl https://analytics.example.com/api/v1/changes/save_bots \
+  -H "Authorization: Bearer fs_..." \
+  -H "Content-Type: application/json" \
+  -d '{ "off": ["class:training", "ahrefsbot"], "dry": true }'
+```
+
+On a hosted service `get_plan` says how much of the month's room for bots is taken. It needs a key for all sites, because that room belongs to the whole workspace.
+
 ## What is confirmed
 
 Anybody can send the name of a bot. So FrondSight looks for a proof, in this order:

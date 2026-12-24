@@ -196,6 +196,7 @@ const RECURRING: Fields = {
 };
 const SUM = (says: string): Field => group(says, { subscriptions: number("How many."), monthly: number("What they are worth a month.") });
 
+export const BOT_SETTINGS: Fields = { off: list("What is not counted: ids of bots, or words such as `company:openai` and `class:training`.", "text"), proven: yes("Whether only confirmed visits are counted."), hidden: yes("Whether the page Bots is hidden."), unseen: list("What is counted and not shown on that page, in the same words.", "text") };
 const FETCHED: Fields = { fetches: number("How many pages and files they fetched."), shareWithError: maybe(number("The share of those that your server answered with an error, from 0 to 1. Null when it did not say.")) };
 const FETCHES_BEFORE = sometimes(number("Fetches in the earlier period."));
 
@@ -648,7 +649,9 @@ export const ANSWERS: Record<string, Answered> = {
       companies: list("By who sends them, the largest first.", {
         company: text("The company."), ...FETCHED, before: FETCHES_BEFORE, last: maybe(moment("The hour of its latest visit.")),
         bots: list("Its bots.", { id: text("The setting `bot` takes it."), name: text("What it calls itself."), class: text("What it comes for."), ...FETCHED, before: FETCHES_BEFORE }),
-      }), ...OPEN,
+      }),
+      per: PER, series: list("The fetches over time, the oldest first.", { at: text("Where the entry begins, in the time zone of the site."), fetches: number("All of them."), answer: number("Those of assistants for somebody who asked."), search: number("Those for an index."), training: number("Those for models."), other: number("Everything else.") }),
+      settings: group("What is counted and shown. [`save_bots`](save_bots.md) changes it.", BOT_SETTINGS), ...OPEN,
     },
   },
   get_bot_pages: {
@@ -658,7 +661,7 @@ export const ANSWERS: Record<string, Answered> = {
     answer: {
       ...PERIOD,
       pages: list("The most fetched first.", { path: text("The page. `(other pages)` holds those that were too many to keep one by one."), fetches: number("How often it was fetched."), before: FETCHES_BEFORE, bots: list("Who came, the most active first.", "text"), answers: list("What your server answered.", { status: number("The status, such as 200 or 404."), fetches: number("How often.") }) }),
-      pagesInAll: number("How many pages there are, also those that are not listed."), files: list("Files that are meant for bots.", { file: text("`robots.txt`, `llms.txt`, sitemaps or Markdown."), fetches: number("How often it was fetched."), bots: list("Who came.", "text") }),
+      pagesInAll: number("How many pages there are, also those that are not listed."), next: maybe(text("Give it as `after` for the pages below these. Null when there are none.")), files: list("Files that are meant for bots.", { file: text("`robots.txt`, `llms.txt`, sitemaps or Markdown."), fetches: number("How often it was fetched."), bots: list("Who came.", "text") }),
       neverRead: list("Pages that people opened in the period and that no assistant or search engine ever fetched.", { path: text("The page."), views: number("Page views by people.") }), ...OPEN,
     },
   },

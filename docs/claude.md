@@ -134,7 +134,7 @@ An assistant that may only read sums gets reports without customers, money and s
 | `get_payments` | Single payments and refunds, the latest first, each with [what it was for](revenue.md#new-renewals-and-refunds), its account and where that came from. |
 | `get_leads` | [Who asked for something, and what became of them](attribution.md#leads): signed up, customers, revenue and what a lead costs, by source, kind, status or page. |
 | `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue), now and at the end of each day, week or month: new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
-| `get_bots`, `get_bot_pages` | [Which assistants and search engines read your pages](bots.md), what they looked for in vain, and which pages they have never seen. |
+| `get_bots`, `get_bot_pages` | [Which assistants and search engines read your pages](bots.md), what they looked for in vain, how that went over time, and which pages they have never seen. `save_bots` changes what is counted. |
 | `list_notes` | [What happened on which day](notes.md): what you wrote down, releases, commits, mentions and new sites, and what was unusual about a day. |
 | `list_events`, `get_event` | [Every event](events.md) with the name you gave it and the share of your visitors who did it, and one event over time, with all its properties. |
 | `list_segments` | [Filters that somebody gave a name](filters.md#segments), which every report with filters takes. |

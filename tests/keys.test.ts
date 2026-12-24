@@ -36,6 +36,14 @@ const make = (by: Hand, wanted: Partial<Wanted> = {}) => makeKey(by, ws, { name:
 beforeEach(async () => { await reset(); const first = await makeMember("ann@example.com"); ws = first.workspace!; ann = { person: first.id, role: "admin", sites: null }; await makeSite("s1", { hostnames: ["one.example.com"] }); await makeSite("s2", { name: "Shop", hostnames: ["two.example.com"] }); await makeSite("s3", { name: "Blog" }); eve = await hand("eve@example.com", "editor", ["s1", "s2"]); vic = await hand("vic@example.com", "viewer"); });
 afterAll(stop);
 
+it("says over HTTP what bots looked for in vain, also those that only claim to be one", async () => {
+  await sql(`insert into frondsight.crawls (site_id, hour, bot, path, status, proof, hits) values ('s1', date_trunc('hour', now()) - interval '3 hours', 'gptbot', '/llms.txt', 404, 'list', 5), ('s1', date_trunc('hour', now()) - interval '3 hours', 'gptbot', '/', 200, 'list', 7), ('s1', date_trunc('hour', now()) - interval '3 hours', 'ccbot', '/old', 404, 'failed', 2)`);
+  const { key: k } = await make(ann), pages = async (query: string) => (await ask(k, "get_bot_pages", query)).body.pages.map(({ path, fetches }: { path: string; fetches: number }) => [path, fetches]);
+  expect(await pages("?missing=true")).toEqual([["/llms.txt", 5]]); expect(await pages("?missing=true&unconfirmed=true")).toEqual([["/llms.txt", 5], ["/old", 2]]); expect(await pages("?missing=false")).toEqual([["/", 7], ["/llms.txt", 5]]);
+  expect((await ask(k, "get_bots", "?per=day&unconfirmed=true")).body).toMatchObject({ totals: { fetches: 14 }, per: "day", settings: { off: [], proven: false } });
+  const { status, body } = await ask(k, "get_bot_pages", "?missing=perhaps"); expect([status, body.field]).toEqual([400, "missing"]);
+});
+
 describe("what a right opens", () => {
   /** Every address that a program can send something to, with what it needs and something it takes. */
   const DOORS: [string, (request: Request) => Promise<Response>, Right, unknown][] = [
