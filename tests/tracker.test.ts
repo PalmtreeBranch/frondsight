@@ -57,7 +57,8 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
     /** So much of an element is in the window now, which is 1200 wide and 800 high. */
     show: (target: any, share: number, height = 100, width = 1000) => { for (const { run, of } of sights) if (of.has(target)) run([{ target, isIntersecting: share > 0, intersectionRect: { width, height: height * share }, boundingClientRect: { width, height } }]); },
   };
-  runInNewContext(`${before}\n${split ? FIRST : WHOLE}`, window);
+  // A file of its own, as in a browser, so what stands at its very beginning counts for it.
+  runInNewContext(before, window); runInContext(split ? FIRST : WHOLE, window);
   return page;
 }
 /** As much of an element as the script looks at: its name, its attributes, and what is around and inside it. */
@@ -148,6 +149,10 @@ describe("the script on a website", () => {
     // An address that the page gives stands in place of all others, and an old browser knows only the one it shows.
     expect(told(open("https://shop.example/home", { before: `${came(from)}frondsight("page", "/t?utm_source=own");` }))).toEqual([["/t", "own", undefined, undefined]]);
     for (const none of ["", "performance = { getEntriesByType: () => [] };"]) expect(told(open(from, { before: none }))).toEqual([["/start", "news", "spring", "gclid"]]);
+  });
+  it("goes on where a page lets nobody change what it holds", () => {
+    const locked = `for (const name of ["pushState", "replaceState"]) Object.defineProperty(history, name, { writable: false });`;
+    for (const split of [undefined, "yes"] as const) expect(open("https://shop.example/", { before: locked, split }).names()).toEqual(["$pageview"]);
   });
   it("leaves every name of the page alone, however short", () => {
     const letters = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"], names = [...letters, ...letters.flatMap(first => [...letters, ..."0123456789"].map(second => first + second))].filter(name => !["as", "do", "if", "in", "is", "of"].includes(name));

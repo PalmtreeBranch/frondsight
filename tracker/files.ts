@@ -2,7 +2,9 @@ import type { BuildOptions } from "esbuild";
 import { fileURLToPath } from "node:url";
 
 const script = (entry: string, format: "esm" | "iife", whole = false): BuildOptions => ({
-  entryPoints: [fileURLToPath(new URL(entry, import.meta.url))], bundle: true, minify: true, target: "es2019", format, legalComments: "none", banner: { js: "/* FrondSight, MIT */" }, define: { WHOLE: String(whole) },
+  entryPoints: [fileURLToPath(new URL(entry, import.meta.url))], bundle: true, minify: true, target: "es2019", format, legalComments: "none", banner: { js: "/* FrondSight, MIT */;" }, define: { WHOLE: String(whole) },
+  // Without the settings of this project, which put "use strict" in front. Some pages lock what we want to hear from, such as history.pushState. With that word the script would stop there and count nothing.
+  tsconfigRaw: "{}",
 });
 /** How each file of the script is built. scripts/build-tracker.mjs and the tests take it from here, so both speak of the same bytes. */
 export const SCRIPTS = {

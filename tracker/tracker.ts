@@ -234,7 +234,7 @@ export const count = (script: Tag | null) => {
   // The id of a visitor who comes from another host of the site. It leaves the address right here, because most pages read what stands behind # after this script. The second file has the rest.
   const [address, handed] = location.href.split(HANDED);
   if (handed) history.replaceState(history.state, "", address);
-  let asking: Promise<unknown> | undefined, planned: any = 0;
+  let asking: Promise<unknown> | undefined, planned: any;
   // In this order for good: a browser can keep an older file of the two for a day.
   const load = () => WHOLE || (asking ||= import(beside("f-more.js")).then(file => { more = file.default(send, data, scrub, details, local, handed); }, () => {}));
   // Much of a page often arrives after this script. All sites with such a mark need the second file, and so do buttons, tables and forms that open a checkout.
