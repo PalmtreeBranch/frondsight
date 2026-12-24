@@ -908,7 +908,9 @@ describe("a visitor who agreed to be recognised", () => {
     await visitor("10:00", "$pageview", agreed({ k: "first-visit", us: "news" })); await visitor("10:01", "lead", agreed({ p: { kind: "Demo" } })); await visitor("10:02", "plan_chosen", agreed()); await visitor("2026-12-10T10:00:00", "$pageview", agreed());
     const asked = { event: "asked", visit: "fs_visit_first-visit", id: 1, timestamp: "2026-12-01T10:03:00Z" }, called = { event: "lead", visit: "fs_visit_first-visit", id: 2, timestamp: "2026-12-01T10:03:00Z", props: { kind: "Call" } };
     await recordServerEvents(site, [asked, called], LATER); await other("10:00", "$pageview", { vid: "another-visitor-1234" }); expect(await left()).toEqual([2, 6, 2]);
-    expect(await eraseVisitor("s1", VID)).toEqual({ found: true, visits: 2, events: 6 }); expect(await left()).toEqual([0, 0, 0]); expect(await visitors()).toEqual([["panother-visitor-1234", 1]]);
+    // An alert has said what each of them did.
+    for (const visitor of [ID, "panother-visitor-1234"]) await insert("sent", { site_id: "s1", kind: "event", key: visitor, place: "none", about: JSON.stringify({ ids: { visitor } }) });
+    expect(await eraseVisitor("s1", VID)).toEqual({ found: true, visits: 2, events: 6 }); expect(await left()).toEqual([0, 0, 0]); expect((await sql("select key from frondsight.sent")).map(row => row.key)).toEqual(["panother-visitor-1234"]); expect(await visitors()).toEqual([["panother-visitor-1234", 1]]);
     // It is not brought back by a server that sends it again, and nothing of the id itself is kept.
     expect(await recordServerEvents(site, [called, asked], LATER)).toMatchObject({ accepted: 0, erased: 1, unknownVisits: 1 }); expect(JSON.stringify(await sql("select * from frondsight.erased"))).not.toContain(VID);
     expect(await eraseVisitor("s1", VID)).toEqual({ found: false, visits: 0, events: 0 });
