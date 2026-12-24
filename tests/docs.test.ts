@@ -62,6 +62,11 @@ describe("settings", () => {
     for (const guide of guides) for (const [, page, tab] of read(guide).matchAll(/\*\*(Settings|Sources) → ([^*→]+?)(?: →[^*]*)?\*\*/g))
       expect(page === "Settings" ? tabs.includes(tab) : sources.includes(`"${tab}"`), `${guide}: ${page} → ${tab}`).toBe(true);
   });
+
+  it("explains every attribute of the script that exists, and no other", () => {
+    const table = [...read("docs/tracking.md").split("\n## Script settings\n")[1].split("\n## ")[0].matchAll(/^\| `data-([a-z-]+)(?:="[^`]*)?` \|/gm)].map(([, name]) => name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase())), code = read("tracker/tracker.ts") + read("tracker/more.ts");
+    expect([...new Set([...code.matchAll(/\bdata\.([a-zA-Z]+)\b|\bon\("([a-zA-Z]+)"\)/g)].map(match => match[1] ?? match[2]))].sort()).toEqual(table.sort());
+  });
 });
 
 it("says of each role what it may do, and leaves nothing out", () => {
