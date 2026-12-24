@@ -61,7 +61,8 @@ it("makes every change as the reference says, and nothing at all with dry", asyn
     // What is deleted has to be there, and no two segments have the same name.
     const before = name.endsWith("_note") ? null : name.startsWith("delete_") ? name.replace("delete_", "save_") : name === "save_segment" ? "delete_segment" : null, ready = async () => { await noteFor(name, "s1", sql); if (before) await make(before, CHANGES[before].send); };
     await ready(); const first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
-    await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true); expect(paths(fields, name).filter(path => !seen.has(path)), "a sentence without a field").toEqual([]);
+    await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true); // Only what an assistant deletes is hidden, and this is a key.
+    expect(paths(fields, name).filter(path => !seen.has(path) && path !== "delete_note.hidden"), "a sentence without a field").toEqual([]);
   }
 });
 

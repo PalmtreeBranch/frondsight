@@ -104,6 +104,11 @@ describe("making a key", () => {
     for (const name of ["", "  ", undefined, null] as never[]) expect(await why(makeKey(ann, ws, { name, rights: ["read"], sites: ["s1"] }))).toBe("Give the key a name."); expect(await why(make(ann, { name: "x".repeat(61) }))).toBe("A name can have up to 60 characters.");
     for (const ends of [0, -1, 1.5, NaN, "2020-01-01", "2026-02-31", "soon", {}, "9999-01-01"] as never[]) expect(await why(make(ann, { ends })), String(ends)).toMatch(/^Choose a day to come|^A key can end within/);
   });
+  it("opens the site it was moved to, also when a backup brings the place from before back", async () => {
+    const { key, id } = await make(ann); await changeKey(ann, ws, id, { sites: ["s2"] });
+    // `scripts/removals.ts` puts the newer list of sites back, and leaves the rest of the row as it was in the backup.
+    await sql("update frondsight.api_keys set site_id = 's1' where id = $1", [id]); expect((await openKey(bearer(key)))?.reach).toEqual(["s2"]);
+  });
   it("stores no secret, and says once what it is", async () => { const { key } = await make(ann), stored = JSON.stringify(await sql("select * from frondsight.api_keys")); expect(stored).not.toContain(key); expect(stored).toContain(key.slice(0, 12)); expect(JSON.stringify(await listKeys(ann, ws))).not.toContain(key); });
   it("knows its ready sets by what they can do today", () => { for (const [name, { rights }] of Object.entries(KEY_SETS)) expect(setOf(forKeys(rights)), name).toBe(name); expect(withOthers(["export"])).toEqual(["read", "visits", "money", "export"]); });
   it("stops at its end, on the last day and not before", async () => {

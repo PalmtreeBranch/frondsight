@@ -219,8 +219,8 @@ describe("what a service says in another way", () => {
   it("says who made each key, as long as they are still there", async () => {
     off = hostedOn(); const id = await workspaceIn("active"), ann = await makeMember("ann@example.com", "admin", id), bo = await makeMember("bo@example.com", "admin", id); await makeSite("shop", { workspace_id: id }); await createKey("shop", "Mine", "read", ann.id); await createKey("shop", "Theirs", "read", bo.id);
     const keys = async () => words(await show(await signedIn(ann), Settings, { site: "shop" }, { tab: "api" })); expect(await keys()).toMatch(/Mine fs_read_\S+ … Read\. Test\. You made it, [^.]+\. Never used\./); expect(await keys()).toMatch(/Theirs fs_read_\S+ … Read\. Test\. Made by bo@example\.com, /);
-    // Whoever is gone is not named any more, and an admin can take the key over.
-    await sql("delete from frondsight.workspace_members where member_id = $1", [bo.id]); expect(await keys()).not.toContain("bo@example.com"); expect(await keys()).toContain("Nobody knows who made it");
+    // Whoever is gone is not named any more, and their key opens nothing until an admin takes it over.
+    await sql("delete from frondsight.workspace_members where member_id = $1", [bo.id]); expect(await keys()).not.toContain("bo@example.com"); expect(await keys()).toContain("Theirs Opens nothing");
   });
   it("tells why no visit comes in, instead of waiting for one", async () => {
     off = hostedOn(); const ended = await workspaceIn("ended", { ended_at: inDays(-20) }), going = await workspaceIn("ended"), site = await makeSite("shop", { workspace_id: ended });
