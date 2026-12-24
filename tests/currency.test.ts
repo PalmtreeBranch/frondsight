@@ -185,4 +185,19 @@ describe("money that is in no sum", () => {
     expect(await ann.run(() => countIn("s1", "USD"))).toEqual({ ok: true }); expect(await sums()).toEqual(before); expect(await missing("s1")).toBeNull();
     expect(await ann.run(() => countIn("s1", "$1"))).toMatchObject({ ok: false });
   });
+  it("comes out right when two people choose at once, and goes back to the cent", async () => {
+    await makeSite("s1", { currency: "EUR" }); const ann = await signedIn(await makeMember("ann@example.com")), jo = await signedIn(await makeMember("jo@example.com"));
+    for (let i = 0; i < 40; i++) await paid("s1", (i % 7 === 0 ? -1 : 1) * (i + .01), ["EUR", "USD", "SEK"][i % 3], { ts: at(`2026-0${1 + i % 9}-1${i % 10}`), dedupe: `x${i}` });
+    await tx(db => saveSubscription(db, "s1", { id: "sub", source: "server", accountId: null, plan: "Growth", status: "active", currency: "USD", monthly: 19.99, startedAt: at("2026-03-02") }, at("2026-03-02")));
+    await sql("insert into frondsight.spend (site_id, first_day, last_day, channel, auto_channel, amount) values ('s1', '2026-04-02', '2026-04-02', 'Paid search', 'Paid search', 33.33)");
+    const all = async () => JSON.stringify([await sql("select dedupe_key, revenue::text, currency, was::text, was_currency from frondsight.events order by dedupe_key"), await sql("select monthly::text, currency, was_monthly::text, was_currency from frondsight.subscriptions"), await sql("select monthly::text, was_monthly::text, was_currency from frondsight.subscription_changes order by at"), await sql("select amount::text, was::text, was_currency from frondsight.spend")]);
+    const settle = async (code: string) => { expect(await ann.run(() => countIn("s1", code))).toEqual({ ok: true }); return all(); }, euro = await settle("EUR"), dollars = await settle("USD"); expect(dollars).not.toBe(euro);
+    for (const pair of [["EUR", "USD"], ["USD", "EUR"], ["SEK", "EUR"], ["EUR", "EUR"]]) {
+      expect(await Promise.all([ann.run(() => countIn("s1", pair[0])), jo.run(() => countIn("s1", pair[1]))])).toEqual([{ ok: true }, { ok: true }]);
+      // Nothing is left in between: all of it is in the currency that the site has now.
+      const [{ currency }] = await sql("select currency from frondsight.sites where id = 's1'"); expect(pair).toContain(currency); expect((await sql("select distinct currency from frondsight.events where revenue is not null")).map(row => row.currency)).toEqual([currency]);
+      if (currency !== "SEK") expect(await all(), String(pair)).toBe(currency === "EUR" ? euro : dollars);
+    }
+    expect(await settle("SEK")).not.toBe(euro); expect(await settle("EUR")).toBe(euro);
+  });
 });

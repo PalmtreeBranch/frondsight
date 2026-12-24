@@ -9,13 +9,13 @@ import { resolveRange } from "../lib/query/range.ts";
 beforeEach(reset);
 afterAll(stop);
 
-interface Paid { account_id: string | null; ts: Date; revenue: number; reason: string | null }
+interface Paid { account_id: string | null; ts: Date; revenue: number; reason: string | null; /** The name of the payment, also on a refund of it. */ payment?: string }
 const PARTS = ["fresh", "renewed", "changed", "other", "refunds"] as const, cents = (value: number) => Math.round(value * 100) / 100;
 /** The same made-up shop every time. */
 function dice(seed: number) { return () => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed / 2_147_483_648; }; }
 const store = (rows: Paid[]) => sql(`insert into frondsight.events (site_id, ts, name, source, account_id, revenue, currency, props)
-  select 's1', * from (select t, case when r < 0 then 'refund' else 'invoice_paid' end, 'server', a, r, 'SEK', case when w is null then '{}'::jsonb else jsonb_build_object('reason', w) end from unnest($1::timestamptz[], $2::text[], $3::numeric[], $4::text[]) x(t, a, r, w)) y`,
-  [rows.map(row => row.ts), rows.map(row => row.account_id), rows.map(row => row.revenue), rows.map(row => row.reason)]);
+  select 's1', * from (select t, case when r < 0 then 'refund' else 'invoice_paid' end, 'server', a, r, 'SEK', jsonb_strip_nulls(jsonb_build_object('reason', w, 'payment', p)) from unnest($1::timestamptz[], $2::text[], $3::numeric[], $4::text[], $5::text[]) x(t, a, r, w, p)) y`,
+  [rows.map(row => row.ts), rows.map(row => row.account_id), rows.map(row => row.revenue), rows.map(row => row.reason), rows.map(row => row.payment ?? null)]);
 
 /** Slowly, one payment after the other, by the words of the guide. */
 function plainly(all: Paid[], from: Date, to: Date, renewals: boolean) {
@@ -28,7 +28,8 @@ function plainly(all: Paid[], from: Date, to: Date, renewals: boolean) {
   for (const row of all) {
     if (row.ts < from || row.ts >= to) continue;
     const part = partOf(row), earlier = all.filter(other => row.account_id && other.account_id === row.account_id && other.revenue > 0 && other.ts <= row.ts).sort((a, b) => +b.ts - +a.ts), latest = earlier.filter(other => +other.ts === +earlier[0].ts);
-    const ofNew = part === "fresh" || (part === "refunds" && (row.reason === "new" || ((row.reason ?? "manual") === "manual" && latest.some(other => partOf(other) === "fresh"))));
+    const named = all.filter(other => row.payment && other.payment === row.payment && other.revenue > 0 && other.ts < to);
+    const ofNew = part === "fresh" || (part === "refunds" && (row.reason && row.reason in known ? row.reason === "new" : (named.length ? named : latest).some(other => partOf(other) === "fresh")));
     if (!renewals && !ofNew) { if (!row.account_id) sum.aside += row.revenue; continue; }
     sum.revenue += row.revenue; sum[part] += row.revenue; if (row.revenue > 0) sum.payments++;
   }
@@ -38,7 +39,8 @@ function plainly(all: Paid[], from: Date, to: Date, renewals: boolean) {
 it("splits thousands of payments as a slow count does, to the cent, over any step and with or without renewals", async () => {
   const site = await makeSite(), next = dice(7), pick = <T>(list: T[]) => list[Math.floor(next() * list.length)], end = new Date("2026-06-30T12:00:00Z"), rows: Paid[] = [];
   for (let i = 0; i < 80; i++) await insert("accounts", { site_id: "s1", id: `a${i}` });
-  for (let i = 0; i < 2_500; i++) rows.push({ account_id: next() < .08 ? null : `a${Math.floor(next() * 80)}`, ts: new Date(+end - Math.floor(next() * 200 * 24) * 3_600_000), revenue: cents((next() < .15 ? -1 : 1) * (1 + next() * 300)), reason: pick(["new", "renewal", "renewal", "change", "manual", null, null]) });
+  for (let i = 0; i < 2_500; i++) rows.push({ account_id: next() < .08 ? null : `a${Math.floor(next() * 80)}`, ts: new Date(+end - Math.floor(next() * 200 * 24) * 3_600_000), revenue: cents((next() < .15 ? -1 : 1) * (1 + next() * 300)), reason: pick(["new", "renewal", "renewal", "change", "manual", null, null]), payment: next() < .5 ? `p${i}` : undefined });
+  for (const row of rows) if (row.revenue < 0) row.payment = pick([undefined, "gone", pick(rows).payment, pick(rows).payment]);
   await store(rows);
   for (const [range, per] of [["30d", "day"], ["90d", "week"], ["90d", "month"], ["24h", undefined]] as const) for (const renewals of [true, false]) {
     const period = resolveRange({ range, per }, site.timezone, end), expected = plainly(rows, period.from, period.to, renewals), { aside, ...parts } = expected, { payments, ...amounts } = parts;
