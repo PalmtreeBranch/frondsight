@@ -13,7 +13,7 @@ import type { Changes } from "@/components/app/use-query.ts";
 import { useKeep, useView } from "@/components/app/use-view";
 import type { Mark } from "@/components/app/series-math.ts";
 import type { Result } from "@/lib/aim.ts";
-import { count, duration, money, percent, short } from "@/lib/format.ts";
+import { count, duration, money, moved, percent, short } from "@/lib/format.ts";
 import { conversionMeans, eachMeans } from "@/lib/meanings.ts";
 import { BUCKETS, VERSUS, written, type Bucket, type ChartPeriod } from "@/lib/query/range.ts";
 import { MainChart, useEdgeFade, type ChartBars, type Fact, type Metric } from "./chart";
@@ -31,12 +31,15 @@ function write(unit: Metric["unit"], currency: string) {
   return { format: count, axis: short };
 }
 
+/** On a tile an amount from a thousand on goes without cents, as everywhere else on the page. With them the last of the tiles is beyond the edge of a laptop. */
+const onTile = (unit: Metric["unit"], value: number) => (unit === "money" && Math.abs(value) >= 1000 ? Math.round(value) : value);
+
 /** With few cases, and beyond ten times as much, a change is written as a number and not as a percentage. */
 export function Change({ value, previous, unit, currency, lowerIsBetter }: { value: number; previous: number; unit: Metric["unit"]; currency: string; lowerIsBetter?: boolean }) {
   const difference = value - previous;
   if (Math.abs(difference) < (unit === "seconds" ? .5 : unit === "number" ? .05 : .0005)) return <span className={styles.delta}>No change</span>;
   const good = difference > 0 !== !!lowerIsBetter;
-  const text = unit === "percent" ? `${Math.abs(difference * 100).toFixed(1)} points` : unit === "seconds" ? duration(Math.abs(difference)) : unit !== "number" && previous >= 30 && Math.abs(difference) < previous * 10 ? percent(Math.abs(difference) / previous) : write(unit, currency).format(Math.abs(difference));
+  const text = unit === "percent" ? `${Math.abs(difference * 100).toFixed(1)} points` : unit === "seconds" ? duration(Math.abs(difference)) : unit !== "number" && previous >= 30 && Math.abs(difference) < previous * 10 ? moved(Math.abs(difference) / previous) : write(unit, currency).format(Math.abs(difference));
   return <span className={styles.delta} data-good={good ? "" : undefined} data-bad={good ? undefined : ""}>{difference > 0 ? "+" : "−"}{text}</span>;
 }
 
@@ -66,9 +69,9 @@ function Tiles({ name, items, full = false, chosen, totals, previous, before, si
   return <div className={styles.kpis} role="tablist" aria-label={name} data-tone={tone} onKeyDown={onKeys} style={wide(items.length, full)}>
     {items.map(({ key, label, unit, lowerIsBetter, hint }, i) => { const value = totals[key], was = previous && typeof previous === "object" ? previous[key] : undefined; const tile = <button key={key} type="button" role="tab" id={tab.id(key)} aria-selected={i === at} aria-controls={tab.controls} tabIndex={i === Math.max(0, at) ? 0 : -1} className={styles.kpi} onClick={() => onChoose(key)}>
       <span className={styles.kpiLabel}>{label}</span>
-      <span className={styles.kpiValue}>{value === undefined ? "–" : write(unit, currency).format(value)}</span>
+      <span className={styles.kpiValue}>{value === undefined ? "–" : write(unit, currency).format(onTile(unit, value))}</span>
       {since ? <span className={styles.delta}>Since {since}</span> : previous === null ? null : typeof previous === "string" ? <span className={styles.delta}>{previous}</span> : value === undefined || was === undefined ? <span className={styles.delta}>&nbsp;</span> : <Change value={value} previous={was} unit={unit} currency={currency} lowerIsBetter={lowerIsBetter} />}
-    </button>, said = [hint, was !== undefined && value !== undefined && `${before}: ${write(unit, currency).format(was)}.`].filter(Boolean).join(" "); return said ? <Tooltip key={key} content={said} side="bottom">{tile}</Tooltip> : tile; })}
+    </button>, said = [hint, value !== undefined && onTile(unit, value) !== value && `Exactly ${write(unit, currency).format(value)}.`, was !== undefined && value !== undefined && `${before}: ${write(unit, currency).format(was)}.`].filter(Boolean).join(" "); return said ? <Tooltip key={key} content={said} side="bottom">{tile}</Tooltip> : tile; })}
   </div>;
 }
 

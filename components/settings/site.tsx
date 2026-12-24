@@ -32,7 +32,7 @@ export function SiteForm({ site, nouns, events, most, counting, ask }: { /** Who
   const save = async (form: FormData): Promise<Result> => {
     const code = String(form.get("currency")).trim().toUpperCase(), off = form.get("convert") !== "on";
     if (code !== site.currency || off === site.convert) {
-      const found = await countedAnew(site.id);
+      const found = await countedAnew(site.id, code);
       if (!found.ok) return found;
       if (Object.values(found.amounts).some(Boolean) && !(await new Promise<boolean>(answer => setAnew({ code, off, amounts: found.amounts, answer })))) return { ok: false, error: "Nothing was saved. Choose Save changes again when you are ready." };
     }
@@ -57,7 +57,7 @@ export function SiteForm({ site, nouns, events, most, counting, ask }: { /** Who
     {!most && !ask && <><Switch name="privacy_guard" label="Drop values that look personal" defaultChecked={site.privacy_guard} />
     <p className={ui.hint}>Email addresses, phone numbers and long free text are removed before anything is stored. Keep this on unless you have a reason not to.</p></>}
   </SaveForm>
-  <Dialog open={!!anew} onOpenChange={open => { if (!open) answer(false); }}>{anew && <DialogContent title={anew.code !== site.currency ? `Show this site in ${anew.code}?` : anew.off ? "Stop converting other currencies?" : "Convert other currencies?"} description={anewText(anew.amounts)}><div className={ui.form}>
+  <Dialog open={!!anew} onOpenChange={open => { if (!open) answer(false); }}>{anew && <DialogContent title={anew.code !== site.currency ? `Show this site in ${anew.code}?` : anew.off ? "Stop converting other currencies?" : "Convert other currencies?"} description={anewText(anew.amounts, anew.off)}><div className={ui.form}>
     {anew.off && <p>Other currencies are not converted then, so payments in anything but {anew.code} stand apart and are in no sum.</p>}
     <div className={ui.row}><Button onClick={() => answer(true)}>{anew.code !== site.currency ? `Show in ${anew.code}` : anew.off ? "Stop converting" : "Convert them"}</Button><Button variant="secondary" onClick={() => answer(false)}>Cancel</Button></div>
   </div></DialogContent>}</Dialog></>;

@@ -142,8 +142,8 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
 /** After a change of the currency or of the switch. */
 async function recounted(siteId: string, convert: boolean) { if (convert) await runSoon("rates", null); await countAgain(siteId, { forMs: 3_000 }); await runSoon("money", siteId); forgetKept(siteId); }
 
-/** How much a change of the currency would count anew, for the question that stands before it. */
-export const countedAnew = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "manage"); return { amounts: await amountsOf(site.id) }; });
+/** How much a change of the currency would count anew, for the question that stands before it. Nobody is asked about a currency that does not exist. */
+export const countedAnew = async (siteId: string, code?: string) => run(async () => { const { site } = await openSite(siteId, "manage"); if (code !== undefined) currency(code); return { amounts: await amountsOf(site.id) }; });
 
 /** Shows a site in another currency, or in its own with the others converted, from the sentence that says what is missing. */
 export const countIn = async (siteId: string, code: string) => run(async () => {

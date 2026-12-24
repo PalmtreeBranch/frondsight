@@ -181,6 +181,9 @@ describe("money that is in no sum", () => {
   it("is counted with one press, in the currency of the site or in the one that it sells in", async () => {
     await makeSite("s1", { currency: "EUR" }); const ann = await signedIn(await makeMember("ann@example.com")), sums = () => sql("select currency, sum(revenue)::float8 as sum from frondsight.events group by 1 order by 1"); await paid("s1", 12.5, "USD"); const before = await sums();
     expect(await ann.run(() => countedAnew("s1"))).toEqual({ ok: true, amounts: { payments: 1, subscriptions: 0, costs: 0 } });
+    // The question before a change stands on a currency that there is.
+    expect(await ann.run(() => countedAnew("s1", "usd"))).toMatchObject({ ok: true });
+    for (const code of ["", "US", "U$D"]) expect(await ann.run(() => countedAnew("s1", code))).toMatchObject({ ok: false, error: expect.stringContaining("currency") });
     expect(await ann.run(() => countIn("s1", "EUR"))).toEqual({ ok: true }); expect(await sums()).toEqual([{ currency: "EUR", sum: euros(12.5, "2026-06-02") }]);
     expect(await ann.run(() => countIn("s1", "USD"))).toEqual({ ok: true }); expect(await sums()).toEqual(before); expect(await missing("s1")).toBeNull();
     expect(await ann.run(() => countIn("s1", "$1"))).toMatchObject({ ok: false });

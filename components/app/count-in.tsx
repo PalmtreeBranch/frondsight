@@ -10,10 +10,10 @@ import { useToast } from "./providers";
 import { ui } from "./ui";
 
 export interface Anew { payments: number; subscriptions: number; costs: number }
-/** What a change of the currency does to what is there already. */
-export function anewText({ payments, subscriptions, costs }: Anew): string {
+/** What a change of the currency does to what is there already. With `off` other currencies are no longer converted. */
+export function anewText({ payments, subscriptions, costs }: Anew, off = false): string {
   const parts = [...(payments ? [several(payments, "payment")] : []), ...(subscriptions ? [several(subscriptions, "subscription")] : []), ...(costs ? [several(costs, "ad cost")] : [])];
-  return `${new Intl.ListFormat("en-GB", { type: "conjunction" }).format(parts)} ${payments + subscriptions + costs === 1 ? "is" : "are"} counted anew, each by the rate of its day. What they were is kept, so you can go back.`;
+  return `${new Intl.ListFormat("en-GB", { type: "conjunction" }).format(parts)} ${payments + subscriptions + costs === 1 ? "is" : "are"} counted anew${off ? "" : ", each by the rate of its day"}. What they were is kept, so you can go back.`;
 }
 
 /** The buttons beside amounts that stand apart. `sells` is the currency of nearly all payments, when that is not the one of the site. */

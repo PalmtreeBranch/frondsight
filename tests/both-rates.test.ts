@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
-import { afterAll, beforeEach, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
-import { rateOf, ratesOf } from "../components/arc-pro/analytics/metric-board.tsx";
+import { Change, MetricBoard, rateOf, ratesOf } from "../components/arc-pro/analytics/metric-board.tsx";
 import { resultsOf } from "../lib/aim.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { DIRECT, MEANINGS, NO_VISIT } from "../lib/meanings.ts";
@@ -10,6 +12,8 @@ import { outcomes, ratedOf } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { webOverview } from "../lib/query/web.ts";
 import { reportByName } from "../lib/reports/registry.ts";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/s1", useSearchParams: () => new URLSearchParams() }));
 
 beforeEach(reset);
 afterAll(stop);
@@ -58,4 +62,15 @@ it("explains the same figures on the page and in the documentation", () => {
   expect(METRICS.map(metric => [metric.label, row(metric.label), metric.hint === MEANINGS[metric.key as keyof typeof MEANINGS]])).toEqual(METRICS.map(metric => [metric.label, true, true]));
   expect(["Leads", "New accounts", "New paying accounts", "New recurring", "Revenue", "Conversion", "Per visitor"].filter(label => !row(label))).toEqual([]);
   expect(doc).toContain(DIRECT.slice("Visits that came without a link: ".length)); expect(doc).toContain(NO_VISIT.slice("What came ".length));
+});
+
+it("writes large amounts without cents on the tiles, so that the last rate fits beside them, and small ones with", () => {
+  const points = [{ label: "1", long: "1 June", at: "2026-06-01T00:00", day: "2026-06-01", values: {}, previous: {} }], period = resolveRange({ range: "30d" }, "UTC", NOW);
+  const html = renderToStaticMarkup(createElement(MetricBoard, { label: "Visits", metrics: METRICS as never, results, totals: { visitors: 2632, customers: 28, revenue: 9849.59, recurring: 999.5 }, previousTotals: {}, points, period: { ...period, step: "day" } as never, currency: "USD" }));
+  const tiles = [...html.matchAll(/kpiValue[^>]*>([^<]*)</g)].map(found => found[1]); for (const amount of ["USD 9,850", "USD 999.50", "USD 3.74"]) expect(tiles).toContain(amount);
+});
+
+it("writes a change as what it is, and not as a share of something", () => {
+  const said = (value: number, previous: number) => renderToStaticMarkup(createElement(Change, { value, previous, unit: "money", currency: "EUR" })).replace(/<[^>]*>/g, "");
+  expect([said(1999.9, 1000), said(2000, 1000), said(.1, 1000), said(10_003, 10_000), said(1005, 1000), said(3000, 1000)]).toEqual(["+100%", "+100%", "−100%", "+0.03%", "+0.5%", "+200%"]);
 });
