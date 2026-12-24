@@ -38,7 +38,7 @@ export interface PaidBy {
 }
 interface Paid { provider: Provider; payments: number; refunds: number; alone: number; charged: number; last: Date | null }
 
-const WEEK = 7 * 86_400_000, list = new Intl.ListFormat("en"), page = (site: Site) => `${publicUrl()}/${site.id}/settings?tab=payments`;
+const WEEK = 7 * 86_400_000, list = new Intl.ListFormat("en-GB"), page = (site: Site) => `${publicUrl()}/${site.id}/settings?tab=payments`;
 const stateOf = (now: { stopped: boolean; error: string | null }, reading: boolean): State => (now.stopped ? "waiting" : now.error ? "failing" : reading ? "reading" : "up_to_date");
 const saysOf = (state: State, error: string | null, again: boolean) => (error && (state === "failing" || state === "waiting") ? error : state === "reading" ? "Everything since the first day is being read, so sums are too low until that is done." : again ? "Up to date. Everything is being read once more, and nothing counts twice." : "Up to date.");
 

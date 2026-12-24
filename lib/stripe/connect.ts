@@ -99,7 +99,7 @@ async function connect(site: Site, key: string, stripe: StripeClient, old: Old |
   }
   // A customer only tells what your own system wrote on it. Without that, the subscription or the checkout has to say whose it is. And without disputes, lost ones stay in the revenue.
   const needed = RIGHTS.filter(right => missing.includes(right.id) && !SPARE.includes(right.id)).map(right => right.name);
-  if (needed.length) throw new Error(`The key may not read ${new Intl.ListFormat("en").format(needed)} yet. Open it in Stripe, set ${needed.length === 1 ? "that" : "those"} to Read, and connect again with the same key.`);
+  if (needed.length) throw new Error(`The key may not read ${new Intl.ListFormat("en-GB").format(needed)} yet. Open it in Stripe, set ${needed.length === 1 ? "that" : "those"} to Read, and connect again with the same key.`);
 
   const products = tries[RIGHTS.findIndex(right => right.id === "product_read")], sold = (products.status === "fulfilled" && newlySold({}, onOffer(listOf(products.value?.data), site.privacy_guard))) || {};
   // A new key for the same account goes on where the old one stopped. One for another account starts at the beginning, and a person says what becomes of the payments before that.

@@ -6,7 +6,7 @@ import type { Choice } from "./sold.ts";
 import type { Found, Sums } from "./twice.ts";
 import type { Part, Without } from "./without.ts";
 
-const and = new Intl.ListFormat("en");
+const and = new Intl.ListFormat("en-GB");
 /** "Stripe and Polar" */
 export const named = (providers: readonly string[]): string => and.format(providers.map(name => PROVIDERS[name as Provider] ?? name));
 /** "Stripe's", and "Dodo Payments'" */

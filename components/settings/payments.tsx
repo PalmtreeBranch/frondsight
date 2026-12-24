@@ -30,7 +30,7 @@ import { Copyable, PaymentCard, type Badges, type Guide, type Help, type HookRow
 import styles from "./payments.module.css";
 import { CountedTwice } from "./twice";
 
-const WEEK = 7 * 86_400_000, list = new Intl.ListFormat("en"), code = (text: string) => <span className={ui.code}>{text}</span>;
+const WEEK = 7 * 86_400_000, list = new Intl.ListFormat("en-GB"), code = (text: string) => <span className={ui.code}>{text}</span>;
 
 const guideOf = (provider: PaymentProvider, test = false): Guide => ({
   id: provider.id, name: provider.name, fields: [...provider.fields], page: provider.keyPage(test), make: /token/i.test(provider.fields[0].label) ? "Make a token" : "Make a key",
