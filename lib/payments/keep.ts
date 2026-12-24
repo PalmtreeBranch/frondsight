@@ -379,8 +379,9 @@ class Keeper {
   /** A line for money that went back. Without its payment it can only wait here for that one where nobody reads with a key. Otherwise the payment was left out, and there is nothing to take off. */
   private back(key: string, paid: string, item: Refund | Dispute, amount: number, dispute: boolean) {
     const line = this.lines.get(paid), there = this.lines.get(key), currency = item.currency ?? line?.currency, customer = item.customer ? customerOf(this.provider, item.customer) : null;
-    if (!line && (!there || this.sure) && (this.whole || this.since || this.out.has(paid))) {
-      // A message can have told of it while the payments were still being read, before it was known that this one is left out.
+    // A message can have told of it while the payments were still being read, and then it waits for its own. A list of nothing but what
+    // went back is read after all of them. So whatever has no payment there belongs to one that does not count.
+    if (!line && (!there || (this.sure && !this.told.payments.length)) && (this.whole || this.since || this.out.has(paid))) {
       if (there) this.drop(key);
       this.kept.lone.push(item.payment); return;
     }
