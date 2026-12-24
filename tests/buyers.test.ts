@@ -1,0 +1,115 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { at, from, insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
+import type { Site } from "../lib/core/sites.ts";
+import { moneyReport, sourceReport } from "../lib/query/attribution.ts";
+import { boughtIn, doneBefore, onlyDates, originsOf, peakOf, takenOf } from "../lib/query/buyers.ts";
+import { journeys } from "../lib/query/journeys.ts";
+import { resolveRange } from "../lib/query/range.ts";
+import { reports } from "../lib/reports/registry.ts";
+
+beforeEach(reset);
+afterAll(stop);
+const ZONE = "Europe/Stockholm", NOW = at("2026-12-20T12:00Z"), december = resolveRange({ from: "2026-12-01", to: "2026-12-19" }, ZONE, NOW);
+const row = (value: string, visitors: number, customers: number, revenue: number) => ({ value, visitors, customers, revenue, payments: customers, leads: 0, signups: 0, goals: 0, recurring: 0, cost: null });
+const totalsOf = (rows: ReturnType<typeof row>[]) => ({ visitors: 0, leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, revenue: 0, payments: 0, ...Object.fromEntries((["visitors", "customers", "revenue"] as const).map(key => [key, rows.reduce((sum, one) => sum + one[key], 0)])) });
+
+describe("where buyers come from", () => {
+  it("never puts a handful of people first", () => {
+    const rows = [row("Google", 5_000, 25, 900), row("Hacker News", 400, 16, 300), row("Village", 3, 2, 5_000), row("(unknown)", 0, 4, 80)], found = originsOf({ rows, totals: totalsOf(rows) }, "paid");
+    expect(found.rows.map(({ value }) => value)).toEqual(["Hacker News", "Google"]); expect(found.few.map(({ value }) => value)).toEqual(["Village"]);
+    expect([found.most?.value, found.best?.value]).toEqual(["Google", "Hacker News"]); expect(found.untold).toEqual({ customers: 4, revenue: 80 });
+  });
+  it("names no best one when the difference can be chance", () => {
+    const rows = [row("Google", 1_000, 10, 100), row("Bing", 1_000, 13, 90)]; expect(originsOf({ rows, totals: totalsOf(rows) }, "paid").best).toBeNull();
+  });
+});
+
+const visit = (site: Site, who: string, time: string, path = "/", extra: object = {}) => recordBrowserHit(site, { n: "$pageview", u: `https://x.se${path}`, vid: who.padEnd(24, "x"), ...extra } as any, from(), at(time));
+const pays = (site: Site, account: string, time: string, revenue: number) => insert("events", { site_id: site.id, ts: at(time), name: "invoice_paid", source: "stripe", account_id: account, revenue, currency: site.currency });
+
+describe("when they pay and how long they take", () => {
+  it("goes by the clock of the site, on the night it changes and where it is half an hour off", async () => {
+    const site = await makeSite(), october = resolveRange({ from: "2026-10-01", to: "2026-10-31" }, ZONE, NOW);
+    for (const id of ["a", "b"]) await insert("accounts", { site_id: site.id, id, created_at: at("2026-09-01T10:00Z") });
+    // Sunday the 25th: 00:30 by universal time is half past two in summer, and 03:30 is half past four in winter.
+    await pays(site, "a", "2026-10-25T00:30Z", 10); await pays(site, "a", "2026-10-25T03:30Z", 20); await pays(site, "b", "2026-10-25T23:30Z", 5);
+    const { first, all, buyers } = await boughtIn(site, october); expect(buyers).toHaveLength(2);
+    expect([all[6][0], all[6][1], all[0][0]]).toEqual([{ payments: 1, revenue: 10 }, { payments: 1, revenue: 20 }, { payments: 1, revenue: 5 }]);
+    expect([first[6][0].payments, first[6][1].payments, first[0][0].payments]).toEqual([1, 0, 1]);
+    const india = { ...site, timezone: "Asia/Kolkata" }; expect((await boughtIn(india, october)).all[6].map(cell => cell.payments)).toEqual([0, 1, 1, 0, 0, 0]);
+    expect(await onlyDates(site, october)).toBe(false);
+    await sql("update frondsight.events set ts = date_trunc('day', ts at time zone 'UTC') at time zone 'UTC'"); expect(await onlyDates(site, october)).toBe(true);
+  });
+  it("names a peak only when there are enough payments and one that stands above", () => {
+    const week = (cells: Record<string, number>) => Array.from({ length: 7 }, (_, day) => Array.from({ length: 6 }, (_, block) => ({ payments: cells[`${day}.${block}`] ?? 0, revenue: 0 })));
+    expect(peakOf(week({ "1.2": 14, "2.2": 6 }))).toEqual({ day: 1, block: 2 }); expect(peakOf(week({ "1.2": 10, "2.2": 10 }))).toBeNull(); expect(peakOf(week({ "1.2": 19 }))).toBeNull();
+  });
+  it("counts days one by one, says of how many the first visit is known, and agrees with Sources and Revenue", async () => {
+    const site = await makeSite();
+    await visit(site, "ann", "2026-12-01T10:00Z", "/blog", { us: "newsletter", um: "email" }); await visit(site, "ann", "2026-12-04T10:00Z", "/pricing", { aid: "a", uid: "ann" }); await pays(site, "a", "2026-12-04T11:00Z", 100);
+    await visit(site, "bo", "2026-12-05T10:00Z", "/", { aid: "b", uid: "bo" }); await pays(site, "b", "2026-12-05T10:30Z", 50); await pays(site, "b", "2026-12-06T10:30Z", 50);
+    await insert("accounts", { site_id: site.id, id: "c", created_at: at("2025-01-01T10:00Z") }); await pays(site, "c", "2026-12-07T10:00Z", 30);
+    const { buyers } = await boughtIn(site, december), taken = takenOf(buyers), money = await moneyReport(site, december), sources = await sourceReport(site, december);
+    expect([taken.known, taken.customers, taken.atOnce]).toEqual([2, 3, 1]); expect([taken.days, taken.visits]).toEqual([money.timing.days, money.timing.visits]); expect(buyers).toHaveLength(sources.totals.customers);
+    expect(taken.byDays.filter(({ customers }) => customers)).toEqual([{ label: "The same day", customers: 1 }, { label: "3 days", customers: 1 }]);
+    const email = await boughtIn(site, december, { channel: "Email" }); expect(email.buyers.map(({ who }) => who)).toEqual(["a:a"]); expect(email.all.flat().reduce((sum, cell) => sum + cell.revenue, 0)).toBe(100);
+  });
+});
+
+describe("what they did before", () => {
+  /** `others` accounts that never pay beside 20 that do on their second or third day, no two after the same time. Everybody opens the app, and `invites` says who invites somebody. */
+  const company = async (others: number, invites: (pays: boolean, i: number) => boolean) => {
+    const site = await makeSite();
+    for (let i = 0; i < 20 + others; i++) {
+      const id = `c${i}`, buys = i < 20, day = `2026-12-0${1 + (i % 7)}`, then = (hours: number) => new Date(at(`${day}T08:00Z`).getTime() + hours * 3_600_000).toISOString();
+      await insert("accounts", { site_id: site.id, id, created_at: at(then(0)), first_seen_at: at(then(0)) });
+      await recordServerEvents(site, [{ event: "opened", accountId: id, timestamp: then(1) }, ...(invites(buys, i) ? [{ event: "invited", accountId: id, timestamp: then(2) }, { event: "invited", accountId: id, timestamp: then(3) }] : [])] as any);
+      // What happens after the payment is no news about the time before.
+      if (buys) { await pays(site, id, then(30 + i), 10); await insert("events", { site_id: site.id, ts: at(then(60)), name: "thanked", source: "server", account_id: id }); }
+    }
+    return site;
+  };
+  it("finds what goes together with paying, and only what came before", async () => {
+    const site = await company(40, (buys, i) => buys ? i % 10 !== 0 : i % 10 === 0), { buyers } = await boughtIn(site, december), { rows, compared } = await doneBefore(site, december, buyers);
+    expect(rows.map(({ label }) => label)).toEqual(["Opened", "Invited"]); expect(compared).toMatchObject({ paid: 14, others: 40, thin: false });
+    expect(rows[1]).toMatchObject({ customers: 18, share: .9, times: 2, revenue: 180, beside: { paid: 13 / 14, others: .1, says: 1 } });
+    // Everybody did the first one, so there is nobody without it to compare with.
+    expect(rows[0].beside).toBeNull();
+  });
+  it("says that something makes no difference, and that there are too few", async () => {
+    const same = await company(40, (_, i) => i % 2 === 0); expect((await doneBefore(same, december, (await boughtIn(same, december)).buyers)).rows[1].beside?.says).toBe(0);
+    await reset();
+    const few = await company(6, () => true), found = await doneBefore(few, december, (await boughtIn(few, december)).buyers); expect(found.compared).toMatchObject({ others: 6, thin: true }); expect(found.rows.every(({ beside }) => beside === null)).toBe(true);
+    expect((await doneBefore(few, december, [], null)).compared).toBeNull();
+  });
+});
+
+describe("get_buyers", () => {
+  const ask = (site: Site, args: object = {}): Promise<any> => reports.find(({ name }) => name === "get_buyers")!.run(site, { from: "2026-12-01", to: "2026-12-19", ...args });
+  it("answers in parts, says what is missing and refuses what it does not know", async () => {
+    const site = await makeSite(); await visit(site, "ann", "2026-12-04T10:00Z", "/", { aid: "a", uid: "ann" }); await pays(site, "a", "2026-12-04T11:00Z", 100);
+    const whole = await ask(site); expect(whole).toMatchObject({ visitors: 1, customers: 1, revenue: 100, enough: false, needs: { visitors: 200, payments: 5 }, time: { firstVisitKnown: 1, paidOnFirstVisit: 1 } }); expect(whole.likely.accounts).toEqual([]);
+    expect(Object.keys(await ask(site, { parts: ["when"] }))).not.toContain("where"); expect((await ask(site, { by: "country", parts: ["where"] })).where.by).toBe("country");
+    await expect(ask(site, { by: "city" })).rejects.toThrow("by must be one of"); await expect(ask(site, { parts: ["why"] })).rejects.toThrow("and not why");
+    // An account does not keep every page of its visits, so nobody is compared or listed by one.
+    const paged = await ask(site, { filters: { page: "/" } }); expect(paged.customers).toBe(1); expect(paged.before.compared).toBeNull(); expect(paged.likely.why).toMatch(/An account keeps/);
+  });
+});
+
+describe("the way to something", () => {
+  it("shows what came before the first time, with the end on the right", async () => {
+    const site = await makeSite(), by = (who: string, ...paths: string[]) => paths.reduce((done, path, i) => done.then(async () => { await visit(site, who, `2026-12-04T10:0${i}Z`, path); }), Promise.resolve());
+    await by("ann", "/", "/blog", "/pricing", "/about", "/pricing"); await by("bo", "/blog", "/pricing"); await by("cy", "/pricing"); await by("dee", "/", "/blog");
+    const { total, paths, nodes, links } = await journeys(site, december, { unit: "session", show: "pages", end: "/pricing", depth: 3 }), named = (id: string) => nodes.find(node => node.id === id)!;
+    expect(total).toBe(3); expect(paths.map(({ steps, count }) => [steps.join(" > "), count]).sort()).toEqual([["/ > /blog > /pricing", 1], ["/blog > /pricing", 1], ["/pricing", 1]]);
+    expect(nodes.map(({ label, column }) => `${column} ${label}`).sort()).toEqual(["0 /", "0 Began", "1 /blog", "1 Began", "2 /pricing"]);
+    for (const { source, target } of links) expect(named(target).column).toBe(named(source).column + 1);
+  });
+  it("shows pages and events when the end is an event, and says why no visit holds it", async () => {
+    const site = await makeSite(); await visit(site, "ann", "2026-12-04T10:00Z", "/", { aid: "a", uid: "ann" }); await visit(site, "ann", "2026-12-04T10:01Z", "/pricing", { aid: "a", uid: "ann" }); await pays(site, "a", "2026-12-04T11:00Z", 100);
+    const ask = (args: object): Promise<any> => reports.find(({ name }) => name === "get_journeys")!.run(site, { from: "2026-12-01", to: "2026-12-19", end: "invoice_paid", ...args });
+    expect((await ask({ unit: "account" })).paths).toEqual([{ steps: ["/", "/pricing", "Invoice paid"], count: 1 }]);
+    const none = await ask({}); expect(none.total).toBe(0); expect(none.why).toBe("Invoice paid comes from your payment provider, so it belongs to no visit. Ask with unit account."); await expect(ask({ start: "/" })).rejects.toThrow("not both");
+  });
+});

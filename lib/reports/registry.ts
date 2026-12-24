@@ -38,11 +38,14 @@ import { suggestFunnels } from "../query/suggest.ts";
 import { isBreakdownKey, webOverview } from "../query/web.ts";
 import { whom } from "../query/whom.ts";
 import { listSources } from "../sync/status.ts";
-import { parseCondition } from "../query/conditions.ts";
+import { humanEvent, parseCondition } from "../query/conditions.ts";
+import { neverSeen } from "../query/nothing.ts";
 import { keyView } from "../share/view.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { alertReports } from "./alerts.ts";
+import { BUYER_PARTS, buyersAnswer } from "./buyers.ts";
+import { BUYERS_BY } from "../query/buyers.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unknownIn } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import { listSegments } from "./segments.ts";
@@ -366,11 +369,20 @@ const every: Report[] = [
     },
   },
   {
-    name: "get_journeys", title: "Journeys", input: object({ unit: { type: "string", enum: ["session", "account"] }, show: { type: "string", enum: ["pages", "events", "both"] }, start: { type: "string", description: "Begin at this page or event." }, depth: { type: "integer", minimum: 3, maximum: 6 }, ...RANGE, ...narrowBy("visits") }),
+    name: "get_journeys", title: "Journeys", input: object({ unit: { type: "string", enum: ["session", "account"] }, show: { type: "string", enum: ["pages", "events", "both"] }, start: { type: "string", description: "Begin at this page or event." }, end: { type: "string", description: "End at this page or event, and tell what came before the first time it happened. Not together with start." }, depth: { type: "integer", minimum: 3, maximum: 6 }, ...RANGE, ...narrowBy("visits") }),
     description: "The most common orders in which pages or events follow each other, per visit or per account. For accounts, filters about a visit go by their first visit.",
     async run(site, args) {
-      const range = await rangeOf(site, args), unit = args.unit === "account" ? "account" : "session", { filters, note } = await narrowedBy(site, args, unit === "account" ? "accounts" : "visits", FULL), result = await journeys(site, range, { unit, show: ["pages", "events", "both"].includes(args.show) ? args.show : "pages", start: args.start && String(args.start), depth: limitOf(args.depth, 4, 6) }, filters);
-      return { period: said(range), ...note, ...(unit === "account" ? await notKnown(site, filters) : {}), ...await nothingFits(site, range, filters, unit === "account" ? "accounts" : "visitors", !result.total), total: result.total, paths: result.paths, links: result.links.slice(0, 40).map(({ source, target, value }) => ({ from: result.nodes.find(node => node.id === source)?.label, to: result.nodes.find(node => node.id === target)?.label, value })) };
+      const range = await rangeOf(site, args), unit = args.unit === "account" ? "account" : "session"; if (args.start && args.end) throw new Error("Give start or end, not both.");
+      const { filters, note } = await narrowedBy(site, args, unit === "account" ? "accounts" : "visits", FULL), anchor = args.end || args.start, result = await journeys(site, range, { unit, show: ["pages", "events", "both"].includes(args.show) ? args.show : "pages", start: args.start && String(args.start), end: args.end ? String(args.end) : undefined, depth: limitOf(args.depth, 4, 6) }, filters), outside = !result.total && unit === "session" && anchor && !String(anchor).startsWith("/") ? await neverSeen(site.id, [String(anchor)]) : null;
+      return { period: said(range), ...note, ...(unit === "account" ? await notKnown(site, filters) : {}), ...await nothingFits(site, range, filters, unit === "account" ? "accounts" : "visitors", !result.total), ...(outside ? { why: `${humanEvent(String(anchor))} comes from ${outside}, so it belongs to no visit. Ask with unit account.` } : {}), total: result.total, paths: result.paths, links: result.links.slice(0, 40).map(({ source, target, value }) => ({ from: result.nodes.find(node => node.id === source)?.label, to: result.nodes.find(node => node.id === target)?.label, value })) };
+    },
+  },
+  {
+    name: "get_buyers", title: "Buyers", input: object({ by: { type: "string", enum: [...BUYERS_BY], description: "How to split where buyers come from. Default channel." }, parts: { type: "array", items: { type: "string", enum: [...BUYER_PARTS] }, description: "Only these parts. Default all." }, ...RANGE, ...narrowBy("money") }),
+    description: "What the people who paid for the first time in a period have in common. where: which sources, countries or devices they came from, with the share of visitors who paid. before: what they did in the 90 days before the first payment, beside accounts that did not pay. when: payments by weekday and blocks of four hours, on the clocks of the site. time: days and visits from the first visit to the first payment. back: new and returning visitors, and for how many that is known. likely: accounts that have not paid and look most like those that did, whatever the period. Everything here says what goes together with paying, and nothing says why. With enough false there are too few visitors or payments to go by.",
+    async run(site, args) {
+      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "money", FULL), { empty, ...answer } = await buyersAnswer(site, range, FULL, filters, args);
+      return tidy({ period: said(range), currency: site.currency, ...note, ...(args.by === "country" ? await estimatedFor("country") : {}), ...await nothingFits(site, range, filters, "visitors", empty), ...answer });
     },
   },
   {

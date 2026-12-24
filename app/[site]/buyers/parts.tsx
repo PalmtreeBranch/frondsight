@@ -10,7 +10,7 @@ import { SeriesChart } from "@/components/app/series-chart";
 import { SourceName } from "@/components/app/source-name";
 import { Bars, cx, Section, Stat, Stats, Table, ui } from "@/components/app/ui";
 import { plural, type Site } from "@/lib/core/sites.ts";
-import { count, money, part, percent, pointLabels, several, span } from "@/lib/format.ts";
+import { count, money, part, percent, pointLabels, several, short, span } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { accountName } from "@/lib/names.ts";
@@ -29,7 +29,7 @@ import styles from "./buyers.module.css";
 interface Props { address: string; site: Site; range: Range; query: Query; filters: Filters; viewer: Viewer; manage: boolean }
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], HOURS = Array.from({ length: BLOCKS }, (_, i) => [`${String(i * 4).padStart(2, "0")}:00`, i === BLOCKS - 1 ? "midnight" : `${String(i * 4 + 4).padStart(2, "0")}:00`]);
 const NOTHING = "Nothing stands out yet.";
-const days = (value: number) => (value < 1 ? "the same day" : `within ${several(Math.round(value), "day")}`);
+const days = (value: number) => (value < 1 ? "on the same day" : `within ${several(Math.round(value), "day")}`);
 const Says = ({ children }: { children: ReactNode }) => <p className={styles.says}>{children}</p>;
 const Waiting = (busy?: string) => <div className={ui.card} aria-busy={!busy}><p className={ui.hint}>{busy ?? "Working it out…"}</p></div>;
 
@@ -121,7 +121,7 @@ function Did({ site, query, found: { rows, customers, compared }, nouns }: Props
     </Table>
     {compared === null ? <p className={ui.hint}>With these filters nobody can say what the others did.</p>
       : beside ? <p className={ui.hint}>Compared are {count(compared.paid)} {nouns} that paid later and {count(compared.others)} that did not, over the first {hours} of each. It shows what goes together, never why.</p>
-      : compared.thin ? <p className={ui.hint}>{!compared.others && compared.paid ? `Only buyers are ${nouns} here, so there is nobody to compare them with.` : `To compare them with others it takes ten ${nouns} that began in this period and paid, and ten that did not. There are ${count(compared.paid)} and ${count(compared.others)}.`}</p> : null}
+      : compared.thin ? <p className={ui.hint}>{!compared.others && compared.paid ? `Only buyers are ${nouns} here, so there is nobody to compare them with.` : `To compare them with others it takes ten ${nouns} that began in this period and paid, and ten that did not. There are ${count(compared.paid)} and ${count(compared.others)}.`}</p> : <p className={ui.hint}>Nearly everybody did these things, or hardly anybody, so they cannot be held against the others.</p>}
   </>;
 }
 
@@ -138,7 +138,7 @@ function When({ site, bought, dates, query }: Props & { bought: Bought; dates: b
     <Says>{says ?? (total && total < PEAK_FROM ? `From ${PEAK_FROM} payments on, this says when most of them come. There are ${count(total)}.` : NOTHING)}</Says>
     <div className={ui.card}><table className={styles.week} aria-label="Payments by weekday and time of day">
       <thead><tr><th scope="col"><span className={ui.unseen}>Weekday</span></th>{dates ? <th scope="col">All day</th> : HOURS.map(([from, to]) => <th key={from} scope="col">{from}<span className={styles.rest}> to {to}</span></th>)}</tr></thead>
-      <tbody>{shown.map((row, day) => <tr key={day}><th scope="row">{WEEKDAYS[day].slice(0, 3)}<span className={styles.rest}>{WEEKDAYS[day].slice(3)}</span></th>{row.map((cell, block) => <td key={block} data-level={cell[key] > 0 && most ? Math.ceil((cell[key] / most) * 4) : undefined} title={`${WEEKDAYS[day]}${dates ? "" : `, ${HOURS[block].join(" to ")}`}: ${what(cell)}`}>{cell.payments ? key === "revenue" ? money(Math.round(cell.revenue), site.currency, true).replace(/^[A-Z]{3}\s/, "") : count(cell.payments) : ""}</td>)}</tr>)}</tbody>
+      <tbody>{shown.map((row, day) => <tr key={day}><th scope="row">{WEEKDAYS[day].slice(0, 3)}<span className={styles.rest}>{WEEKDAYS[day].slice(3)}</span></th>{row.map((cell, block) => <td key={block} data-level={cell[key] > 0 && most ? Math.ceil((cell[key] / most) * 4) : undefined} title={`${WEEKDAYS[day]}${dates ? "" : `, ${HOURS[block].join(" to ")}`}: ${what(cell)}`}>{cell.payments ? key === "revenue" ? short(Math.round(cell.revenue)) : count(cell.payments) : ""}</td>)}</tr>)}</tbody>
     </table></div>
     {dates && <p className={ui.hint}>These payments come without a time of day, so only the weekdays stand here.</p>}
   </>;
@@ -148,7 +148,7 @@ function Long({ site, query, bought }: Props & { bought: Bought }) {
   const taken = takenOf(bought.buyers), { known, customers } = taken;
   if (!known) return <p className={cx(ui.card, ui.hint)}>{customers ? "Of none of these customers a visit is known, so nobody can say how long they took." : "Nobody became a customer in this period."}</p>;
   return <>
-    <Says>Half of them pay {days(taken.days!)} and {several(Math.round(taken.visits!), "visit")}. {count(taken.atOnce)} of {count(known)} paid on their first visit.</Says>
+    <Says>Half of them pay {days(taken.days!)}, and after {several(Math.round(taken.visits!), "visit")}. {count(taken.atOnce)} of {count(known)} paid on their first visit.</Says>
     <div className={ui.columns}>
       <section className={cx(ui.card, ui.stack)} aria-label="Days to the first payment"><h3 className={ui.cardTitle}>Days to the first payment</h3><Bars rows={taken.byDays.map(({ label, customers }) => ({ label, value: customers }))} /></section>
       <section className={cx(ui.card, ui.stack)} aria-label="Visits to the first payment"><h3 className={ui.cardTitle}>Visits to the first payment</h3><Bars rows={taken.byVisits.map(({ label, customers }) => ({ label, value: customers }))} /></section>
@@ -164,7 +164,7 @@ function Back({ site, range, query, found: { totals, points, pages } }: Props & 
   if (!known) return <p className={cx(ui.card, ui.hint)}>Without consent everybody is new on the next day, so nobody can say who comes back. {more}</p>;
   const each = (sum: number, people: number) => (people ? `${part(sum / people)} pages each` : undefined), slots = slotsOf(range, site.timezone);
   return <>
-    <Says>{hundred(totals.returning / known)} of 100 had been here before. We can tell for {percent(known / all)} of visitors: those who signed in or agreed to be recognised.</Says>
+    <Says>{totals.returning ? `${hundred(totals.returning / known)} of 100 had been here before.` : points.some(point => point.returning) ? "Nobody had been here before this period began. Some came back within it, as the bars show." : "Nobody had been here before."} We can tell for {percent(known / all)} of visitors: those who signed in or agreed to be recognised.</Says>
     <Stats>
       <Stat label="New" value={count(totals.new)} note={each(pages.new, totals.new)} />
       <Stat label="Returning" value={count(totals.returning)} note={each(pages.returning, totals.returning)} />
