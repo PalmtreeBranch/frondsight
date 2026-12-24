@@ -17,7 +17,7 @@ Who may open which site, and what they may do there. Somebody who only wants to 
 | End keys | | | Yes |
 | Download everything about a site, on a service | | | Yes |
 | Erase a lead, an account, a person or a visitor | | | Yes |
-| Delete a site, or numbers that came from a database or another tool | | | Yes |
+| Delete a site, or numbers that came from a database, another tool or a former payment account | | | Yes |
 | Let somebody in, change what they may do, remove them | | | Yes |
 | The plan of a service, and how long visits are kept | | | Yes |
 
@@ -37,6 +37,7 @@ What you connect to a site can often read more than that site. Whoever looks aft
 
 - **Search Console** gives the terms of the domains that the site had when it was connected. One that is added later is left out until whoever connected it takes it in. The other websites of their account are shown to nobody else.
 - **Ad accounts at Meta** are chosen by whoever connected Meta, or by an editor or an admin who is in for all sites. Others see those that are read.
+- **A payment account that sells for several sites** counts in full until somebody [chooses its products](payments.md#one-account-for-several-sites). Whoever connected it can do that, or an editor or an admin who is in for all sites. Others see the payments that count, and not what else is sold.
 - **Databases of an install of your own** are connected by an editor or an admin who is in for all sites. Whoever is in for some works with those that are connected to these, and can pick any table in them.
 - **Addresses in your own network**, for a feed, a shop, messages or the test of a custom domain, are entered by an admin on an install of your own, and by nobody on a service.
 
