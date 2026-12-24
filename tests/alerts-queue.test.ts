@@ -36,6 +36,9 @@ describe("what waits for an alert", () => {
   it("knows a page by its path and by a star, and asks the database when nobody has looked the site up", async () => {
     for (const [awaited, path, fits] of [[["/pricing"], "/pricing", true], [["/pricing"], "/pricing/eu", false], [["/docs/*"], "/docs", true], [["/docs/*"], "/docs/a/b", true], [["/docs/*"], "/docsy", false], [["/*"], "/", true], [["/a*"], "/about", true]] as const) expect([awaited, path, names(awaited, { name: "$pageview", path })]).toEqual([awaited, path, fits]);
     expect(names(["/pricing"], { name: "signup", path: "/pricing" })).toBe(false); expect(names([PAYMENT], { name: "refund", revenue: -5 })).toBe(true);
+    // A word such as Paid can mean whatever has an amount, and a trial that went on to pay is a subscription that began.
+    for (const word of ["paid", "renewed", "refunded"]) expect([names([word], { name: "invoice_paid", revenue: 49 }), names([word], { name: "invoice_paid" }), names([word], { name: word })], word).toEqual([true, false, true]);
+    expect([names(["trial_converted"], { name: "subscription_started" }), names(["trial_converted"], { name: "invoice_paid", revenue: 49 }), names(["subscription_started"], { name: "trial_converted" })]).toEqual([true, false, false]);
     await makeSite(); await rule(["signup"]); forgetSite("s1");
     await tx(async db => { await db.query("insert into frondsight.events (site_id, ts, name, source) values ('s1', now(), 'signup', 'server')"); await waits(db, { siteId: "s1", name: "signup", ts: new Date() }); }); expect(await waiting()).toEqual([["signup", null, null, true]]);
   });

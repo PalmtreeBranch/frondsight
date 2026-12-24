@@ -23,7 +23,7 @@ describe("whoever wants to hear of a payment", () => {
   });
   it("is somebody with an alert that is on and about money", async () => {
     const workspace_id = await workspaceIn("open"), sites = async () => (await sql(`select distinct site_id from (${paid.sites}) x order by 1`)).map(row => row.site_id);
-    for (const [id, over] of Object.entries({ a: {}, b: { enabled: false }, c: { kind: "event", awaits: ["signup"] }, d: { kind: "event", awaits: ["refund"] }, e: { kind: "trial", awaits: [] } })) { await makeSite(id, { workspace_id }); await stripe({}, id); await rule(over, id); }
-    await makeSite("f", { workspace_id }); await rule({}, "f"); expect(await sites()).toEqual(["a", "d"]);
+    for (const [id, over] of Object.entries({ a: {}, b: { enabled: false }, c: { kind: "event", awaits: ["signup"] }, d: { kind: "event", awaits: ["refund"] }, e: { kind: "trial", awaits: [] }, g: { kind: "event", awaits: ["paid"] }, h: { kind: "event", awaits: ["trial_converted"] } })) { await makeSite(id, { workspace_id }); await stripe({}, id); await rule(over, id); }
+    await makeSite("f", { workspace_id }); await rule({}, "f"); expect(await sites()).toEqual(["a", "d", "g", "h"]);
   });
 });

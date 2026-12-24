@@ -5,7 +5,7 @@ import type { Message } from "../mail.ts";
 import { accountName } from "../names.ts";
 import { payerLine } from "../payments/payer.ts";
 import { placeOf } from "../places/show.ts";
-import { bare, humanEvent } from "../query/conditions.ts";
+import { bare, humanEvent, isMoneyWord } from "../query/conditions.ts";
 import type { Part, Values } from "./fill.ts";
 import type { EventConfig, Kind, TrialConfig } from "./kinds.ts";
 import { sourceName, type Happening } from "./match.ts";
@@ -62,8 +62,10 @@ const viewsOf = (page: string) => { const start = page.replace(/\*$/, ""); retur
 export function sayHappened(site: Site, rule: Pick<Head, "id" | "name" | "kind" | "config">, it: Happening, now = new Date()): Said {
   // Where visits may not be looked at one by one, a message about nobody in particular says what happened and nothing else.
   const open = site.single_visits || !!it.account_id, zone = site.timezone, props = it.props ?? {}, paid = rule.kind === "payment" || (rule.kind === "event" && !!it.revenue), trial = rule.kind === "trial";
+  // Whoever waits for "Paid" reads that word, and not what the payment provider calls it.
+  const waited = rule.kind === "event" ? (rule.config as EventConfig).event.event : undefined, word = isMoneyWord(waited) ? waited : undefined;
   const place = placeOf(open ? it : {}), raw = it.utm_source ?? it.referrer_host, amount = trial ? it.monthly : it.revenue || null, currency = trial ? it.monthly_currency : it.currency;
-  const what = rule.kind === "payment" ? PAID[(it.revenue ?? 0) < 0 ? "back" : it.first ? "first" : "again"] : trial ? `${TRIAL[(rule.config as TrialConfig).what]}${(rule.config as TrialConfig).what === "ends" ? ` ${inDays(it.trial_ends_at, now)}` : ""}` : it.name === "$pageview" ? `Viewed ${it.path ?? "a page"}` : it.title ?? humanEvent(it.name);
+  const what = rule.kind === "payment" ? PAID[(it.revenue ?? 0) < 0 ? "back" : it.first ? "first" : "again"] : trial ? `${TRIAL[(rule.config as TrialConfig).what]}${(rule.config as TrialConfig).what === "ends" ? ` ${inDays(it.trial_ends_at, now)}` : ""}` : it.name === "$pageview" ? `Viewed ${it.path ?? "a page"}` : it.title ?? humanEvent(word ?? it.name);
   const values: Values = {
     event: what, account: it.account_id && (site.account_label_prop && it.account_props?.[site.account_label_prop] ? accountName(site, it.account_id, it.account_props) : it.account_id),
     amount: amount !== null && currency ? money(Math.abs(amount), currency) : null, plan: it.plan, time: moment(it.ts, zone, now),

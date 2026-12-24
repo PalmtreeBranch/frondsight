@@ -1,5 +1,6 @@
 import type { Queryable } from "../core/db.ts";
 import { lastKnown } from "../core/sites.ts";
+import { among } from "../query/conditions.ts";
 import { PAYMENT } from "./kinds.ts";
 
 /**
@@ -13,9 +14,12 @@ export const FRESH = 86_400_000;
 
 export interface Happened { siteId: string; name: string; ts: Date; path?: string | null; revenue?: number | null; dedupe?: string | null }
 
-/** Whether one of the names is about this event. A page is written as it is stored, and with a star it stands for everything that begins like it. */
+/**
+ * Whether one of the names can be about this event. A word such as "paid" can mean everything with an amount, and which of them it
+ * does mean is looked up with the rule. A page is written as it is stored, and with a star it stands for everything that begins like it.
+ */
 export const names = (awaited: readonly string[], { name, path, revenue }: Pick<Happened, "name" | "path" | "revenue">): boolean =>
-  awaited.includes(name) || (!!revenue && awaited.includes(PAYMENT))
+  awaited.some(word => { const one = word === PAYMENT ? null : among(word); return word === name || (one === null ? !!revenue : one === name); })
   || (name === "$pageview" && !!path && awaited.some(page => page.startsWith("/") && (page.endsWith("*") ? `${path}/`.startsWith(page.slice(0, -1)) : page === path)));
 
 /**

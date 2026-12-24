@@ -1,8 +1,11 @@
+import { PAYMENT } from "../alerts/kinds.ts";
 import { askPaymentsSoon } from "../payments/soon.ts";
+import { MONEY_WORDS } from "../query/conditions.ts";
+import { MONEY_EVENTS } from "../query/meaning.ts";
 import type { Chore } from "./types.ts";
 
 /** What money and subscriptions are called, as far as an alert can wait for them, see `awaitsOf` in alerts/kinds.ts. */
-const NAMES = ["$payment", "invoice_paid", "checkout_paid", "payment_received", "refund", "trial_started", "subscription_started", "subscription_resumed", "subscription_upgraded", "subscription_downgraded", "subscription_canceled", "subscription_kept", "subscription_ended"];
+const NAMES = [PAYMENT, ...MONEY_WORDS, ...MONEY_EVENTS];
 
 /**
  * Whoever wants to hear that somebody paid should not hear it half an hour later. Where an alert is about money, Stripe and the
