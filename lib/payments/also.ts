@@ -16,8 +16,7 @@ export const alsoAt = ({ id, workspace_id }: Pick<Site, "id" | "workspace_id">, 
 
 /** Which of these sites have a payment since then that another of them has as well, so that a sum over all of them counts it more than once. Amounts in different currencies never come into one sum. Two shops can number their orders alike, but not at the same moment and with the same amount. */
 export const countedAtSeveral = async (sites: string[], since: Date): Promise<string[]> => (sites.length < 2 ? [] : (await sql<{ id: string }>(
-  `with these as (select id, currency from frondsight.sites where id = any($1))
-   select distinct unnest(array[here.id, there.id]) as id from these here
-     cross join lateral (select e.dedupe_key, e.ts, e.revenue from frondsight.events e where e.site_id = here.id and e.ts >= $2 and e.revenue > 0 and e.source = any($3) and e.dedupe_key is not null order by e.ts desc limit 20) paid
-     join these there on there.id <> here.id and there.currency = here.currency
-     join frondsight.events e on e.site_id = there.id and e.dedupe_key = paid.dedupe_key and e.revenue = paid.revenue and e.ts between paid.ts - interval '1 minute' and paid.ts + interval '1 minute'`, [sites, since, Object.keys(PROVIDERS)])).map(({ id }) => id));
+  `with these as (select id, currency from frondsight.sites where id = any($1)),
+     newest as materialized (select s.id, s.currency, p.* from these s cross join lateral (select e.dedupe_key, e.ts, e.revenue from frondsight.events e where e.site_id = s.id and e.ts >= $2 and e.revenue > 0 and e.source = any($3) and e.dedupe_key is not null order by e.ts desc limit $4) p)
+   select distinct unnest(array[n.id, s.id]) as id from newest n join these s on s.id <> n.id and s.currency = n.currency
+     join frondsight.events e on e.site_id = s.id and e.dedupe_key = n.dedupe_key and e.revenue = n.revenue and e.ts between n.ts - interval '1 minute' and n.ts + interval '1 minute'`, [sites, since, Object.keys(PROVIDERS), Math.max(5, Math.floor(200 / sites.length))])).map(({ id }) => id));
