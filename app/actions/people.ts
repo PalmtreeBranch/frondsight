@@ -42,7 +42,7 @@ export const addMember = async (given: PlaceForm) => run(async () => {
 /** A new password for somebody who lost theirs. Their devices are signed out, and their apps disconnected. Not for the owner: with it any admin could sign in as them, and hand everything over to themselves. */
 export const resetPassword = async (id: string) => run(async () => {
   onlySelfHosted(); const { member: me, workspace } = await atHome(), whom = idOf(id);
-  if (me.id === whom) throw new Error("Change your own password below.");
+  if (me.id === whom) throw new Error("You change your own password under Your account.");
   const owner = await ownerOf(workspace.id);
   if (owner?.id === whom) throw new Error(`${owner.email} owns this install, so only they can change their password. If they are locked out, set a new one on the server: node scripts/frondsight.ts password ${owner.email}`);
   const password = randomToken(12), inside = await one<{ member_id: string }>("select member_id from frondsight.workspace_members where workspace_id = $1 and member_id = $2", [workspace.id, whom]), member = inside && (await setPassword(inside.member_id, password));
