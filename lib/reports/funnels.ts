@@ -32,7 +32,7 @@ export const funnelChanges: Change[] = [
       counts: { type: "string", enum: ["account", "user", "visitor", "mixed"], description: "mixed follows a visitor into the account they create. Default account." }, window_hours: { type: "integer", minimum: 1, maximum: 8760, description: "The time to finish, from the first step. Default 720, which is 30 days." },
       ordering: { type: "string", enum: ["sequential", "any"], description: "Whether the order matters. Default sequential." }, id: { type: "string", description: "The id of a saved funnel, to change that one. What is left out stays as it is. Without an id it is a new one." },
     }),
-    description: `Saves a funnel, or changes one. A site can have ${PER_SITE.funnels}. A new one whose name is taken is refused with the id of the one that has it, so a script can run twice. Try the steps with run_funnel first.`,
+    description: `Saves a funnel, or changes one. On a service, a site has room for ${PER_SITE.funnels} of them. A new one whose name is taken is refused with the id of the one that has it, so a script can run twice. Try the steps with run_funnel first.`,
     async run(site, args, _by, { dry }) {
       const was = args.id === undefined ? undefined : await getFunnel(site.id, uuid(args.id));
       if (args.id !== undefined && !was) throw new Error("No funnel has that id.");
