@@ -1,5 +1,6 @@
 import { text as readAll } from "node:stream/consumers";
 import { publicUrl } from "../lib/core/env.ts";
+import { target } from "../lib/domain/name.ts";
 import { tryCompany } from "../lib/launch/company.ts";
 import { type Found } from "../lib/launch/found.ts";
 import { tryFront } from "../lib/launch/front.ts";
@@ -21,6 +22,13 @@ const host = () => new URL(publicUrl()).hostname, sender = () => /<([^<>]+)>\s*$
 const CHECKS: Record<string, (words: string[]) => Promise<Found & { offers?: [string, string][] }>> = {
   /** `own` are the addresses of this server, the first one that of IPv4. */
   address: own => leadsHere(host(), own),
+  /** The name that the records of customers lead to. */
+  async names(own) {
+    const name = target(), said = process.env.OWN_DOMAIN_TARGET?.trim() ?? "";
+    if (!name && said && !/^(off|none|no|false|0)$/i.test(said)) return { fine: false, text: [`Nobody on the internet finds "${said}", so no customer could add a name. Take one such as names.example.net, or off.`] };
+    if (!name) return { fine: true, text: ["Customers cannot add names of their own, because OWN_DOMAIN_TARGET is off."] };
+    const found = await leadsHere(name, own); return found.fine ? { fine: true, text: [`The names of customers lead to ${name}, and that leads here.`] } : found;
+  },
   /** Whether it answers there. With "wait", a first certificate gets two minutes to arrive. */
   front: ([own, wait]) => tryFront(host(), own, wait ? { patience: 120_000 } : {}),
   /** The address that others see when this server calls them. */

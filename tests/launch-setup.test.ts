@@ -135,7 +135,7 @@ describe("one part of it", () => {
   });
 
   it("is asked for alone, and no other", async () => {
-    expect(await pad.run(["setup", "post"])).toEqual({ code: 1, said: 'There is no part called "post". There is address storage mail company stripe.\n' }); expect(existsSync(join(pad.folder, ".env"))).toBe(false);
+    expect(await pad.run(["setup", "post"])).toEqual({ code: 1, said: 'There is no part called "post". There is address storage mail company stripe names.\n' }); expect(existsSync(join(pad.folder, ".env"))).toBe(false);
     const { said, code } = await pad.run(["setup", "storage"], store());
     expect(said).toMatch(/\n\nThe storage for the backups\n/); expect(said).toContain("The service can start as soon as it has an address and a storage for its backups."); expect(code).toBe(1);
   });
@@ -152,6 +152,17 @@ describe("one part of it", () => {
       // Nothing answers there. The next address says nothing about itself, so the bucket and the region stay as they are.
       [/^Enter tries again/, "change"], [/^The address of the storage/, "storage.example.net"], [/\[eu-2\]$/, ""], [/\[safe\]$/, ""], [/^The key\./, ""], [/^The secret/, ""], [/^Enter tries again/, "later"]]);
     expect(said).toContain("There is no host called"); expect([pad.value("BACKUP_S3_ENDPOINT"), pad.value("BACKUP_S3_REGION"), pad.value("BACKUP_S3_BUCKET")]).not.toContain("backups");
+  });
+
+  it("asks where the names of customers lead, and looks whether that leads here", async () => {
+    pad.env = whole(); const first = await pad.run(["setup", "names"], [[/^Where do their records lead\? With off, nobody can add a name\. \[stats\.example\.com\]$/, "https://Names.example.com/"], [/^Enter tries again/, "later"]]);
+    expect(first.said).toContain("names.example.com does not lead to this server yet."); expect(first.said).toMatch(/^ {2}Name {3}names$/m); expect(pad.value("OWN_DOMAIN_TARGET")).toBe("names.example.com");
+    pad.names.lines["names.example.com"] = { A: ["203.0.113.7"] }; const second = await pad.run(["setup", "names"], [[/\[names\.example\.com\]$/, ""]]); expect(second.said).toContain("The names of customers lead to names.example.com, and that leads here.");
+    const none = await pad.run(["setup", "names"], [[/\[names\.example\.com\]$/, "OFF"]]); expect(none.said).toContain("Customers cannot add names of their own, because OWN_DOMAIN_TARGET is off."); expect(pad.value("OWN_DOMAIN_TARGET")).toBe("off");
+  });
+  it("says of a name that nobody on the internet finds that it is none", async () => {
+    pad.env = whole({ OWN_DOMAIN_TARGET: "names.internal" }); const { said, code } = await pad.run(["setup", "names", "--check"]);
+    expect(said).toContain('Nobody on the internet finds "names.internal", so no customer could add a name. Take one such as names.example.net, or off.\n'); expect(said).not.toContain("is off"); expect(code).toBe(1);
   });
 
   it("puts right what the storage says about itself", async () => {
@@ -232,6 +243,11 @@ describe("--check", () => {
     expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).toMatch(/^built-web \S+ [0-9a-f]{64}\n$/);
     for (const secret of [KEY, SECRET, PASSWORD, encodeURIComponent(PASSWORD), "a".repeat(64)]) expect(said).not.toContain(secret);
   });
+  it("tries where the names of customers lead as well, once somebody has chosen that", async () => {
+    pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole({ OWN_DOMAIN_TARGET: "names.example.com" }); const wrong = await pad.run(["setup", "--check"]);
+    expect(wrong.said).toContain("6 of 6. Names of customers\n"); expect(wrong.said).toContain("names.example.com does not lead to this server yet."); expect(wrong.said).toMatch(/asks for it again: \.\/service\.sh setup names\n$/); expect(wrong.code).toBe(1);
+    pad.names.lines["names.example.com"] = { A: ["203.0.113.7"] }; expect((await pad.run(["setup", "--check"])).code).toBe(0);
+  });
   it("ends with an error when something is wrong, and says how it has to be", async () => {
     pad.env = whole({ OPERATOR_LAW: "", BACKUP_S3_REGION: "eu-9" }); const before = pad.env;
     const { said, code } = await pad.run(["setup", "--check"]);
@@ -258,6 +274,12 @@ suite.skipIf(!/util-linux/.test(spawnSync("script", ["--version"], { encoding: "
     expect(said).toMatch(/Go on with it \nat any time: \n\.\/service\.sh setup address\n/);
     // What is there to be copied stays on one line, and everything else fits into the window.
     expect(said).toMatch(/\n {2}Type {3}A\n {2}Name {3}stats\n {2}Value {2}203\.0\.113\.7\n/); const own = said.slice(said.indexOf("This asks"), said.indexOf("ended with")).split("\n").filter(line => !line.startsWith("  ") && !line.startsWith("> ") && !line.includes("\x1b")); expect(Math.max(...own.map(line => line.length))).toBeLessThan(35); expect(own.length).toBeGreaterThan(20);
+  });
+  it("keeps every command together, however wide the window is", () => {
+    const folder = join(import.meta.dirname, "../deploy/hosted"), commands = new Set(["setup.sh", "ready.sh", "service.sh"].flatMap(name => readFileSync(join(folder, name), "utf8").match(/\.\/service\.sh [a-z-]+ (?!in\b)(?:[a-z]+@example\.com|[a-z-]+)/g)!)), widths = Array.from({ length: 40 }, (_, at) => at + 40);
+    expect([...commands]).toEqual(expect.arrayContaining(["./service.sh setup names", "./service.sh rehearse stop", "./service.sh ready --check", "./service.sh account you@example.com"]));
+    const said = spawnSync("script", ["-qfec", `. '${folder}/setup.sh'; for wide in ${widths.join(" ")}; do stty cols $wide; ${[...commands].map(one => `tell "This says more, and it can be done at any time: ${one}"`).join("; ")}; done`, "/dev/null"], { encoding: "utf8", env: { ...process.env, SHELL: "/bin/bash" } }).stdout.replaceAll("\r", "").split("\n");
+    for (const one of commands) expect(said.filter(line => line.endsWith(one)), one).toHaveLength(widths.length);
   });
 });
 

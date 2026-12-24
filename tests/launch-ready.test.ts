@@ -11,7 +11,7 @@ const describe = suite.skipIf(process.platform !== "linux");
 const SETTINGS = {
   DOMAIN: "stats.example.com", APP_SECRET: "a".repeat(64), POSTGRES_PASSWORD: "b".repeat(64), BACKUP_KEY: "c".repeat(64), BACKUP_S3_ENDPOINT: "s3.eu-1.example.com", BACKUP_S3_REGION: "eu-1", BACKUP_S3_BUCKET: "backups", BACKUP_S3_KEY: "key", BACKUP_S3_SECRET: "secretOfTheStorage", BACKUP_DAYS: "35",
   SMTP_URL: "smtps://acme:secretOfTheMail@smtp.example.com:465", MAIL_FROM: "FrondSight <hello@example.com>", OPERATOR_NAME: "Acme AB", OPERATOR_ADDRESS: "Example Street 1", OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", OPERATOR_LAW: "Sweden",
-  SUPPORT_EMAIL: "support@example.com", DATA_REGION: "Germany", SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers; Example Mail AB | Sweden | Sending mails", BILLING_STRIPE_KEY: "none", OUTGOING_IP: "203.0.113.7",
+  SUPPORT_EMAIL: "support@example.com", DATA_REGION: "Germany", SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers; Example Mail AB | Sweden | Sending mails", BILLING_STRIPE_KEY: "none", OUTGOING_IP: "203.0.113.7", OWN_DOMAIN_TARGET: "off",
 };
 let pad: Pad, off: () => void;
 const write = (over: Record<string, string> = {}) => { pad.env = `# A remark\n${Object.entries({ ...SETTINGS, ...over }).map(([name, value]) => `${name}="${value}"\n`).join("")}`; }, sign = () => /^# The sign of this copy is (\w{4}-\w{4})\./m.exec(pad.env)?.[1];
@@ -76,6 +76,16 @@ describe("ready", () => {
   it("leaves no gap in a sentence where a setting is still empty", async () => {
     write({ SUPPORT_EMAIL: "", SUBPROCESSORS: "" }); await pad.run(["start"]); const { said } = await pad.run(["ready", "--check"]);
     expect(said).toContain("[ ] Somebody reads what comes to SUPPORT_EMAIL every day, also when you are away.\n"); expect(said).toContain("with every company that handles data for you.\n"); expect(said).not.toMatch(/\S {2,}\S|: ?\.$/m);
+  });
+});
+
+describe("where the names of customers lead", () => {
+  const line = async () => (await pad.run(["ready", "--check"])).said.split("\n").find(one => /names of|Names of/.test(one));
+  it("is asked for before the first customer comes, because it can never change", async () => {
+    write({ OWN_DOMAIN_TARGET: "" }); expect(await line()).toBe("[ ] Nobody has chosen yet where the names of customers lead, and that can never change once a customer has added one. This asks for it: ./service.sh setup names");
+    write({ OWN_DOMAIN_TARGET: "names.example.com" }); expect(await line()).toBe("[ ] Names of customers would not work. This says why: ./service.sh setup names");
+    pad.names.lines["names.example.com"] = { A: ["203.0.113.7"] }; expect(await line()).toBe("[x] The names of customers lead to names.example.com, and that leads here.");
+    write(); expect(await line()).toBe("[x] Customers cannot add names of their own, because OWN_DOMAIN_TARGET is off.");
   });
 });
 

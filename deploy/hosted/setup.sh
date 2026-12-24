@@ -60,7 +60,7 @@ tell() {
     # What stands behind a box stays behind it.
     case "$line" in "[x] "* | "[ ] "*) gap='    ' ;; *) gap='' ;; esac
     # A command that is torn apart would be copied by halves.
-    if ((wide > 20 && ${#line} >= wide)) && [ "${line:0:2}" != "  " ]; then sed -E 's/(\.\/service\.sh) ([a-z-]+) (address|storage|mail|company|stripe|check|--check|on|off|[^ ]+@[^ ]+)\b/\1\x01\2\x01\3/g; s/(\.\/service\.sh) ([a-z-]+)/\1\x01\2/g' <<<"$line" | fold -s -w $((wide - 1 - ${#gap})) | sed "2,\$s/^/$gap/" | tr '\001' ' '
+    if ((wide > 20 && ${#line} >= wide)) && [ "${line:0:2}" != "  " ]; then sed -E 's/(\.\/service\.sh) ([a-z-]+) (address|names|storage|mail|company|stripe|check|--check|on|off|stop|[^ ]+@[^ ]+)\b/\1\x01\2\x01\3/g; s/(\.\/service\.sh) ([a-z-]+)/\1\x01\2/g' <<<"$line" | fold -s -w $((wide - 1 - ${#gap})) | sed "2,\$s/^/$gap/" | tr '\001' ' '
     else printf '%s\n' "$line"; fi
   done
 }
@@ -233,6 +233,16 @@ is_ip() {
   if [ "$ANSWER" = checkip.amazonaws.com ]; then try_it ip || return 1; ANSWER=${OFFER[ip]:-}; tell "It says $ANSWER."; fi
   if [[ ! "$ANSWER" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || private "$ANSWER"; then tell "That is not an address that others can reach. One looks like 203.0.113.7."; return 1; fi
 }
+
+# ---- Names of customers
+
+# Not in the way through all of them, because nothing waits for it. "ready" asks for it before the first customer comes.
+names_questions() {
+  tell "" "Customers can let the script come from a name of their own, so that fewer blockers stop it. The record in their DNS then leads to the name that you choose here. It stands in the DNS of every one of them, so it can never change. Best is a domain that you use for nothing else, such as names.example.net. The DNS of that domain should not be at Cloudflare."
+  setting OWN_DOMAIN_TARGET "Where do their records lead? With off, nobody can add a name." is_target "$(value DOMAIN)"
+}
+is_target() { [ "${ANSWER,,}" != off ] || { ANSWER=off; return 0; }; is_name; }
+names_look() { own && try_it names "${OWN[@]}"; }
 
 # ---- The storage for the backups
 
@@ -482,9 +492,9 @@ stripe_look() { tell ""; try_it stripe; }
 # ---- The way through them
 
 declare -A SETTINGS=(
-  [address]="DOMAIN" [storage]="BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_KEY BACKUP_S3_SECRET" [mail]="SMTP_URL MAIL_FROM"
+  [address]="DOMAIN" [names]="OWN_DOMAIN_TARGET" [storage]="BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_KEY BACKUP_S3_SECRET" [mail]="SMTP_URL MAIL_FROM"
   [company]="OPERATOR_NAME OPERATOR_ADDRESS OPERATOR_NUMBER OPERATOR_VAT OPERATOR_LAW SUPPORT_EMAIL SUBPROCESSORS DATA_REGION" [stripe]="BILLING_STRIPE_KEY"
-) TITLES=([address]="The address" [storage]="The storage for the backups" [mail]="Mail" [company]="Who runs it" [stripe]="Stripe") SMTP=() OFFER=()
+) TITLES=([address]="The address" [names]="Names of customers" [storage]="The storage for the backups" [mail]="Mail" [company]="Who runs it" [stripe]="Stripe") SMTP=() OFFER=()
 PARTS=(address storage mail company stripe) STOOD=() OWN=() ROWS=() HOLDS=() SAID=()
 ANSWER='' MORE='' ENDLESS='' SCREEN='' CHECKING='' WHOLE='' AFTER='' AT=0 BEFORE='' LAST='' AGAIN='./service.sh setup'
 
@@ -540,12 +550,14 @@ setup() {
   local word one parts=() open=() number=0
   for word; do case "$word" in
     --check) CHECKING=1 ;;
-    address | storage | mail | company | stripe) parts+=("$word") ;;
-    *) fail "There is no part called \"$word\". There is ${PARTS[*]}." ;;
+    address | names | storage | mail | company | stripe) parts+=("$word") ;;
+    *) fail "There is no part called \"$word\". There is ${PARTS[*]} names." ;;
   esac; done
   if [ ${#parts[@]} = 0 ]; then parts=("${PARTS[@]}"); else AGAIN+=" ${parts[*]}"; fi
   tools
   if [ -z "$CHECKING" ]; then settings; elif [ ! -f .env ]; then fail "There is no .env in $PWD yet. This makes one, and asks for what goes into it: ./service.sh setup"; fi
+  # Nobody is asked for these on the way through all parts. But whoever wants to know whether all is right wants to know it of these too.
+  if [ -n "$CHECKING" ] && [ "${parts[*]}" = "${PARTS[*]}" ] && [ -n "$(value OWN_DOMAIN_TARGET)" ]; then parts+=(names); fi
   stand_in; project
   trap loud EXIT; trap 'halt 130' INT; trap 'halt 143' TERM; trap 'halt 129' HUP
   if [ -z "$CHECKING" ]; then

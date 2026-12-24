@@ -420,7 +420,7 @@ Every few weeks, run `./service.sh update all`. It also fetches new versions of 
 
 Customers can let the script come from a name of their own, such as `stats.example.com`. They make one DNS record that leads to your service, and Caddy gets a certificate for that name from Let's Encrypt. [Visits through your own domain](own-domain.md) is what they read about it. Under such a name nothing answers but the script and the way in for visits.
 
-Where their records lead stands in `OWN_DOMAIN_TARGET`, and without it, that is `DOMAIN`. **Choose it before the first customer does, because it can never change.** It stands in the DNS of every one of them. Best is a domain that you use for nothing else, such as `names.example.net`:
+Where their records lead stands in `OWN_DOMAIN_TARGET`, and without it, that is `DOMAIN`. **Choose it before the first customer does, because it can never change.** It stands in the DNS of every one of them. `./service.sh setup names` asks for it, and looks whether it leads here. Best is a domain that you use for nothing else, such as `names.example.net`:
 
 - It has an `A` record that leads to this server, and no `AAAA` record, because Caddy answers on IPv4 only here.
 - It has the `CAA` record `0 issue "letsencrypt.org"`. It counts for every name that leads there. So nobody else can have certificates made for those names, and a customer whose own domain allows other companies only has one thing less to do.
@@ -550,7 +550,7 @@ The service is away for as long as a restore takes, and page views of that time 
 
 1. A day before, set the TTL of the `A` line of your address to five minutes, so that nobody remembers the old server for longer. When customers have opened their firewall for `OUTGOING_IP`, tell them the new address.
 2. Make the new server and put your copy of `.env` there, as [when the server is gone](#when-the-server-is-gone), but do not restore yet.
-3. Run `./service.sh rehearse` there, look at the copy, and take it away with `./service.sh rehearse stop`.
+3. Run `./service.sh rehearse` there, look at the copy, and take it away with `./service.sh rehearse stop`. When more than 300 customers have a [name of their own](#names-of-customers), copy the volume `caddy` there as well, because it holds their certificates.
 4. When few people are there, close the old server. The second line brings the last changes to the storage:
 
    ```bash
@@ -559,13 +559,14 @@ The service is away for as long as a restore takes, and page views of that time 
    docker compose down
    ```
 
-5. Change the `A` line to the new address.
+5. Change the `A` line to the new address, and that of `OWN_DOMAIN_TARGET` as well.
 6. On the new server, run `./service.sh restore`, and then `./service.sh setup address`.
 7. Make a new copy of `.env`. Leave the old server switched off for a week, and then delete it with its disk. **Never start the old one again.** Two services with the same settings write to every customer twice, and spoil the backups.
 
 ### What has to stay
 
 - `DOMAIN` stands in the script on every site of your customers. With another one, each of them has to change the script, and until then their visits are missing.
+- `OWN_DOMAIN_TARGET` stands in the DNS of every customer who has a name of their own. With another one, each of them has to change the record, and until then their visits are missing.
 - `APP_SECRET` and `BACKUP_KEY` change only when somebody else has got hold of them. [A breach](#a-breach) says what follows from that.
 
 ## When a customer writes

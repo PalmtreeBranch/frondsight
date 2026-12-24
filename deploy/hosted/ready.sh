@@ -104,6 +104,9 @@ ready() {
   elif ! current; then due "Something has changed since the last start. This takes it over: ./service.sh start"; fi
   if ! CHECKING=1 own >/dev/null; then due "Nobody knows the address of this server on the internet. This asks for it: ./service.sh setup address"
   elif hear front "${OWN[0]}"; then good "${SAID[*]}"; else due "${SAID[*]}"; fi
+  if [ -z "$(value OWN_DOMAIN_TARGET)" ]; then due "Nobody has chosen yet where the names of customers lead, and that can never change once a customer has added one. This asks for it: ./service.sh setup names"
+  elif [ ${#OWN[@]} = 0 ]; then :
+  elif hear names "${OWN[@]}"; then good "${SAID[*]}"; else due "Names of customers would not work. This says why: ./service.sh setup names"; fi
   if runs && answers; then if how=$(app account 2>/dev/null); then good "$how"; else due "$OUTSIDE"; fi; fi
 
   while read -r port; do wrong+=("A program listens to everybody on port $port, and no firewall of this server keeps people out."); done < <(strangers)
