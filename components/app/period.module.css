@@ -3,6 +3,8 @@
 .columns > div { display: grid; }
 .row { position: relative; display: flex; min-width: 0; }
 .starred > button:first-child { padding-right: 32px; }
+/* On the smallest phones a name takes two lines rather than lose its end. */
+.row > button:first-child > span { line-height: 1.25; white-space: normal; }
 .star { position: absolute; inset-block: 0; right: 0; display: grid; width: 32px; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--text-secondary); cursor: pointer; opacity: 0; transition: opacity 120ms ease; }
 .star[aria-pressed="true"] { color: var(--foreground); opacity: 1; }
 .star[aria-pressed="true"] path { fill: currentColor; }
