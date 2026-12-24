@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { acceptHost } from "@/app/actions/site";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -37,14 +37,18 @@ export function InstallGuide({ siteId, origin, noun, signup, hosts }: InstallPro
 
 /** Visits that were turned away because their domain is not on the list, with the way to let them in. */
 export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; hosts: SetupState["refused"]; editable: boolean }) {
-  const { busy, error, act } = useAct(), [asked, ask] = useState(""), toast = useToast(), most = hosts.slice(0, 5), more = hosts.length - most.length;
-  const letIn = (host: string) => <Button variant="secondary" size="sm" aria-label={`Let in ${host}`} loading={busy && asked === host} disabled={busy && asked !== host} onClick={() => { ask(host); act(() => acceptHost(siteId, host), () => toast("Visits count from now on", host)); }}>Let in</Button>;
+  const { busy, error, act } = useAct(), [asked, ask] = useState(""), toast = useToast(), box = useRef<HTMLDivElement>(null), at = useRef(-1), most = hosts.slice(0, 5), more = hosts.length - most.length;
+  const letIn = (host: string, line: number) => <Button variant="secondary" size="sm" aria-label={`Let in ${host}`} loading={busy && asked === host} disabled={busy && asked !== host} onClick={() => { ask(host); act(() => acceptHost(siteId, host), () => { at.current = line; toast("Visits count from now on", host); }); }}>Let in</Button>;
+  // The line of a domain goes once it is let in, and its button with it. The keyboard goes on at the line that took its place, and after the last one in the page.
+  const goOn = (to: HTMLElement | null | undefined) => { if (document.activeElement === document.body) to?.focus({ preventScroll: true }); };
+  useEffect(() => { if (at.current < 0 || hosts.some(({ name }) => name === asked)) return; const left = box.current?.querySelectorAll("button"); goOn(left?.[Math.min(at.current, left.length - 1)]); at.current = -1; });
+  useEffect(() => () => { if (at.current >= 0) goOn(document.querySelector("main")); }, []);
   if (!hosts.length) return null;
   return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0].name} are not counted` : "Visits on some domains are not counted"}>
     {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? (hosts.length === 1 ? "If it is yours, let it in." : "Let in the ones that are yours.") : "An admin can let them in."}
-    {hosts.length === 1 ? <><p>Turned away in the last seven days: {several(hosts[0].hits, "time")}.</p>{editable && <div style={{ marginTop: 10 }}>{letIn(hosts[0].name)}</div>}</> : <>
+    <div ref={box}>{hosts.length === 1 ? <><p>Turned away in the last seven days: {several(hosts[0].hits, "time")}.</p>{editable && <div style={{ marginTop: 10 }}>{letIn(hosts[0].name, 0)}</div>}</> : <>
       <p>Turned away in the last seven days:</p>
-      <ul className={ui.list} style={{ marginTop: 10 }}>{most.map(({ name, hits }) => <li key={name} style={{ alignItems: "center" }}><span>{name}, {several(hits, "time")}</span>{editable && letIn(name)}</li>)}{more > 0 && <li><span>And {several(more, "other")}</span></li>}</ul></>}
+      <ul className={ui.list} style={{ marginTop: 10 }}>{most.map(({ name, hits }, line) => <li key={name} style={{ alignItems: "center" }}><span>{name}, {several(hits, "time")}</span>{editable && letIn(name, line)}</li>)}{more > 0 && <li><span>And {several(more, "other")}</span></li>}</ul></>}</div>
     {error && <p>{error}</p>}
   </Alert>;
 }
