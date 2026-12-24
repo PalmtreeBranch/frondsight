@@ -174,9 +174,9 @@ describe("connecting from a program", () => {
     await sells(); await connectStripe("s1", KEY); await readStripe("s1"); const next = new FakeStripe(); process.env.STRIPE_API_URL = await next.start(); try {
       next.add("/v1/charges", charge(1000, at(2), { currency: "eur" })); const was = await everything(), link = (old?: string, dry = false) => change("connect_payments", { provider: "stripe", key: KEY, ...(old && { old }) }, dry, "editor");
       for (const dry of [true, false]) await expect(link(undefined, dry)).rejects.toThrow("Keep them if you have moved, so that revenue goes back to before the move. If they do not belong here, ask an admin to connect this account. Only an admin can take them out. Subscriptions of the former account leave either way, because nobody would say any more when one ends. Send old: \"keep\" to keep them. Nothing has changed.");
-      for (const dry of [true, false]) await expect(link("drop", dry)).rejects.toThrow('This would delete payments for good. It needs the right "Delete for good".');
+      for (const dry of [true, false]) await expect(link("drop", dry)).rejects.toThrow('This would delete payments for good. It needs the right "Take out what was counted".');
       // Whoever forgets to say what somebody may do gives away nothing.
-      await expect(changes[0].run(site, { provider: "stripe", key: KEY, old: "drop" }, SCRIPT, { dry: false })).rejects.toThrow('It needs the right "Delete for good".'); expect(await everything()).toBe(was); expect(next.asked.length).toBeGreaterThan(0);
+      await expect(changes[0].run(site, { provider: "stripe", key: KEY, old: "drop" }, SCRIPT, { dry: false })).rejects.toThrow('It needs the right "Take out what was counted".'); expect(await everything()).toBe(was); expect(next.asked.length).toBeGreaterThan(0);
       expect((await link("keep")).did).toBe("Stripe has this key now. What it brings in is read in the background."); await readStripe("s1"); expect(await row("stripe")).toMatchObject({ payments: 4 });
     } finally { await next.stop(); }
     const first = await only(new FakeWooCommerce(false)); first.sell(1, Date.now() - 30 * DAY, DAY); await change("connect_payments", { provider: "woocommerce", ...first.given }); await read(); const shop = await only(new FakeWooCommerce(false, "https://globex.example.com")); shop.sell(1, Date.now() - 20 * DAY, DAY, 1);

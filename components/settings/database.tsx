@@ -41,7 +41,7 @@ export async function DatabaseSettings({ site, member }: { site: Site; member: I
   // A service knows no such names. On an install of one's own they are those of all sites, so they are not for whoever is in for some.
   const chooses = service || member.all, variables = chooses ? sourceNames() : [];
   // Whoever is suspended is not helped by a plan.
-  const shared = { keeps: !can(member.role, "delete"), siteId, noun, nouns: plural(noun), timezone, ...(service ? { ip: outgoingIp(), plan: place.state === "suspended" ? undefined : `/workspace/${home}` } : {}) };
+  const shared = { keeps: !can(member.role, "remove"), siteId, noun, nouns: plural(noun), timezone, ...(service ? { ip: outgoingIp(), plan: place.state === "suspended" ? undefined : `/workspace/${home}` } : {}) };
   const rows = sources.map((source): SourceRow => {
     const halted = !!still && source.enabled, doing = halted ? "stopped" : doingOf(source, now), reading = doing === "waiting" || doing === "reading";
     return { id: source.id, name: source.name, url_env: source.url_env, address: source.address, mapping: source.mapping, doing, state: halted ? "Waits until this workspace is open again" : stateOf(doing, source, timezone, now), watch: reading && (!service || !source.last_ok_at),

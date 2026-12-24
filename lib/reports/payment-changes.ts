@@ -36,7 +36,7 @@ export async function dropAsked(site: Site, query: URLSearchParams): Promise<{ s
 }
 
 export const paymentRemovals: Change[] = [{
-  name: "delete_payments", title: "Take payments out", right: "delete", destroys: true,
+  name: "delete_payments", title: "Take payments out", right: "remove", destroys: true,
   input: object({
     id: { type: "string", description: "One payment, by the id that your server gave it or the number that it has at the payment company." }, account: { type: "string", description: "All payments of one account." }, visit: { type: "string", description: "All payments that your server sent with this visit, as frondsight.visit says it on the page." },
     from: { type: "string", description: "The first day, such as 2026-05-01 by the clock of the site, or a moment such as 2026-05-01T14:30:00Z." }, to: { type: "string", description: "The last day, which counts as a whole one, or the moment before which it ends." },

@@ -22,4 +22,4 @@ export const NotAllowed = ({ site, right, title, back = { to: "", label: "Go to 
   <div className={ui.stack}><p><AskAdmin workspace={site.workspace_id} right={right} /></p><div><LinkButton href={`/${site.id}${back.to}`} variant="secondary">{back.label}</LinkButton></div></div>
 </Page>;
 /** For a menu beside a payment: whether whoever looks can take it out, or whom to ask. Whoever only reads sees nothing of it. */
-export const takesOut = (site: { workspace_id: string }, role: Role): { ask?: ReactNode } | undefined => (can(role, "manage") ? { ask: can(role, "delete") ? undefined : <AskAdmin workspace={site.workspace_id} gone /> } : undefined);
+export const takesOut = (site: { workspace_id: string }, role: Role): { ask?: ReactNode } | undefined => (can(role, "manage") ? { ask: can(role, "remove") ? undefined : <AskAdmin workspace={site.workspace_id} gone /> } : undefined);

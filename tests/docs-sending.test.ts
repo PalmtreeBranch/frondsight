@@ -20,7 +20,7 @@ async function send(name: string, body: unknown, query = "") {
   return { status: answer.status, answer: await answer.json() };
 }
 beforeAll(async () => {
-  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await keyTo("s1", ...OLD_KEYS.write, "manage", "delete");
+  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await keyTo("s1", ...OLD_KEYS.write, "manage", "remove");
   for (const id of [VISIT, OTHER]) {
     await insert("sessions", { id, site_id: "s1", visitor_id: id, started_at: new Date(Date.now() - 60_000), last_at: new Date(), pageviews: 1, entry_path: "/pricing", exit_path: "/pricing", channel: id === VISIT ? "Email" : "Paid search", hostname: "example.com" });
     // The script gives each page view its name, and `frondsight.visit` is that name.

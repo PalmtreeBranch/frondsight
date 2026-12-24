@@ -43,7 +43,7 @@ export const TAKES: Record<string, Taking> = {
     given: { accepted: 2, duplicates: 0, erased: 0, unknownVisits: 0, errors: [], droppedProps: [] },
   },
   payments: {
-    title: "Send payments", about: "Payments, refunds and trials from any provider, told by your server, with or without an account.", key: `${needs("send")} Taking payments out needs the right "${RIGHTS.delete.label}".`, much: "Up to 100 payments and 1 MB in one request. Payments share the 1,200 requests a minute with events.",
+    title: "Send payments", about: "Payments, refunds and trials from any provider, told by your server, with or without an account.", key: `${needs("send")} Taking payments out needs the right "${RIGHTS.remove.label}".`, much: "Up to 100 payments and 1 MB in one request. Payments share the 1,200 requests a minute with events.",
     says: "Tells of one payment, or of up to 100 as a list or in `payments`. The same `id` counts once, so a request can be sent again. Nobody has to be named: a payment without a visit or an account is money without a source. Names and email addresses are thrown away unread.", several: "payments",
     more: "[From your own server](../payments.md#from-your-own-server) says how to refund, how to keep the visit until somebody pays, and how to take a payment out again with `DELETE` at the same address. A call that was written for DataFast works here as it is.",
     body: {
@@ -57,7 +57,7 @@ export const TAKES: Record<string, Taking> = {
     given: { accepted: 2, duplicates: 0, erased: 0, unknownVisits: 0, ignored: [], droppedProps: [], errors: [] },
   },
   subscriptions: {
-    title: "Send subscriptions", about: "How a subscription stands now, for recurring revenue, trials and who left.", key: `${needs("send")} Taking one out needs the right "${RIGHTS.delete.label}".`, much: "Up to 100 subscriptions and 1 MB in one request. They share the 1,200 requests a minute with events.",
+    title: "Send subscriptions", about: "How a subscription stands now, for recurring revenue, trials and who left.", key: `${needs("send")} Taking one out needs the right "${RIGHTS.remove.label}".`, much: "Up to 100 subscriptions and 1 MB in one request. They share the 1,200 requests a minute with events.",
     says: "Tells how one subscription stands now, or up to 100 as a list or in `subscriptions`. Send it when something changes, or all of them once a night: what is the same changes nothing. What came in stands apart from it, so send the payments as well.", several: "subscriptions",
     more: "[From your own server](../payments.md#subscriptions) has an example. `DELETE` at the same address with `?id=` takes one out.",
     body: {

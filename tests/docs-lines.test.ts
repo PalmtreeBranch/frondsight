@@ -32,7 +32,7 @@ const sheets = referenceSheets(), ADDRESS = "https://analytics.example.com", env
 let known: [string, string][];
 beforeAll(async () => {
   await reset(); await prepared(); await makeSite("other", { currency: "EUR", hostnames: ["example.com"] });
-  env.FRONDSIGHT_READ_KEY = await createKey("demo", "Program", "read"); env.FRONDSIGHT_WRITE_KEY = await keyTo("other", ...OLD_KEYS.write, "manage", "delete");
+  env.FRONDSIGHT_READ_KEY = await createKey("demo", "Program", "read"); env.FRONDSIGHT_WRITE_KEY = await keyTo("other", ...OLD_KEYS.write, "manage", "remove");
   const now = await ids(); known = Object.entries(ANSWERS).flatMap(([name, { ask }]) => Object.entries(ask).flatMap(([key, value]) => (value.startsWith(":") ? [[(examples as any)[name].ask[key], now[value.slice(1) as keyof typeof now]] as [string, string]] : [])));
 }, 60_000);
 afterAll(stop);

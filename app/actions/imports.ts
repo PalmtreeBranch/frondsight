@@ -57,7 +57,7 @@ export const goOnImport = async (siteId: string, id: number, key?: string, websi
 export const countImport = async (siteId: string, id: number) => run(async () => { const { site } = await openSite(siteId, "share"); await countAsIs(site, numbered(id)); await runSoon("imports", site.id); refresh(); });
 /** Nothing of it counts from this moment on. A large one is deleted in the background. What counts already are numbers, so it takes the right to delete them. */
 export const undoImport = async (siteId: string, id: number) => run(async () => {
-  const { member, site } = await openSite(siteId, "share"), refused = can(member.role, "delete") ? undefined : await refusedText(site.workspace_id, "delete");
+  const { member, site } = await openSite(siteId, "share"), refused = can(member.role, "remove") ? undefined : await refusedText(site.workspace_id, "remove");
   if (!(await takeBack(site, numbered(id), { forMs: 5_000, refused }))) await runSoon("imports", site.id);
   refresh();
 });
