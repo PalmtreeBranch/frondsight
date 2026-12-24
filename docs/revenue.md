@@ -16,7 +16,7 @@ Growth that comes from new customers and growth that comes from old ones look th
 - **Other payments** came after the first one, and nobody said what for. A second purchase in a shop is one, and so is a payment that does not say who paid.
 - **Refunds** went back.
 
-A payment provider says what most payments were for. Payments from your own server or database can say it too, with the property `reason`: `new`, `renewal` or `change`. Without it the first payment of an account counts as new, and every later one as another payment. A part that there is nothing of is not shown.
+A payment provider says what most payments were for. Payments from your own server or database can say it too, with the property `reason`: `new`, `renewal` or `change`. Without it the first payment of an account counts as new, and every later one as another payment. A refund belongs to the payment that has the same value in the property `payment`, and without one to the last payment before it. A part that there is nothing of is not shown.
 
 **Without renewals** leaves out everything but new payments, less what went back of them. Turn it on to judge a campaign by the customers it won, and not by how long the ones from last year stay. It counts on the overview, Sources, Revenue and funnels: in revenue, in what a visitor is worth, and in the return on ads. The pages say so while it is on, and it stays on until you turn it off. Who paid and who became a customer is the same with and without.
 

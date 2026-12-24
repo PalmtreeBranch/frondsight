@@ -17,8 +17,8 @@ export const isListed = (value: unknown): value is Listed => typeof value === "s
 
 /** What a row is, from its `revenue`, its `reason`, its `ts` and `first_at`, the first time that this customer paid. */
 export const kindSql = `case when revenue < 0 then 'back' when reason in ('new', 'renewal', 'change') then reason when ts = first_at then 'new' else 'other' end`;
-/** Whether a row is a new payment or went back of one. A refund that does not say of which payment is one of the payment before it. */
-export const newSql = `kind = 'new' or (kind = 'back' and (reason = 'new' or (coalesce(reason, 'manual') = 'manual' and who is not null and new_at = last_at)))`;
+/** Whether a row is a new payment or went back of one. A refund says what its payment said, or at least which one that was. When it says neither, it is one of the payment before it. */
+export const newSql = `kind = 'new' or (kind = 'back' and coalesce(case when reason in ('new', 'renewal', 'change') then reason = 'new' end, of_new, who is not null and new_at = last_at))`;
 /** The amount of a row of `money` (see `moneySql`) that counts: all of it, or without renewals only what was new, less what went back of that. */
 export const moneyOf = (renewals: boolean, alias: string) => (renewals ? `${alias}.revenue` : `case when ${alias}.first then ${alias}.revenue else 0 end`);
 

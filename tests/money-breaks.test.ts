@@ -1,0 +1,74 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { moneyTotals } from "../lib/query/attribution.ts";
+import { outcomes, ratedOf } from "../lib/query/outcomes.ts";
+import { resolveRange, slotsOf, type Bucket } from "../lib/query/range.ts";
+import { reportByName } from "../lib/reports/registry.ts";
+
+beforeEach(reset);
+afterAll(stop);
+const DAY = 86_400_000, cents = (value: number) => Math.round(value * 100) / 100;
+const pay = (account_id: string | null, ts: Date, revenue: number, props: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => insert("events", { site_id: "s1", ts, name: revenue < 0 ? "refund" : "checkout_paid", source: "polar", account_id, revenue, currency: "SEK", props: JSON.stringify(props), ...more });
+
+describe("without renewals", () => {
+  it("takes what went back off the payment that it names, and not off the latest one", async () => {
+    const site = await makeSite(), day = (n: number) => new Date(Date.UTC(2026, 5, n, 9)), range = resolveRange({ range: "30d" }, site.timezone, new Date("2026-06-28T12:00:00Z")), first = async () => { const { revenue, refunds, fresh } = await moneyTotals(site, range, {}, "first", false); return [fresh, refunds, revenue]; };
+    for (const id of ["a", "b"]) await insert("accounts", { site_id: "s1", id });
+    await pay("a", day(1), 100, { payment: "p1" }); await pay("a", day(3), 40, { payment: "p2" }); await pay("a", day(5), -100, { payment: "p1" });
+    expect(await first()).toEqual([100, -100, 0]);
+    await pay("b", day(1), 70, { payment: "q1" }); await pay("b", day(3), 30, { payment: "q2" }); await pay("b", day(5), -30, { payment: "q2" });
+    expect(await first()).toEqual([170, -100, 70]);
+    // Both at once would count twice, and a refund whose payment is not here goes by the one before it.
+    await pay("b", day(6), -5, { payment: "gone" }); expect(await first()).toEqual([170, -100, 70]);
+  });
+});
+
+describe("rates from the first visit on", () => {
+  it.each([["7d", "hour"], ["30d", "day"], ["90d", "week"], ["12m", "month"], ["all", undefined], ["month", "week"]] as const)("belong to the same points as the rest, %s by %s", async (key, per) => {
+    const site = await makeSite("s1", { timezone: "Europe/Stockholm" }), now = new Date("2026-04-02T10:30:00Z");
+    await insert("accounts", { site_id: "s1", id: "a" });
+    for (let i = 0; i < 380; i++) await pay("a", new Date(+now - i * DAY * .97), 10 + i, { reason: "renewal" });
+    // The night when the clocks change, the middle of a week and of a month, an hour that has begun.
+    for (const since of ["2026-03-29T00:30:00Z", "2026-03-28T23:00:00Z", "2026-03-31T10:59:59Z", "2026-04-02T10:00:00Z"].map(at => new Date(at))) {
+      await sql("truncate frondsight.sessions cascade"); await insert("sessions", { id: "00000000-0000-4000-8000-000000000001", site_id: "s1", visitor_id: "v", started_at: since, last_at: since });
+      const range = resolveRange({ range: key, per: per as Bucket | undefined }, site.timezone, now, new Date(+now - 380 * DAY)), came = await outcomes(site, range), part = (await ratedOf(site, range, {}, came))!, slots = slotsOf(range, site.timezone);
+      if (since <= range.from) { expect(part).toBeNull(); continue; }
+      const [{ sum }] = await sql<{ sum: number }>("select coalesce(sum(revenue), 0)::float8 as sum from frondsight.events where ts >= $1 and ts < $2", [since, range.to]);
+      expect(part.totals.revenue).toBeCloseTo(sum); expect(part.points).toHaveLength(came.points.length); expect(part.points.reduce((all, point) => all + point.revenue, 0)).toBeCloseTo(sum);
+      slots.forEach(({ start }, i) => { const end = slots[i + 1]?.start ?? +range.to; if (start >= +since) expect(part.points[i], `${key} ${i}`).toEqual(came.points[i]); else if (end <= +since) expect(part.points[i].revenue).toBe(0); });
+    }
+  });
+});
+
+describe("get_payments", () => {
+  it("goes through all of them once, also when many came in the same second, and says nothing about another site", async () => {
+    const site = await makeSite(), ts = new Date(Date.now() - DAY); await insert("accounts", { site_id: "s1", id: "a" });
+    for (let i = 0; i < 7; i++) await pay("a", ts, i + 1);
+    const run = (args: object) => reportByName("get_payments")!.run(site, args) as Promise<any>, seen: string[] = [];
+    for (let after: string | undefined, n = 0; n < 9; n++) { const { payments, next } = await run({ limit: 2, ...(after ? { after } : {}) }); seen.push(...payments.map((row: any) => row.id)); if (!next) break; after = next; }
+    expect([seen.length, new Set(seen).size]).toEqual([7, 7]);
+    await makeSite("s2"); const other = await insert("events", { site_id: "s2", ts: new Date(), name: "x", source: "server", revenue: 1, currency: "SEK" });
+    // Whether the number of an event belongs to somebody else is nothing that an answer may tell.
+    for (const after of [String(other.id), "987654321", "99999999999999999999", "-1", "1.5", "x"]) await expect(run({ after }), after).rejects.toThrow("after must be");
+    for (const limit of [0, -3, 1e9, "x"]) await expect(run({ limit }).then(({ payments }) => payments.length <= 1000)).resolves.toBe(true);
+  });
+});
+
+it("says the same amount in every place, whatever is asked", async () => {
+  const site = await makeSite(), now = Date.now(), run = (name: string, args: object) => reportByName(name)!.run(site, args) as Promise<any>;
+  const channels = ["Email", "Direct", "Organic search"];
+  for (let i = 0; i < 12; i++) {
+    const id = `a${i}`, at = new Date(now - (25 - i) * DAY); await insert("accounts", { site_id: "s1", id, created_at: at, channel: channels[i % 3] });
+    for (let n = 0; n < 1 + i % 3; n++) await insert("sessions", { id: `00000000-0000-4000-8000-${String(i * 10 + n).padStart(12, "0")}`, site_id: "s1", visitor_id: `v${i}`, account_id: id, started_at: new Date(+at + n * DAY / 4), last_at: new Date(+at + n * DAY / 4), pageviews: 2, channel: channels[(i + n) % 3] });
+    for (let n = 0; n < 4; n++) await pay(id, new Date(+at + (n + 1) * DAY), 10 * (i + 1) + n / 4, { payment: `${id}/${n}`, reason: ["new", "renewal", "change", null][n] });
+    if (i % 4 === 0) await pay(id, new Date(+at + 6 * DAY), -5, { payment: `${id}/0` });
+  }
+  await pay(null, new Date(now - 3 * DAY), 77);
+  for (const renewals of [true, false]) for (const filters of [{}, { channel: "Email" }, { "channel.not": "Email" }, { country: "SE" }]) for (const credit of ["first", "linear"] as const) {
+    const args = { range: "30d", renewals, credit, ...(Object.keys(filters).length ? { filters } : {}) }, told = async (name: string, more: object, of: (answer: any) => number) => cents(of(await run(name, { ...args, ...more })));
+    const sums = { overview: await told("get_overview", {}, a => a.results.revenue), revenue: await told("get_revenue", {}, a => a.totals.revenue), rows: await told("get_revenue", {}, a => a.rows.reduce((sum: number, row: any) => sum + row.revenue, 0)), sources: await told("get_sources", {}, a => a.rows.reduce((sum: number, row: any) => sum + row.revenue, 0)), breakdown: await told("get_breakdown", { by: "channel" }, a => a.rows.reduce((sum: number, row: any) => sum + (row.revenue ?? 0), 0)) };
+    expect(new Set(Object.values(sums)).size, JSON.stringify([args, sums])).toBe(1);
+    // Each point is rounded to the cent on its own.
+    expect(Math.abs(await told("get_revenue", {}, a => a.series.reduce((sum: number, row: any) => sum + row.revenue, 0)) - sums.revenue)).toBeLessThan(.2);
+  }
+});

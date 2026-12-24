@@ -90,12 +90,13 @@ const PAYER = "coalesce('a:' || e.account_id, 'u:' || e.user_id)";
  * Postgres expects a handful of payments here, however many there are.
  */
 export const moneySql = (site: Site, { only, split = false }: { only?: string; split?: boolean } = {}) => `known as (
-    select who, id, ts, revenue, reason, case when who is not null then min(ts) filter (where revenue > 0) over (partition by who) end as first_at, case when who is not null then min(ts) filter (where revenue > 0 or revenue is null) over (partition by who) end as won_at
-    from (select ${PAYER} as who, e.id, e.ts, e.revenue::float8 as revenue, e.props ->> 'reason' as reason from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+    select who, id, ts, revenue, reason, payment, case when who is not null then min(ts) filter (where revenue > 0) over (partition by who) end as first_at, case when who is not null then min(ts) filter (where revenue > 0 or revenue is null) over (partition by who) end as won_at
+    from (select ${PAYER} as who, e.id, e.ts, e.revenue::float8 as revenue, e.props ->> 'reason' as reason, e.props ->> 'payment' as payment from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
         where e.site_id = $1 and e.revenue is not null and e.currency = $4 and e.ts < $3 and not coalesce(a.excluded, false)${only ? ` and ${PAYER} = any(${only})` : ""}
-      union all select 'a:' || s.account_id, null, c.at, null, null from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id
+      union all select 'a:' || s.account_id, null, c.at, null, null, null from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id
         where s.site_id = $1 and s.account_id is not null${only ? ` and 'a:' || s.account_id = any(${only})` : ""} and s.currency = $4 and c.monthly > 0 and c.how <> 'planned' and c.at < $3 and not coalesce(a.excluded, false) and not coalesce(s.status = 'ended' and s.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)) x),
-  money as (${split ? `select *, ${newSql} as first from (select *, max(ts) filter (where revenue > 0) over earlier as last_at, max(ts) filter (where kind = 'new') over earlier as new_at
+  money as (${split ? `select *, ${newSql} as first from (select *, max(ts) filter (where revenue > 0) over earlier as last_at, max(ts) filter (where kind = 'new') over earlier as new_at,
+      case when payment is not null then bool_or(kind = 'new') filter (where revenue > 0) over (partition by payment) end as of_new
     from (select *, ${kindSql} as kind from known where revenue is not null) k window earlier as (partition by who order by ts)) p` : `select *, ${kindSql} as kind from known where revenue is not null`}),
   won as (select who, min(won_at) as at from known where won_at is not null group by who)`;
 /** When everybody who became a customer before `to` did so. */
