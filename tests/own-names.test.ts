@@ -280,6 +280,10 @@ describe("Whose a name is", () => {
     await removeName(a.id, "stats.acme.com"); await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000);
     expect((await view(b))!.stage).toBe("ready"); expect(caddy.ordered).toEqual(["stats.acme.com"]); expect(await letters()).toHaveLength(0);
   });
+  it("goes from a site that was deleted to another of the same workspace at once, with its certificate", async () => {
+    const a = await customer("a"), b = await customer("b", { workspace_id: a.workspace_id }); await ready(a); await closeSite("a"); forgetSite("a");
+    await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("ready"); expect(caddy.ordered).toEqual(["stats.acme.com"]);
+  });
   it("removed by mistake, it is back at once, and the authority hears nothing of it", async () => {
     const a = await customer("a"); await ready(a);
     for (let times = 0; times < 10; times++) { await removeName(a.id, "stats.acme.com"); expect((await view(a))!.stage).toBe("removed"); expect(await tagOrigin(a.id, OURS)).toBe(OURS); await addName(a, jo, "stats.acme.com"); expect((await view(a))!.stage).toBe("ready"); }
