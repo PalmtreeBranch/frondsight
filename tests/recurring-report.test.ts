@@ -96,10 +96,14 @@ describe("recurring revenue", () => {
     await runs("s1", "slow", "late", [70, { monthly: 40 }], [1, { status: "late" }]);
     // Its last day has passed, and nobody has said what came of it.
     await runs("s1", "forgotten", "t9", [40, { status: "trial", trialEndsAt: ago(26) }]);
-    const { coming, trials } = await recurringReport(site, range);
+    let { coming, trials } = await recurringReport(site, range);
     expect(trials).toEqual({ over: 1, paid: 0 });
     expect([coming.trial, coming.ends, coming.late]).toEqual([{ subscriptions: 1, monthly: 250 }, { subscriptions: 1, monthly: 70 }, { subscriptions: 1, monthly: 40 }]);
     expect(coming.first.map(item => [item.what, item.accountId, item.customer])).toEqual([["late", "late", null], ["trial", "fresh", null], ["ends", null, "cus_1"]]);
+    // The first payment after a trial can be late as well. Nothing of it counts yet, so nothing of it can be lost.
+    for (const [id, days, more] of [["empty", 5, {}], ["empty too", 4, { endsAt: ago(-3), canceledAt: ago(1) }]] as const) await runs("s1", id, id, [20, { status: "trial", trialEndsAt: ago(days), source: "stripe", customerId: id, monthly: 30 }], [days, { status: "active" }], [days - .1, { status: "late", ...more }]);
+    ({ coming } = await recurringReport(site, range));
+    expect([coming.trial, coming.ends, coming.late]).toEqual([{ subscriptions: 1, monthly: 250 }, { subscriptions: 2, monthly: 70 }, { subscriptions: 2, monthly: 40 }]); expect(coming.first.map(item => [item.what, item.accountId, item.monthly])).toEqual([["late", "late", 40], ["late", "empty", 30], ["ends", "empty too", 30], ["trial", "fresh", 250], ["ends", null, 70]]);
   });
 
   it("counts the trials that were over in the period, and those that went on to pay", async () => {
@@ -108,6 +112,11 @@ describe("recurring revenue", () => {
     await runs("s1", "no", "t2", [30, { status: "trial", trialEndsAt: ago(16) }], [18, { status: "ended", endedAt: ago(18) }]);
     await runs("s1", "early", "t3", [120, { status: "trial", trialEndsAt: ago(106) }], [106, { status: "active" }]);
     expect((await recurringReport(site, range)).trials).toEqual({ over: 2, paid: 1 });
+    // One that ended a moment ago can still pay, and a day later it did not. Free time for somebody who paid before is no trial.
+    await runs("s1", "soon", "t4", [14.5, { status: "trial", trialEndsAt: ago(.5), source: "stripe", customerId: "cus_4" }], [.4, { status: "active" }]);
+    await runs("s1", "given", "t5", [25, { source: "stripe", customerId: "cus_5" }], [15, { status: "trial", trialEndsAt: ago(3) }]);
+    expect((await recurringReport(site, range)).trials).toEqual({ over: 2, paid: 1 });
+    await sql("update frondsight.subscriptions set trial_ends_at = $1 where id = 'soon'", [ago(1.5)]); expect((await recurringReport(site, range)).trials).toEqual({ over: 3, paid: 1 });
   });
 
   it("has an answer for a site without a single subscription", async () => {

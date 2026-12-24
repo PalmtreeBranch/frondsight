@@ -89,8 +89,10 @@ describe("what an account did", () => {
 
 describe("who pays, and who somebody is", () => {
   it("keeps customers, subscribers, trials and those who cancelled apart", async () => {
-    for (const name of ["sub", "try", "gone", "leaving", "free"]) await insert("accounts", { site_id: "s1", id: name });
+    for (const name of ["sub", "try", "gone", "leaving", "free", "empty"]) await insert("accounts", { site_id: "s1", id: name });
     await subscription("sub", "active"); await subscription("try", "trial", { monthly: 0, trial_ends_at: ago(-60) }); await subscription("gone", "ended", { monthly: 0, canceled_at: ago(60), ended_at: ago(50) }); await subscription("leaving", "active", { canceled_at: ago(30), ends_at: ago(-600) }); await subscription("free", "active", { monthly: 0 });
+    // Its trial is over, and the card was empty.
+    await subscription("empty", "late", { trial_ends_at: ago(60 * 24 * 3) }); for (const [days, how] of [[17, "start"], [2, "planned"]] as const) await insert("subscription_changes", { site_id: "s1", subscription_id: "sub_empty", at: ago(60 * 24 * days), monthly: how === "start" ? 0 : 10, how });
     for (const name of ["sub", "gone", "leaving"]) await insert("subscription_changes", { site_id: "s1", subscription_id: `sub_${name}`, at: ago(60 * 24 * 20), monthly: 10, how: "start" });
     await event("invoice_paid", 60, { revenue: 5, currency: "EUR" });
     const s1 = await site(), who = async (pays: any) => (await listAccounts(s1, { pays })).rows.map(row => row.id).sort();
