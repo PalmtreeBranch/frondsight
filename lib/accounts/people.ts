@@ -68,6 +68,8 @@ export async function holdMine(db: Queryable, memberId: string): Promise<{ email
 }
 
 interface Theirs extends Reach { id: string; email: string }
+/** Somebody else was quicker, or they left. There is no place to change any more, and whoever wanted to change it has to know. */
+const OUT = "This person no longer has access.";
 const personIn = async (db: Queryable, place: { id: string }, id: unknown): Promise<Theirs | undefined> => (isUuid(id) ? (await db.query("select m.id, m.email, p.role, p.only_sites as sites from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 and p.member_id = $2", [place.id, id])).rows[0] : undefined);
 /** All sites of a workspace, the oldest first. One that is deleted can come back, so it still counts for who is in for it. */
 const sitesOf = async (db: Queryable, workspaceId: string): Promise<{ id: string; open: boolean }[]> => (await db.query("select id, closed_at is null as open from frondsight.sites where workspace_id = $1 order by created_at, id", [workspaceId])).rows;
@@ -111,8 +113,8 @@ function forget({ sites, ended }: { sites: string[]; ended: Left[] }): void { si
 /** What a browser sent of the things that go on. */
 const keeping = (keep: unknown) => { const ids: unknown[] = Array.isArray(keep) ? keep : []; return ({ id }: Left) => ids.includes(id); };
 
-/** `role` is null when they were taken out in the meantime. `withdrawn`: whose invitations ended with it. `ended`: what of theirs is over. */
-export interface Changed { role: Role | null; withdrawn: string[]; ended: { id: string; name: string }[] }
+/** `withdrawn`: whose invitations ended with it. `ended`: what of theirs is over. */
+export interface Changed { role: Role; withdrawn: string[]; ended: { id: string; name: string }[] }
 /**
  * Gives somebody else another role, or other sites. It counts at once. Nobody changes their own place, and whoever changes one is
  * an admin, so one always stays. `sites` is null for every site. `keep`: what goes on of the things that are past their reach
@@ -122,7 +124,7 @@ export async function changePlace(memberId: string, workspaceId: string, id: str
   const { role, withdrawn, ended, sites } = await tx(async db => {
     const place = await hold(db, workspaceId, memberId, "people"), person = await personIn(db, place, id), role = isRole(wanted.role) ? wanted.role : "viewer";
     if (person?.id === memberId) throw new Error((await ownerOf(place.id, db))?.id === memberId ? `You own ${calledHere(place)}, and nobody can change the role of its owner. Make another admin the owner first.` : "Another admin has to change your role.");
-    if (!person) return { role: null, withdrawn: [], ended: [], sites: [] };
+    if (!person) throw new Error(OUT);
     await notTheOwner(db, place, person, memberId);
     const next: Reach = { role, sites: await sitesFrom(db, place.id, role, wanted.sites, person.sites) }, lost = (await sitesOf(db, place.id)).map(site => site.id).filter(id => reaches(person, id) && !reaches(next, id));
     const { ended } = await settle(db, place.id, person.id, { before: person, next, keep: keeping(wanted.keep), to: memberId });
@@ -217,7 +219,7 @@ export async function makeOwner(memberId: string, workspaceId: string, id: strin
     const place = await hold(db, workspaceId, memberId, "people"), owner = await ownerOf(place.id, db), person = await personIn(db, place, id);
     if (owner!.id !== memberId) throw new Error(await ownsText(place, owner!.email, db, memberId));
     if (person?.id === memberId) throw new Error(`You own ${calledHere(place)} already.`);
-    if (!person) throw new Error("This person no longer has access.");
+    if (!person) throw new Error(OUT);
     if (person.role !== "admin") throw new Error(`${person.email} is no admin any more. Make them one first.`);
     await db.query("update frondsight.workspaces set owner_id = $2 where id = $1", [place.id, person.id]);
     return { place, from: owner!.email, to: person.email };

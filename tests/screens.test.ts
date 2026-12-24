@@ -19,7 +19,7 @@ import { Providers } from "../components/app/providers.tsx";
 import { SiteSwitcher, type ListedSite, type SwitcherLink } from "../components/app/site-switcher.tsx";
 import { setTheme } from "../components/app/theme.ts";
 import { Dialog } from "../components/arc/dialog/dialog.tsx";
-import { Foot, saidOf } from "../components/workspace/people-dialogs.tsx";
+import { Foot } from "../components/workspace/people-dialogs.tsx";
 import { PlaceFields } from "../components/workspace/people-place.tsx";
 import { createKey } from "../lib/auth/keys.ts";
 import { orderSites } from "../lib/auth/prefs.ts";
@@ -191,15 +191,12 @@ it("says why nothing was saved in the part of a long dialog that stays in sight"
 });
 
 describe("a question about somebody whom another admin takes out in the meantime", () => {
-  it("says that nothing was saved, and not that they have a place", () => {
-    expect(saidOf("editor", "carl@example.com")).toEqual(["Saved"]); expect(saidOf(null, "carl@example.com")).toEqual(["Nothing was saved", "carl@example.com no longer has access."]);
-  });
-  it("has the list behind it drawn anew, whether something was changed or refused", async () => {
+  it("is refused, and has the list behind it drawn anew all the same", async () => {
     const id = await workspaceIn("active"), ann = await makeMember("ann@example.com", "admin", id), page = await signedIn(ann), carl = await makeMember("carl@example.com", "viewer", id), place = { role: "editor" as const, sites: null };
     expect(await page.run(() => people.changeMember(id, carl.id, place, []))).toMatchObject({ ok: true, role: "editor" }); expect(page.drawn).toBe(1); await sql("delete from frondsight.workspace_members where member_id = $1", [carl.id]);
-    expect(await page.run(() => people.changeMember(id, carl.id, place, []))).toMatchObject({ ok: true, role: null }); expect(page.drawn).toBe(2); expect(await page.run(() => people.giveOwnership(id, carl.id, "whatever"))).toMatchObject({ ok: false }); expect(page.drawn).toBe(3);
-    // Whoever may not ask at all gets no page of it either.
-    await sql("update frondsight.workspace_members set role = 'viewer' where member_id = $1", [ann.id]); expect(await page.run(() => people.removeMember(id, carl.id, []))).toMatchObject({ ok: false }); expect(page.drawn).toBe(3);
+    expect(await page.run(() => people.changeMember(id, carl.id, place, []))).toEqual({ ok: false, error: "This person no longer has access." }); expect(page.drawn).toBe(2);
+    // To take them out is what the other one wanted too, so that is no refusal.
+    expect(await page.run(() => people.removeMember(id, carl.id, []))).toEqual({ ok: true, withdrawn: [], ended: [] }); expect(page.drawn).toBe(3);
   });
 });
 

@@ -357,7 +357,7 @@ describe("the people of a workspace", () => {
       await expect(withdraw(other.boss.id, other.workspace, which)).rejects.toThrow("This invitation was answered or withdrawn in the meantime.");
     }
     for (const which of [sam.id, STRANGE, "x"]) {
-      expect(await changeRole(other.boss.id, other.workspace, which, "admin")).toEqual({ role: null, withdrawn: [], ended: [] });
+      await expect(changeRole(other.boss.id, other.workspace, which, "admin")).rejects.toThrow("This person no longer has access.");
       expect(await removePerson(other.boss.id, other.workspace, which)).toEqual({ withdrawn: [], ended: [] });
     }
     expect([await everything(), box.letters]).toEqual([before, []]);
