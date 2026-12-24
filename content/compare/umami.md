@@ -39,7 +39,7 @@ Prices are for one month, paid by the month, as each site states them: ours in e
 - [A free plan](https://umami.is/pricing) for one website.
 - [Error tracking, loading times and dashboards of your own](https://umami.is/pricing), in every plan. We have none of them.
 - [Recordings and heatmaps](https://umami.is/pricing), with Business, and five years of history.
-- Without cookies it recognises a visitor [for a month](https://umami.is/privacy-faq). We do so for one day, because we would rather know less than keep a fingerprint for weeks.
+- Without cookies it recognises a visitor [for a month](https://umami.is/privacy-faq). We do so for one day.
 - Websites and people without a limit, with Business.
 
 ## What we do better

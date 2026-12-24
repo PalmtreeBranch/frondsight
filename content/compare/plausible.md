@@ -38,7 +38,7 @@ Prices are for one month, paid by the month, as each site states them: ours in e
 
 - [A/B tests](https://plausible.io/docs): two versions of a page, and which of them more people act on.
 - [Your history stays](https://plausible.io/data-policy) for as long as you are a customer. Our single visits go after {history}.
-- [How far people scroll](https://plausible.io/docs/scroll-depth), on every page. We count only the parts of a page that you name.
+- [How far people scroll](https://plausible.io/docs/scroll-depth), on every page. We count the parts of a page that you name, and nothing in between.
 - [A connector for Data Studio](https://plausible.io/docs/subscription-plans), with Business, for reports that put the numbers beside those of other tools.
 - [Single sign-on](https://plausible.io/docs/subscription-plans) for a whole company, with Enterprise.
 
