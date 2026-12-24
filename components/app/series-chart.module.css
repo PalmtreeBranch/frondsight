@@ -5,6 +5,7 @@
 .legend button, .turn { display: inline-flex; min-height: 28px; align-items: center; gap: 7px; border: 0; border-radius: var(--radius-control); padding: 0 8px; background: none; color: var(--text-secondary); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .legend button:hover, .turn:hover { background: color-mix(in oklab, var(--foreground) 5%, transparent); color: var(--foreground); }
 .legend button { overflow-wrap: anywhere; text-align: left; }
+.legend span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .legend i { width: 10px; height: 10px; flex: none; border-radius: 3px; background: var(--mine); }
 .legend button[aria-pressed="false"] { color: var(--text-muted); text-decoration: line-through; }
 .legend button[aria-pressed="false"] i { background: none; box-shadow: inset 0 0 0 1.5px var(--border-strong); }

@@ -67,7 +67,7 @@ export function SeriesChart({ kind, label, series, points, unit, currency, total
 
   return <figure className={styles.chart} data-kind={kind}>
     <figcaption className={styles.head}>
-      {series.length > 1 && <div className={styles.legend} role="group" aria-label="What is shown">{series.map((one, k) => <button key={one.key} type="button" aria-pressed={shown.includes(k)} onClick={() => setOff(shown.includes(k) ? (shown.length > 1 ? series.filter((_, j) => j === k || !shown.includes(j)).map(({ key }) => key) : []) : off.filter(key => key !== one.key))}><i style={swatch(k)} aria-hidden="true" />{one.name}</button>)}</div>}
+      {series.length > 1 && <div className={styles.legend} role="group" aria-label="What is shown">{series.map((one, k) => <button key={one.key} type="button" aria-pressed={shown.includes(k)} onClick={() => setOff(shown.includes(k) ? (shown.length > 1 ? series.filter((_, j) => j === k || !shown.includes(j)).map(({ key }) => key) : []) : off.filter(key => key !== one.key))}><i style={swatch(k)} aria-hidden="true" /><span>{one.name}</span></button>)}</div>}
       <button type="button" className={styles.turn} aria-pressed={asTable} onClick={() => { setAsTable(!asTable); setActive(null); setDrag(null); }}>Table</button>
     </figcaption>
     {asTable ? <div className={styles.numbers}><Table label={`${label}, as numbers`} head={[{ label: "When" }, ...shown.map(k => ({ label: series[k].name, num: true })), ...(summed && shown.length > 1 ? [{ label: total ?? "Together", num: true }] : []), ...(compared ? [{ label: before, num: true }] : [])]}>

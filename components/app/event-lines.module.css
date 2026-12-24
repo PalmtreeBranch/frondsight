@@ -3,6 +3,8 @@
 .tick[style] { --control-on: var(--mine); --control-glyph: color-mix(in oklab, var(--mine) 22%, black); }
 /* The tick reaches out over its edge, which a table does not see when it shares out the width. */
 .name { display: flex; min-width: 208px; align-items: center; gap: 8px; }
+/* Anybody can send a name of 200 characters. The page of the event shows all of it. */
+.name a, .name a + span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 
 .colors { display: grid; gap: 8px; border: 0; margin: 0; padding: 0; }
 .colors legend { margin-bottom: 8px; padding: 0; font-size: var(--text-sm); font-weight: 500; }
