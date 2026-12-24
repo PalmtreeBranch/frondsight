@@ -41,6 +41,10 @@ let warned = false;
 
 /** Visitors whose address was said by the server of a customer, which passes their visits on. See `lib/through/path.ts`. */
 const behind = new WeakMap<Headers, string>();
+/** Such a server says nothing but what `visitorBehind` keeps, so what is missing there tells nothing about the visitor. */
+export const passedOn = (headers: Headers): boolean => behind.has(headers);
+/** Stands for an address that nobody said. */
+export const NOWHERE = "0.0.0.0";
 /**
  * What is known of a visitor behind such a server: the name of the browser, whether it asks not to be recognised, and the address,
  * and nothing else that it sent along.
@@ -49,7 +53,7 @@ const behind = new WeakMap<Headers, string>();
 export function visitorBehind(headers: Headers, address: string | null | undefined): { headers: Headers; address: string | null } {
   const clean = new Headers(), ip = plainIp(address), known = ip && !isPrivate(ip) ? ip : null;
   for (const name of ["user-agent", "sec-gpc"]) { const said = headers.get(name); if (said) clean.set(name, said); }
-  behind.set(clean, known ?? "0.0.0.0");
+  behind.set(clean, known ?? NOWHERE);
   return { headers: clean, address: known };
 }
 
@@ -81,7 +85,7 @@ function throughProxies(headers: Headers): string {
   const said = !!process.env.TRUSTED_PROXY_HOPS?.trim(), hops = Math.round(numberEnv("TRUSTED_PROXY_HOPS", 1, 0, 10));
   const peer = peersKnown() ? plainIp(headers.get(PEER_HEADER))?.replace(/^::ffff:(?=\d)/i, "") : null;
   const list = forwarded(headers);
-  const ip = plainIp(list[Math.max(0, list.length - Math.max(1, hops))]) ?? plainIp(headers.get("x-real-ip")) ?? peer ?? "0.0.0.0";
+  const ip = plainIp(list[Math.max(0, list.length - Math.max(1, hops))]) ?? plainIp(headers.get("x-real-ip")) ?? peer ?? NOWHERE;
   if (!peer || (said ? hops > 0 : PRIVATE.test(peer))) return ip;
   if (!warned && !said && !isCloudflare(peer) && ip.replace(/^::ffff:(?=\d)/i, "") !== peer) {
     warned = true;
