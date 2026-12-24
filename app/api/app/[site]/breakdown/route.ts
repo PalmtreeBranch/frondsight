@@ -13,4 +13,4 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   const [range, filters] = await Promise.all([periodOf(site, { range: query.get("range"), from: query.get("from"), to: query.get("to") }), filtersIn(site, "money", viewer, query).then(({ filters }) => whom(site, viewer, filters))]), goal = goalIn(query.get("goal") ?? undefined, site.aim), results = query.has("results");
   if (query.has("choose")) return choiceRows(site, range, key, { filters, limit, results, goal, viewer });
   return listRows(site, range, key, { filters, limit, viewer, brought: results ? (await outcomes(site, range, { by: [key], filters, goal })).by.get(key) : undefined });
-}, { reader: request });
+}, { reader: request, guests: true });

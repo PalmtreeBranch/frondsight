@@ -2,6 +2,7 @@ import { parse } from "../api/http.ts";
 import { hosted } from "../core/env.ts";
 import { isBusy } from "../core/gate.ts";
 import { forgetSite, siteById } from "../core/sites.ts";
+import { isOpenDemo } from "../demo/open.ts";
 import { launching } from "../usage/launch.ts";
 import { clientIp } from "./client.ts";
 import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
@@ -41,6 +42,7 @@ export async function takeList(text: string, headers: Headers): Promise<ListAnsw
 }
 
 async function take(list: Message[], headers: Headers, now: Date, patient: Patience = once): Promise<ListAnswer> {
+  if (isOpenDemo(list[0].s)) return { answer: "ok", answers: list.map(() => ({ answer: "ok" })) };
   const site = await patient(() => siteById(list[0].s));
   if (!site) return { answer: "unknown-site" };
   const launch = await patient(() => launching(site.workspace_id, now));

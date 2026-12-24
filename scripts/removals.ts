@@ -1,5 +1,6 @@
 import { OLD_KEYS, type Right, type Role } from "../lib/auth/roles.ts";
 import { one, tx, type Queryable } from "../lib/core/db.ts";
+import { DEMO, DEMO_HOME } from "../lib/demo/open.ts";
 import { several } from "../lib/format.ts";
 import { SEEN, SEEN_EVENTS, type Kind } from "../lib/ingest/erase.ts";
 import { disconnectProvider } from "../lib/payments/connect.ts";
@@ -104,6 +105,10 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
     await db.query(`analyze newest_${name}`);
   }
   const gone: Counts = [], taken: Counts = [], lost: string[] = [];
+  // The open demo is made anew every night, so what differs there says nothing. It comes back by itself in a few minutes.
+  await db.query(`delete from newest_workspaces n where n.id in (select s.workspace_id from newest_sites s where s.id = '${DEMO}') and not exists (select 1 from newest_places p where p.workspace_id = n.id)`);
+  await db.query("delete from newest_sites s where not exists (select 1 from newest_workspaces n where n.id = s.workspace_id)");
+  await db.query(`delete from frondsight.workspaces w where ${DEMO_HOME}`);
 
   // What somebody deleted. Its people leave at once, so nobody gets a second mail about it, and removeClosed does the rest.
   const deleted = (kind: string) => `in (select id from newest_removed where kind = '${kind}')`;

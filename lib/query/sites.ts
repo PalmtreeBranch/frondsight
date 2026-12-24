@@ -7,7 +7,7 @@ import { setupState } from "../setup.ts";
 import { liveBrief } from "./live.ts";
 import { outcomes } from "./outcomes.ts";
 import { periodOf } from "./period.ts";
-import { before } from "./range.ts";
+import { before, isoDate } from "./range.ts";
 import { webOverview } from "./web.ts";
 
 /** The periods that the page with all sites can show. */
@@ -20,7 +20,7 @@ export interface SiteFigures {
 }
 
 /** The same figures as on the overview of the site, in short. They are at most a minute old. */
-export const figuresOf = (site: Site, key: CardRange, money: boolean): Promise<SiteFigures> => kept(site.id, `card ${key}${money ? " with money" : ""}`, 60, async () => {
+export const figuresOf = (site: Site, key: CardRange, money: boolean): Promise<SiteFigures> => kept(site.id, `card ${key} ${isoDate(new Date(), site.timezone)}${money ? " with money" : ""}`, 60, async () => {
   const [range, has] = await Promise.all([periodOf(site, { range: key }), setupState(site)]), paid = money && has.paid;
   const [web, live, came, past] = await Promise.all([webOverview(site, range), liveBrief(site), paid ? outcomes(site, range) : null, paid ? outcomes(site, before(range)) : null]);
   return {
@@ -28,6 +28,17 @@ export const figuresOf = (site: Site, key: CardRange, money: boolean): Promise<S
     revenue: came && past ? { value: came.totals.revenue, before: past.totals.revenue } : null, currency: site.currency,
   };
 });
+
+/** What several sites have together. */
+export interface Together { sites: number; visitors: number; before: number; here: number; /** One sum for each currency, in the order of the sites. */ revenue: { currency: string; value: number; before: number }[] }
+/** Visitors are counted for each site, so somebody who was on two of them counts twice. Money is never converted: nobody has earned such a sum. */
+export function together(figures: SiteFigures[]): Together {
+  const sum = (of: (one: SiteFigures) => number) => figures.reduce((all, one) => all + of(one), 0), earned = Map.groupBy(figures.filter(one => one.revenue), one => one.currency);
+  return {
+    sites: figures.length, visitors: sum(one => one.visitors), before: sum(one => one.before), here: sum(one => one.here),
+    revenue: [...earned].map(([currency, of]) => ({ currency, value: of.reduce((all, one) => all + one.revenue!.value, 0), before: of.reduce((all, one) => all + one.revenue!.before, 0) })),
+  };
+}
 
 /**
  * The figures of several sites, three at a time, so somebody with a lot of them does not hold up the reports of everybody else.

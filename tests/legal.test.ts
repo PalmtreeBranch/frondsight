@@ -366,7 +366,7 @@ test("the privacy notice says what the cookies of the pages to sign in on hold, 
   const WORDS: Record<string, RegExp> = { email: /the address/, site: /the website that you named/, next: /where you were going/, google: /the number of a Google account that you came with/, subject: /the number of your Google account/ }, PROOF = ["browser", "at", "unproven", "state", "nonce", "verifier", "join", "password"];
   everywhere((text, { name, where, settings }) => {
     if (name !== "privacy") return;
-    const told = plainText(text).replace(/\s+/g, " "), about = (cookie: string) => new RegExp(`with the name ${cookie}, for .*?(?=your browser gets a cookie|When you switch between)`).exec(told)?.[0] ?? "";
+    const told = plainText(text).replace(/\s+/g, " "), about = (cookie: string) => new RegExp(`with the name ${cookie}, for .*?(?=your browser gets a cookie|If you switch on messages)`).exec(told)?.[0] ?? "";
     for (const [cookie, of] of [["frondsight_ask", ["Ask"]], ...(settings.GOOGLE_CLIENT_ID ? [["frondsight_google", ["Away", "Back"]]] : [])] as [string, string[]][]) for (const field of of.flatMap(fields)) if (!PROOF.includes(field) && (field !== "google" || settings.GOOGLE_CLIENT_ID)) { expect(WORDS[field], field).toBeDefined(); expect(about(cookie), `${field} in ${cookie}, ${where}`).toMatch(WORDS[field]); }
     // proxy.ts gives whoever is signed in their days anew on every page, also on those that are open to everybody.
     expect(told, where).toContain("These pages set no cookies unless you sign up or sign in");
@@ -419,6 +419,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("7517d1d2aadb882eaae7dd529fce6101c3be40e20f30d14d645a1e61b9a0d6c6");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("5819e93488512a482e09a372dd428c5cfb5f7e731383cec2c57ed91d2c2c0862");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

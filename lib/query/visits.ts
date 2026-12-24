@@ -11,7 +11,7 @@ import { isLasting } from "../visitor.ts";
 import { ask, askOne } from "./ask.ts";
 import { eventTitle, type Titles } from "./conditions.ts";
 import { filterSql, LATE, meanwhile, notExcluded, testsOf, type Filters } from "./filters.ts";
-import { mayFollow, namesAll, payersIn, person, toEvent, toPerson, type LiveEvent, type LivePerson, type PersonRow } from "./live.ts";
+import { happened, mayFollow, namesAll, payersIn, person, toEvent, toPerson, type LiveEvent, type LivePerson, type PersonRow } from "./live.ts";
 
 export const PER_PAGE = 50;
 /** One question looks at no more visits than this. A filter that hardly anybody matches would go through all of them. */
@@ -32,12 +32,6 @@ const toVisit = (site: Site, viewer: Viewer, row: VisitRow, called: Titles): Vis
   const done = [...new Set(row.names.map(name => eventTitle(name, called)))];
   return { ...toPerson(site, viewer, row), entry: row.entry_path, campaign: row.campaign, did: done.slice(0, DID), more: Math.max(0, done.length - DID), paid: row.account_id && viewer.accounts && viewer.money ? row.paid ?? 0 : null, user: viewer.accounts ? row.user_id : null, ...(row.done ? { doneAt: new Date(row.done).toISOString(), secondsToIt: Math.max(0, Math.round((new Date(row.done).getTime() - new Date(row.started_at).getTime()) / 1000)) } : {}) };
 };
-/**
- * Everything that happened in visit `s`: what the page sent, and what a server, a database or a payment company told of the account
- * in the meantime. The filter "Event in the visit" goes by the same rule.
- */
-const happened = (viewer: Viewer, columns: string) => `(select ${columns} from frondsight.events e where e.session_id = s.id and e.site_id = s.site_id${viewer.accounts ? `
-  union all select ${columns} from frondsight.events e where ${meanwhile("e", "s")}` : ""})`;
 /** What stands beside a visit in a list: what was done in it, and what its account has paid. */
 const beside = (site: Site, viewer: Viewer, params: Params) => `s.entry_path, s.user_id, s.utm_campaign as campaign,
   (select coalesce(json_agg(name order by first, name), '[]'::json) from (select e.name, min(e.ts) as first from ${happened(viewer, "e.name, e.ts")} e where e.name <> '$pageview' group by 1) d) as names,

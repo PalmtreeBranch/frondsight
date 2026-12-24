@@ -4,6 +4,7 @@ import { parse } from "../api/http.ts";
 import { hosted } from "../core/env.ts";
 import { isBusy } from "../core/gate.ts";
 import { forgetSite, lastKnown, siteById, type Site } from "../core/sites.ts";
+import { isOpenDemo } from "../demo/open.ts";
 import { MARKS, markOf } from "../links.ts";
 import { checkoutNumber, keepCheckout } from "../payments/checkouts.ts";
 import { comeForward, onlyNumber } from "../payments/owner.ts";
@@ -103,6 +104,8 @@ function sayBusy() {
 }
 
 async function take(hit: BrowserHit & { s: string }, headers: Headers, told: string[], now = new Date(), patient = once): Promise<HitAnswer> {
+  // Everybody can read the open demo, so nobody may write on it.
+  if (isOpenDemo(hit.s)) return "ok";
   const site = await patient(() => siteById(hit.s));
   if (!site) return "unknown-site";
   const launch = await patient(() => launching(site.workspace_id, now));

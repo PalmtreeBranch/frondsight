@@ -56,4 +56,4 @@ A card shows the first five rows. **Show all** opens the full list, with a field
 
 ## Several sites
 
-**All sites** in the menu at the top left has a card for each site you may see, with its visitors, its revenue and who is there right now.
+**All sites** in the menu at the top left has a card for each site you may see, with its visitors, its revenue and who is there right now. Above them stands what they have together: visitors, where somebody who was on two of your sites counts twice, and revenue as one sum for each currency.

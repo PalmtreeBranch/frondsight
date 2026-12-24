@@ -43,6 +43,8 @@ const all = () => ({
   launchHits: new Limiter(10_000, 20_000),
   /** What one address sends with the script while the month of its site is over the plan. By site and address. */
   overPlan: new Limiter(20, 100),
+  /** Pages and their numbers for whoever looks at the open demo, by address. */
+  demo: new Limiter(240, 480),
   /** Pages and their numbers, by workspace. */
   pages: new Limiter(1_000, 1_000),
   /** Signing up and asking for a new password, by address. */

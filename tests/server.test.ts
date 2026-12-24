@@ -40,6 +40,9 @@ describe("the address people use", () => {
   });
   it("leads to the page for nothing found when its percent signs mean nothing", () => {
     const leads = (path: string) => proxy(new NextRequest(`https://analytics.example.com${path}`)).headers;
+    // A widget stands in somebody else's page: nothing at all is better there than one of our pages, and our rules would keep it out of the frame.
+    for (const path of ["/widget/%zz", "/widget/%"]) { const answer = proxy(new NextRequest(`https://analytics.example.com${path}`)); expect(answer.status, path).toBe(404); expect(answer.headers.get("x-middleware-rewrite"), path).toBeNull(); }
+    expect(leads("/widget/abc%2Ddef").get("x-middleware-next")).toBe("1"); expect(leads("/widget/abc%2Ddef").get("content-security-policy")).toBeNull();
     for (const path of ["/%", "/100%off?x=1", "/share/%E0%A4%A"]) { expect(leads(path).get("x-middleware-rewrite"), path).toBe("https://analytics.example.com/_not-found"); expect(leads(path).get("content-security-policy"), path).toContain("script-src 'self' 'nonce-"); }
     for (const path of ["/", "/demo?x=%", "/%E2%82%AC", "/100%25off"]) expect(leads(path).get("x-middleware-rewrite"), path).toBeNull();
   });

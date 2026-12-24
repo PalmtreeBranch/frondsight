@@ -10,6 +10,9 @@ import { hosted } from "./core/env.ts";
 import { Busy } from "./core/gate.ts";
 import type { Site } from "./core/sites.ts";
 import { making, pagesWait } from "./core/waits.ts";
+import { sameNow } from "./demo/crowd.ts";
+import { forGuests, GUEST, inGuestLine, openDemo } from "./demo/guest.ts";
+import { isOpenDemo } from "./demo/open.ts";
 import { withTime, type Added } from "./href.ts";
 import { limits } from "./ingest/ratelimit.ts";
 import { placesTold, type PlacesTold } from "./places/told.ts";
@@ -35,6 +38,7 @@ export const fromAddress = (part: string) => { try { return decodeURIComponent(p
 
 /** The name of one item, for the tab of the browser. A title is made apart from its page, so it checks who asks on its own. */
 export async function itemTitle(siteId: string, read: () => Promise<string | undefined>, otherwise: string): Promise<{ title: string }> {
+  if (isOpenDemo(siteId)) return { title: (await read()) || otherwise };
   const member = await currentMember(), found = member && (await siteFor(member.id, siteId));
   return { title: (found && (await standing(found.site.workspace_id)).reports && (await read())) || otherwise };
 }
@@ -61,10 +65,17 @@ export interface Opened { /** As the browser asked for it. */ address: string; m
 /**
  * Every page of a site starts here: somebody who is signed in, a site of theirs, and the search parameters. A site that they
  * may not see is not there. One whose workspace is locked leads to where that can be changed, unless `locked` is fine. A page
- * that is not for every role asks `can(member.role, ...)` and shows `NotAllowed` in its place.
+ * that is not for every role asks `can(member.role, ...)` and shows `NotAllowed` in its place. The open demo needs nobody to be
+ * signed in, and has only the pages that are named in demo/guest.ts.
  */
 export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine" } = {}): Promise<Opened> {
-  const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]), render = cacheSignal(), address = (await headers()).get("x-path") ?? "";
+  const [{ site: id }, query, head] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), headers()]), address = head.get("x-path") ?? "";
+  if (isOpenDemo(id)) {
+    const site = (forGuests(address) && (await openDemo(head))) || notFound(), own = { ...query };
+    await inGuestLine(head, cacheSignal());
+    return { address, member: GUEST, site, query: own, range: { ...(await periodOf(site, timeOf(own), sameNow())), added: {} }, view: {} };
+  }
+  const member = await requireMember(), render = cacheSignal();
   if (render && address) making(member.id, address, reader(), render);
   const [found, view] = await Promise.all([siteFor(member.id, id, true), viewFor(member.id, id)]), { site, role, all } = found ?? notFound();
   if (options.locked !== "fine" && !(await standing(site.workspace_id)).reports) redirect(`/workspace/${site.workspace_id}`);

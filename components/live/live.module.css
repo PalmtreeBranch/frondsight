@@ -81,7 +81,7 @@ button.row { cursor: pointer; }
 .wallWorld { display: grid; min-width: 0; min-height: 0; align-content: center; }
 .wallWorld[data-shape="globe"] { justify-items: center; }
 .wallWorld[data-shape="globe"] > * { width: min(100%, 78dvh); }
-.wallWorld[data-shape="globe"] > * > * > * { max-width: none; }
+.wallWorld[data-shape="globe"] > * > * { max-width: none; }
 .wallCredit { justify-self: center; font-size: clamp(11px, 1.4vmin, 15px); }
 .wallSide { display: flex; min-width: 0; min-height: 0; flex-direction: column; justify-content: center; gap: clamp(20px, 4.5vmin, 56px); }
 .wallSide p { color: var(--text-secondary); font-size: clamp(14px, 2.2vmin, 24px); }

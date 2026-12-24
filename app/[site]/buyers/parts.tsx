@@ -27,10 +27,10 @@ import type { Viewer } from "@/lib/share/view.ts";
 import styles from "./buyers.module.css";
 
 interface Props { address: string; site: Site; range: Range; query: Query; filters: Filters; viewer: Viewer; manage: boolean }
-const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], HOURS = Array.from({ length: BLOCKS }, (_, i) => [`${String(i * 4).padStart(2, "0")}:00`, i === BLOCKS - 1 ? "midnight" : `${String(i * 4 + 4).padStart(2, "0")}:00`]);
+export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], HOURS = Array.from({ length: BLOCKS }, (_, i) => [`${String(i * 4).padStart(2, "0")}:00`, i === BLOCKS - 1 ? "midnight" : `${String(i * 4 + 4).padStart(2, "0")}:00`]);
 const NOTHING = "Nothing stands out yet.";
-const days = (value: number) => (value < 1 ? "on the same day" : `within ${several(Math.ceil(value), "day")}`);
-const Says = ({ children }: { children: ReactNode }) => <p className={styles.says}>{children}</p>;
+export const days = (value: number) => (value < 1 ? "on the same day" : `within ${several(Math.ceil(value), "day")}`);
+export const Says = ({ children }: { children: ReactNode }) => <p className={styles.says}>{children}</p>;
 const Waiting = (busy?: string) => <div className={ui.card} aria-busy={!busy}><p className={ui.hint}>{busy ?? "Working it out…"}</p></div>;
 
 /** The figures first, and then each part in its own place, so that none waits for another. */
@@ -106,8 +106,9 @@ function Where({ site, query, filters, by, report }: Props & { by: BuyersBy; rep
 }
 
 /** A share of a handful is said with the handful. */
-const outOf = (some: number, all: number) => (all < 20 ? `${count(some)} of ${count(all)}` : `${hundred(some / all)} of 100`);
-const OFTEN = { 1: "More often", 0: "Makes no difference", [-1]: "Less often" } as const, hundred = (share: number) => Math.round(share * 100);
+export const outOf = (some: number, all: number) => (all < 20 ? `${count(some)} of ${count(all)}` : `${hundred(some / all)} of 100`);
+const OFTEN = { 1: "More often", 0: "Makes no difference", [-1]: "Less often" } as const;
+export const hundred = (share: number) => Math.round(share * 100);
 function Did({ site, query, found: { rows, customers, compared }, nouns }: Props & { found: Awaited<ReturnType<typeof doneBefore>>; nouns: string }) {
   if (!rows.length) return <p className={cx(ui.card, ui.hint)}>{customers ? "Nothing is known of what these customers did before they paid. Let the page say who is signed in, or send events from your server with the account." : "Nobody became a customer in this period."}</p>;
   const clear = rows.filter(row => row.beside?.says === 1).sort((a, b) => (b.beside!.paid - b.beside!.others) - (a.beside!.paid - a.beside!.others))[0], beside = rows.some(row => row.beside), hours = compared ? span(Math.max(1, Math.round(compared.hours))) : "";
@@ -127,9 +128,17 @@ function Did({ site, query, found: { rows, customers, compared }, nouns }: Props
   </>;
 }
 
+/** The days of a week, each in blocks of four hours, or as a whole where nobody knows the time. The more there is, the darker is the field. */
+export function Week({ rows, dates }: { rows: { value: number; text: string; says: string }[][]; dates: boolean }) {
+  const most = Math.max(...rows.flat().map(({ value }) => value), 0);
+  return <table className={styles.week} aria-label="Payments by weekday and time of day">
+    <thead><tr><th scope="col"><span className={ui.unseen}>Weekday</span></th>{dates ? <th scope="col">All day</th> : HOURS.map(([from, to]) => <th key={from} scope="col">{from}<span className={styles.rest}> to {to}</span></th>)}</tr></thead>
+    <tbody>{rows.map((row, day) => <tr key={day}><th scope="row">{WEEKDAYS[day].slice(0, 3)}<span className={styles.rest}>{WEEKDAYS[day].slice(3)}</span></th>{row.map(({ value, text, says }, block) => <td key={block} data-level={value > 0 && most ? Math.ceil((value / most) * 4) : undefined} title={`${WEEKDAYS[day]}${dates ? "" : `, ${HOURS[block].join(" to ")}`}: ${says}`}>{text}</td>)}</tr>)}</tbody>
+  </table>;
+}
 function When({ site, bought, dates, query }: Props & { bought: Bought; dates: boolean }) {
   const every = text(query.payments) === "all", cells = every ? bought.all : bought.first, key = text(query.cells) === "revenue" ? "revenue" : "payments", flat = cells.flat(), total = flat.reduce((sum, cell) => sum + cell.payments, 0), peak = peakOf(cells);
-  const whole = cells.map(row => row.reduce((sum, cell): Cell => ({ payments: sum.payments + cell.payments, revenue: sum.revenue + cell.revenue }), { payments: 0, revenue: 0 })), shown = dates ? whole.map(cell => [cell]) : cells, most = Math.max(...shown.flat().map(cell => cell[key]), 0);
+  const whole = cells.map(row => row.reduce((sum, cell): Cell => ({ payments: sum.payments + cell.payments, revenue: sum.revenue + cell.revenue }), { payments: 0, revenue: 0 })), shown = dates ? whole.map(cell => [cell]) : cells;
   const top = dates ? [...whole].sort((a, b) => b.payments - a.payments) : [], says = total < PEAK_FROM ? null : dates ? (top[0].payments > top[1].payments ? `Most pay on ${WEEKDAYS[whole.indexOf(top[0])]}s.` : null) : peak && `Most pay on ${WEEKDAYS[peak.day]}s between ${HOURS[peak.block].join(" and ")}.`;
   const what = (cell: Cell) => `${several(cell.payments, "payment")}, ${money(Math.round(cell.revenue), site.currency)}`;
   return <>
@@ -138,10 +147,7 @@ function When({ site, bought, dates, query }: Props & { bought: Bought; dates: b
       <QuerySelect name="cells" label="Show" fallback="payments" value={key} options={[{ value: "payments", label: "Number" }, { value: "revenue", label: "Revenue" }]} />
     </div>
     {!total ? <p className={cx(ui.card, ui.hint)}>{every ? "No payments in this period." : "Nobody paid for the first time in this period."}</p> : <><Says>{says ?? (total < PEAK_FROM ? `From ${PEAK_FROM} payments on, this says when most of them come. There are ${count(total)}.` : NOTHING)}</Says>
-    <div className={ui.card}><table className={styles.week} aria-label="Payments by weekday and time of day">
-      <thead><tr><th scope="col"><span className={ui.unseen}>Weekday</span></th>{dates ? <th scope="col">All day</th> : HOURS.map(([from, to]) => <th key={from} scope="col">{from}<span className={styles.rest}> to {to}</span></th>)}</tr></thead>
-      <tbody>{shown.map((row, day) => <tr key={day}><th scope="row">{WEEKDAYS[day].slice(0, 3)}<span className={styles.rest}>{WEEKDAYS[day].slice(3)}</span></th>{row.map((cell, block) => <td key={block} data-level={cell[key] > 0 && most ? Math.ceil((cell[key] / most) * 4) : undefined} title={`${WEEKDAYS[day]}${dates ? "" : `, ${HOURS[block].join(" to ")}`}: ${what(cell)}`}>{cell.payments ? key === "revenue" ? short(Math.round(cell.revenue)) : count(cell.payments) : ""}</td>)}</tr>)}</tbody>
-    </table></div>
+    <div className={ui.card}><Week dates={dates} rows={shown.map(row => row.map(cell => ({ value: cell[key], text: !cell.payments ? "" : key === "revenue" ? short(Math.round(cell.revenue)) : count(cell.payments), says: what(cell) })))} /></div>
     {dates && <p className={ui.hint}>These payments come without a time of day, so only the weekdays stand here.</p>}</>}
   </>;
 }

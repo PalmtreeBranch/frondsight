@@ -20,6 +20,10 @@ export interface Outcomes {
   points: OutcomePoint[];
   /** What each value of a list brought. */
   by: Map<BreakdownKey, Map<string, Outcome>>;
+  /** Who paid, for each value of a list, when somebody asked for that. */
+  payers?: Map<BreakdownKey, Map<string, Set<string>>>;
+  /** How many paid in all, when somebody asked for that. */
+  paying?: number;
   truncated: boolean;
 }
 
@@ -42,7 +46,7 @@ export function broughtBy(site: Site, range: Range, options: Asked = {}): { figu
   return { figures, lists };
 }
 
-interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model }
+interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model; payers?: boolean }
 /** `whole` fills in the lists of pages and events, which are empty until then. */
 async function bring(site: Site, range: Range, options: Asked): Promise<{ made: Outcomes; whole: () => Promise<void> }> {
   const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = wantsVisit(filters);
@@ -50,16 +54,21 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
   const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
 
   const totals = blank(), points = slots.map(blank), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>();
+  const payers = options.payers ? new Map(by.map(key => [key, new Map<string, Set<string>>()])) : undefined, paidIn = new Map<string, Set<string>>(), paying = new Set<string>(), some = () => new Set<string>();
   const of = <T>(map: Map<string, T>, key: string, make: () => T) => { const found = map.get(key); if (found) return found; const made = make(); map.set(key, made); return made; };
   const when = (at: number) => slotAt(slots, at);
   /** Counts something for the visits on its way that get the credit. `amounts` can hold several figures at once. */
-  const give = (amounts: Partial<OutcomePoint>, path: Step[], slot: number) => {
+  const give = (amounts: Partial<OutcomePoint>, path: Step[], slot: number, payer?: string) => {
     if (!path.length && narrowed) return;
     // Of something without a known visit, no list can say more.
     const shares = path.length ? credit(path, model).flatMap((weight, i) => (weight && path[i].inside ? [{ weight, step: path[i] }] : [])) : [{ weight: 1, step: null }];
     for (const { weight, step } of shares) {
       const said = step && answers(plain, step.values), rows = [totals, points[slot], ...plain.map((key, n) => of(lists.get(key)!, said?.[n] ?? UNKNOWN, nothing)), ...(!deep.length ? [] : step?.visit ? [of(visits, step.visit, nothing)] : deep.map(key => of(lists.get(key)!, UNKNOWN, nothing)))];
       for (const [name, amount] of Object.entries(amounts)) for (const row of rows) if (name in row) row[name as Figure] += amount * weight;
+      if (!payers || payer === undefined) continue;
+      paying.add(payer);
+      plain.forEach((key, n) => of(payers.get(key)!, said?.[n] ?? UNKNOWN, some).add(payer));
+      if (step?.visit) of(paidIn, step.visit, some).add(payer); else for (const key of deep) of(payers.get(key)!, UNKNOWN, some).add(payer);
     }
   };
   const way = (who: string | null, end: number) => { const person = who === null ? undefined : people.get(who); return person ? pathOf(person, end) : []; };
@@ -68,18 +77,18 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
   for (const [who, at] of goals) give({ goals: 1 }, way(who, at), when(at));
   for (const { who, at, monthly } of customers) give({ customers: 1, recurring: monthly }, way(who, at), when(at));
   // A payment counts for the way that made its payer a customer, whenever it comes in.
-  for (const { who, won, slot, revenue, gross, fresh, refunds, count } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds, payments: count }, won === null ? [] : way(who, won), slot);
+  for (const { who, won, slot, revenue, gross, fresh, refunds, count } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds, payments: count }, won === null ? [] : way(who, won), slot, who ?? "");
 
   const whole = async () => { if (visits.size) await Promise.all(deep.map(async key => {
     const rows = lists.get(key)!, seen = await ask<{ id: string; value: string }>(site.id,
       `select distinct e.session_id::text as id, ${key === "page" ? "e.path" : "e.name"} as value from frondsight.events e where e.site_id = $1 and e.session_id = any($2::uuid[]) and e.name ${key === "page" ? "=" : "<>"} '$pageview'${key === "page" ? "" : `
        union select v.id::text, e.name from frondsight.sessions v join frondsight.events e on ${meanwhile("e", "v")} where v.site_id = $1 and v.id = any($2::uuid[]) and e.site_id = $1 and e.name <> '$pageview'`}`, [site.id, [...visits.keys()]]);
-    for (const { id, value } of seen) if (value !== null) { const row = of(rows, value, nothing), brought = visits.get(id)!; for (const figure of FIGURES) row[figure] += brought[figure]; }
+    for (const { id, value } of seen) if (value !== null) { const row = of(rows, value, nothing), brought = visits.get(id)!; for (const figure of FIGURES) row[figure] += brought[figure]; if (payers) for (const who of paidIn.get(id) ?? []) of(payers.get(key)!, value, some).add(who); }
   })); };
-  return { made: { totals, points, by: lists, truncated }, whole };
+  return { made: { totals, points, by: lists, ...(payers ? { payers, paying: paying.size } : {}), truncated }, whole };
 }
 
-export interface ListRow extends BreakdownRow { brought?: Outcome }
+export interface ListRow extends BreakdownRow { brought?: Outcome; /** What the row is called, for somebody who is not told what the other events of the site are called. */ called?: string }
 /**
  * The rows that a list needs, whichever of its columns it is sorted by: those with the most visitors, those that brought the
  * most of anything, and last what came without a known visit. `viewer` is who asks, see `breakdown`.

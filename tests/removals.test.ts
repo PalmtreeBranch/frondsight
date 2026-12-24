@@ -158,6 +158,13 @@ describe("a restore to an earlier moment", () => {
     expect((await sql("select workspace_id, checked_at from frondsight.billing order by 1"))).toEqual([{ workspace_id: ACME, checked_at: new Date(0) }, { workspace_id: GAMMA, checked_at: new Date(0) }]);
   });
 
+  it("says nothing of the open demo, which is made anew by itself, and leaves a site of that name to its team", async () => {
+    const demo = async (n: number, name: string) => { await insert("workspaces", { id: id(n), name: "Demo", created_at: before }); await makeSite("demo", { workspace_id: id(n), name, created_at: before }); }, left = () => sql("select workspace_id, name from frondsight.sites where id = 'demo'");
+    await makeMoment(); await demo(98, "Tableside"); await goesOn(); let file = await exported(); await reset(); await makeMoment(); await demo(99, "The one of yesterday");
+    const said = await applyHere(file); expect(said.slice(1, 3)).toEqual(["  nothing that is still here", ""]); expect(said.join(" ")).not.toMatch(/demo|tableside|yesterday/i); expect(await left()).toEqual([]);
+    await reset(); await makeMoment(); await makeSite("demo", { workspace_id: ACME, name: "Ours" }); await goesOn(); file = await exported(); await reset(); await makeMoment(); await makeSite("demo", { workspace_id: ACME, name: "Ours" }); await applyHere(file); expect(await left()).toEqual([{ workspace_id: ACME, name: "Ours" }]);
+  });
+
   it("can be done twice, and goes on after it was stopped", async () => {
     await makeMoment(); await liveOn(); const file = await exported(); vi.clearAllMocks();
     await reset(); await makeMoment();

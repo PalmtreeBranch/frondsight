@@ -7,8 +7,10 @@ import Home from "../app/page.tsx";
 import Sites from "../app/sites/page.tsx";
 import { keepPref, orderSites, prefsOf } from "../lib/auth/prefs.ts";
 import { sql } from "../lib/core/db.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { openPage } from "../lib/page.ts";
-import { figuresOfAll } from "../lib/query/sites.ts";
+import { isoDate } from "../lib/query/range.ts";
+import { figuresOfAll, together } from "../lib/query/sites.ts";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 
@@ -35,6 +37,17 @@ describe("all sites on one page", () => {
     const page = await (await signedIn(jo)).show(Sites, {}, {}), text = plain(page);
     expect(text).toMatch(/First shop.*one\.example.*1 here now.*Visitors 4 \+2.*Revenue .*120.*\+/); expect(text).toMatch(/Second shop.*Nothing has arrived here yet/); expect(page).toContain('href="/one?range=7d"');
     expect(plain(await (await signedIn(jo)).show(Sites, {}, { range: "24h" }))).toMatch(/last 24 hours.*Visitors 1/i);
+  });
+
+  it("adds them up, with one sum for each currency, and says when one is missing", async () => {
+    const jo = await makeMember(), page = async () => plain(await (await signedIn(jo)).show(Sites, {}, {})); await makeSite("one", { currency: "EUR" }); await came("one", 3, 30); await came("one", 1, 200); await came("one", 1, 0);
+    expect(await page()).not.toContain("Together"); await makeSite("new"); expect(await page()).not.toContain("Together");
+    await makeSite("two", { currency: "USD" }); await came("two", 2, 5); await came("two", 2, 0); await insert("accounts", { site_id: "one", id: "acme", props: "{}" }); await insert("accounts", { site_id: "two", id: "acme", props: "{}" }); await paid("one", 120, 30); delete (globalThis as any).__frondsightKept;
+    expect(await page()).toMatch(/Together Somebody who was on two of your sites counts twice\. Visitors 8 \+7\S* Here now 3 Revenue EUR 120/);
+    await sql("insert into frondsight.events (site_id, account_id, ts, name, source, revenue, currency) values ('two', 'acme', now() - interval '3 hours', 'invoice_paid', 'stripe', 70, 'USD')"); delete (globalThis as any).__frondsightKept;
+    expect(await page()).toMatch(/Here now 3 Revenue in EUR EUR 120.* Revenue in USD USD 70/);
+    const one = { started: true, here: 1, visitors: 5, before: 4, bars: [], currency: "SEK", revenue: { value: 10.5, before: 2 } };
+    expect(together([one, { ...one, currency: "EUR", here: 0 }, { ...one, revenue: { value: 1, before: 0 } }, { ...one, currency: "NOK", revenue: null }])).toEqual({ sites: 4, visitors: 20, before: 16, here: 3, revenue: [{ currency: "SEK", value: 11.5, before: 2 }, { currency: "EUR", value: 10.5, before: 2 }] });
   });
 
   it("shows only what somebody may open, and money only to whoever may see it", async () => {
@@ -77,7 +90,7 @@ describe("all sites on one page", () => {
   it("goes on without the figures of a site that cannot be asked or takes too long", async () => {
     await makeSite("one"); await makeSite("two"); await came("two", 2, 3); const told = vi.spyOn(console, "error").mockImplementation(() => {});
     const broken = Promise.reject(new Error("no answer")); broken.catch(() => {});
-    (globalThis as any).__frondsightKept = { answers: new Map([["one\ncard 7d with money", { until: 0, work: broken }]]), size: 0 }; const some = await figuresOfAll([{ id: "one", role: "admin" }, { id: "two", role: "admin" }, { id: "gone", role: "admin" }], "7d");
+    (globalThis as any).__frondsightKept = { answers: new Map([[`one\ncard 7d ${isoDate(new Date(), (await siteById("one"))!.timezone)} with money`, { until: 0, work: broken }]]), size: 0 }; const some = await figuresOfAll([{ id: "one", role: "admin" }, { id: "two", role: "admin" }, { id: "gone", role: "admin" }], "7d");
     expect([...some.keys()]).toEqual(["two"]); expect(some.get("two")!.visitors).toBe(2); expect(told).toHaveBeenCalledTimes(1); expect(await figuresOfAll([{ id: "two", role: "admin" }], "30d", 0)).toEqual(new Map());
   });
 });
