@@ -1,0 +1,5 @@
+.choose { position: relative; display: grid; min-width: 0; max-width: 100%; }
+.choose .select { padding-right: 34px; appearance: none; text-overflow: ellipsis; cursor: pointer; }
+/* What is left out stands back, so one sees which settings go along. */
+.choose .select:has(option[data-none]:checked) { color: var(--text-secondary); }
+.choose svg { position: absolute; top: 50%; right: 11px; color: var(--text-secondary); pointer-events: none; transform: translateY(-50%); }

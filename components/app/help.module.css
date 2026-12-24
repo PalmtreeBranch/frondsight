@@ -1,0 +1,11 @@
+/* What Help holds, one part below the other. */
+:root .help { width: min(calc(100vw - var(--space-8)), 480px); }
+.parts { display: grid; grid-template-columns: minmax(0, 1fr); }
+.part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-block: 18px; }
+.part:first-child { padding-top: 0; }
+.part + :is(.part, .last) { border-top: 1px solid var(--border-subtle); }
+.part h3 { font-size: var(--text-base); font-weight: 500; }
+.part p { overflow-wrap: anywhere; text-wrap: pretty; }
+.part strong { font-weight: 500; }
+.lines { margin: 0; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface-muted); font-family: var(--font-code); font-size: var(--text-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.last { padding-top: 18px; }

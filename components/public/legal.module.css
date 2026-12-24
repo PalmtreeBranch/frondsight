@@ -30,6 +30,9 @@
 .text :is(h2, h3, h4) a { text-decoration: none; }
 .text :is(h2, h3, h4) a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
 .text section > :is(p, ul, dl, div) + :is(p, ul, dl, div) { margin-top: 14px; }
+/* In running text a link is known by its line, and not by its color alone. */
+:is(.head, .text) a:not(:is(h2, h3, h4) a, .save a) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+:is(.head, .text) a:not(:is(h2, h3, h4) a, .save a):hover { text-decoration-thickness: 2px; }
 
 .text ul { display: grid; gap: 8px; padding-left: 1.25em; }
 .text ul ul { margin-top: 10px; }

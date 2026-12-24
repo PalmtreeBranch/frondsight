@@ -77,11 +77,14 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Journeys are drawn on small phones too, also with five or six steps.
 - A chart by the hour shows the night in which the clocks change as it was, with 25 hours or with 23.
 - An alert no longer comes twice for the same account when old events were deleted in between.
+- The documentation can be read in the browser, under `/docs`: by everybody on a service, and on an install of your own by whoever is signed in. It has a search, the lines to copy carry your own address and the id of your site, and every report and address of the API has a page with all its fields and a form that asks for your own numbers. An assistant gets each page as Markdown, and beside [Claude](docs/claude.md) there are steps for ChatGPT, Codex and Cursor. [All chapters](docs/README.md).
+- Help is new in the menu. It says what the open page is for, leads to its chapter, searches the docs, shows what is new, and begins the mail to whoever runs FrondSight for you.
+- A report that is asked for a day that does not exist, such as 2026-02-31, says so. Until now it took 3 March for it.
 - A server for running FrondSight as a service gets ready by itself from one file, and `./service.sh setup` asks for the rest and tries each answer at once. Until you let strangers in, the public pages say that the service is being set up. `./service.sh ready` says what is still missing. [Running it as a service](docs/service.md#the-first-start) has the steps.
 - **Events have names, notes and colours of your own**, which stand wherever the event does, and you can hide those that are in the way. The page Events draws up to eight of them in one chart and says what share of your visitors and accounts did each. The page of an event shows all its properties at once and has a menu for what comes next. [Events](docs/events.md) has the rest, also for programs.
 - **Funnels say what each step brought in**, and open at every step: who stopped there, who came that far, where they came from and the visit of each. A step can match a page in five ways and on one host, stand for every payment, or ask for something that did *not* happen. Funnels can be put in order and switched off, and a program can save and change them. A funnel of visitors that ends in a payment now says why it shows nobody. [How](docs/funnels.md)
 
-## 0.2.0
+## 0.2.0, 22 December 2026
 
 **Where customers come from**
 
@@ -156,6 +159,6 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 
 If you ran 0.1.0 on a public address, update.
 
-## 0.1.0
+## 0.1.0, 22 December 2026
 
 The first version: website and product analytics, funnels, retention, journeys, accounts, revenue from Stripe, reading from your own Postgres, alerts, a weekly summary and reports for Claude.

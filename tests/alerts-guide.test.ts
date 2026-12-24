@@ -62,8 +62,8 @@ describe("the guide to alerts", () => {
     expect(quoted(fields).filter(name => !["field", "property:"].includes(name))).toEqual(Object.keys(ONLY)); expect(quoted(ops)).toEqual(Object.keys(OPS));
   });
   it("asks for what was sent with words that the report knows", async () => {
-    const address = new URL(/"(https:[^"]+get_sent_messages[^"]*)"/.exec(blocks(alerts, "bash")[1])![1]), args = Object.fromEntries(address.searchParams), report = reports.find(one => address.pathname === `/api/v1/reports/${one.name}`)!;
-    expect(Object.keys(args).filter(name => !Object.hasOwn(report.input.properties, name))).toEqual([]); expect(await report.run(site, args)).toEqual({ messages: [], next: null });
+    const [, call] = blocks(alerts, "bash"), address = new URL(/https:\S+/.exec(call)![0]), args = Object.fromEntries([...call.matchAll(/-d (\w+)=(\S+)/g)].map(([, name, value]) => [name, value])), report = reports.find(one => address.pathname === `/api/v1/reports/${one.name}`)!;
+    expect(args).toEqual({ result: "failed", from: "2026-12-01" }); expect(Object.keys(args).filter(name => !Object.hasOwn(report.input.properties, name))).toEqual([]); expect(await report.run(site, args)).toEqual({ messages: [], next: null });
   });
 });
 
