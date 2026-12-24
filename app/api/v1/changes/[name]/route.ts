@@ -6,6 +6,7 @@ import { inLine, isLost } from "@/lib/ingest/lines.ts";
 import { limitKey, limits } from "@/lib/ingest/ratelimit.ts";
 import { changeByName, changes, runChange } from "@/lib/reports/changes.ts";
 import { exclusionChanges } from "@/lib/reports/exclusions.ts";
+import { paymentRemovals } from "@/lib/reports/payment-changes.ts";
 import { lockedText, standing } from "@/lib/workspace/standing.ts";
 
 /** A sentence for whoever sent it, and nothing that only the log should know. */
@@ -19,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ nam
   const change = changeByName((await params).name);
   if (!change) return json({ error: "There is no such change.", changes: changes.map(({ name, description, input }) => ({ name, description, fields: input.properties, ...(input.required ? { required: input.required } : {}) })) }, 404);
   // What removes for good, and what is not counted from now on, is not among what every key for sending may do.
-  if (exclusionChanges.includes(change) && !await siteForKey(request.headers, "write", change.right)) return json({ error: `This key may not do that. It needs the right “${RIGHTS[change.right].label}”.` }, 403);
+  if ([...exclusionChanges, ...paymentRemovals].includes(change) && !await siteForKey(request.headers, "write", change.right)) return json({ error: `This key may not do that. It needs the right “${RIGHTS[change.right].label}”.` }, 403);
   const text = await readBody(request, 64_000);
   if (text === null) return json({ error: "The body is larger than 64 kB." }, 413);
   return inLine("short", site, async () => {
