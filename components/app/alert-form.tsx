@@ -12,6 +12,7 @@ import type { AlertDraft, FormProps, Place } from "@/lib/alerts/form.ts";
 import { nameFor, wordsFor, type EventConfig, type Kind } from "@/lib/alerts/kinds.ts";
 import type { Tried } from "@/lib/alerts/due.ts";
 import type { Preview } from "@/lib/alerts/preview.ts";
+import { carry } from "@/lib/href.ts";
 import { useAct } from "./act";
 import styles from "./alert-form.module.css";
 import { MessagePreview, WordFields, type OwnWords, type PreviewState } from "./alert-message";
@@ -21,6 +22,7 @@ import { LinkButton } from "./link-button";
 import { useToast } from "./providers";
 import { listed, TestResult } from "./test-result";
 import { cx, ui } from "./ui";
+import { useQuery } from "./use-query.ts";
 
 /** What the alert as it stands would send, asked for again a moment after the last change. */
 function usePreview(siteId: string, body: string | null): PreviewState {
@@ -52,7 +54,7 @@ function WhereFields({ siteId, places, share, where, onChange }: Pick<FormProps,
 
 /** Makes a new alert, or changes one. */
 export function AlertForm({ id, draft, nouns, ...form }: FormProps & { id?: string; draft: AlertDraft; nouns: string }) {
-  const { siteId, noun, known, kinds, currency, visits } = form, router = useRouter(), toast = useToast(), saving = useAct(), testing = useAct(), [sent, setSent] = useState<Tried[]>();
+  const { siteId, noun, known, kinds, currency, visits } = form, router = useRouter(), { search } = useQuery(), toast = useToast(), saving = useAct(), testing = useAct(), [sent, setSent] = useState<Tried[]>();
   const [kind, setKind] = useState<Kind>(draft.kind), [configs, setConfigs] = useState<Partial<Record<Kind, Config>>>({ [draft.kind]: draft.config }), [words, setWords] = useState<OwnWords>({ own: !!(draft.subject || draft.body), subject: draft.subject, body: draft.body }), [where, setWhere] = useState(draft.where), [name, setName] = useState(draft.name);
   const config = configs[kind] ?? form.start[kind], ready = isReady(kind, config), spoken = { subject: words.own ? words.subject : "", body: words.own ? words.body : "" }, event = kind === "event" ? (config as unknown as EventConfig).event.event : undefined, given = { name, kind, config, ...spoken, where };
   const body = useMemo(() => (ready ? JSON.stringify({ name, kind, config: finished(config), subject: words.own ? words.subject : "", body: words.own ? words.body : "" }) : null), [ready, name, kind, config, words]), state = usePreview(siteId, body), props = useProps(siteId, event, words.own);
@@ -60,7 +62,8 @@ export function AlertForm({ id, draft, nouns, ...form }: FormProps & { id?: stri
   const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setSent(undefined); saving.setError(undefined); testing.setError(undefined); }, error = saving.error ?? testing.error, busy = saving.busy || testing.busy;
   /** Words that nobody has touched yet go with the kind. */
   const named = !state.result?.message?.nobody, choose = (next: Kind) => { const untouched = [true, false].some(way => { const before = wordsFor(kind, visits, way); return words.subject === before.subject && words.body === before.body; }); setKind(next); if (words.own && untouched) setWords({ own: true, ...wordsFor(next, visits) }); };
-  return <form className={styles.form} onSubmit={e => { e.preventDefault(); setSent(undefined); testing.setError(undefined); saving.act(() => saveRule(siteId, given, id), () => { toast(id ? "Alert changed" : "Alert saved"); router.push(id ? `/${siteId}/alerts/${id}` : `/${siteId}/alerts`); }); }}>
+  const back = carry(`/${siteId}/alerts${id ? `/${id}` : ""}`, search);
+  return <form className={styles.form} onSubmit={e => { e.preventDefault(); setSent(undefined); testing.setError(undefined); saving.act(() => saveRule(siteId, given, id), () => { toast(id ? "Alert changed" : "Alert saved"); router.push(back); }); }}>
     <div className={styles.fields}>
       <section className={cx(ui.card, styles.card)} aria-label="What it is about">
         <KindSelect kind={kind} kinds={kinds} onChange={change(choose)} />
@@ -74,7 +77,7 @@ export function AlertForm({ id, draft, nouns, ...form }: FormProps & { id?: stri
       {(error || sent) && <div className={styles.outcome}>{error && <Alert tone="danger" title={error} />}{sent && <TestResult sent={sent} />}</div>}
       <div className={styles.actions}><Button type="submit" loading={saving.busy} disabled={testing.busy}>Save alert</Button>
         <Button variant="secondary" loading={testing.busy} disabled={busy || !ready} onClick={() => { setSent(undefined); saving.setError(undefined); testing.act(() => testRule(siteId, given), result => setSent(result.sent)); }}>Send a test</Button>
-        <LinkButton variant="secondary" size="md" href={`/${siteId}/alerts${id ? `/${id}` : ""}`}>Cancel</LinkButton></div>
+        <LinkButton variant="secondary" size="md" href={back}>Cancel</LinkButton></div>
     </div>
     <MessagePreview state={state} ready={ready} noun={noun} nouns={nouns} />
   </form>;

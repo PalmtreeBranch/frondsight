@@ -9,5 +9,5 @@ import { LinkButton } from "../link-button";
 export async function EventAlert({ site, role, name, query }: { site: Site; role: Role; name: string; query: Query }) {
   if (!can(role, "manage")) return null;
   const rule = await ruleFor(site.id, name);
-  return rule ? <LinkButton variant="secondary" href={carry(`/${site.id}/alerts/${rule.id}`, query)}>{rule.enabled ? "You are told of this" : "The alert is off"}</LinkButton> : <LinkButton variant="secondary" href={carry(`/${site.id}/alerts/new`, query, { event: name })}>Tell me when this happens</LinkButton>;
+  return rule ? <LinkButton variant="secondary" href={carry(`/${site.id}/alerts/${rule.id}`, query)}>{rule.enabled ? "You are told of this" : "The alert is off"}</LinkButton> : <LinkButton variant="secondary" href={carry(`/${site.id}/alerts/new`, query, { draft: JSON.stringify({ kind: "event", config: { event: { event: name } } }) })}>Tell me when this happens</LinkButton>;
 }
