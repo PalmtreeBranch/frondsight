@@ -300,9 +300,9 @@ describe("the names of addresses", () => {
 describe("what a site does not want to count", () => {
   it("is a bot, a company, a purpose or a kind, and all that is not proven", async () => {
     const claude = botById("claudebot")!, seo = json("own-batch.json") && botById("ahrefsbot");
-    expect(botSettings(site)).toEqual({ off: [], proven: false, hidden: false });
-    expect(await saveBotSettings("s1", { off: ["gptbot", "gptbot", "nobody", "company:anthropic", "company:nobody", "class:x", "kind:seo", 5 as unknown as string] })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: false });
-    expect(await saveBotSettings("s1", { hidden: true })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: true });
+    expect(botSettings(site)).toEqual({ off: [], proven: false, hidden: false, unseen: [] });
+    expect(await saveBotSettings("s1", { off: ["gptbot", "gptbot", "nobody", "company:anthropic", "company:nobody", "class:x", "kind:seo", 5 as unknown as string] })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: false, unseen: [] });
+    expect(await saveBotSettings("s1", { hidden: true })).toEqual({ off: ["company:anthropic", "gptbot", "kind:seo"], proven: false, hidden: true, unseen: [] });
     const off = leavesOut(botSettings((await siteById("s1"))!));
     expect([botById("gptbot")!, claude, seo!, botById("chatgpt-user")!].map(off)).toEqual([true, true, true, false]);
     expect(companyId("Common Crawl")).toBe("common-crawl"); expect([...idsOf(["company:openai", "gptbot", "company:nobody"])]).toContain("chatgpt-user"); expect(["gptbot", "company:common-crawl", "class:training", "kind:seo", "x"].map(nameOf)).toEqual(["GPTBot", "Common Crawl", "Training", "SEO tools", "x"]);
