@@ -77,7 +77,8 @@ describe("what an account did", () => {
     await sql(`insert into frondsight.events (site_id, account_id, user_id, source, ts, name) select 's1', 'acme', case when n % 2 = 0 then 'ann' else 'bo' end, 'server', timestamptz '2026-03-03T10:00Z' + n * interval '1 second', 'clicked' from generate_series(1, $1::int) n`, [2 * (LINES + 20)]);
     const s1 = await site(), last = async (asked: object) => (await accountText(s1, "acme", asked))!.trim().split("\n").at(-1);
     expect(await last({ user: "ann" })).toBe("And 20 more lines."); expect(await last({})).toBe("And 2,040 more lines."); expect(await last({ day: "2026-03-03" })).toBe("And 2,040 more lines."); expect(await last({ day: "2026-03-03", user: "bo" })).toBe("And 20 more lines.");
-    expect(await last({ day: "2026-03-04" })).toBe("Nothing recorded.");
+    await insert("events", { site_id: "s1", account_id: "acme", user_id: "ann", source: "server", ts: "2026-03-04T10:00Z", name: "clicked" });
+    expect(await last({ day: "2026-03-03" })).toBe("And 2,040 more lines."); expect(await last({ day: "2026-03-05" })).toBe("Nothing recorded.");
   });
   it("is read by members only, and refuses nonsense", async () => {
     await visit(1, 100, { user: "ann" }); const ann = await signedIn(await makeMember("ann@example.com")), ask = (query: string, name = "s1") => ann.ask(GET, `/api/app/${name}/timeline?${query}`, { site: name });

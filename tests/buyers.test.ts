@@ -86,6 +86,8 @@ describe("the visits before a payment", () => {
     // Came once and was charged when the trial was over, and came once and paid there and then.
     await visit(site, "bo", "2026-12-02T10:00Z", "/", signs("b")); await pays(site, "b", "2026-12-16T10:00Z", 10);
     await visit(site, "cy", "2026-12-03T10:00Z", "/", signs("c")); await pays(site, "c", "2026-12-03T10:00:40Z", 10); await visit(site, "cy2", "2026-12-04T10:00Z", "/", signs("c"));
+    // Another site has accounts and users of the same name.
+    const other = await makeSite("other"); await visit(other, "bo", "2026-12-01T10:00Z", "/", signs("b"));
     const { buyers } = await boughtIn(site, december), taken = takenOf(buyers); expect(Object.fromEntries(buyers.map(({ who, visits }) => [who, visits]))).toEqual({ "a:a": 4, "a:b": 1, "a:c": 1 });
     expect(taken).toMatchObject({ known: 3, atOnce: 1, visits: 1, days: 7 }); expect(taken.byVisits.filter(({ customers }) => customers)).toEqual([{ label: "1 visit", customers: 2 }, { label: "4 visits", customers: 1 }]);
     // As many as the page of the account says.
