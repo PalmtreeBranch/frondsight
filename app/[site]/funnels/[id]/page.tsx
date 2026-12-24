@@ -48,7 +48,7 @@ function stuckRule(funnel: Funnel, step: number, called: Titles) {
 }
 
 async function didInstead({ site, funnel, progress, step, names }: { site: Site; funnel: Funnel; progress: FunnelProgress[]; step: number; names: Names }) {
-  const done = await doneAfter(site, funnel, reachedStep(progress, step, true));
+  const done = await doneAfter(site, funnel, reachedStep(progress, step, true, funnel.steps));
   return <div className={ui.card}><h3 className={ui.cardTitle}>What they did instead</h3>
     {done.length ? <><p className={ui.hint} style={{ marginBottom: 12 }}>Share of the {names.many} that stopped here.</p><ol className={cx(ui.miniSteps, ui.roomy)}>{done.map(item => <li key={item.label}><span title={item.label}>{item.label}</span><span className={ui.track} aria-hidden="true"><i style={{ width: `${item.share * 100}%` }} /></span><b>{percent(item.share)}</b></li>)}</ol></> : <p className={ui.hint}>Nothing else was recorded for them.</p>}
   </div>;

@@ -276,7 +276,7 @@ const every: Report[] = [
       const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), { progress, steps, entered, completed, silent } = await runFunnel(site, funnel, range, undefined, now, filters);
       const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), step = args.step === undefined ? lost.indexOf(Math.max(...lost)) : Number(args.step) - 1;
       if (!(Number.isInteger(step) && step >= 0 && step < lost.length)) throw new Error(`step must be between 1 and ${lost.length}.`);
-      const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true), 10)]);
+      const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true, funnel.steps), 10)]);
       const write = (list: typeof up) => list.map(({ kind, name, value, people, finished, others, othersFinished }) => ({ [kind]: name, ...(value === undefined ? {} : { value }), people, finished, others, othersFinished }));
       return { name: funnel.name, period: said(range), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), entered, completed, watchedHours: Math.ceil(hours), thin, finishMoreOften: write(up), finishLessOften: write(down), stoppedAfter: { step: step + 1, label: steps[step].label, count: lost[step], didInstead: instead.map(({ label, count }) => ({ label, count })) }, open: funnel.open };
     },

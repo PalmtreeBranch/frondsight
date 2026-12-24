@@ -5,7 +5,7 @@ import { titles } from "../event-names.ts";
 import { count } from "../format.ts";
 import { ask, askOne } from "./ask.ts";
 import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, silentTests, type FilterKey, type Filters } from "./filters.ts";
-import { listFunnels, stepLabel } from "./funnels.ts";
+import { gapsOf, isWaiting, listFunnels, stepLabel } from "./funnels.ts";
 
 export interface AccountRow {
   id: string; props: Record<string, string | number | boolean>; created_at: Date | null; first_seen_at: Date | null; last_seen_at: Date | null; excluded: boolean; channel: string | null;
@@ -92,7 +92,7 @@ export async function accountDetail(site: Site, accountId: string): Promise<Acco
 
 /** Where this account stands in every saved account funnel, over its whole life. */
 async function accountFunnels(site: Site, accountId: string): Promise<AccountDetail["funnels"]> {
-  const funnels = (await listFunnels(site.id)).filter(funnel => funnel.entity === "account");
+  const funnels = (await listFunnels(site.id)).filter(funnel => funnel.entity === "account" && !funnel.off_at), now = new Date();
   const { walk } = await import("./funnel-math.ts");
   const { conditionSql } = await import("./conditions.ts");
   const called = await titles(site.id);
@@ -102,10 +102,10 @@ async function accountFunnels(site: Site, accountId: string): Promise<AccountDet
       from frondsight.events e where e.site_id = ${params.add(site.id)} and e.account_id = ${params.add(accountId)} and (${tests.join(" or ")}) order by e.ts, 3`, params.values);
     const lowest = (mask: number) => mask & -mask;
     rows.sort((a, b) => a.at - b.at || lowest(a.mask) - lowest(b.mask));
-    const [progress] = walk(rows as any, funnel.steps.length, funnel.window_hours * 3_600_000, { from: -Infinity, to: Infinity }, funnel.ordering);
+    const [progress] = walk(rows as any, funnel.steps.length, funnel.window_hours * 3_600_000, { from: -Infinity, to: Infinity }, funnel.ordering, undefined, gapsOf(funnel, now));
     return {
       id: funnel.id, name: funnel.name, steps: funnel.steps.map(step => stepLabel(step, called)), reached: progress?.reached ?? 0,
-      since: progress ? new Date(progress.times[progress.times.length - 1]).toISOString() : "", waiting: progress ? progress.entered + funnel.window_hours * 3_600_000 > Date.now() : false,
+      since: progress ? new Date(progress.times[progress.times.length - 1]).toISOString() : "", waiting: progress ? isWaiting(progress, funnel.window_hours * 3_600_000, now) : false,
     };
   }))).filter(funnel => funnel.reached > 0);
 }
