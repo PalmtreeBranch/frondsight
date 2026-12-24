@@ -181,7 +181,7 @@ describe("a row of a report", () => {
     const all = await shows(Sources, { range: "30d" }); expect(all.text).toContain("We know the visit behind 1 of 3 new companies and 1 of 2 new customers .");
     expect(all.text).toContain("Of the 3 new companies, 1 came from somewhere we can name and 2 were never seen ."); expect(all.text).toContain("Of the 2 new customers, 1 came from somewhere we can name and 1 was never seen .");
     const nobody = { visit: 0, direct: 0, told: 0, never: 0 }, says = (signups: object, customers: object) => plain(renderToStaticMarkup(createElement(SeenBefore, { script: "/s1/settings", noun: "company", accounts: true, paying: true, to: () => "/s1/accounts", known: { signups: { ...nobody, ...signups }, customers: { ...nobody, ...customers } } })));
-    expect(says({ direct: 1 }, { told: 1 })).toMatch(/We know the visit behind the 1 new company and 0 of 1 new customers \. .* The 1 new company came directly \. The 1 new customer has no visit, but their signup or a lead says where they came from \./);
+    expect(says({ direct: 1 }, { told: 1 })).toMatch(/We know the visit behind the 1 new company and 0 of 1 new customer \. .* The 1 new company came directly \. The 1 new customer has no visit, but their signup or a lead says where they came from \./);
     expect(says({ visit: 5 }, {})).toMatch(/We know the visit behind all 5 new companies \. What is known of them Of the 5 new companies, 5 came from somewhere we can name \./);
   });
   it("says one customer and several companies to whoever hears the table", async () => {
