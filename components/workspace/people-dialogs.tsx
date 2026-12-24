@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Dialog, DialogClose, DialogContent } from "@/components/arc/dialog/dialog";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import type { Listed, Roster } from "@/lib/accounts/roster.ts";
+import type { Role } from "@/lib/auth/roles.ts";
 import { asksAbout, everywhere, lessOf, named, reaches, sitesNext, type Left, type Reach } from "@/lib/workspace/beyond.ts";
 import { PlaceFields, sitesOf, type Place } from "./people-place";
 import styles from "./people-place.module.css";
@@ -35,7 +36,14 @@ function useLeft() {
 }
 /** What of the answer the question did not say. */
 const news = (result: { withdrawn: string[]; ended: { id: string; name: string }[] }, listed: Left[]): Over => ({ withdrawn: result.withdrawn, ended: result.ended.filter(({ id }) => !listed.some(one => one.id === id)).map(({ name }) => name) });
+/** What is said about somebody whose place was changed. Without a role they were taken out while the question stood open, and there is no place to change any more. */
+export const saidOf = (role: Role | null, email: string): [title: string, description?: string] => (role ? ["Saved"] : ["Nothing was saved", `${email} no longer has access.`]);
 const nameIn = ({ sites }: Roster) => (id: string) => sites.find(site => site.id === id)?.name;
+
+/** The end of a form in a dialog. It stays in sight, however long the form is, and why nothing was saved stands in it: above a long list nobody would see that. */
+export function Foot({ submit, busy, error }: { submit: string; busy: boolean; error?: string }) {
+  return <div className={styles.foot}>{error && <Alert tone="danger" title={error} />}<div className={ui.row}><Button type="submit" loading={busy}>{submit}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div></div>;
+}
 
 /** A dialog with a form, for what can be changed again. */
 function FormDialog({ title, text, submit, action, open, onOpenChange, children }: { title: string; text?: string; submit: string; action: () => Promise<Result>; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
@@ -44,8 +52,7 @@ function FormDialog({ title, text, submit, action, open, onOpenChange, children 
   const begin = (event: Event) => { way.onOpenAutoFocus(); const first = form.current?.querySelector<HTMLElement>("input:checked") ?? form.current?.querySelector<HTMLElement>("input"); if (first) { event.preventDefault(); first.focus(); } };
   return <Dialog open={open} onOpenChange={next => { onOpenChange(next); setError(undefined); }}><DialogContent title={title} description={text} {...way} onOpenAutoFocus={begin}>
     <form ref={form} className={ui.form} onSubmit={event => { event.preventDefault(); act(action, () => onOpenChange(false)); }}>
-      {children}{error && <Alert tone="danger" title={error} />}
-      <div className={cx(ui.row, styles.foot)}><Button type="submit" loading={busy}>{submit}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
+      {children}<Foot submit={submit} busy={busy} error={error} />
     </form>
   </DialogContent></Dialog>;
 }
@@ -57,7 +64,7 @@ export function ChangeDialog({ workspace, person, roster, over, ...dialog }: Ask
   const past = ready ? asksAbout(person.left, person, next) : [], less = ready ? lessOf(person.left, person, next, name) : [], lost = ready ? ids.filter(id => reaches(person, id) && !reaches(next, id)) : [], terms = person.terms.filter(id => lost.includes(id)), lower = everywhere(person.role) && !everywhere(place.role);
   return <FormDialog {...dialog} title={`Change ${person.email}`} submit="Save" action={async () => {
     const result = await changeMember(workspace.id, person.id, { role: place.role, sites: chosen }, left.keep(past));
-    if (result.ok) { over(news(result, past)); toast("Saved", result.role ? undefined : `${person.email} had that place already.`); }
+    if (result.ok) { over(news(result, past)); toast(...saidOf(result.role, person.email)); }
     return result;
   }}>
     <PlaceFields place={place} onChange={setPlace} sites={roster.sites} />

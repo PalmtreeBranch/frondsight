@@ -1,6 +1,7 @@
 /** What a service shows, and where: the start, the page of a workspace, the frames with their menus, and the sentences that an install of one's own says in another way. */
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -17,6 +18,9 @@ import { Frame } from "../components/app/frame.tsx";
 import { Providers } from "../components/app/providers.tsx";
 import { SiteSwitcher, type ListedSite, type SwitcherLink } from "../components/app/site-switcher.tsx";
 import { setTheme } from "../components/app/theme.ts";
+import { Dialog } from "../components/arc/dialog/dialog.tsx";
+import { Foot, saidOf } from "../components/workspace/people-dialogs.tsx";
+import { PlaceFields } from "../components/workspace/people-place.tsx";
 import { createKey } from "../lib/auth/keys.ts";
 import { orderSites } from "../lib/auth/prefs.ts";
 import * as billing from "../lib/billing/billing.ts";
@@ -174,6 +178,29 @@ describe("a new site", () => {
 it("has nothing in the list of sites but what can be chosen, and says beside it what a search found", () => {
   const html = renderToStaticMarkup(createElement(SiteSwitcher, { sites: [], to: id => `/${id}`, after: [], onClose() {} })), list = /<div[^>]* role="listbox".*?<\/div>/.exec(html)![0];
   expect(list).toContain('aria-hidden="true">No site is called that.</p>'); expect(list).not.toContain('role="status"'); expect(html.replace(list, "")).toMatch(/<span[^>]* role="status"><\/span>/);
+});
+
+it("shows which sites somebody is in for before the others, when there are too many to see at once", () => {
+  const order = (most: number, ticked: string[]) => { const sites = Array.from({ length: most }, (_, i) => ({ id: `s${i + 1}`, name: `Site ${i + 1}`, host: null })); return [...renderToStaticMarkup(createElement(PlaceFields, { place: { role: "viewer", all: false, ticked }, onChange() {}, sites })).matchAll(/>Site (\d+)</g)].map(([, n]) => Number(n)); };
+  expect(order(9, ["s7", "s3"])).toEqual([3, 7, 1, 2, 4, 5, 6, 8, 9]); expect(order(9, [])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]); expect(order(3, ["s3"])).toEqual([1, 2, 3]);
+});
+
+it("says why nothing was saved in the part of a long dialog that stays in sight", () => {
+  const html = renderToStaticMarkup(createElement(Dialog, { open: true }, createElement(Foot, { submit: "Save", busy: false, error: "The server did not answer." }))), css = readFileSync(new URL("../components/workspace/people-place.module.css", import.meta.url), "utf8"), foot = /^<div class="([^"]*)">/.exec(html)![1];
+  expect(foot).toContain("foot"); expect(/\n\.foot \{[^}]*\}/.exec(css)![0]).toMatch(/position: sticky;.* bottom: 0;/); expect(words(html)).toBe("The server did not answer. Save Cancel");
+});
+
+describe("a question about somebody whom another admin takes out in the meantime", () => {
+  it("says that nothing was saved, and not that they have a place", () => {
+    expect(saidOf("editor", "carl@example.com")).toEqual(["Saved"]); expect(saidOf(null, "carl@example.com")).toEqual(["Nothing was saved", "carl@example.com no longer has access."]);
+  });
+  it("has the list behind it drawn anew, whether something was changed or refused", async () => {
+    const id = await workspaceIn("active"), ann = await makeMember("ann@example.com", "admin", id), page = await signedIn(ann), carl = await makeMember("carl@example.com", "viewer", id), place = { role: "editor" as const, sites: null };
+    expect(await page.run(() => people.changeMember(id, carl.id, place, []))).toMatchObject({ ok: true, role: "editor" }); expect(page.drawn).toBe(1); await sql("delete from frondsight.workspace_members where member_id = $1", [carl.id]);
+    expect(await page.run(() => people.changeMember(id, carl.id, place, []))).toMatchObject({ ok: true, role: null }); expect(page.drawn).toBe(2); expect(await page.run(() => people.giveOwnership(id, carl.id, "whatever"))).toMatchObject({ ok: false }); expect(page.drawn).toBe(3);
+    // Whoever may not ask at all gets no page of it either.
+    await sql("update frondsight.workspace_members set role = 'viewer' where member_id = $1", [ann.id]); expect(await page.run(() => people.removeMember(id, carl.id, []))).toMatchObject({ ok: false }); expect(page.drawn).toBe(3);
+  });
 });
 
 describe("the theme", () => {

@@ -19,7 +19,9 @@ export const sitesOf = ({ role, all, ticked }: Place): string[] | null => (all |
 const MANY = 8;
 /** The same choice for an invitation, for somebody who is in, and on an install of one's own. Every role says what it allows. */
 export function PlaceFields({ place, onChange, sites }: { place: Place; onChange: (place: Place) => void; sites: Roster["sites"] }) {
-  const id = useId(), { hosted } = useService(), [find, setFind] = useState(""), { role, all, ticked } = place, wanted = find.trim().toLowerCase(), shown = sites.filter(({ name, host }) => name.toLowerCase().includes(wanted) || host?.includes(wanted));
+  const id = useId(), { hosted } = useService(), [find, setFind] = useState(""), { role, all, ticked } = place, wanted = find.trim().toLowerCase();
+  // Of many sites only a few are in view, so those that were ticked when this opened stand first. They stay there, so that nothing moves under the pointer.
+  const [before] = useState(ticked), inOrder = sites.length < MANY ? sites : [...sites].sort((a, b) => Number(before.includes(b.id)) - Number(before.includes(a.id))), shown = inOrder.filter(({ name, host }) => name.toLowerCase().includes(wanted) || host?.includes(wanted));
   const way = (group: string, on: boolean, label: string, hint: string, to: Partial<Place>) => <label key={label} className={styles.way}><input type="radio" name={`${id}-${group}`} checked={on} onChange={() => onChange({ ...place, ...to })} /><span><strong>{label}</strong>{hint && <span className={ui.hint}>{hint}</span>}</span></label>;
   return <>
     <fieldset className={styles.choice}><legend>Role</legend><div className={ui.group}>{(Object.keys(ROLES) as Role[]).map(one => way("role", one === role, ROLES[one].label, hintOf(one, hosted), { role: one }))}</div></fieldset>
