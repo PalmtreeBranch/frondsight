@@ -6,7 +6,8 @@ const { pool, sql } = await import("./lib/core/db.ts"), { checkStart } = await i
 // The service takes in 240 a minute from one address.
 const address = `${process.env.PUBLIC_URL}/api/e`, EVERY = 250, LONGEST = 60 * 60_000, name = "Test of page views", site = `views-${crypto.randomUUID().slice(0, 8)}`;
 const headers = { "content-type": "text/plain", "user-agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0" }, wait = ms => new Promise(done => setTimeout(done, ms));
-const ended = new Promise(done => { process.stdin.once("data", done); for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, done); setTimeout(done, LONGEST); });
+// Enter ends it, and so does the end of the connection to whoever could press it.
+const ended = new Promise(done => { process.stdin.once("data", done).once("end", done); for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, done); setTimeout(done, LONGEST); });
 
 await checkStart();
 // A customer of its own, without a limit or an end.
@@ -26,6 +27,7 @@ await ended; clearInterval(timer); await Promise.all(open);
 // The database may be on its way back.
 let stored; for (let tries = 0; stored === undefined; tries++) try { stored = Number((await sql("select count(*) as n from frondsight.events where site_id = $1", [site]))[0].n); } catch (error) { if (tries === 30) throw error; await wait(2_000); }
 await sql("delete from frondsight.workspaces where id = $1", [id]); await pool().end();
+if (!sent) { console.log("No page view was sent, because nobody was there to press Enter. Run it in a terminal."); process.exit(1); }
 console.log(`Sent ${several(sent, "page view")}, and ${stored === sent ? "every one is" : `${stored} of them are`} stored. The slowest took ${(slowest / 1000).toFixed(1)} seconds.`);
 for (const [what, n] of refused) console.log(`  ${n} times: ${what}`);
 process.exit(stored === sent ? 0 : 1);
