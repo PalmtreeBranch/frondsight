@@ -37,7 +37,7 @@ function LiveFooter({ siteId, onOpen }: { siteId: string; onOpen: () => void }) 
   const { collapsed, compact, closeSidebar } = useScreenShell(), { data } = usePolling<{ visitors: number; minutes: number[] }>(`/api/app/${siteId}/live?brief=1`, 15_000);
   if (collapsed) return null;
   const minutes = data?.minutes ?? Array.from({ length: 30 }, () => 0), most = Math.max(...minutes, 1);
-  return <button type="button" className={ui.live} onClick={() => { onOpen(); if (compact) closeSidebar(); }} aria-label={`${data?.visitors ?? 0} on the site now. Open live view`}>
+  return <button type="button" className={ui.live} onClick={() => { onOpen(); if (compact) closeSidebar(); }} aria-label={`On the site now: ${data?.visitors ?? 0}. Open the live view`}>
     <span className={ui.liveHead}><span>On the site now</span><b>{data?.visitors ?? 0}</b></span>
     <span className={ui.bars} aria-hidden="true">{minutes.map((n, i) => <i key={i} style={{ height: `${(n / most) * 100}%` }} />)}</span>
   </button>;
