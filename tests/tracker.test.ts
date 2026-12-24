@@ -137,6 +137,16 @@ describe("the script on a website", () => {
       const given = open("https://shop.example/t/qf7zk2lmn9xb", { arriving: true, split, before: QUEUE }); given.api("page", "/t"); there(given); expect(given.sent.map(message => message.u)).toEqual(["https://shop.example/t"]);
     }
   });
+  it("knows the campaign also when an app has moved on before the script was there", async () => {
+    const came = (address: string) => `${QUEUE};performance = { getEntriesByType: () => [{ name: ${JSON.stringify(address)} }] };`, told = (page: ReturnType<typeof open>) => page.sent.map(({ u, us, uc, ci }) => [new URL(u).pathname, us, uc, ci]);
+    const from = "https://shop.example/start?utm_source=news&utm_campaign=spring&gclid=1";
+    const page = open("https://shop.example/home?via=menu", { before: came(from) }); page.go("/next?ref=menu"); expect(told(page)).toEqual([["/home", "news", "spring", "gclid"], ["/next", undefined, undefined, undefined]]);
+    // What the app wrote into the address by itself is no campaign.
+    expect(told(open("https://shop.example/home?via=menu", { before: came("https://shop.example/") }))).toEqual([["/home", undefined, undefined, undefined]]);
+    // An address that the page gives stands in place of all others, and an old browser knows only the one it shows.
+    expect(told(open("https://shop.example/home", { before: `${came(from)}frondsight("page", "/t?utm_source=own");` }))).toEqual([["/t", "own", undefined, undefined]]);
+    for (const none of ["", "performance = { getEntriesByType: () => [] };"]) expect(told(open(from, { before: none }))).toEqual([["/start", "news", "spring", "gclid"]]);
+  });
   it("leaves every name of the page alone, however short", () => {
     const letters = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"], names = [...letters, ...letters.flatMap(first => [...letters, ..."0123456789"].map(second => first + second))].filter(name => !["as", "do", "if", "in", "is", "of"].includes(name));
     for (const name of ["f.js", "f-all.js", "f-moved.js"] as const) {
