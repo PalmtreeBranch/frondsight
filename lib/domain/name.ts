@@ -29,9 +29,9 @@ export function target(): string {
 export const isEnding = (name: string) => /^(?:ac|co|com|edu|gov|ne|net|or|org)\.[a-z]{2}$/.test(name);
 /** The host of this install's own address, or "" when nobody said it. */
 export const ownHost = () => (publicUrl() ? new URL(publicUrl()).hostname : "");
-/** Whether a site already gets the script from below its own domain, where one of a customer's own would change nothing: stats.example.com for example.com and app.example.com. */
+/** Whether a site already gets the script from below its own domain, where one of a customer's own would change nothing: stats.example.com for example.com and app.example.com. Two apps at one platform have no domain in common. */
 export function isNear(host: string, hostnames: readonly string[]): boolean {
-  const parts = host.split("."), above = parts.slice(1).join("."), home = parts.length > 2 && !isEnding(above) ? above : host;
+  const parts = host.split("."), above = parts.slice(1).join("."), home = parts.length > 2 && !isEnding(above) && !platformOf(host) ? above : host;
   return hostnames.some(name => under(bare(name).replace(/^\*\./, ""), home));
 }
 
