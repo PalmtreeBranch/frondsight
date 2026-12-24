@@ -8,7 +8,7 @@ This was tried with a made-up Google only, not with a real account yet.
 
 ## Connect
 
-Open **Sources, Search terms** as an editor or an admin.
+An editor or an admin does this under **Sources, Search terms**.
 
 **By signing in.** Choose **Connect Search Console**, pick the Google account that has your property, and agree. The property that fits the domains of your site is taken. If none fits, choose one from the list. The connection stands on the account of whoever made it, so it ends when that person can no longer open the site.
 

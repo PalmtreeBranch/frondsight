@@ -24,8 +24,10 @@ const START: Record<Kind, Record<string, unknown>> = {
   stuck: { after: "created", until: { event: "" }, hours: 48 }, quiet: { event: "any", days: 7 }, likely: {}, shield: {}, broken: {},
 };
 
+/** What there is to choose on some site. Nothing notices a rush of fake visits yet, so nobody is offered that. */
+export const OFFERED: Kind[] = (Object.keys(KINDS) as Kind[]).filter(kind => kind !== "shield");
 /** Only what something here can notice. Nobody waits for a message that never comes. `now` is the kind of an alert that is there already, which stays in the list whatever else does. */
-export const kindsOf = (site: Site, now?: Kind): Kind[] => (Object.keys(KINDS) as Kind[]).filter(kind => kind === now || (kind === "likely" ? scoreOn(site) : kind !== "shield"));
+export const kindsOf = (site: Site, now?: Kind): Kind[] => (Object.keys(KINDS) as Kind[]).filter(kind => kind === now || (OFFERED.includes(kind) && (kind !== "likely" || scoreOn(site))));
 
 /** Everything that the form needs to know about a site. */
 export async function formOf(site: Site, role: Role, now?: Kind): Promise<FormProps> {

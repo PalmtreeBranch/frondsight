@@ -4,6 +4,7 @@ Every report can be narrowed: to a channel, to a country, to people who saw a pa
 
 What you chose stands above the report in words. Click it to change it. It goes along with the period when you open another report, and it stands in the address, so a link shows somebody else the same.
 
+- A filter asks whether something is, is not, contains or does not contain what you chose. The number of visits can also be at least or at most so many.
 - Several values of one filter mean any of them. Several filters have to fit all at once.
 - Ten filters are the most, with 50 values each.
 - `/blog/*` is every page below `/blog`.
@@ -34,19 +35,6 @@ curl https://analytics.example.com/api/v1/changes/save_segment \
 ```
 
 With `segment`, the name or the id of one that is there, it changes that one. `/api/v1/changes/delete_segment` takes `segment` and deletes it. With `"dry": true` everything is checked and nothing is done.
-
-## Periods
-
-The button with the calendar chooses the period of a report, and the arrows beside it go to the one before and after.
-
-- **Last 30 minutes** shows each minute and renews itself.
-- **Last 3 months**, 6 and 12 months begin with the first day of a month and count the month that goes on.
-- A star puts a period beside the button, up to five of them.
-- **Compare with** holds a period against the one before it, or against the same days a year earlier. Below the choice stands which days those are.
-- Drag across a chart to look at a part of it. A double click opens one month, one day or one hour. Up to three hours are drawn minute by minute. **Reset period** leads back.
-- An address can name moments too: `?from=2026-12-01T09:00Z&to=2026-12-01T11:00Z`. The time needs its zone. What stands in `to` does not count any more.
-
-Some things are not known by the minute. Bots are counted by the hour and searches at Google by the day, so there the report shows the whole hour or day and says so. What ads cost is known by the day too, and is left out when a period begins or ends within one.
 
 ## What a site remembers
 
@@ -100,4 +88,4 @@ Nobody is listed one by one while a filter leads to a place where few people liv
 
 Whoever may not see customers cannot filter by them either: not by what an account is, and not by who signed up, sent a lead or paid.
 
-Claude and your own code [use the same filters](claude.md#filters).
+Claude and your own code [use the same filters](api.md#filters).

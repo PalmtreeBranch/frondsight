@@ -10,4 +10,4 @@ for (const [name, options] of Object.entries(SCRIPTS)) {
   writeFileSync(`public/${name}.br`, packed);
   console.log(`public/${name} ${file.length} bytes, ${gzipSync(file).length} gzipped, ${packed.length} with brotli`);
 }
-cpSync("sdk/frondsight.mjs", "public/sdk/frondsight.mjs");
+cpSync("sdk", "public/sdk", { recursive: true });

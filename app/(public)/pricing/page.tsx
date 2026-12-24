@@ -72,6 +72,8 @@ export default function Pricing() {
         <Answer to="How far back do my reports go?"><p>{fact.history}</p>{fact.past && <p>{fact.past}</p>}</Answer>
         <Answer to="What happens to my data when I leave?"><p>{fact.leave}</p><p>{fact.export}</p></Answer>
         <Answer to="Who can sign up?"><p>{fact.business}</p></Answer>
+        <Answer to="Can I read how it works first?"><p>Yes. The <a href="/docs">docs</a> explain every page, every setting and the API, and you need no account to read them.</p></Answer>
+        {fact.support && <Answer to="Who helps when I am stuck?"><p>{fact.support}</p></Answer>}
         <p>The <a href="/terms">terms</a> say all of this in full. They are what counts.</p>
       </div>
       {paid && <div className={styles.again}><Start /></div>}

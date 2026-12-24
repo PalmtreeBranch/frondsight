@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cx, ui } from "@/components/app/ui";
-import { REPOSITORY } from "@/components/public/offer";
+import { REPOSITORY } from "@/lib/repository.ts";
 import { hosted } from "@/lib/core/env.ts";
 import styles from "./frame.module.css";
 

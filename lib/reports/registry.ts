@@ -87,7 +87,7 @@ async function rangeOf(site: Site, args: Record<string, any>): Promise<Range> {
   if (per && !Object.hasOwn(BUCKETS, per)) throw new Error(`per must be one of ${Object.keys(BUCKETS).join(", ")}.`);
   if (versus && !Object.hasOwn(VERSUS, versus)) throw new Error(`versus must be one of ${Object.keys(VERSUS).join(", ")}.`);
   const found = await periodOf(site, { range, from, to, per, versus });
-  if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, or moments such as 2026-12-01T09:00:00Z, with from first.");
+  if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, or moments such as 2026-12-01T09:00:00Z, on days that the calendar has, with from first.");
   if (per && found.bucket !== per) throw new Error(`This period cannot be cut into one entry per ${per}, only per ${found.buckets.join(" or per ")}.`);
   return found;
 }
@@ -287,7 +287,7 @@ const every: Report[] = [
       return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
     },
   },
-  ...alertReports.map((report): Report => ({ ...report, everybody: "An alert has conditions of its own.", run: (site, args) => report.run(site, args, FULL) })),
+  ...alertReports.map((report): Report => ({ ...report, run: (site, args) => report.run(site, args, FULL) })),
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel, and the id or a property of one of its users. user then says which one." }, pays: { type: "string", enum: Object.keys(PAYS), description: "customers paid at some time, subscribed pay for a subscription now, trial try one, and cancelled have ended or cancelled every one they paid for." }, new: { type: "string", enum: [...NEW], description: "Only accounts that signed up or paid for the first time in the period. Without it the period changes nothing: activity is always of the last 30 days." }, ...RANGE, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: SORTS }, page: { type: "integer", minimum: 1 }, ...narrowBy("accounts") }),
     description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. Filters about a visit go by the first visit of an account. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little. signs is what speaks for it and against it, and couldBring the average that such an account brought in its first year, times the share of them that paid. firstPaid and firstVisit say how long it took, and trialEnds, canceled and runsUntil how it stands. country, device, browser and os are of the visit that brought it. counts is of all accounts that pass the filters and pays, without new and search.",
@@ -318,7 +318,7 @@ const every: Report[] = [
     async run(site, args) {
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isSourceBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`);
-      const { filters, note } = await narrowedBy(site, args, "money", FULL), [{ rows, totals, direct, truncated, known, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters, known: true }), by === "link" ? linkNames(site.id) : {}]);
+      const { filters, note } = await narrowedBy(site, args, "money", FULL), [{ rows, totals, direct, truncated, known, lines: _, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters, known: true }), by === "link" ? linkNames(site.id) : {}]);
       return { ...tidy({ ...rest, currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...(known ? { known: { newAccounts: seenFigures(known.signups), newCustomers: seenFigures(known.customers) } } : {}), ...await nothingFits(site, range, filters, "visitors", !rows.length), visitorsWithoutSource: direct, truncated }), totals: { ...tidy(totals), ...perVisitor(totals, totals.visitors, !!rest.goal) }, rows: rows.slice(0, limitOf(args.limit, 50, MOST_ROWS)).map(({ value, ...row }) => ({ ...named(by, value, names), ...tidy(row), ...perVisitor(row, row.visitors, !!rest.goal) })) };
     },
   },

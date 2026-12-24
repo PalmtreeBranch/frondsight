@@ -352,7 +352,7 @@ describe("a page", () => {
 describe("a route of the dashboard", () => {
   const folder = fileURLToPath(new URL("../app/api/app/[site]/", import.meta.url)), names = readdirSync(folder).filter(name => !["download", "import", "search"].includes(name));
   // Files, pieces of an import and the way to Google are for admins only, so tests/data.test.ts, tests/import-page.test.ts and tests/search-page.test.ts have them.
-  const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }], address: "/ours", ...quiet }) } : {}) }); };
+  const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ report: "get_overview", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }], address: "/ours", ...quiet }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
   const pictures = () => sql("insert into frondsight.site_icons (site_id, host, type, body) select id, 'example.com', 'image/png', 'x' from frondsight.sites");
   beforeEach(service);
@@ -383,7 +383,8 @@ describe("a route of the dashboard", () => {
 });
 
 describe("an address that takes a key", () => {
-  const folder = fileURLToPath(new URL("../app/api/", import.meta.url)), names = [...readdirSync(`${folder}v1/`, { recursive: true }).map(String).filter(name => name.endsWith("route.ts")).map(name => `v1/${name}`), "mcp/route.ts"], reads = names.filter(name => /reports|mcp/.test(name));
+  // What programs read to make their own calls holds nothing of any site, so it asks for no key.
+  const folder = fileURLToPath(new URL("../app/api/", import.meta.url)), names = [...readdirSync(`${folder}v1/`, { recursive: true }).map(String).filter(name => name.endsWith("route.ts") && !name.startsWith("openapi.json")).map(name => `v1/${name}`), "mcp/route.ts"], reads = names.filter(name => /reports|mcp/.test(name));
   beforeEach(service);
 
   it("opens what whoever made the key may do at that very moment, and nothing once the site is not theirs", async () => {

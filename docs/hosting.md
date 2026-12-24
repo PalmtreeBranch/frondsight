@@ -6,6 +6,8 @@ Settings go in a file called `.env` next to `docker-compose.yml`. [`.env.example
 
 This page is for an install of your own, for one team. To offer FrondSight to many customers, read [Running it as a service](service.md).
 
+FrondSight is open source, under the [MIT license](../LICENSE). Only the [interface components of Arc Pro](../components/arc-pro/LICENSE.md) have another one: they may be used as a part of FrondSight, but not taken out of it.
+
 ## On a server with a domain
 
 Take a subdomain of the site you measure if you can, because [some browsers block what comes from another domain](tracking.md#when-nothing-arrives). Point it at the IPv4 address of the server and leave ports 80 and 443 open. For sites on other domains, [each can have a name of its own](own-domain.md#on-an-install-of-your-own) that leads to the same server. Then, on the server:

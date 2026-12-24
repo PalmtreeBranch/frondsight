@@ -1,7 +1,6 @@
 import { domainToUnicode } from "node:url";
 import { AskAdmin } from "@/components/app/ask-admin";
 import { Section, ui } from "@/components/app/ui";
-import { REPOSITORY } from "@/components/public/offer";
 import type { Insider } from "@/lib/auth/rights.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { isPublic } from "@/lib/checks.ts";
@@ -10,6 +9,7 @@ import type { Site } from "@/lib/core/sites.ts";
 import { isNear, proposal, target } from "@/lib/domain/name.ts";
 import { namesShown } from "@/lib/domain/shown.ts";
 import { supportEmail } from "@/lib/operator.ts";
+import { REPOSITORY } from "@/lib/repository.ts";
 import { passed, pathKey } from "@/lib/through/path.ts";
 import { PER_SITE } from "@/lib/workspace/caps.ts";
 import { OwnNames } from "./names";

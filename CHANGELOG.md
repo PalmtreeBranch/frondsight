@@ -77,6 +77,9 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Journeys are drawn on small phones too, also with five or six steps.
 - A chart by the hour shows the night in which the clocks change as it was, with 25 hours or with 23.
 - An alert no longer comes twice for the same account when old events were deleted in between.
+- The documentation can be read in the browser, under `/docs`: by everybody on a service, and on an install of your own by whoever is signed in. It has a search, the lines to copy carry your own address and the id of your site, and every report and address of the API has a page with all its fields and a form that asks for your own numbers. An assistant gets each page as Markdown, and beside [Claude](docs/claude.md) there are steps for ChatGPT, Codex and Cursor. [All chapters](docs/README.md).
+- Help is new in the menu. It says what the open page is for, leads to its chapter, searches the docs, shows what is new, and begins the mail to whoever runs FrondSight for you.
+- A report that is asked for a day that does not exist, such as 2026-02-31, says so. Until now it took 3 March for it.
 - A server for running FrondSight as a service gets ready by itself from one file, and `./service.sh setup` asks for the rest and tries each answer at once. Until you let strangers in, the public pages say that the service is being set up. `./service.sh ready` says what is still missing. [Running it as a service](docs/service.md#the-first-start) has the steps.
 - **A page about buyers.** It shows where the people who pay come from, what they did before, when they pay, how long they take, who comes back and who may be next. Assistants and programs ask `get_buyers`. See [What makes people pay](docs/buyers.md).
 - **An account from its first visit to today.** Its page shows half a year day by day, how long it took to sign up and to pay, and everything it did visit by visit, for everybody or for one of its users. All of it can be copied as text. Accounts can be narrowed to customers, subscribers, trials and those who cancelled, and found by their users.
@@ -84,7 +87,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **The way to something.** Journeys can end at a page or an event and show the steps before it, in the app and with `end` in `get_journeys`.
 - **How likely somebody is to pay stands beside their visit too,** on Visits and Live, with what they could bring. Visitors without an account get a word only where enough earlier visits like theirs were followed.
 
-## 0.2.0
+## 0.2.0, 22 December 2026
 
 **Where customers come from**
 
@@ -159,6 +162,6 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 
 If you ran 0.1.0 on a public address, update.
 
-## 0.1.0
+## 0.1.0, 22 December 2026
 
 The first version: website and product analytics, funnels, retention, journeys, accounts, revenue from Stripe, reading from your own Postgres, alerts, a weekly summary and reports for Claude.

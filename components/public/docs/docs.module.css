@@ -1,0 +1,178 @@
+/* The documentation: all chapters on the left, one of them in the middle, and what is on this page on the right. */
+.docs, .home, .news { width: min(100% - 2 * var(--gutter, clamp(16px, 4vw, 32px)), 1200px); margin-inline: auto; padding-block: clamp(24px, 4vw, 48px) clamp(56px, 8vw, 112px); font-size: var(--text-base); line-height: 1.6; overflow-wrap: anywhere; }
+.docs { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 24px 48px; }
+.docs :is(h1, h2, h3, h4), .home :is(h1, h2), .news :is(h1, h2, h3) { font-weight: 500; text-wrap: balance; }
+.docs h1, .home h1, .news h1 { font-family: var(--font-display); font-size: clamp(2rem, 1.4rem + 2vw, 2.75rem); letter-spacing: -.04em; line-height: 1.08; }
+
+/* The search, and all chapters. */
+.side { min-width: 0; }
+.docs mark, .home mark { background: none; color: var(--foreground); font-weight: 500; }
+.text .hits { display: grid; gap: 22px; padding: 0; list-style: none; }
+.hits p { margin-top: 2px; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+.fold { border-block: 1px solid var(--border); font-size: var(--text-base); }
+.side .fold { margin-top: 16px; }
+.fold summary { padding-block: 10px; cursor: pointer; }
+.fold[open] { padding-bottom: 16px; }
+.tree { display: none; }
+.side section + section { margin-top: 20px; }
+.side section > p, .aside > p { margin-bottom: 4px; font-weight: 500; }
+.side ul, .aside ul, .fold ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.side ul ul { margin: 2px 0 6px; padding-left: 12px; border-left: 1px solid var(--border); }
+.side ul a, .aside a, .fold a { display: block; padding-block: 5px; color: var(--text-secondary); line-height: 1.4; text-decoration: none; }
+.side ul a:hover, .aside a:hover, .fold a:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+.side li > span { display: block; padding-block: 8px 2px; color: var(--foreground); }
+.side ul a[aria-current] { color: var(--foreground); font-weight: 500; }
+.fold a { padding-block: 9px; }
+
+/* What is on this page. */
+.aside { display: none; font-size: var(--text-sm); }
+:is(.aside, .fold) [data-level="3"] { padding-left: 14px; }
+
+.text { min-width: 0; max-width: 72ch; }
+.text > header { display: grid; justify-items: start; gap: 12px; margin-bottom: 28px; }
+.text > .fold { margin-bottom: 28px; }
+.back a { color: var(--text-secondary); font-size: var(--text-sm); text-decoration: none; }
+.back a:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
+.note { padding: 8px 14px; border-radius: var(--radius-control); background: var(--surface-muted); }
+.note > * + * { margin-top: 10px; }
+:is(.text, .news section) > :is(p, ul, ol, div, figure) { margin: 0 0 16px; }
+.text p { text-wrap: pretty; }
+/* A sentence stays close to the list, the lines or the table it leads to. */
+.text > p:has(+ :is(ul, ol, figure, div)) { margin-bottom: 12px; }
+.text > :is(ul, ol, div, figure):has(+ p) { margin-bottom: 20px; }
+.text > :is(h2, h3, h4) { scroll-margin-top: 24px; }
+.text > h2 { margin: 44px 0 12px; font-family: var(--font-display); font-size: var(--text-2xl); letter-spacing: -.03em; line-height: 1.2; }
+.text > h3 { margin: 32px 0 10px; font-size: var(--text-lg); letter-spacing: -.01em; line-height: 1.35; }
+.text > h4 { margin: 24px 0 8px; font-size: var(--text-base); line-height: 1.45; }
+.text > :is(h2, h3, h4) > a { text-decoration: none; }
+.text > :is(h2, h3, h4) > a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.text strong { font-weight: 500; }
+/* Green beside black is too little for some eyes, so a link in a sentence has a line. */
+:is(.text, .home, .news) .said { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+:is(.text, .home, .news) .said:hover { text-decoration-thickness: 2px; }
+.text :is(ul, ol) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-left: 1.5em; }
+.text li > :is(p, ul, ol, div, figure) + :is(p, ul, ol, div, figure) { margin-top: 10px; }
+.text .boxes { padding: 0; list-style: none; }
+.boxes > li { position: relative; padding-left: 28px; }
+.boxes > li::before { content: ""; position: absolute; top: .3em; left: 0; width: 1em; height: 1em; border: 1px solid var(--field-border); border-radius: 4px; }
+.text img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 14px; }
+
+.text code { font-family: var(--font-code); font-size: .875em; letter-spacing: 0; }
+.text :not(pre) > code { padding: .12em .35em; border-radius: 6px; background: var(--surface-muted); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.text a > code { color: inherit; }
+.text .note :not(pre) > code { background: var(--surface); }
+.text :is(h2, h3, h4) code { padding: 0; background: none; font-size: .9em; }
+/* The button has a column of its own, so it never stands in front of a line. */
+.code { display: grid; grid-template-columns: minmax(0, 1fr) auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-muted); }
+.code pre { margin: 0; padding: 12px 0 12px 16px; border-radius: inherit; overflow-x: auto; overscroll-behavior-x: contain; font-size: var(--text-sm); line-height: 1.6; overflow-wrap: normal; tab-size: 2; }
+.code pre code { font-size: inherit; }
+/* Where a line goes on, its end fades out. It would look complete otherwise, because the column of the button lies between it and the border.
+   Only a box that scrolls has a timeline. Whoever got there by keyboard sees the ring, which the mask would cut off. */
+@supports (animation-timeline: scroll()) {
+  @media screen { .code pre:not(:focus-visible) { animation: goes-on linear both; animation-timeline: scroll(self inline); } }
+}
+@keyframes goes-on { 0%, 98% { mask-image: linear-gradient(to left, transparent, #000 2rem); } 100% { mask-image: none; } }
+.comment { color: var(--text-secondary); }
+.quote { color: var(--success); }
+.copy { padding: 5px 5px 0 0; color: var(--text-secondary); }
+@media (scripting: none) { .copy { display: none; } .code pre { padding-right: 12px; } }
+
+.text .table { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.text table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; line-height: 1.5; overflow-wrap: normal; }
+.text :is(th, td) { min-width: 7rem; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); font-weight: 400; text-align: left; vertical-align: top; }
+@media (max-width: 40rem) { .text :is(th, td) { min-width: 6rem; padding-inline: 10px; } }
+.text .short { min-width: 0; white-space: nowrap; }
+.text .whole { white-space: nowrap; }
+@media (max-width: 40rem) { .text :is(th, td) .gives { white-space: normal; } .text :is(th, td) code { padding-inline: .25em; } }
+@media (min-width: 40rem) { .text .brief { white-space: nowrap; } }
+.text thead :is(th, td) { border-bottom-color: var(--border); color: var(--text-secondary); vertical-align: bottom; }
+.text tbody tr:last-child :is(th, td) { border-bottom: 0; }
+/* A name stays in one piece where there is room for it. */
+@media (min-width: 40rem) { .text tbody th > code { display: inline-block; width: max-content; max-width: 15rem; } }
+
+/* The fields of an answer, with what is inside of one below it. */
+.text .fields { gap: 0; padding: 0; list-style: none; }
+.fields > li { padding-block: 9px; border-bottom: 1px solid var(--border-subtle); }
+.fields > li:last-child { border-bottom: 0; }
+.text .fields > li > code { padding: 0; background: none; font-weight: 500; }
+.fields > li > span { margin-left: 4px; color: var(--text-secondary); font-size: var(--text-sm); }
+.text .fields > li > p { margin: 0; font-size: var(--text-sm); line-height: 1.55; }
+.text .fields .fields { margin: 8px 0 0; padding-left: 16px; border-left: 1px solid var(--border); }
+.text .fields ul:not(.fields) { margin-top: 8px; padding-left: 16px; border-left: 1px solid var(--border); color: var(--text-secondary); font-size: var(--text-sm); list-style: none; }
+/* An answer can be long, and its fields are what most people came for. */
+.code[data-language="json"] pre { max-height: min(70dvh, 34rem); overflow-y: auto; }
+/* A prompt is something to read before it is sent. */
+.code[data-language="text"] pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The pages that belong to a chapter. */
+.text > .below { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 10px 24px; padding: 0; list-style: none; }
+.text > .below:has(p) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 18px 32px; }
+/* A name of its own and no part of a sentence, so it has no line. */
+.below a { display: inline-block; }
+.below code { margin-left: 4px; color: var(--text-secondary); }
+.below p { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
+
+/* Whose site the lines are for. */
+.choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--text-sm); }
+.choice select { max-width: 100%; min-height: 36px; padding: 0 8px; border: 1px solid var(--field-border); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font: inherit; }
+.choice button { min-height: 36px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font: inherit; cursor: pointer; }
+.choice button:hover { background: var(--surface-muted); }
+
+.foot { margin-top: 56px; }
+.foot nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 12px; margin-bottom: 28px; }
+.foot nav a { display: grid; padding: 12px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); text-decoration: none; }
+.foot nav a:hover { border-color: var(--border-strong); }
+.foot nav a:last-child:not(:first-child) { text-align: right; }
+.foot nav span { color: var(--text-secondary); font-size: var(--text-sm); }
+.foot nav i { display: none; }
+.text .ends, .home .ends { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; padding: 20px 0 0; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: var(--text-sm); list-style: none; }
+.ends a { color: var(--foreground); text-underline-offset: 3px; }
+
+/* The first page: every chapter with its line. */
+.home > header { display: grid; gap: 16px; max-width: 58ch; margin-bottom: clamp(32px, 5vw, 56px); }
+.home > header p { color: var(--text-secondary); text-wrap: pretty; }
+.home section { display: grid; gap: 16px clamp(32px, 5vw, 72px); padding-block: 28px; border-top: 1px solid var(--border); }
+.home h2 { font-family: var(--font-display); font-size: var(--text-xl); letter-spacing: -.02em; line-height: 1.3; }
+.home section > div p { margin-top: 4px; color: var(--text-secondary); font-size: var(--text-sm); }
+.home section ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 20px 32px; margin: 0; padding: 0; list-style: none; }
+.home section li p { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; text-wrap: pretty; }
+
+/* What is new: a version and its day, beside what came with it. */
+.news > header { display: grid; gap: 14px; max-width: 58ch; margin-bottom: clamp(28px, 4vw, 44px); }
+.news > header p, .news time { color: var(--text-secondary); }
+.news > header a, .release h2 a { color: var(--foreground); text-underline-offset: 3px; }
+.release { display: grid; gap: 16px 48px; padding-block: 32px; border-top: 1px solid var(--border); }
+.release h2 { font-family: var(--font-display); font-size: var(--text-2xl); letter-spacing: -.03em; line-height: 1.2; }
+.release h2 a { text-decoration: none; }
+.release h2 a:hover { text-decoration: underline; text-decoration-thickness: 1px; }
+.release time { font-size: var(--text-sm); }
+.news .text h3 { margin-bottom: 10px; font-size: var(--text-lg); letter-spacing: -.01em; line-height: 1.35; }
+.news .text > section > h2 { margin-bottom: 12px; font-family: var(--font-display); font-size: var(--text-xl); letter-spacing: -.02em; line-height: 1.3; }
+.news .text > section + section { margin-top: 32px; }
+
+@media (pointer: coarse) { .side ul a, .aside a, .fold a { padding-block: 10px; } .choice :is(select, button) { min-height: 44px; } .ends a { display: inline-block; padding-block: 8px; } }
+@media (min-width: 800px) { .home section { grid-template-columns: 13rem minmax(0, 1fr); } .release { grid-template-columns: 13rem minmax(0, 1fr); } }
+@media (min-width: 960px) {
+  .docs { grid-template-columns: 232px minmax(0, 1fr); }
+  .side .fold { display: none; }
+  /* Only the chapters scroll, so what was found is not cut off, and the field stays where it is. */
+  .side { position: sticky; top: 24px; align-self: start; z-index: 2; }
+  /* The room at the end is as high as what stands above the list before somebody scrolls. So the last chapters come up into the window then too. */
+  .tree { position: relative; display: block; max-height: calc(100dvh - 48px - 64px); margin-top: 20px; padding-bottom: 120px; overflow-y: auto; overscroll-behavior-y: contain; font-size: var(--text-sm); }
+}
+@media (min-width: 1160px) {
+  .docs { grid-template-columns: 232px minmax(0, 1fr) 208px; }
+  .text > .fold { display: none; }
+  .aside { position: sticky; top: 24px; display: block; align-self: start; max-height: calc(100dvh - 48px); overflow-y: auto; }
+}
+
+/* On paper: the text alone. */
+@media print {
+  :root[data-accent][data-theme]:has(:is(.docs, .home, .news)) { --background: white; --surface: white; --surface-muted: white; --foreground: black; --text-secondary: oklch(35% 0 0); --border: oklch(75% 0 0); --link-accent: black; --success: black; color-scheme: light; }
+  .docs, .home, .news { display: block; width: auto; padding: 0; font-size: 10pt; line-height: 1.45; }
+  .side, .aside, .text > .fold, .foot, .copy, .choice { display: none; }
+  .text { max-width: none; }
+  .code pre, .code[data-language="json"] pre { max-height: none; padding-right: 12px; white-space: pre-wrap; }
+  .text > :is(h2, h3, h4), .text > p:has(+ :is(ul, ol, figure, div)) { break-after: avoid; }
+  .text :is(tr, figure) { break-inside: avoid; }
+}
