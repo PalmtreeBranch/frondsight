@@ -37,6 +37,6 @@ export function RightTicks({ rights, ticked, onChange, fixed, barred = {} }: { r
   return <div className={styles.sites}><div className={styles.rights} role="group" aria-label="What it may do">{rights.map(right => {
     // One that comes along with another goes only after it.
     const along = ticked.find(one => one !== right && ticked.includes(right) && withOthers([one]).includes(right));
-    return <Checkbox key={right} label={RIGHTS[right].label} description={barred[right] ?? (along && right !== fixed ? `${RIGHTS[right].hint} "${RIGHTS[along].label}" needs it.` : RIGHTS[right].hint)} disabled={right === fixed || !!barred[right] || !!along} checked={ticked.includes(right) && !barred[right]} onCheckedChange={on => onChange(on === true ? withOthers([...ticked, right]) : ticked.filter(one => one !== right))} />;
+    return <Checkbox key={right} label={RIGHTS[right].label} description={barred[right] ?? (along && right !== fixed ? `${RIGHTS[right].hint} “${RIGHTS[along].label}” needs it.` : RIGHTS[right].hint)} disabled={right === fixed || !!barred[right] || !!along} checked={ticked.includes(right) && !barred[right]} onCheckedChange={on => onChange(on === true ? withOthers([...ticked, right]) : ticked.filter(one => one !== right))} />;
   })}</div></div>;
 }
