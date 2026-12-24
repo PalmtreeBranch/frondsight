@@ -117,13 +117,13 @@ describe("the pages about accounts", () => {
     wanted => { const list = world.accounts.filter(account => plain.account(account, wanted, true)).map(({ id }) => id).sort(); return { list, all: list.length }; }), 120_000);
   it("the figures of the overview: who did something, signed up and paid in the period", () => agree(any, async filters => accountTotals(world.site, range.from, range.to, filters), wanted => {
     const mine = world.accounts.filter(account => plain.account(account, wanted)), did = (test: (event: Happened) => boolean) => mine.filter(({ id }) => world.events.some(event => event.account_id === id && within(event.ts) && test(event))).length;
-    return { active: did(event => event.source !== "stripe" && !/^(trial|subscription)_/.test(event.name)), created: mine.filter(({ created_at }) => within(created_at)).length, paying: did(event => (event.revenue ?? 0) > 0) };
+    return { active: did(event => event.source !== "stripe" && !/^(trial_started$|subscription_)/.test(event.name)), created: mine.filter(({ created_at }) => within(created_at)).length, paying: did(event => (event.revenue ?? 0) > 0) };
   }), 120_000);
   it("and of how many accounts nobody knows what was asked", () => agree(any, async filters => sorted(await silentAccounts(world.site, filters)), wanted => plain.silent(world.accounts.filter(({ excluded }) => !excluded).map(({ id }) => key => plain.lacks(id, key)), wanted)), 120_000);
   it("journeys: every account that did something", () => agree(any, async filters => (await journeys(world.site, range, { unit: "account", show: "events", depth: 4, start: "demo_booked" }, filters)).total,
     wanted => world.accounts.filter(account => plain.account(account, wanted) && world.events.some(event => event.account_id === account.id && within(event.ts) && event.name === "demo_booked")).length), 120_000);
   it("retention: accounts since they began, and users since they were first seen", async () => {
-    const cohorts = { period: "month", cohorts: 6, back: "any", mode: "on" } as const, did = (user: User) => world.events.some(event => event.user_id === user.id && event.source !== "stripe" && !/^(trial|subscription)_/.test(event.name));
+    const cohorts = { period: "month", cohorts: 6, back: "any", mode: "on" } as const, did = (user: User) => world.events.some(event => event.user_id === user.id && event.source !== "stripe" && !/^(trial_started$|subscription_)/.test(event.name));
     await agree(any, async filters => (await retention(world.site, { ...cohorts, entity: "account", start: "created" }, filters)).total, wanted => world.accounts.filter(account => account.created_at && plain.account(account, wanted)).length);
     await agree(any, async filters => (await retention(world.site, { ...cohorts, entity: "user", start: "first" }, filters)).total, wanted => world.users.filter(user => did(user) && plain.user(user, wanted)).length);
   }, 120_000);

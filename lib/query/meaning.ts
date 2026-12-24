@@ -25,6 +25,8 @@ export const MEANINGS = {
   renewed: { label: "Renewed", hint: "Paid again for a subscription.", event: alias => `${alias}.revenue > 0 and ${alias}.props ->> 'reason' = 'renewal'` },
   refunded: { label: "Refunded", hint: "Got money back.", event: alias => `${alias}.revenue < 0` },
   trial_started: { label: "Trial started", hint: "Began to try a subscription.", event: named("trial_started") },
+  // Many sites already tell of this by an event of their own that is called just so, and it means the same.
+  trial_converted: { label: "Trial went on to pay", hint: "Had a trial, and then a subscription that costs something.", event: alias => `(${alias}.name = 'subscription_started' and ${alias}.props ->> 'trial' = 'true' or ${alias}.name = 'trial_converted')` },
   subscription_started: { label: "Subscribed", hint: "Began a subscription.", event: named("subscription_started") },
   subscription_resumed: { label: "Subscribed again", hint: "Took up a subscription that had ended.", event: named("subscription_resumed") },
   subscription_upgraded: { label: "Upgraded", hint: "Changed to a subscription that costs more.", event: named("subscription_upgraded") },

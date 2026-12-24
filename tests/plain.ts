@@ -73,6 +73,9 @@ export async function makeWorld({ seed = 7, visits: count = 150, days = 40, now 
     await insert("subscriptions", { site_id: "s1", id: sub.id, source: "stripe", account_id: sub.account_id, status: sub.status, currency: "SEK", monthly, started_at: at, ended_at: ended, props: "{}" });
     for (const change of sub.changes) await insert("subscription_changes", { site_id: "s1", subscription_id: sub.id, ...change });
   }
+  // Subscriptions that began, half of them after a trial, and trials that went on by an event that the site sends itself.
+  for (let i = 0; i < 3; i++) await happened({ ts: ago(roll() * days), name: "trial_converted", source: "server", visitor_id: null, session_id: null, user_id: null, account_id: one(accounts).id, path: null, revenue: null, currency: null, props: {} });
+  for (let i = 0; i < 12; i++) await happened({ ts: ago(roll() * days), name: "subscription_started", source: "stripe", visitor_id: null, session_id: null, user_id: null, account_id: one(accounts).id, path: null, revenue: null, currency: null, props: i % 2 ? { plan: "Growth", trial: true } : { plan: "Growth" } });
   await sql("analyze frondsight.sessions, frondsight.events, frondsight.accounts, frondsight.users");
   return { site, now, visits, events, accounts, users, leads, subscriptions };
 }
@@ -123,7 +126,7 @@ export function judge({ site, now, visits, events, accounts, users, leads, subsc
     const from = (row: { session_id: string | null; account_id: string | null; user_id: string | null; visitor_id: string | null }): Who => { const visit = row.session_id ? visitOf.get(row.session_id) : undefined, user = row.user_id ?? visit?.user_id ?? null; return { account: row.account_id ?? visit?.account_id ?? (user ? userOf.get(user)?.account_id ?? null : null), user, visitor: row.visitor_id }; };
     const paid = () => subscriptions.filter(sub => sub.account_id && sub.changes.some(change => (change.monthly ?? 0) > 0 && change.how !== "planned" && +change.at <= Date.now() && !(sub.status === "ended" && sub.ended_at && +sub.ended_at < +change.at + site.short_days * DAY))).map(sub => ({ account: sub.account_id, user: null, visitor: null }));
     return name === "signed_up" ? [...accounts.map(({ id }) => ({ account: id, user: null, visitor: null })), ...visits.filter(visit => visit.account_id).map(whoSaid)] : name === "lead" ? leads.map(from)
-      : name === "paid" ? [...events.filter(event => (event.revenue ?? 0) > 0).map(from), ...paid()] : events.filter(event => (name === "renewed" ? (event.revenue ?? 0) > 0 && event.props.reason === "renewal" : name === "refunded" ? (event.revenue ?? 0) < 0 : event.name === name)).map(from);
+      : name === "paid" ? [...events.filter(event => (event.revenue ?? 0) > 0).map(from), ...paid()] : events.filter(event => (name === "renewed" ? (event.revenue ?? 0) > 0 && event.props.reason === "renewal" : name === "refunded" ? (event.revenue ?? 0) < 0 : name === "trial_converted" ? event.name === name || (event.name === "subscription_started" && event.props.trial === true) : event.name === name)).map(from);
   }
   /** What an account did that is left out of the reports was done by that account, and by nobody else. */
   const reached = ({ account, user, visitor }: Who, name: string) => doers(name).some(did => (account !== null ? did.account === account : !excluded(did.account) && (user !== null ? did.user === user || (did.account !== null && did.account === userOf.get(user)?.account_id) : visitor !== null && did.visitor === visitor)));
@@ -172,7 +175,7 @@ export type Judge = ReturnType<typeof judge>;
 
 /** What is worth asking a field: values that are there, one that is not, signs that mean something elsewhere, nothing at all, and two at once. */
 function values(world: World, key: string): string[][] {
-  if (key === "reached") return [["demo_booked"], ["paid"], ["renewed"], ["refunded"], ["trial_started"], ["signed_up"], ["lead"], ["report_made", "call"], ["invoice_paid"], ["nobody_did_this"], ["paid", "signup"]];
+  if (key === "reached") return [["demo_booked"], ["paid"], ["renewed"], ["refunded"], ["trial_started"], ["trial_converted"], ["subscription_started"], ["signed_up"], ["lead"], ["report_made", "call"], ["invoice_paid"], ["nobody_did_this"], ["paid", "signup"]];
   if (key === "visits") return [["1"], ["3"], ["2", "4"], ["1000"]];
   if (key.startsWith("account:")) return [["Pro"], ["50%_o'ff\\"], ["(none)"], ["Pro", "(none)"], ["x"], ["5", "true"], ["o"], ["%"]];
   const odd = [["%"], ["_"], ["'"], ["\\"], ["nothing like it"]];

@@ -32,7 +32,7 @@ describe("the values of a field", () => {
   });
   it("of what was reached begin with what is meant by a word, and leave out an event that is called the same", async () => {
     const { rows } = await valuesOf(world.site, ME, "reached"), words = rows.filter(row => row.count === null).map(row => row.value);
-    expect(words).toEqual(["signed_up", "lead", "paid", "renewed", "refunded", "trial_started"]);
+    expect(words).toEqual(["signed_up", "lead", "paid", "renewed", "refunded", "trial_started", "trial_converted", "subscription_started"]);
     expect(rows.map(row => row.value)).toEqual([...new Set(rows.map(row => row.value))]); expect(rows.find(row => row.value === "demo_booked")!.count).toBe(world.events.filter(event => event.name === "demo_booked" && !plain.excluded(event.account_id)).length);
     // As events of a visit they are offered by their own names, "paid" too, because here a name is a name.
     const events = (await valuesOf(world.site, ME, "event")).rows.map(row => row.value); expect(events).toContain("paid"); expect(events).toContain("invoice_paid"); expect(events).not.toContain("$pageview");
@@ -45,6 +45,11 @@ describe("the values of a field", () => {
   it("offer only the words that something stands behind", async () => {
     const site = await makeSite("empty"); expect(await valuesOf(site, ME, "reached")).toEqual({ rows: [], more: false }); expect(await valuesOf(site, ME, "page")).toEqual({ rows: [], more: false }); expect(await valuesOf(site, ME, "visits")).toEqual({ rows: [], more: false });
     await insert("leads", { site_id: "empty", id: "l1", at: new Date(), source: "browser", kind: "Demo", kind_key: "demo", props: "{}" }); forgetKept("empty"); expect((await valuesOf(site, ME, "reached")).rows).toEqual([{ value: "lead", count: null }]);
+    // Somebody subscribed, and nobody after a trial.
+    const starts = async (props: object) => { await insert("events", { site_id: "empty", ts: new Date(), name: "subscription_started", source: "stripe", account_id: "a", props: JSON.stringify(props) }); forgetKept("empty"); return (await valuesOf(site, ME, "reached")).rows.map(({ value }) => value); };
+    expect(await starts({ plan: "Growth" })).toEqual(["lead", "subscription_started"]); expect(await starts({ plan: "Growth", trial: true })).toEqual(["lead", "trial_converted", "subscription_started"]);
+    // A site that says so itself, by an event of this name, means the same.
+    await sql("update frondsight.events set name = 'trial_converted', props = '{}', source = 'server' where site_id = 'empty' and props ->> 'trial' = 'true'"); forgetKept("empty"); expect((await valuesOf(site, ME, "reached")).rows.map(({ value }) => value)).toEqual(["lead", "trial_converted", "subscription_started"]);
   });
   it("are looked up again soon while they are few, and stay for ten minutes when many rows made them", async () => {
     await makeSite("new"); const site = { id: "new" }, start = performance.now(), clock = vi.spyOn(performance, "now"), after = (seconds: number) => clock.mockReturnValue(start + seconds * 1_000); after(0);

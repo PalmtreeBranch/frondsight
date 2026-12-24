@@ -122,6 +122,17 @@ describe("what a step is worth", () => {
     expect(await beyondVisitors(site, { entity: "visitor", steps: [{ page: "/pricing" }, { event: "invoice_paid" }, { event: "paid" }, { event: "never_seen" }] })).toEqual([{ step: 1, money: true }, { step: 2, money: true }]);
     expect(await beyondVisitors(site, { entity: "mixed", steps: [{ event: "invoice_paid" }] })).toEqual([]);
   });
+  it("follows a trial until it is paid for, whatever the provider calls that", async () => {
+    const site = await makeSite("s1", { currency: "EUR" }), starts = (id: string, time: string, props: object) => event("subscription_started", time, { account_id: id, source: "stripe", props: JSON.stringify(props) });
+    for (const id of ["one", "two"]) await event("trial_started", "2026-12-02T10:00:00Z", { account_id: id, source: "stripe" });
+    await starts("one", "2026-12-03T10:00:00Z", { plan: "Growth", trial: true }); await starts("three", "2026-12-05T10:00:00Z", { plan: "Growth" }); await event("trial_converted", "2026-12-03T11:00:00Z", { account_id: "two" });
+    const steps = [{ event: "trial_started" }, { event: "trial_converted" }], count = async (list: object[]) => (await runFunnel(site, shape(list as never), range, undefined, now)).steps.map(step => step.count);
+    // An event of the site that is called the same counts too.
+    expect(await count(steps)).toEqual([2, 2]); expect(await count(steps.slice(1))).toEqual([2]); expect(await count([{ event: "subscription_started" }])).toEqual([2]);
+    await sql("delete from frondsight.events where name = 'trial_converted'"); expect(await count(steps)).toEqual([2, 1]); expect(await count([{ event: "trial_converted", filters: [{ key: "plan", op: "is", value: "Growth" }] }])).toEqual([1]);
+    expect(stepLabel(steps[1])).toBe("Trial went on to pay"); expect(await beyondVisitors(site, { entity: "visitor", steps })).toEqual([{ step: 0, money: true }, { step: 1, money: true }]);
+    await event("invoice_paid", "2026-12-07T10:00:00Z", { visitor_id: "v1", revenue: 5, currency: "EUR" }); expect(await beyondVisitors(site, { entity: "visitor", steps })).toEqual([{ step: 0, money: true }, { step: 1, money: true }]);
+  });
 });
 
 it("works out who reached which step once for a page, and anew for a program", async () => {

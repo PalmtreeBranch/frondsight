@@ -11,7 +11,7 @@ const OPS = ["is", "is_not", "contains", "gt", "lt", "exists", "not_exists"];
 /** A step as a question and a change take it. */
 export const STEP = {
   type: "object", additionalProperties: false, properties: {
-    event: { type: "string", description: 'The name of an event. "paid", "renewed" and "refunded" stand for every payment of that kind, whichever company sent it.' },
+    event: { type: "string", description: 'The name of an event. "paid", "renewed" and "refunded" stand for every payment of that kind, whichever company sent it, and "trial_converted" for a trial that went on to pay.' },
     page: { type: "string", description: 'A path such as "/pricing". "/blog/*" is every page under it, and "/*" is any page.' },
     match: { type: "string", enum: ["is", "not", "has", "ends"], description: "How the page is compared: it is this one (default), any other one, one with this text in it, or one that ends with it." },
     host: { type: "string", description: 'Only on this host, such as "app.example.com".' },
