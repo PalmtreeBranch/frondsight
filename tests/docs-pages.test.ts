@@ -1,8 +1,11 @@
 import { signedIn, type Browser } from "./signed-in.ts";
+import { Blocks } from "@/components/public/docs/blocks";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { hostedOn, makeMember, makeSite, reset, stop } from "./helpers.ts";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { hostedOn, insert, makeMember, makeSite, reset, stop } from "./helpers.ts";
+import Settings from "../app/[site]/settings/page.tsx";
 import PublicLayout from "../app/(public)/layout.tsx";
 import DocsLayout from "../app/(public)/docs/layout.tsx";
 import DocsHome from "../app/(public)/docs/page.tsx";
@@ -10,11 +13,16 @@ import Chapter, { generateMetadata } from "../app/(public)/docs/[...path]/page.t
 import News from "../app/(public)/news/page.tsx";
 import Version, { generateMetadata as versionMetadata } from "../app/(public)/news/[version]/page.tsx";
 import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
+import { can, ROLES, type Role } from "../lib/auth/roles.ts";
+import { pool } from "../lib/core/db.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
+import { html as elsewhere } from "../lib/docs/html.ts";
 import { newer, releases, releasesIn } from "../lib/docs/news.ts";
 import { pageOf, placeOf } from "../lib/docs/places.ts";
 import { beside, chapters, fill, leads, library, markdown, opening, OWN } from "../lib/docs/read.ts";
 import { sellingPrompt } from "../lib/install.ts";
+import { reportByName } from "../lib/reports/registry.ts";
 import { VERSION } from "../lib/version.ts";
 import config from "../next.config.ts";
 
@@ -80,12 +88,18 @@ describe("the reader of Markdown", () => {
     const [list] = parse("1. First\n\n   ```bash\n   ls\n   ```\n\n   Then.\n2. Second").blocks as Extract<Block, { kind: "list" }>[]; expect(list.items.map(item => item.map(block => block.kind))).toEqual([["text", "code", "text"], ["text"]]);
     expect(parse("- [ ] Do it").blocks[0]).toMatchObject({ boxes: true, items: [[{ kind: "text", words: ["Do it"] }]] });
   });
+  it("shows a quote as a word on the side", () => {
+    const { blocks, strange } = parse("Before.\n> New, with `code`.\n> Tell [us](accounts.md).\n>\n> - a\n\nAfter."); expect(strange).toEqual([]); expect(blocks.map(block => block.kind)).toEqual(["text", "quote", "text"]);
+    const shown = renderToStaticMarkup(createElement(Blocks, { blocks, about: "", around: { from: "ads", filling: {}, way: to => to } }));
+    expect(shown).toMatch(/^<p>Before\.<\/p><div role="note" class="[^"]+"><p>New, with <code>code<\/code>\. Tell <a [^>]*href="\/docs\/accounts">us<\/a>\.<\/p><ul><li>a<\/li><\/ul><\/div><p>After\.<\/p>$/);
+    expect(elsewhere(blocks, to => to)).toContain("<blockquote><p>New, with <code>code</code>. Tell <a href=\"accounts.md\">us</a>.</p>\n<ul><li>a</li></ul></blockquote>");
+  });
   it("gives headings the addresses that GitHub gives them", () => {
     expect(anchor("What's new, in 0.2.0?")).toBe("whats-new-in-020"); expect(anchor("`data-hosts` and `a_b`")).toBe("data-hosts-and-a_b");
     expect(parse("# Same\n\n## Same\n\n## Same").blocks.map(block => (block as { id: string }).id)).toEqual(["same", "same-1", "same-2"]);
   });
   it("leaves everything else as text, and says so", () => {
-    for (const odd of ["<img src=x onerror=alert(1)>", "> quoted", "Text with <b>tags</b>.", "* star", "---", "A [link] to nothing", "**never closed", "line  \nbreak", "[a]: https://example.com", "| a | b |\n| --- | --- |\n| only one |", "```\nno end"]) expect(parse(odd).strange, odd).not.toEqual([]);
+    for (const odd of ["<img src=x onerror=alert(1)>", "> # A heading", ">", "> said\nand hanging on", "Text with <b>tags</b>.", "* star", "---", "A [link] to nothing", "**never closed", "line  \nbreak", "[a]: https://example.com", "| a | b |\n| --- | --- |\n| only one |", "```\nno end"]) expect(parse(odd).strange, odd).not.toEqual([]);
     expect(parse("<script>alert(1)</script>").blocks).toEqual([{ kind: "text", words: ["<script>alert(1)</script>"] }]);
   });
 });
@@ -105,6 +119,18 @@ describe("a place that a guide names", () => {
     expect(placeOf("Settings → Server", { hosted: false, edits: true, runs: false })).toBeUndefined(); expect(placeOf("Settings → Sharing", { hosted: false, edits: true, runs: false })).toBe("settings?tab=sharing");
     for (const said of ["Settings", "Install", "constructor → name", "Settings → constructor", ""]) expect(placeOf(said, { hosted: false, edits: true, runs: true }), said).toBeUndefined();
   });
+  it("is in the settings of exactly those who are led there", async () => {
+    const tabs = [...read("app/[site]/settings/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)];
+    for (const hosted of [true, false]) {
+      off = hosted ? hostedOn() : () => {}; await reset(); const { workspace } = await makeMember(); await makeSite("one1", { workspace_id: workspace });
+      for (const role of Object.keys(ROLES) as Role[]) {
+        const html: string = await (await signedIn(await makeMember(`${role}@example.com`, role, workspace))).show(Settings, { site: "one1" }), shown = attributes(html.slice(html.indexOf('aria-label="Section"')).split("</button></div>")[0], "data-value");
+        const led = tabs.filter(([, , label]) => placeOf(`Settings → ${label}`, { hosted, edits: can(role, "manage"), runs: can(role, "plan") })).map(([, tab]) => tab);
+        expect(shown.length, role).toBeGreaterThan(2); expect(led.sort(), `${role}, ${hosted ? "a service" : "an own install"}`).toEqual(shown.sort());
+      }
+      off(); off = () => {};
+    }
+  });
   it("can be one of a service, and is one for whoever has it", () => {
     const here = { hosted: true, member: true, workspace: "7f", runs: true }, tabs = [...read("app/workspace/[id]/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)]; expect(tabs).toHaveLength(3);
     for (const [, tab, label] of tabs) { expect(pageOf(`Workspace → ${label}`, here)).toBe(`/workspace/7f?tab=${tab}`); for (const less of [{ ...here, workspace: undefined }, { ...here, hosted: false }]) expect(pageOf(`Workspace → ${label}`, less)).toBeUndefined(); }
@@ -122,6 +148,13 @@ describe("a figure of the app", () => {
     const plainly = (label: string) => label.replaceAll("${an(noun)}", "an account").replaceAll("${nouns}", "accounts").replaceAll("${noun}", "account").toLowerCase();
     const rows = library().all.get("figures")!.blocks.flatMap(block => (block.kind === "table" ? block.rows.map(([first]) => plain(first)) : [])).map(row => row.toLowerCase()), bold = [...read("docs/figures.md").matchAll(/\*\*([^*]+)\*\*/g)].map(match => match[1].toLowerCase());
     expect([...new Set(named.map(plainly))].filter(label => ![...rows, ...bold].some(row => row === label || row.endsWith(` ${label}`)))).toEqual([]);
+  });
+  it("counts whoever signed in once, on however many days and devices, and the chapter says so", async () => {
+    await makeSite("counted"); const visit = (visitor: string, days: number, user: string | null) => { const when = new Date(Date.now() - days * 86_400_000 - 60_000); return insert("sessions", { id: crypto.randomUUID(), site_id: "counted", visitor_id: visitor, user_id: user, started_at: when, last_at: when, pageviews: 1, entry_path: "/", exit_path: "/", channel: "Direct" }); };
+    await visit("phone", 1, "u1"); await visit("computer", 1, "u1"); await visit("computer later", 3, "u1"); await visit("somebody", 1, null); await visit("somebody later", 3, null);
+    expect(await reportByName("get_overview")!.run((await siteById("counted", true))!, { range: "7d" })).toMatchObject({ web: { visitors: 3, visits: 5 } });
+    const { blocks } = library().all.get("figures")!, row = blocks.flatMap(block => (block.kind === "table" ? block.rows : [])).find(([name]) => plain(name) === "Visitors")!; expect(plain(row[1])).toContain("Whoever signed in is one, on however many days and devices.");
+    expect(read("docs/figures.md")).toMatch(/\*\*More visitors than people you know of\.\*\* Whoever \[signed in\]\(tracking\.md#say-who-is-signed-in\) is one visitor/);
   });
 });
 
@@ -172,7 +205,8 @@ describe("the pages", () => {
       expect(article, path).toMatchObject({ "@type": "TechArticle", headline: one.title, description: one.description, url: address(path) });
       expect(way.itemListElement.map((entry: any) => entry.item), path).toEqual(["", ...(one.above ? [one.above] : []), path].map(address)); expect(way.itemListElement.map((entry: any) => entry.position), path).toEqual(way.itemListElement.map((_: unknown, i: number) => i + 1));
     }
-    off(); off = () => {}; await reset(); expect(known(await open("/docs/attribution", await signedIn(await makeMember())))).toEqual([]);
+    // An install of one's own is nobody's business, also when it has an address that everybody can open.
+    for (const PUBLIC_URL of [undefined, "https://stats.example.com"]) { off(); off = hostedOn({ HOSTED: undefined, PUBLIC_URL }); await reset(); expect(known(await open("/docs/attribution", await signedIn(await makeMember())))).toEqual([]); }
   }, 60_000);
   it("may be listed once strangers can sign up", async () => {
     await reset(); await makeMember(); const said = (browser: Browser) => browser.run(() => generateMetadata({ params: Promise.resolve({ path: ["attribution"] }) })), stranger = await signedIn(), member = await signedIn(await makeMember("viewer@example.com", "viewer"));
@@ -198,6 +232,10 @@ describe("the examples", () => {
     off = hostedOn(); const html = await open("/docs/alerts", await signedIn()), codes = [...html.matchAll(/<code>(.*?)<\/code>/g)].map(match => match[1]);
     expect(codes).toContain("/api/<wbr/>v1/<wbr/>changes/<wbr/>save_alert"); expect(codes).toContain("/pricing"); expect(codes).toContain("/blog/*"); expect(codes.filter(code => code.includes("<wbr/>")).every(code => code.startsWith("/api/"))).toBe(true);
   });
+  it("have no empty row above a table that names no columns", () => {
+    const draw = (head: string) => renderToStaticMarkup(createElement(Blocks, { blocks: parse(`${head}\n| --- | --- |\n| Pages | Host |`).blocks, about: "", around: { from: "filters", filling: {}, way: (to: string) => to } }));
+    expect(draw("| | |")).not.toContain("<thead>"); expect(draw("| | |")).toMatch(/<table><tbody><tr><th[^>]* scope="row">Pages<\/th>/); expect(draw("| | Asks |")).toMatch(/<thead><tr><td[^>]*><\/td><th[^>]*>Asks<\/th><\/tr><\/thead>/);
+  });
   it("have columns of short words that take no more room than they need, and long hosts that go on after a dot", async () => {
     off = hostedOn(); const browser = await signedIn(), tables = (html: string) => [...html.matchAll(/<table>(.*?)<\/table>/gs)].map(([, table]) => [...table.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, row]) => [...row.matchAll(/<t[hd]\b([^>]*)>(.*?)<\/t[hd]>/gs)].map(([, tag, said]) => ({ short: /class="[^"]*short/.test(tag), said: said.replace(/<[^>]+>/g, "") }))));
     const [roles] = tables(await open("/docs/people", browser)); expect(roles[0]).toEqual([{ short: false, said: "" }, { short: true, said: "Viewer" }, { short: false, said: "Editor" }, { short: true, said: "Admin" }]); let looked = 0;
@@ -206,11 +244,17 @@ describe("the examples", () => {
     expect(looked).toBeGreaterThan(100);
     const html = await open("/docs/own-domain", browser); expect(html).toContain("<code>stats.<wbr/>example.<wbr/>com.<wbr/>example.<wbr/>com</code>"); expect(html).toContain("<code>names.example.net.</code>");
   });
-  it("tear neither an option of a command nor a cell of two or three words", async () => {
-    off = hostedOn(); const browser = await signedIn(), html = await open("/docs/service", browser), whole = (option: string) => new RegExp(`<span class="[^"]*whole[^"]*">${option}</span>`);
-    expect(html).toMatch(new RegExp(`<code>docker compose logs ${whole("--tail").source} 50 caddy</code>`)); expect(html).toMatch(new RegExp(`<code>${whole("--dry").source}</code>`));
-    // What is longer than a line of a narrow table has to break somewhere, and a hyphen inside of a word is no option.
-    expect(html).toContain("<code>pg_dump --exclude-table-data=frondsight.daily_salts</code>"); expect(html).toContain("<code>cloud-init.yml</code>");
+  it("tear neither an option, a date or the name of a header nor a cell of two or three words", async () => {
+    off = hostedOn(); const browser = await signedIn(), html = await open("/docs/service", browser), whole = (piece: string) => `<span class="[^"]*whole[^"]*">${piece}</span>`;
+    for (const code of [`docker compose logs ${whole("--tail")} 50 caddy`, whole("--dry"), whole("cloud-init\\.yml"), `pg_dump ${whole("--exclude-table-data=")}<wbr/>frondsight\\.daily_salts`]) expect(html).toMatch(new RegExp(`<code>${code}</code>`));
+    expect(await open("/docs/database", browser)).toMatch(new RegExp(`<code>${whole("\\{ &quot;pro&quot;:")} ${whole("49 \\}")}</code>`));
+    // A browser goes on in the next line after a hyphen and a question mark. Where a piece is short enough for a line of its own, it must not.
+    let pieces = 0;
+    for (const path of library().all.keys()) for (const [, code] of (await open(`/docs/${path}`, browser)).replace(/<pre\b.*?<\/pre>/gs, "").matchAll(/<code[^>]*>(.*?)<\/code>/gs)) {
+      pieces += code.match(/<span class="[^"]*whole/g)?.length ?? 0; const left = code.replace(/<span class="[^"]*whole[^"]*">.*?<\/span>/gs, " ").replace(/<wbr\/?>/g, " ").replace(/&(?:amp|lt|gt|quot|#x27);/g, "_");
+      for (const word of left.split(/\s+/)) if (word.length <= 26) expect(word, `${path}: ${code}`).not.toMatch(/[-?]./);
+    }
+    expect(pieces).toBeGreaterThan(200);
     const kinds = { brief: 0, long: 0 };
     for (const path of library().all.keys()) for (const [, tag, said] of (await open(`/docs/${path}`, browser)).matchAll(/<(?:td|th)\b(?![^>]*scope="col")([^>]*)>(.*?)<\/t[hd]>/gs)) {
       const words = said.replace(/<[^>]+>/g, "").replace(/&(?:amp|lt|gt|quot|#x27);/g, "_"); if (/short/.test(tag) || !words) continue;
@@ -233,10 +277,18 @@ describe("the examples", () => {
     // The sign-in leads back to the address that somebody opened. Nothing else says that there is such a site.
     const back = `/login?next=${encodeURIComponent("/docs/tracking?site=one1")}`; html = await open("/docs/tracking?site=one1", stranger); expect(tag(html)).toBe("your-site-id"); expect(html).toContain(back); expect(html.replaceAll(back, "")).not.toMatch(/one1|One </);
   });
+  it("stand also while nobody can say which sites somebody has", async () => {
+    off = hostedOn(); await reset(); const member = await makeMember(), browser = await signedIn(member); await makeSite("one1", { workspace_id: member.workspace });
+    const ask = pool().query.bind(pool()) as any, asked = vi.spyOn(pool(), "query").mockImplementation(((text: string, ...rest: unknown[]) => (text.includes("frondsight.sites s") ? Promise.reject(new Error("the database is gone")) : ask(text, ...rest))) as any);
+    try { const html = await open("/docs/tracking", browser); expect(html).toContain("your-site-id"); expect(html).not.toContain("one1"); expect(html).toContain("Open FrondSight"); expect(asked.mock.calls.some(([text]) => String(text).includes("frondsight.sites s"))).toBe(true); } finally { asked.mockRestore(); }
+  });
   it("lead to a tab of the app only for whoever has it", async () => {
     off = hostedOn(); await reset(); const admin = await makeMember(), viewer = await makeMember("viewer@example.com", "viewer", admin.workspace); await makeSite("one1", { workspace_id: admin.workspace });
-    const tabs = async (who: typeof admin) => [...new Set([...(await open("/docs/settings", await signedIn(who))).matchAll(/href="\/(?:one1\/settings|workspace\/[\w-]+)\?tab=(\w+)"/g)].map(([, tab]) => tab))].sort();
+    const tabs = async (who: typeof admin, site = "") => [...new Set([...(await open(`/docs/settings${site}`, await signedIn(who))).matchAll(/href="\/(?:one1\/settings|workspace\/[\w-]+)\?tab=(\w+)"/g)].map(([, tab]) => tab))].sort();
     expect(await tabs(viewer)).toEqual(["people", "plan"]); expect(await tabs(admin)).toEqual(["data", "people", "plan"]);
+    // Whoever has sites in two workspaces has to say first which one they mean.
+    const { workspace } = await makeMember("ann@example.com"); await makeMember(admin.email, "admin", workspace); await makeSite("two2", { workspace_id: workspace });
+    expect(await tabs(admin)).toEqual([]); expect(await tabs(admin, "?site=two2")).toEqual(["data", "people", "plan"]);
   });
   it("lead to other files of the repository at GitHub, and to what the install hands out itself here", () => {
     expect(leads("server.md#answers", "tracking")).toBe("/docs/server#answers"); expect(leads("../tracking.md#events", "install/next")).toBe("/docs/tracking#events"); expect(leads("../sdk/frondsight.mjs", "server")).toBe("/sdk/frondsight.mjs");

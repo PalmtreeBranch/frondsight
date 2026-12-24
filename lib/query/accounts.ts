@@ -1,9 +1,10 @@
 import { scoreOn, scoreSql } from "../insights/score.ts";
 import { Params } from "../core/db.ts";
-import type { Site } from "../core/sites.ts";
+import { plural, type Site } from "../core/sites.ts";
+import { count } from "../format.ts";
 import { ask, askOne } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
-import { isActivity } from "./filters.ts";
+import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, silentTests, type FilterKey, type Filters } from "./filters.ts";
 import { listFunnels } from "./funnels.ts";
 
 export interface AccountRow {
@@ -22,10 +23,11 @@ const STATUS: Record<AccountStatus, string> = {
 const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last", likely: "a.score desc nulls last, a.last_seen_at desc nulls last" };
 
 /** The accounts of one page are chosen first, and only those are looked up in the events. */
-export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number } = {}): Promise<{ rows: AccountRow[]; total: number }> {
-  const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50 } = options;
+export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number; filters?: Filters; /** Only these. */ ids?: string[] } = {}): Promise<{ rows: AccountRow[]; total: number }> {
+  const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50, filters = {}, ids } = options;
   const which = (params: Params) => {
-    const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status]];
+    const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status], ...accountSql(params, site.id, filters)];
+    if (ids) where.push(`a.id = any(${params.add(ids)}::text[])`);
     if (search.trim()) { const term = params.add(search.trim().toLowerCase()); where.push(`(position(${term} in lower(a.id)) > 0 or position(${term} in lower(a.props::text)) > 0 or position(${term} in lower(coalesce(a.channel, ''))) > 0)`); }
     return where.join(" and ");
   };
@@ -46,8 +48,9 @@ export async function listAccounts(site: Site, options: { search?: string; statu
   return { rows, total };
 }
 
-export async function accountCounts(site: Site): Promise<Record<AccountStatus, number>> {
-  const row = await askOne(site.id, `select ${Object.entries(STATUS).map(([key, test]) => `count(*) filter (where ${test}) as "${key}"`).join(", ")} from frondsight.accounts a where site_id = $1`, [site.id]);
+export async function accountCounts(site: Site, filters: Filters = {}): Promise<Record<AccountStatus, number>> {
+  const params = new Params(), where = [`a.site_id = ${params.add(site.id)}`, ...accountSql(params, site.id, filters)].join(" and ");
+  const row = await askOne(site.id, `select ${Object.entries(STATUS).map(([key, test]) => `count(*) filter (where ${test}) as "${key}"`).join(", ")} from frondsight.accounts a where ${where}`, params.values);
   return row as Record<AccountStatus, number>;
 }
 
@@ -108,14 +111,43 @@ async function accountFunnels(site: Site, accountId: string): Promise<AccountDet
 
 export interface ProductTotals { active: number; created: number; revenue: number; paying: number; leads: number }
 
+/** Whether an account did anything in a period. One of its events says so, which is a tenth of the work of telling the accounts of all events apart. */
+const activeIn = (account: string, from: string, to: string) => `exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = ${account} and e.ts >= ${from} and e.ts < ${to} and ${isActivity("e")})`;
+
 export async function productTotals(site: Site, from: Date, to: Date): Promise<ProductTotals> {
   return (await askOne<ProductTotals>(site.id, `
-    select (select count(distinct e.account_id) from frondsight.events e join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id and not a.excluded where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and ${isActivity("e")}) as active,
+    select (select count(*) from frondsight.accounts a where a.site_id = $1 and not a.excluded and ${activeIn("a.id", "$2", "$3")}) as active,
       (select count(*) from frondsight.accounts a where a.site_id = $1 and not a.excluded and a.created_at >= $2 and a.created_at < $3) as created,
       (select count(*) from frondsight.leads l left join frondsight.accounts a on a.site_id = l.site_id and a.id = l.account_id where l.site_id = $1 and l.at >= $2 and l.at < $3 and not coalesce(a.excluded, false)) as leads,
       r.revenue, r.paying
     from (select coalesce(sum(e.revenue), 0)::float8 as revenue, count(distinct e.account_id) filter (where e.revenue > 0) as paying from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
       where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.revenue is not null and e.currency = $4 and not coalesce(a.excluded, false)) r`, [site.id, from, to, site.currency]))!;
+}
+
+/** The accounts that pass the filters: how many did something in a period, signed up in it and paid in it. What hangs on a visit, such as leads and revenue, is in `outcomes`. */
+export async function accountTotals(site: Site, from: Date, to: Date, filters: Filters): Promise<Pick<ProductTotals, "active" | "created" | "paying">> {
+  const params = new Params(), who = accountsWhere(params, site.id, filters), start = params.add(from), end = params.add(to);
+  return (await askOne<ProductTotals>(site.id, `with who as materialized (select a.id, a.created_at from frondsight.accounts a where ${who})
+    select (select count(*) from who where ${activeIn("who.id", start, end)}) as active, (select count(*) from who where who.created_at >= ${start} and who.created_at < ${end}) as created,
+      (select count(distinct e.account_id) from frondsight.events e join who on who.id = e.account_id where e.site_id = $1 and e.ts >= ${start} and e.ts < ${end} and e.revenue > 0 and e.currency = ${params.add(site.currency)}) as paying`, params.values))!;
+}
+
+/** Those of whom nobody knows what the filters ask, such as the country of an account that no visit is known of. They are left out, and what goes by accounts says so. */
+export interface Silent { /** What nobody knows. */ keys: FilterKey[]; many: number; of: number }
+/** Of none of them it is known, so whatever is counted says nothing. */
+export const allSilent = (silent: Silent | null): silent is Silent => silent !== null && silent.many === silent.of;
+/** Counts them in `from`, with the tests of `silentTests`. */
+export async function silentIn(siteId: string, asked: [FilterKey, string][], from: string, values: unknown[]): Promise<Silent | null> {
+  if (!asked.length) return null;
+  const row = (await askOne<{ many: number; of: number; each: number[] }>(siteId, `select count(*) filter (where ${asked.map(([, test]) => test).join(" or ")}) as many, count(*) as of, array[${asked.map(([, test]) => `count(*) filter (where ${test})`).join(", ")}]::int[] as each from ${from}`, values))!;
+  return row.many ? { keys: asked.flatMap(([key], i) => (row.each[i] > 0 ? [key] : [])), many: row.many, of: row.of } : null;
+}
+export const silentAccounts = (site: Pick<Site, "id">, filters: Filters) => silentIn(site.id, silentTests(filters, key => silentSql(key, "a")), "frondsight.accounts a where a.site_id = $1 and not a.excluded", [site.id]);
+const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
+/** The same in a sentence. Without it these accounts would seem to be somewhere else. `noun` is what they are, such as what the site calls an account. `so` is what follows where it goes for all of them, on a page that is not a list of them. Where one came from is all known or not at all, by whether its first visit is. */
+export function silentWords({ keys, many, of }: Silent, noun: string, so?: string): string {
+  const what = LIST.format([...new Set(keys.map(key => `the ${groupOf(key) === "from" || key === "entry" ? "visit behind them" : filterLabel(key).toLowerCase()}`))]);
+  return allSilent({ keys, many, of }) ? `Nobody knows ${what} for any ${so ? noun : `of these ${plural(noun)}`}, so ${so ?? "none can be shown here"}.` : `For ${count(many)} of ${count(of)} ${plural(noun)} nobody knows ${what}, so ${many === 1 ? "it is" : "they are"} left out.`;
 }
 
 export const propKeys = async (siteId: string) => (await ask<{ key: string }>(siteId, "select key from frondsight.accounts a, jsonb_object_keys(a.props) key where site_id = $1 group by 1 order by count(*) desc, 1 limit 50", [siteId])).map(row => row.key);

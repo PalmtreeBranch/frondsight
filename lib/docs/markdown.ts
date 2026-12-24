@@ -1,6 +1,6 @@
 /**
- * Reads the Markdown that our own guides use, and nothing else: headings, paragraphs, lists, tables, code, bold, italic, links
- * and pictures. What it does not know stands in `strange`, and a test fails, so that no page looks odd in silence. HTML is text.
+ * Reads the Markdown that our own guides use, and nothing else: headings, paragraphs, lists, tables, quotes, code, bold, italic,
+ * links and pictures. What it does not know stands in `strange`, and a test fails, so that no page looks odd in silence. HTML is text.
  */
 export type Word = string | { code: string } | { strong: Words } | { em: Words } | { to: string; words: Words } | { picture: string; alt: string };
 export type Words = Word[];
@@ -9,6 +9,7 @@ export type Block =
   | { kind: "text"; words: Words }
   | { kind: "list"; /** The first number, for one that is counted. */ first?: number; /** Things to tick off. */ boxes?: boolean; items: Block[][] }
   | { kind: "table"; head: Words[]; rows: Words[][] }
+  | { kind: "quote"; blocks: Block[] }
   | { kind: "code"; language: string; code: string };
 export interface Parsed { blocks: Block[]; strange: string[] }
 
@@ -77,15 +78,19 @@ export function parse(text: string): Parsed {
           const next = lines.findIndex((other, at) => at >= i && other.trim()); if (next > i && (counted ? /^\d+\. / : /^- /).test(lines[next])) i = next;
         }
         blocks.push({ kind: "list", ...(counted && { first: parseInt(mark[1]) }), ...(boxes && { boxes }), items });
-        if (lines[i]?.trim() && !/^(#|\||```|-|\d+\.)/.test(lines[i])) strange.push(`a line that hangs on to a list: ${lines[i].slice(0, 80)}`);
+        if (lines[i]?.trim() && !/^(#|\||>|```|-|\d+\.)/.test(lines[i])) strange.push(`a line that hangs on to a list: ${lines[i].slice(0, 80)}`);
+      } else if (line.startsWith(">")) {
+        const inside: string[] = []; for (; lines[i]?.startsWith(">"); i++) inside.push(lines[i].replace(/^> ?/, ""));
+        const own = read(inside); blocks.push({ kind: "quote", blocks: own });
+        if (!own.length || own.some(block => block.kind === "heading") || lines[i]?.trim()) strange.push(`a quote that is empty, has a heading or no empty line after it: ${line.slice(0, 80)}`);
       } else if (line.startsWith("|") && /^\|(?: *:?-+:? *\|)+$/.test(lines[i + 1] ?? "")) {
         const head = cells(line).map(cell => inline(cell, strange)), rows: Words[][] = [];
         for (i += 2; lines[i]?.startsWith("|"); i++) { const row = cells(lines[i]); if (row.length !== head.length) strange.push(`a row with ${row.length} cells below ${head.length} headings: ${lines[i].slice(0, 80)}`); rows.push(row.map(cell => inline(cell, strange))); }
         blocks.push({ kind: "table", head, rows });
       } else {
         const said: string[] = [];
-        for (; lines[i]?.trim() && !/^(#{1,6} |```|\||- |\d+\. )/.test(said.length ? lines[i] : ""); i++) said.push(lines[i]);
-        if (/^(\s|>|\||\+ |\* |~~~|#|(?:[-*_] *){3,}$|\[[^\]]+\]:)/.test(said[0]) || said.some(other => /( {2}|\\)$/.test(other)) || /^(=+|-+)$/.test(said[1] ?? "")) strange.push(`the beginning of something that is not known: ${said[0].slice(0, 80)}`);
+        for (; lines[i]?.trim() && !/^(#{1,6} |```|\||>|- |\d+\. )/.test(said.length ? lines[i] : ""); i++) said.push(lines[i]);
+        if (/^(\s|\||\+ |\* |~~~|#|(?:[-*_] *){3,}$|\[[^\]]+\]:)/.test(said[0]) || said.some(other => /( {2}|\\)$/.test(other)) || /^(=+|-+)$/.test(said[1] ?? "")) strange.push(`the beginning of something that is not known: ${said[0].slice(0, 80)}`);
         blocks.push({ kind: "text", words: inline(said.map(other => other.trim()).join(" "), strange) });
       }
     }

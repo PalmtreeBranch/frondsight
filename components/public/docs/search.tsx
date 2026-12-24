@@ -10,6 +10,10 @@ export interface WayOut { href: string; label: string }
 /** Every address of the documentation keeps the site that was chosen. */
 export const withSite = (address: string, site?: string) => { const [path, hash] = address.split("#"); return `${path}${site ? `?site=${encodeURIComponent(site)}` : ""}${hash ? `#${hash}` : ""}`; };
 export const Line = ({ line }: { line: Piece[] }) => line.map(([text, hit], i) => (hit ? <mark key={i}>{text}</mark> : text));
+/** What the server finds. Nothing at all when something else answers in its place, or another version of it: Enter still leads to the page. */
+export async function findFor(question: string, signal?: AbortSignal): Promise<Found[] | undefined> {
+  try { const answer = await fetch(`/docs/search.json?q=${encodeURIComponent(question)}`, { signal }), said = answer.ok ? (await answer.json()).found : undefined; return Array.isArray(said) ? said : undefined; } catch { return undefined; }
+}
 
 /**
  * The field for looking something up. What fits is listed below it while somebody types. Without scripts, or with Enter, it
@@ -34,9 +38,8 @@ export function Search({ site, asked = "", out, shortcuts = false, apart = false
     stop(); setAt(-1); const question = text.trim();
     if (question.length < 2) { setFound(undefined); return; }
     waiting.current.timer = setTimeout(async () => {
-      const ask = (waiting.current.ask = new AbortController());
-      // Whatever goes wrong here, Enter still leads to the page.
-      try { const answer = await fetch(`/docs/search.json?q=${encodeURIComponent(question)}`, { signal: ask.signal }); if (answer.ok) { setFound({ asked: question, all: (await answer.json()).found }); setOpen(true); } else setFound(undefined); } catch { if (!ask.signal.aborted) setFound(undefined); }
+      const ask = (waiting.current.ask = new AbortController()), all = await findFor(question, ask.signal); if (ask.signal.aborted) return;
+      setFound(all && { asked: question, all }); if (all) setOpen(true);
     }, 200);
   }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {

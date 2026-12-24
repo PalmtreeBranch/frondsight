@@ -51,14 +51,15 @@ interface Schema { type?: string; enum?: string[]; description?: string; minimum
 /** Settings that many reports share, in words for a person. */
 const COMMON: Record<string, (schema: Schema) => string> = {
   range: ({ enum: all }) => `${codes(all!)}. Left out, it is the last 30 days. [What each one means](../reports.md#periods).`,
-  from: () => "The first day, such as `2026-12-01`. It goes together with `to`, and `range` is passed over then.", to: () => "The last day. It is counted too.",
+  from: () => "The first day, such as `2026-12-01`, or a moment with its time zone, such as `2026-12-01T09:00:00Z`. It goes together with `to`, and `range` is passed over then.", to: () => "The last day, which is counted too, or the moment at which the period is over.",
   versus: () => "What the period is held against: `before` for the one right before it, which is also the default, `year` for the same days a year earlier, or `none`.",
   per: ({ enum: all }) => `How much time one entry of \`series\` stands for: ${codes(all!)}. Left out, it is what fits the period.`,
   credit: ({ enum: all }) => `[Which visit gets the credit](../attribution.md#which-visit-gets-the-credit) when several led to one signup or payment: ${codes(all!)}. Left out, it is \`first\`.`,
+  segment: () => "The name or the id of a [segment](../filters.md#segments), which is a set of filters that somebody here gave a name. With filters beside it, both have to fit.",
   goal: () => "The name of an event. Everybody who did it is counted beside signups and payments, as `goals`.",
   conditions: () => "What has to be true, as an object. What stands in it depends on `kind`, and [the guide has a table](../alerts.md#from-a-program).",
 };
-const NARROW = "Only visits that match, such as `filter.channel=Email` or `filter.country=SE`. [All names, and how to leave something out](../reports.md#filters).";
+const NARROW = "Only visits that match, such as `filter.channel=Email` or `filter.country=SE`. [All names, and how to leave something out](../api.md#filters).";
 function settingOf(name: string, schema: Schema, names: string[], ours = ""): [string, string] {
   if (name === "filters") return ["filter.<name>", NARROW];
   // Without a period to choose, the first and the last day stand on their own, and the report says so itself.

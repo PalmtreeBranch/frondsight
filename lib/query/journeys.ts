@@ -2,7 +2,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
-import { notExcluded } from "./filters.ts";
+import { accountSql, filterSql, notExcluded, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
 export interface JourneyQuery { unit: "session" | "account"; show: "pages" | "events" | "both"; start?: string; depth: number }
@@ -14,20 +14,24 @@ export const MOST_UNITS = { session: 20_000, account: 2_000 };
 const OTHER = "\u0000other", END = "\u0000end";
 const labelOf = (step: string) => step === OTHER ? "Other" : step === END ? "Stopped" : step.startsWith("/") ? step : humanEvent(step);
 
-/** What people do next. Repeats of the same step are folded into one, and rare branches are grouped as "Other". */
-export async function journeys(site: Site, range: Range, query: JourneyQuery): Promise<JourneyResult> {
+/** What people do next. Repeats of the same step are folded into one, and rare branches are grouped as "Other". The filters ask for the visit, and for an account the visit that brought it. */
+export async function journeys(site: Site, range: Range, query: JourneyQuery, filters: Filters = {}): Promise<JourneyResult> {
   const depth = Math.min(6, Math.max(3, query.depth)), session = query.unit === "session", { start } = query;
   const kind = query.show === "pages" ? "e.name = '$pageview'" : query.show === "events" ? "e.name <> '$pageview'" : "true";
   const base = (params: Params, start?: string) => {
     const id = params.add(site.id), from = params.add(range.from), to = params.add(range.to), inside = `e.site_id = ${id} and e.ts >= ${from} and e.ts < ${to} and ${kind}`;
     // The id of a visit is random already. The ids of accounts may be numbers in a row, so those are mixed first.
     const order = session ? "unit" : "md5(unit)", limit = `order by ${order} limit ${MOST_UNITS[query.unit]}`, column = session ? "e.session_id" : "e.account_id";
-    const units = start ? `select unit from (select ${column} as unit from frondsight.events e where ${inside} and ${column} is not null and ${notExcluded("e")} and ${start.startsWith("/") ? "e.name = '$pageview' and e.path" : "e.name"} = ${params.add(start)} group by 1) x ${limit}`
-      : session ? `select s.id as unit from frondsight.sessions s where s.site_id = ${id} and s.started_at >= ${from} and s.started_at < ${to} and ${notExcluded("s")} ${limit}`
-        : `select unit from (select a.id as unit from frondsight.accounts a where a.site_id = ${id} and not a.excluded and a.last_seen_at >= ${from} and exists (select 1 from frondsight.events e where ${inside} and e.account_id = a.id)) x ${limit}`;
+    const alias = session ? "s" : "a", passes = (session ? filterSql : accountSql)(params, site.id, filters, alias).map(test => ` and ${test}`).join("");
+    const those = start ? `select x.unit from (select ${column} as unit from frondsight.events e where ${inside} and ${column} is not null and ${notExcluded("e")} and ${start.startsWith("/") ? "e.name = '$pageview' and e.path" : "e.name"} = ${params.add(start)} group by 1) x${passes && ` join frondsight.${session ? "sessions" : "accounts"} ${alias} on ${alias}.site_id = ${id} and ${alias}.id = x.unit${passes}`}`
+      : session ? `select s.id as unit from frondsight.sessions s where s.site_id = ${id} and s.started_at >= ${from} and s.started_at < ${to} and ${notExcluded("s")}${passes}`
+        : `select a.id as unit from frondsight.accounts a where a.site_id = ${id} and not a.excluded and a.last_seen_at >= ${from}${passes} and exists (select 1 from frondsight.events e where ${inside} and e.account_id = a.id)`;
+    // With filters, `offset 0` keeps the limit out of the question inside. Else Postgres reads them in the order of their ids and hopes to have enough soon, which takes it through everything when few fit.
+    const units = `select unit from (${those}${passes && " offset 0"}) x ${limit}`;
+    // Unit by unit: left to itself, Postgres reads every event of the period for the few that belong to them.
     return `
     with units as materialized (${units}), steps as (
-      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units join frondsight.events e on ${column} = units.unit where ${inside}
+      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units cross join lateral (select e.* from frondsight.events e where ${column} = units.unit and ${inside} offset 0) e
     ), folded as (select * from (select *, lag(step) over (partition by unit order by ts, id) as before from steps) x where before is distinct from step)`;
   };
   const read = async <T>(write: (params: Params) => string) => { const params = new Params(), text = write(params); return ask<T>(site.id, text, params.values); };

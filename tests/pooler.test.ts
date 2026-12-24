@@ -43,7 +43,7 @@ async function way(settings: "refused" | "dropped" | "kept"): Promise<Way> {
   };
 }
 
-const ASK = "select current_setting('jit') as jit, current_setting('statement_timeout') as limit, current_setting('idle_in_transaction_session_timeout') as idle";
+const ASK = "select current_setting('jit') as jit, current_setting('random_page_cost') as page, current_setting('statement_timeout') as limit, current_setting('idle_in_transaction_session_timeout') as idle";
 const world = globalThis as unknown as Record<string, unknown>, direct = process.env.TEST_DATABASE_URL!, pause = (ms: number) => new Promise<"nothing">(resolve => setTimeout(resolve, ms, "nothing"));
 let opened: Way[] = [];
 const through = async (settings: Parameters<typeof way>[0]) => { const one = await way(settings); opened.push(one); process.env.DATABASE_URL = one.address; return one; };
@@ -57,19 +57,19 @@ afterEach(async () => {
 afterAll(() => { process.env.DATABASE_URL = direct; });
 
 it("gives every connection its limits when nothing stands between", async () => {
-  expect(await sql(ASK)).toEqual([{ jit: "off", limit: "55s", idle: "0" }]);
-  expect((await pool().query(ASK)).rows).toEqual([{ jit: "off", limit: "55s", idle: "0" }]);
+  expect(await sql(ASK)).toEqual([{ jit: "off", page: "1.5", limit: "55s", idle: "0" }]);
+  expect((await pool().query(ASK)).rows).toEqual([{ jit: "off", page: "1.5", limit: "55s", idle: "0" }]);
   // Whoever dies in the middle of a transaction, or is put to sleep there, does not hold for ever what others need.
-  expect((await tx(db => db.query(ASK))).rows).toEqual([{ jit: "off", limit: "55s", idle: "1min" }]);
+  expect((await tx(db => db.query(ASK))).rows).toEqual([{ jit: "off", page: "1.5", limit: "55s", idle: "1min" }]);
 });
 
 describe.each(["refused", "dropped"] as const)("behind a pooler where settings are %s", settings => {
   it("gives every transaction its limits, and leaves none behind", async () => {
     const plain = (await admin(ASK)).rows; await through(settings);
     await ready();
-    expect(await sql(ASK)).toEqual([{ jit: "off", limit: "55s", idle: "1min" }]);
-    expect((await tx(db => db.query(ASK))).rows).toEqual([{ jit: "off", limit: "55s", idle: "1min" }]);
-    expect((await tx(db => db.query(ASK), { slow: true })).rows).toEqual([{ jit: "off", limit: "15min", idle: "1min" }]);
+    expect(await sql(ASK)).toEqual([{ jit: "off", page: "1.5", limit: "55s", idle: "1min" }]);
+    expect((await tx(db => db.query(ASK))).rows).toEqual([{ jit: "off", page: "1.5", limit: "55s", idle: "1min" }]);
+    expect((await tx(db => db.query(ASK), { slow: true })).rows).toEqual([{ jit: "off", page: "1.5", limit: "15min", idle: "1min" }]);
     await expect(sql("select 1 / $1::int", [0])).rejects.toThrow(/division by zero/);
     expect(await sql("select $1::text as text", ["still\0here"])).toEqual([{ text: "stillhere" }]);
     // The next one on this connection may be your own app.
@@ -80,7 +80,7 @@ describe.each(["refused", "dropped"] as const)("behind a pooler where settings a
 describe("a pooler that nobody named", () => {
   it("is noticed also where the database has compiling switched off by itself, as Supabase has", async () => {
     const mine = `alter database "${new URL(direct).pathname.slice(1)}"`; await admin(`${mine} set jit = off`);
-    try { await through("dropped"); expect(await sql(ASK)).toEqual([{ jit: "off", limit: "55s", idle: "1min" }]); }
+    try { await through("dropped"); expect(await sql(ASK)).toEqual([{ jit: "off", page: "1.5", limit: "55s", idle: "1min" }]); }
     finally { await admin(`${mine} reset jit`); }
   });
   it("is known by its host, its port, or what the address says about it", async () => {
@@ -88,7 +88,7 @@ describe("a pooler that nobody named", () => {
     for (const address of ["postgres://pooler:pooler@db.example.com:5432/pooler", "postgres://u:p@localhost/app", "postgres://u:p@db.example.com/app?pgbouncer=false", "no address", ""]) expect(throughPooler(address), address).toBe(false);
     // It hands the settings on, so nothing else would show that it is one.
     process.env.DATABASE_URL = `${(await through("kept")).address}?pgbouncer=true`;
-    expect(await sql(ASK)).toEqual([{ jit: "off", limit: "55s", idle: "1min" }]); expect(world.__frondsightPooler).toBe(true);
+    expect(await sql(ASK)).toEqual([{ jit: "off", page: "1.5", limit: "55s", idle: "1min" }]); expect(world.__frondsightPooler).toBe(true);
   });
 });
 

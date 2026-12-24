@@ -1,10 +1,12 @@
 import type { Site } from "../core/sites.ts";
 import type { Status } from "../ingest/subscriptions.ts";
+import { Params } from "../core/db.ts";
 import { ask } from "./ask.ts";
 import type { Model } from "./attribution-math.ts";
 import { epoch, follow, isMoneyBy, NONE, pathOf, share, wonBefore, type MoneyBy } from "./attribution.ts";
+import { linkedSql, type Filters } from "./filters.ts";
 import { isoDate, slotsOf, type Range } from "./range.ts";
-import { addTo, figuresOf, movesOf, nothing, pointsOf, splitLines, stretches, total, withoutShort, type Figures, type Kind, type Line, type Move, type Point, type SameDay } from "./recurring-math.ts";
+import { addTo, figuresOf, movesOf, nothing, pointsOf, splitLines, stretches, total, withoutShort, type Figures, type Kind, type Line, type Point, type SameDay } from "./recurring-math.ts";
 
 /**
  * Recurring revenue: what every customer pays a month, how that changed, and where those customers came from.
@@ -28,8 +30,11 @@ function sameDayIn(timeZone: string): SameDay {
   return (a, b) => a === b || (Math.abs(a - b) < 25 * 3_600_000 && dayOf(a) === dayOf(b));
 }
 
-async function load(site: Site) {
-  const tied = "left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = $1 and s.currency = $2 and not coalesce(a.excluded, false)", values = [site.id, site.currency];
+/** The subscriptions that count, `s`, each with its account `a` if it has one. The filters ask for the visit that brought the account. */
+const counted = (params: Params, site: Site, filters: Filters, currency: "=" | "<>" = "=") => { const { beside, tests } = linkedSql(params, site.id, filters, "s"); return `left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id${beside} where ${[`s.site_id = ${params.add(site.id)}`, `s.currency ${currency} ${params.add(site.currency)}`, "not coalesce(a.excluded, false)", ...tests].join(" and ")}`; };
+
+async function load(site: Site, filters: Filters) {
+  const params = new Params(), tied = counted(params, site, filters), { values } = params;
   const [found, changes] = await Promise.all([
     ask<Sub>(site.id, `select s.id, s.account_id as account, s.customer_id as customer, s.plan, s.status, s.monthly::float8 as monthly, ${epoch("s.started_at")} as started, ${epoch("s.trial_ends_at")} as trial, ${epoch("s.ends_at")} as ends, ${epoch("s.ended_at")} as ended, s.props
       from frondsight.subscriptions s ${tied} order by s.status in ('active', 'late') desc, s.started_at desc, s.id limit ${MAX_SUBSCRIPTIONS + 1}`, values),
@@ -50,7 +55,7 @@ type Loaded = Awaited<ReturnType<typeof load>>;
 
 export interface RecurringTotals { totals: Figures; previous: Figures }
 const both = ({ moves }: Pick<Loaded, "moves">, range: Range): RecurringTotals => ({ totals: total(moves.values(), range.from.getTime(), range.to.getTime()), previous: total(moves.values(), range.previousFrom.getTime(), range.previousTo.getTime()) });
-export const recurringTotals = async (site: Site, range: Range): Promise<RecurringTotals> => both(await load(site), range);
+export const recurringTotals = async (site: Site, range: Range, filters: Filters = {}): Promise<RecurringTotals> => both(await load(site, filters), range);
 
 export interface RecurringMove { at: Date; accountId: string | null; customer: string | null; kind: Kind; before: number; after: number; from: string | null; to: string | null; props: Record<string, unknown> | null }
 export interface Coming { at: Date | null; what: "trial" | "ends" | "late"; accountId: string | null; customer: string | null; plan: string | null; monthly: number; props: Record<string, unknown> | null }
@@ -77,10 +82,10 @@ export interface RecurringReport extends RecurringTotals {
   truncated: boolean;
 }
 
-export async function recurringReport(site: Site, range: Range, options: { by?: RecurringBy; model?: Model; limit?: number } = {}): Promise<RecurringReport> {
-  const { by = "plan", model = "first", limit = 25 } = options, from = range.from.getTime(), to = range.to.getTime(), now = Date.now();
-  const [data, currencies] = await Promise.all([load(site), ask<RecurringReport["left"]["currencies"][number]>(site.id,
-    "select s.currency, count(*) as subscriptions, sum(s.monthly)::float8 as monthly from frondsight.subscriptions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = $1 and s.currency <> $2 and s.status in ('active', 'late') and s.monthly > 0 and not coalesce(a.excluded, false) group by 1 order by 1", [site.id, site.currency])]);
+export async function recurringReport(site: Site, range: Range, options: { by?: RecurringBy; model?: Model; limit?: number; filters?: Filters } = {}): Promise<RecurringReport> {
+  const { by = "plan", model = "first", limit = 25, filters = {} } = options, from = range.from.getTime(), to = range.to.getTime(), now = Date.now(), other = new Params(), foreign = counted(other, site, filters, "<>");
+  const [data, currencies] = await Promise.all([load(site, filters), ask<RecurringReport["left"]["currencies"][number]>(site.id,
+    `select s.currency, count(*) as subscriptions, sum(s.monthly)::float8 as monthly from frondsight.subscriptions s ${foreign} and s.status in ('active', 'late') and s.monthly > 0 group by 1 order by 1`, other.values)]);
   const { subs, lines, moves, short, sameDay } = data, { rows, truncated } = await split(site, data, range, by, model);
 
   const paidFrom = new Map(lines.map(line => [line.id, line.worth.find(worth => worth.monthly > 0)?.at])), mistaken = new Set(lines.filter(line => !line.worth.length).map(line => line.id));
@@ -129,7 +134,7 @@ async function split(site: Site, { subs, lines, moves, sameDay }: Loaded, range:
   const from = range.from.getTime(), to = range.to.getTime(), rows = new Map<string, Figures>();
   let truncated = false;
   if (by === "plan" || by.startsWith("sub:")) {
-    const key = by.slice(4), valueOf = by === "plan" ? (_: Line, plan: string | null) => plan ?? NONE : (line: Line) => String(subs.get(line.id)!.props[key] ?? NONE);
+    const key = by.slice(4), valueOf = by === "plan" ? (_: Line, plan: string | null) => plan ?? NONE : (line: Line) => { const { props } = subs.get(line.id)!; return String((Object.hasOwn(props, key) ? props[key] : null) ?? NONE); };
     for (const [value, figures] of splitLines(lines, moves, valueOf, from, to, sameDay)) rows.set(value, figures);
   } else {
     const won = await wonBefore(site, range.to), own = new Map<string, Figures>(), until = new Map<string, number>();

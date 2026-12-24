@@ -63,6 +63,7 @@ describe("whoever opens the address too early", () => {
   it("hears that it is only for now when there are customers already, or when nobody can tell", async () => {
     await customer(); service({ SIGNUP: "off" });
     expect(await strip()).toMatch(/^Nobody new can sign up here at the moment\. Do you run/);
+    const front = words(await show(Home)); expect(front).toContain("Nobody new can sign up here at the moment. Write to support@example.com, and you hear when you can."); expect(front).not.toContain("here yet");
     const text = words(await show(Signup)); expect(text).toContain("Nobody new can sign up here at the moment Write to support@example.com, and you hear when you can."); expect(text).not.toContain("being set up");
     await reset(); vi.spyOn(pool(), "query").mockRejectedValue(new Error("away") as never); vi.spyOn(pool(), "connect").mockRejectedValue(new Error("away") as never);
     expect(await strip()).toMatch(/^Nobody new can sign up here at the moment\./);

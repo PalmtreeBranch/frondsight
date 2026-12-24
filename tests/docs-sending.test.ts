@@ -55,12 +55,13 @@ describe("the address", () => {
 
 it("makes every change as the reference says, and nothing at all with dry", async () => {
   const make = async (name: string, body: object) => { const answer = await change(new Request(`https://analytics.example.com/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return { status: answer.status, answer: await answer.json() }; };
-  const plain = (value: Record<string, unknown>) => ({ ...value, ...("id" in value && { id: "" }), ...("open" in value && { open: "" }) });
+  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (key === "id" || key === "open" ? "" : one)));
   for (const { name } of changes) {
-    const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>(), first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
-    // Without the alert there is nothing to try.
-    if (name === "delete_alert") await make("save_alert", CHANGES.save_alert.send);
-    const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); expect(tried.answer.dry, name).toBe(true); expect(paths(fields, name).filter(path => !seen.has(path)), "a sentence without a field").toEqual([]);
+    const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>();
+    // What is deleted has to be there, and no two segments have the same name.
+    const before = name.startsWith("delete_") ? name.replace("delete_", "save_") : name === "save_segment" ? "delete_segment" : null, ready = async () => { if (before) await make(before, CHANGES[before].send); };
+    await ready(); const first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
+    await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true); expect(paths(fields, name).filter(path => !seen.has(path)), "a sentence without a field").toEqual([]);
   }
 });
 

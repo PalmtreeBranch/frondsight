@@ -1,27 +1,28 @@
 import type { Site } from "../core/sites.ts";
+import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
-import { load, NONE, pathOf, UNKNOWN, wayTo, type Step } from "./attribution.ts";
-import type { Dimension, Filters } from "./filters.ts";
-import { slotAt, slotsOf, type Range } from "./range.ts";
+import { answers, load, NONE, pathOf, UNKNOWN, wayTo, type Step, type StepBy } from "./attribution.ts";
+import { besides, namedIn, meanwhile, wantsVisit, type Filters } from "./filters.ts";
+import { slotAt, type Range } from "./range.ts";
 import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
 
 /** What visits can bring. The names are those of the page about sources, and the numbers are the same. */
-export const FIGURES = ["leads", "signups", "goals", "customers", "recurring", "revenue"] as const;
+export const FIGURES = ["leads", "signups", "goals", "customers", "recurring", "payments", "revenue"] as const;
 export type Figure = (typeof FIGURES)[number];
 export type Outcome = Record<Figure, number>;
 /** Revenue in its parts: `fresh` is what new customers paid the first time, `repeat` every payment after that. */
 export type OutcomePoint = Outcome & Record<"fresh" | "repeat" | "refunds", number>;
 export interface Outcomes {
   totals: OutcomePoint;
-  /** The same by the point of the chart, under its local time as YYYY-MM-DDTHH:MM. Points without anything are missing. */
-  points: Map<string, OutcomePoint>;
+  /** The same for each point of the chart, in the order of `slotsOf`. */
+  points: OutcomePoint[];
   /** What each value of a list brought. */
   by: Map<BreakdownKey, Map<string, Outcome>>;
   truncated: boolean;
 }
 
-const nothing = (): Outcome => ({ leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, revenue: 0 });
+const nothing = (): Outcome => ({ leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, payments: 0, revenue: 0 });
 export const blank = (): OutcomePoint => ({ ...nothing(), fresh: 0, repeat: 0, refunds: 0 });
 
 /**
@@ -31,21 +32,32 @@ export const blank = (): OutcomePoint => ({ ...nothing(), fresh: 0, repeat: 0, r
  * A page and an event get what the visits brought in which they were seen. So a row always says what the whole report says
  * once it is narrowed to that row. The rows of these two lists add up to more than the total, because a visit has many pages.
  */
-export async function outcomes(site: Site, range: Range, options: { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model } = {}): Promise<Outcomes> {
-  const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = Object.keys(filters).length > 0;
-  const plain = by.filter((key): key is Dimension => key !== "page" && key !== "event"), deep = by.filter(key => key === "page" || key === "event");
-  const { people, payments, customers, signups, goals, leads, truncated } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
+export const outcomes = async (site: Site, range: Range, options: Asked = {}): Promise<Outcomes> => { const { made, whole } = await bring(site, range, options); await whole(); return made; };
+/** The same in two steps: the `figures` first, and the `lists` when every visit was looked at again for its pages and events. */
+export function broughtBy(site: Site, range: Range, options: Asked = {}): { figures: Promise<Outcomes>; lists: Promise<Outcomes> } {
+  const first = bring(site, range, options), figures = first.then(({ made }) => made), lists = first.then(async ({ made, whole }) => { await whole(); return made; });
+  // Whoever asks for the lists says what became of them, and that may be later.
+  lists.catch(() => {});
+  return { figures, lists };
+}
 
-  const totals = blank(), points = new Map<string, OutcomePoint>(), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>(), slots = slotsOf(range, site.timezone);
+interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model }
+/** `whole` fills in the lists of pages and events, which are empty until then. */
+async function bring(site: Site, range: Range, options: Asked): Promise<{ made: Outcomes; whole: () => Promise<void> }> {
+  const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = wantsVisit(filters);
+  const plain = by.filter((key): key is Exclude<BreakdownKey, "page" | "event"> => key !== "page" && key !== "event") satisfies StepBy[], deep = by.filter(key => key === "page" || key === "event");
+  const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
+
+  const totals = blank(), points = slots.map(blank), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>();
   const of = <T>(map: Map<string, T>, key: string, make: () => T) => { const found = map.get(key); if (found) return found; const made = make(); map.set(key, made); return made; };
-  const when = (at: number) => slots[Math.max(0, slotAt(slots, at))]?.at ?? "";
+  const when = (at: number) => slotAt(slots, at);
   /** Counts something for the visits on its way that get the credit. `amounts` can hold several figures at once. */
-  const give = (amounts: Partial<OutcomePoint>, path: Step[], slot: string) => {
+  const give = (amounts: Partial<OutcomePoint>, path: Step[], slot: number) => {
     if (!path.length && narrowed) return;
     // Of something without a known visit, no list can say more.
     const shares = path.length ? credit(path, model).flatMap((weight, i) => (weight && path[i].inside ? [{ weight, step: path[i] }] : [])) : [{ weight: 1, step: null }];
     for (const { weight, step } of shares) {
-      const rows = [totals, of(points, slot, blank), ...plain.map((key, n) => of(lists.get(key)!, step?.values[n] ?? UNKNOWN, nothing)), ...(!deep.length ? [] : step?.visit ? [of(visits, step.visit, nothing)] : deep.map(key => of(lists.get(key)!, UNKNOWN, nothing)))];
+      const said = step && answers(plain, step.values), rows = [totals, points[slot], ...plain.map((key, n) => of(lists.get(key)!, said?.[n] ?? UNKNOWN, nothing)), ...(!deep.length ? [] : step?.visit ? [of(visits, step.visit, nothing)] : deep.map(key => of(lists.get(key)!, UNKNOWN, nothing)))];
       for (const [name, amount] of Object.entries(amounts)) for (const row of rows) if (name in row) row[name as Figure] += amount * weight;
     }
   };
@@ -55,30 +67,40 @@ export async function outcomes(site: Site, range: Range, options: { by?: readonl
   for (const [who, at] of goals) give({ goals: 1 }, way(who, at), when(at));
   for (const { who, at, monthly } of customers) give({ customers: 1, recurring: monthly }, way(who, at), when(at));
   // A payment counts for the way that made its payer a customer, whenever it comes in.
-  for (const { who, won, slot, revenue, gross, fresh, refunds } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds }, won === null ? [] : way(who, won), slot);
+  for (const { who, won, slot, revenue, gross, fresh, refunds, count } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds, payments: count }, won === null ? [] : way(who, won), slot);
 
-  if (visits.size) await Promise.all(deep.map(async key => {
+  const whole = async () => { if (visits.size) await Promise.all(deep.map(async key => {
     const rows = lists.get(key)!, seen = await ask<{ id: string; value: string }>(site.id,
-      `select distinct e.session_id::text as id, ${key === "page" ? "e.path" : "e.name"} as value from frondsight.events e where e.site_id = $1 and e.session_id = any($2::uuid[]) and e.name ${key === "page" ? "=" : "<>"} '$pageview'`, [site.id, [...visits.keys()]]);
+      `select distinct e.session_id::text as id, ${key === "page" ? "e.path" : "e.name"} as value from frondsight.events e where e.site_id = $1 and e.session_id = any($2::uuid[]) and e.name ${key === "page" ? "=" : "<>"} '$pageview'${key === "page" ? "" : `
+       union select v.id::text, e.name from frondsight.sessions v join frondsight.events e on ${meanwhile("e", "v")} where v.site_id = $1 and v.id = any($2::uuid[]) and e.site_id = $1 and e.name <> '$pageview'`}`, [site.id, [...visits.keys()]]);
     for (const { id, value } of seen) if (value !== null) { const row = of(rows, value, nothing), brought = visits.get(id)!; for (const figure of FIGURES) row[figure] += brought[figure]; }
-  }));
-  return { totals, points, by: lists, truncated };
+  })); };
+  return { made: { totals, points, by: lists, truncated }, whole };
 }
 
 export interface ListRow extends BreakdownRow { brought?: Outcome }
 /**
  * The rows that a list needs, whichever of its columns it is sorted by: those with the most visitors, those that brought the
- * most of anything, and last what came without a known visit.
+ * most of anything, and last what came without a known visit. `viewer` is who asks, see `breakdown`.
  */
-export async function listRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome> } = {}): Promise<ListRow[]> {
-  const { filters = {}, limit = 100, brought } = options;
-  if (!brought) return breakdown(site, range, key, filters, limit);
+export async function listRows(site: Site, range: Range, key: BreakdownKey, options: { filters?: Filters; limit?: number; brought?: Map<string, Outcome>; viewer?: Pick<Viewer, "kind" | "accounts">; /** Values that must not be missing. */ also?: string[] } = {}): Promise<ListRow[]> {
+  const { filters = {}, limit = 100, brought, viewer, also = [] } = options;
+  if (!brought) return breakdown(site, range, key, filters, limit, also, viewer);
   const known = [...brought].filter(([value]) => value !== UNKNOWN && !(value === NONE && isOptional(key)));
   const most = new Set(FIGURES.flatMap(figure => known.filter(([, row]) => row[figure]).sort((a, b) => b[1][figure] - a[1][figure] || (a[0] < b[0] ? -1 : 1)).slice(0, limit).map(([value]) => value)));
-  const rows: ListRow[] = (await breakdown(site, range, key, filters, limit, [...most])).map(row => { most.delete(row.value); return { ...row, brought: brought.get(row.value) ?? nothing() }; });
+  const rows: ListRow[] = (await breakdown(site, range, key, filters, limit, [...most, ...also], viewer)).map(row => { most.delete(row.value); return { ...row, brought: brought.get(row.value) ?? nothing() }; });
   // Whoever paid now may have come long before this period, over something that brought nobody in it.
   for (const value of most) rows.push({ value, visitors: 0, share: 0, ...(key === "page" || key === "event" ? { extra: 0 } : {}), brought: brought.get(value)! });
   const rest = brought.get(UNKNOWN);
   if (rest && FIGURES.some(figure => rest[figure])) rows.push({ value: UNKNOWN, visitors: 0, share: 0, brought: rest });
   return rows;
+}
+
+/**
+ * The rows of a list to choose from, such as a card of the overview. What is chosen already is among them, and so is what else
+ * there is to choose. `brought` is there when the page has worked it out for all its lists with these filters.
+ */
+export async function choiceRows(site: Site, range: Range, key: BreakdownKey, options: { filters: Filters; limit: number; results: boolean; goal?: string | null; brought?: Promise<Outcomes> | null; viewer: Pick<Viewer, "kind" | "accounts"> }): Promise<ListRow[]> {
+  const { filters: given, limit, results, goal, viewer } = options, filters = key === "whole_link" ? given : besides(given, key), made = !results ? null : options.brought && filters === given ? options.brought : outcomes(site, range, { by: [key], filters, goal });
+  return listRows(site, range, key, { filters, limit, brought: (await made)?.by.get(key), viewer, also: key === "whole_link" ? [] : namedIn(given, key) });
 }

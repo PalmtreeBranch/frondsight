@@ -48,9 +48,20 @@ for (const row of answer.rows) console.log(row.value, row.visitors);
 
 A setting that a report does not know is passed over, so look at the spelling when one seems to do nothing. A value that makes no sense is an error, and the error says what would.
 
-**The period.** `range` is `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `12m`, `week`, `month`, `year` or `all`. For any other period, give `from` and `to` as days. Without either it is the last 30 days. A report with figures from before compares with the period right before, with `versus=year` with the same days a year earlier, and with `versus=none` with nothing. `per` cuts a series into `hour`, `day`, `week` or `month`.
+**The period.** `range` is `30m`, `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `3m`, `6m`, `12m`, `week`, `month`, `year` or `all`. For any other period, give `from` and `to`, as days such as `2026-12-01` or as moments with their time zone such as `2026-12-01T09:00:00Z`. A last day counts whole, and a last moment is where the period is over. A day that does not exist, such as `2026-02-31`, is an error. Without either it is the last 30 days. A report with figures from before compares with the period right before, with `versus=year` with the same days a year earlier, and with `versus=none` with nothing. `per` cuts a series into `minute` (up to three hours), `hour` (up to two weeks), `day`, `week` or `month`.
 
-**Filters.** `filter.<name>` narrows a report, for example `filter.channel=Email`. Written twice, it takes either value. `filter.channel.not` leaves a value out, `filter.page.has` looks for a part of the text and `filter.page.hasnt` for none of it. The names are [those in the address of a page](reports.md#filters). To find one quickly, set the filter in FrondSight and read it off there.
+### Filters
+
+`filter.<name>` narrows a report about visitors, accounts or money, for example `filter.channel=Email`. Several filters have to fit all at once. Written twice, one takes either value. [What each of them asks](filters.md#what-a-filter-asks) is the same as on the pages. To find one quickly, set it in FrondSight and read it off the address.
+
+- The names are `channel`, `service`, `referrer`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `entry`, `exit`, `host`, `country`, `region`, `city`, `device`, `browser`, `os`, `page`, `event`, `reached` and `visits`. A property of your accounts is `account:` with its name, as in `filter.account:plan=Pro`.
+- `filter.channel.not` leaves a value out, `filter.page.has` looks for a part of the text and `filter.page.hasnt` for none of it. `filter.visits.least=2` is everybody who came at least twice, and `filter.visits.most` is the other way round.
+- Capital letters do not matter in the names of channels, countries, devices, browsers and systems. A country is written `SE` or `Sweden`, a page `/pricing` or as its whole address, a region `SE:Stockholm` and a city `US:Illinois:Springfield`. A region or a city by its name alone is every place that is called that. `(none)` is what has no value, and `/blog/*` every page below `/blog`.
+- `reached` takes the name of an event, or `signed_up`, `lead`, `paid`, `renewed`, `refunded`, `trial_started`, `subscription_started`, `subscription_resumed`, `subscription_upgraded`, `subscription_downgraded`, `subscription_canceled` or `subscription_ended`.
+
+`segment` takes the name or the id of a [segment](filters.md#segments), as in `segment=Nordics`. Filters beside it narrow further, and the answer says which segment it was.
+
+A filter that is not there, that a report cannot follow, or that is written without `filter.` is refused with the reason.
 
 ## Read an answer
 
@@ -71,6 +82,10 @@ Some fields say that a number is not what it seems. They are only there when the
 | `small`, `thin` | Too few people to say anything in percent. Quote the counts. |
 | `estimated` | A part is worked out from sums of whole months. |
 | `waits` | This alert cannot be trusted right now, and why. |
+| `nothingFits` | Nothing matches your filters, and which of them is in the way. So `Organic` in place of `Organic search` is not taken for a channel without visitors. |
+| `notKnown` | Of how many accounts or events nobody knows what a filter asks, so that they are left out. |
+| `filtersEstimated` | You filter by a region or a city, and those are worked out from the network of a visitor. |
+| `notListed` | Single people are not listed, because a filter leads to a place where few people live. The list itself is `null` then. |
 
 ## Send data
 

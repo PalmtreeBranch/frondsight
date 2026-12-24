@@ -183,6 +183,8 @@
 .tooltip[data-side="right"] { transform: translateX(12px); }
 .tooltip[data-side="left"] { transform: translateX(calc(-100% - 12px)); }
 .tooltipDate { color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
+.tooltipHint { display: none; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
+@media (hover: hover) { .tooltipHint { display: block; } }
 .tooltipRow { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); white-space: nowrap; }
 .tooltipRow b { margin-left: auto; padding-left: 12px; color: var(--foreground); font-weight: 500; }
 .tooltipDelta { color: var(--danger); font-size: var(--v2-text-caption, 12px); }
@@ -200,7 +202,7 @@
 .cardColumn { flex: none; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); }
 .cardTabs { min-width: 0; }
 
-.list { display: grid; gap: 2px; margin: 0; padding: 2px 0 4px; list-style: none; }
+.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 2px 0 4px; list-style: none; }
 .listRow { --focus-outline-offset: -2px; position: relative; display: flex; width: 100%; height: 32px; align-items: center; gap: 8px; overflow: hidden; border: 0; border-radius: 7px; padding: 0 10px; background: transparent; color: var(--foreground); font-size: var(--v2-text-body, 13px); text-align: left; cursor: pointer; isolation: isolate; }
 @media (hover: hover) and (pointer: fine) { .listRow:hover { background: var(--md-hover); } }
 .listRow[aria-current] { background: var(--md-active); }
@@ -215,6 +217,9 @@
 .logoMuted { display: block; flex: none; color: var(--text-muted); }
 
 .cardFoot { width: fit-content; align-self: flex-start; }
+.cardFeet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; }
+.cardNext { padding: 6px 10px; color: var(--link-accent); font-size: var(--v2-text-caption, 12px); text-decoration: none; }
+.cardNext:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .goalCols { display: grid; grid-template-columns: 72px 168px; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); text-align: right; }
 .goalRow { height: 44px; }
@@ -330,7 +335,8 @@
 
 @container screen-main (max-width: 640px) {
   .toolbar { padding: 8px 16px; }
-  .chartTools { gap: 8px; }
+  /* The overview has four of them. In one row they were wider than a phone, and the last one could not be reached. */
+  .chartTools { flex: 0 1 auto; flex-wrap: wrap; gap: 8px; }
   .content { gap: 12px; padding: 14px 12px 24px; }
   .cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .goalsCard { grid-column: auto; }
@@ -547,6 +553,11 @@
   & .insight .bar[data-tone="bars"] { background: color-mix(in oklab, var(--bar-first) 16%, transparent); }
   & .listRow[data-still], & .cellButton[data-still] { cursor: default; color: var(--text-secondary); }
   & .listRow[data-still]:hover { background: transparent; }
+  /* A list that is on its way has the room of its rows already, so nothing moves when it comes. The one from before steps back until then. */
+  & .ghost { height: 10px; border-radius: var(--radius-control); background: color-mix(in oklab, var(--border-strong) 38%, var(--surface)); }
+  & .insight[data-old] :is(.list, .world) { opacity: .5; transition: opacity var(--duration-fast) var(--ease-standard) 150ms; }
+  /* Others are chosen, and this one is there to be added. */
+  & .listRow[data-out] { color: var(--text-secondary); }
 
   & .fullList { display: grid; min-width: 0; gap: 12px; }
   & .fullList .tableTools { margin: 0; }

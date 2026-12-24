@@ -9,7 +9,7 @@ Who may open which site, and what they may do there. Somebody who only wants to 
 | Read every report, with single visits, accounts and revenue | Yes | Yes | Yes |
 | Connect Claude or another assistant, which reads for them | Yes | Yes | Yes |
 | Write and delete notes, bring in what ads cost | | Yes | Yes |
-| Change funnels, alerts, channel rules and the settings of a site | | Yes | Yes |
+| Change funnels, [segments](filters.md#segments), alerts, channel rules and the settings of a site | | Yes | Yes |
 | Connect databases, payments, ad accounts, Search Console, a custom domain and the numbers of another tool | | Yes | Yes |
 | Choose where messages go, make links and widgets | | Yes | Yes |
 | Add a site | | Whoever is in for all sites | Yes |

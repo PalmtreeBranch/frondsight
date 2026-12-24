@@ -38,13 +38,12 @@ export async function formOf(site: Site, role: Role, now?: Kind): Promise<FormPr
 
 export const draftOf = (rule: Rule, places: Place[]): AlertDraft => ({ name: rule.name, kind: rule.kind, config: rule.config as unknown as Record<string, unknown>, subject: rule.subject ?? "", body: rule.body ?? "", where: ticked(rule.to_whom, places) });
 
-const short = (value: string | undefined) => (value ?? "").trim();
 /**
- * A link can carry a whole alert, which is how an assistant hands one over, or only what it begins with, as from the page of
- * an event. Nothing is saved before somebody has looked at it.
+ * A link can carry a whole alert, which is how an assistant or the page of an event hands one over, or only what it is to be
+ * about. Nothing is saved before somebody has looked at it. `event` and `page` in an address are filters of the reports, here too.
  */
-export function readDraft(query: { draft?: string; kind?: string; event?: string; page?: string }, { places, kinds }: Pick<FormProps, "places" | "kinds">): { draft: AlertDraft; problem?: string } {
-  const empty = (kind: Kind, config = START[kind]): AlertDraft => ({ name: "", kind, config, subject: "", body: "", where: null });
+export function readDraft(query: { draft?: string; kind?: string }, { places, kinds }: Pick<FormProps, "places" | "kinds">): { draft: AlertDraft; problem?: string } {
+  const empty = (kind: Kind): AlertDraft => ({ name: "", kind, config: START[kind], subject: "", body: "", where: null });
   if (query.draft) {
     try {
       const { name, subject, text, body, where, ...rest } = JSON.parse(query.draft) ?? {}, rule = parseRule({ ...rest, name: name || "Alert" });
@@ -52,6 +51,5 @@ export function readDraft(query: { draft?: string; kind?: string; event?: string
       return { draft: { name: name ? rule.name : "", kind: rule.kind, config: rule.config as unknown as Record<string, unknown>, subject: checkWords(subject, "subject"), body: checkWords(text ?? body, "text"), where: Array.isArray(where) ? where.filter(place => places.some(way => way.place === place)) : null } };
     } catch (error) { return { draft: empty("event"), problem: error instanceof SyntaxError ? "The link is not complete." : (error as Error).message }; }
   }
-  const event = short(query.event), page = short(query.page), kind = isKind(query.kind) && kinds.includes(query.kind) ? query.kind : "event";
-  return { draft: empty(kind, kind === "event" && (event || page) ? { ...START.event, event: page ? { page: page.slice(0, 300) } : { event: event.slice(0, 80) } } : undefined) };
+  return { draft: empty(isKind(query.kind) && kinds.includes(query.kind) ? query.kind : "event") };
 }

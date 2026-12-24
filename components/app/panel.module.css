@@ -1,0 +1,4 @@
+/* A panel is never higher than the room there is. What does not fit in scrolls. */
+.panel { max-height: var(--radix-popover-content-available-height); overflow-y: auto; }
+/* What stands in it, without the edges of the panel and of the narrowest phone. */
+:root .pop { width: min(300px, calc(100vw - 54px)); }

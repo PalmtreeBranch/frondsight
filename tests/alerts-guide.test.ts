@@ -14,6 +14,7 @@ import { createKey } from "../lib/auth/keys.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { ownBody } from "../lib/hooks/shapes.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
+import { alertChanges } from "../lib/reports/alerts.ts";
 import { changes } from "../lib/reports/changes.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { makeSite, reset, stop } from "./helpers.ts";
@@ -45,7 +46,7 @@ describe("the guide to alerts", () => {
   });
   it("explains every address and what each of them takes", () => {
     for (const [address, takes] of table(alerts, "Address")) { const name = quoted(address)[0].split("/").at(-1)!, change = changes.find(one => one.name === name); expect(change, name).toBeDefined(); const known = Object.keys(change!.input.properties); expect(quoted(takes).filter(field => !["true", "false"].includes(field)).sort(), name).toEqual(known.sort()); }
-    expect(table(alerts, "Address")).toHaveLength(changes.length);
+    expect(table(alerts, "Address")).toHaveLength(alertChanges.length);
   });
   it("shows conditions that can be sent, for every kind", async () => {
     const kinds: string[] = [];

@@ -15,11 +15,13 @@ import type { FormProps } from "@/lib/alerts/form.ts";
 import { DEVICES, FIELDS_FOR, KINDS, MOST, ONLY, OPS, opsFor, PAYMENTS, propertyOf, TRIALS, wrongNumber, type EventConfig, type Kind, type Only, type OnlyField, type OnlyOp, type PaymentConfig, type TrafficConfig, type TrialConfig } from "@/lib/alerts/kinds.ts";
 import type { QuietConfig, StuckConfig } from "@/lib/alerts/rules.ts";
 import { count, country } from "@/lib/format.ts";
+import { carry } from "@/lib/href.ts";
 import { isWritten, type Condition } from "@/lib/query/conditions.ts";
 import { COUNTRIES } from "@/lib/search/countries.ts";
 import styles from "./alert-form.module.css";
 import { ConditionFields, useProps } from "./condition-fields";
 import { cx, ui } from "./ui";
+import { useQuery } from "./use-query.ts";
 
 export type Config = Record<string, unknown>;
 type Fields = Pick<FormProps, "siteId" | "known" | "noun" | "currency" | "paid" | "plans"> & { config: Config; onChange: (config: Config) => void };
@@ -107,7 +109,8 @@ function OnlyFields({ kind, siteId, known, currency, event, list, onChange }: { 
 }
 
 function Untold({ siteId, title, children }: { siteId: string; title: string; children: string }) {
-  return <Alert tone="info" title={title}>{children} <Link className={ui.link} href={`/${siteId}/settings?tab=stripe`}>Bring in payments</Link></Alert>;
+  const { search } = useQuery();
+  return <Alert tone="info" title={title}>{children} <Link className={ui.link} href={carry(`/${siteId}/settings`, search, { tab: "stripe" })}>Bring in payments</Link></Alert>;
 }
 
 /** The fields of one kind of alert. */

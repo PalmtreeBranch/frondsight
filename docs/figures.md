@@ -6,7 +6,7 @@ Every figure that FrondSight shows, and how it is counted. All days are days in 
 
 | Figure | How it is counted |
 | --- | --- |
-| Visitors | How many came, each counted once in the period. Without [consent](tracking.md#returning-visitors) somebody is recognised for one day, so a person who comes on three days is three visitors. |
+| Visitors | How many came, each counted once in the period. Without [consent](tracking.md#returning-visitors) somebody is recognised for one day, so a person who comes on three days is three visitors. Whoever [signed in](tracking.md#say-who-is-signed-in) is one, on however many days and devices. |
 | Visits | One stay on the site. It ends after 30 minutes in which nothing happens. A click on another campaign link begins a new one, so that this click gets its credit. |
 | Page views | How often a page was opened, also by an app that changes pages without a reload. |
 | Bounce rate | The share of visits with one page and nothing else. Whoever clicked something that you [count as an event](tracking.md#events) has not bounced. |
@@ -100,7 +100,7 @@ Green is better and red is worse. A bounce rate that falls is green.
 
 **Fewer or more visitors than in another tool, such as Google Analytics.** [Ad blockers](tracking.md#through-your-own-site) stop many scripts, and which ones differs from tool to tool. Tools also differ in when a visit ends, in whether they count bots and people who said no to cookies, and in the time zone of a day. Two tools never agree. What counts is whether both go up and down together.
 
-**More visitors than people you know of.** The same person on a phone and a computer is two visitors. Without consent, so is the same person on two days. With it, so is whoever goes from one of your domains to another, until you [name both](tracking.md#one-visitor-on-several-domains).
+**More visitors than people you know of.** Whoever [signed in](tracking.md#say-who-is-signed-in) is one visitor. Everybody else is two when they come on a phone and a computer. Without consent they are also two on two days. With it they are two when they go from one of your domains to another, until you [name both](tracking.md#one-visitor-on-several-domains).
 
 **Revenue differs from Stripe.** Payments count with their tax and on the day they came in, and refunds are taken off on the day they were made. Stripe's own reports often take off fees as well. Accounts that you leave out of reports are not in the sum. Neither are payments in another currency, unless you [have them converted](payments.md#several-currencies). **Revenue** lists those below its table.
 

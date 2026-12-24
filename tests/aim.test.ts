@@ -83,16 +83,16 @@ describe("a list of the overview", () => {
   });
   it("can be taken along whole", async () => {
     await shop();
-    expect((await file("by=channel&range=30d")).sort()).toEqual(["Channel,Visitors,Leads,New accounts,New paying,Revenue SEK", "Email,2,0,1,1,600", "Organic search,2,0,0,0,0"]);
-    expect((await file("by=page&range=30d&goal=demo")).sort()).toEqual(["/,3,4,0,1,1,1,600", "/welcome,1,1,0,0,1,1,600", "Page,Visitors,Views,Leads,demo,New accounts,New paying,Revenue SEK"]);
-    expect((await file("by=event&range=30d"))[0]).toBe("Event,Visitors,Times,Leads,New accounts,New paying,Revenue SEK");
+    expect((await file("by=channel&range=30d")).sort()).toEqual(["Channel,Visitors,Leads,New accounts,New paying,Payments,Revenue SEK", "Email,2,0,1,1,2,600", "Organic search,2,0,0,0,0,0"]);
+    expect((await file("by=page&range=30d&goal=demo")).sort()).toEqual(["/,3,4,0,1,1,1,2,600", "/welcome,1,1,0,0,1,1,2,600", "Page,Visitors,Views,Leads,demo,New accounts,New paying,Payments,Revenue SEK"]);
+    expect((await file("by=event&range=30d"))[0]).toBe("Event,Visitors,Times,Leads,New accounts,New paying,Payments,Revenue SEK");
   });
 });
 
 it("tells an assistant what visits brought, like the page does", async () => {
   const site = await shop(), run = (name: string, args: Record<string, unknown> = {}) => reports.find(report => report.name === name)!.run(site, args) as Promise<any>;
   const overview = await run("get_overview", { goal: "demo" });
-  expect(overview.results).toEqual({ leads: 0, signups: 1, customers: 1, recurring: 0, revenue: 600, refunds: -20, goals: 1, firstPayments: 500, laterPayments: 120 });
+  expect(overview.results).toEqual({ leads: 0, signups: 1, customers: 1, recurring: 0, revenue: 600, refunds: -20, goals: 1, firstPayments: 500, laterPayments: 120, payments: 2, conversionRate: .3333, signupRate: .3333, goalRate: .3333, revenuePerVisitor: 200 });
   expect(overview.resultsBefore).toMatchObject({ signups: 0, revenue: 0, goals: 0 });
   expect(overview.series.reduce((sum: number, point: any) => sum + point.revenue, 0)).toBe(600); expect(overview.series.every((point: any) => "visitors" in point && "goals" in point && "firstPayments" in point)).toBe(true);
   const plain = await run("get_overview", { versus: "none", filters: { channel: "Organic search" } }); expect(plain.results).toMatchObject({ signups: 0, revenue: 0 }); expect([Object.hasOwn(plain.results, "goals"), Object.hasOwn(plain, "resultsBefore")]).toEqual([false, false]);

@@ -1,0 +1,14 @@
+/* What stands before the numbers of a row: a mark, the name, and what belongs to the name. */
+.name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.words { min-width: 0; }
+.words small { display: block; max-width: 420px; overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+/* What nobody can be narrowed to stays on one line, except where there is no room for that. There, a name and the tags of a link need all their words, or two links look the same. */
+.still { display: block; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container screen-main (max-width: 640px) {
+  .words :is(a, span, small) { white-space: normal; overflow-wrap: break-word; }
+}
+.next { display: block; width: fit-content; color: var(--link-accent); font-size: var(--text-xs); text-decoration: none; }
+.next:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* A number that opens the accounts behind it. The line under it says so without colouring a whole table. */
+.number { color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.number:hover { color: var(--link-accent); text-decoration-color: currentColor; }

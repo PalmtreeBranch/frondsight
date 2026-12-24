@@ -8,15 +8,17 @@ import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Icon } from "@/components/arc/lib/icons";
 import { Switch } from "@/components/arc/switch/switch";
 import { useAim, useQuery } from "@/components/app/controls";
+import type { Changes } from "@/components/app/use-query.ts";
+import { useKeep, useView } from "@/components/app/use-view";
 import type { Mark } from "@/components/app/series-math.ts";
 import type { Result } from "@/lib/aim.ts";
 import { count, duration, money, percent, short } from "@/lib/format.ts";
-import { BUCKETS, VERSUS, type ChartPeriod } from "@/lib/query/range.ts";
+import { BUCKETS, VERSUS, written, type Bucket, type ChartPeriod } from "@/lib/query/range.ts";
 import { MainChart, useEdgeFade, type ChartBars, type Metric } from "./chart";
 import styles from "./analytics.module.css";
 
 export interface BoardMetric { key: string; label: string; unit: Metric["unit"]; lowerIsBetter?: boolean; /** What a pointer that rests on it is told. */ hint?: string }
-export interface BoardPoint { label: string; long: string; /** YYYY-MM-DD, for zooming. */ day: string; values: Record<string, number>; /** Empty where the earlier period was over already. */ previous: Record<string, number> }
+export interface BoardPoint { label: string; long: string; /** Where it begins, in the time of the site. */ at: string; /** YYYY-MM-DD, for zooming. */ day: string; values: Record<string, number>; /** Empty where the earlier period was over already. */ previous: Record<string, number> }
 
 const oneDecimal = (value: number) => value.toLocaleString("en", { maximumFractionDigits: 1 });
 function write(unit: Metric["unit"], currency: string) {
@@ -37,6 +39,7 @@ export function Change({ value, previous, unit, currency, lowerIsBetter }: { val
 }
 
 const dayBefore = (day: string) => new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+const STEP: Partial<Record<Bucket, number>> = { minute: 60_000, hour: 3_600_000 };
 
 /** Figures next to each other, one of them chosen. `tone` is the colour of what it draws, so a figure and its marks belong together. */
 function Tiles({ name, items, chosen, columns, totals, previous, tone, currency, tab, onChoose }: {
@@ -69,13 +72,13 @@ export const rateText = (result: Result, values: Record<string, number>, currenc
  * what came of the visits: a second row of figures, one of them drawn as bars beneath the line. Which one is kept in the
  * address, because the lists on the page show the same one.
  */
-export function MetricBoard({ label, metrics, results = [], aim = null, totals, previousTotals, points, period, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = "No earlier data", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark }: {
-  label: string; metrics: BoardMetric[]; results?: Result[]; /** The result that is shown as long as nobody chose another. */ aim?: string | null; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; period: ChartPeriod; currency?: string; canCompare?: boolean;
-  /** What the earlier number is called above the chart. */ before?: string; /** What is said when all of the earlier numbers are zero. */ nothing?: string; /** The first point that is not over yet. */ openFrom?: number | null; tools?: ReactNode;
+export function MetricBoard({ label, metrics, results = [], aim = null, remembers = false, totals, previousTotals, points, period, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = period.start === undefined ? "No earlier data" : "Nothing before", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark }: {
+  label: string; metrics: BoardMetric[]; results?: Result[]; /** The result that is shown as long as nobody chose another. */ aim?: string | null; /** The figure that somebody chooses is drawn again the next time. Only the overview does that. */ remembers?: boolean; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; period: ChartPeriod; currency?: string; canCompare?: boolean;
+  /** What the earlier number is called above the chart. */ before?: string; /** What is said when all of the earlier numbers are zero. For days that mostly means a site that was not there yet, for hours that nobody came. */ nothing?: string; /** The first point that is not over yet. */ openFrom?: number | null; tools?: ReactNode;
   /** What happened, in a row above the chart. */ marks?: Mark[]; /** Gives the first and the last point that a mark stands for. */ onMark?: (from: number, to: number) => void;
 }) {
-  const uid = useId(), { search, set } = useQuery(), [result, choose] = useAim(results, aim);
-  const [chosen, setChosen] = useState(metrics[0].key), [compare, setCompare] = useState(false);
+  const uid = useId(), { search, set } = useQuery(), keep = useKeep(), [result, choose] = useAim(results, aim);
+  const [outside, setOutside] = useState<Changes | null>(null), [figure, setFigure] = useView("figure"), [own, setOwn] = useState<string>(), [kept, setCompare] = useView("compare"), compare = kept === true, chosen = (remembers ? figure : own) ?? metrics[0].key, setChosen = remembers ? (key: string) => setFigure(key === metrics[0].key ? null : key) : setOwn;
   // The share of visitors that did it, or what each of them was worth, belongs to the result that is chosen.
   const rate = useMemo<BoardMetric | null>(() => (!result ? null : result.unit === "money" ? { key: "rate", label: "Per visitor", unit: "money", hint: `${result.label}, divided by visitors` } : { key: "rate", label: "Conversion", unit: "percent", hint: `${result.label}, for every hundred visitors` }), [result]);
   const lines = useMemo(() => (rate ? [...metrics, rate] : metrics), [metrics, rate]), base = lines.find(item => item.key === chosen) ?? lines[0];
@@ -91,10 +94,15 @@ export function MetricBoard({ label, metrics, results = [], aim = null, totals, 
     label: result.label, unit: result.unit, ...write(result.unit, currency), parts: result.parts?.map(part => part.label) ?? [result.label],
     points: points.map(({ values, previous }) => ({ total: values[result.key] ?? 0, parts: result.parts?.map(part => values[part.key] ?? 0) ?? [values[result.key] ?? 0], previous: previous[result.key] })),
   }, [points, result, currency]);
-  const zoom = period.first !== period.last && points.length > 3;
+  // Hours and minutes go by the clock, where that is allowed, and everything else by day.
+  const { bucket, first, last, start } = period, clock = start !== undefined && STEP[bucket], zoom = points.length > 3 && (!!clock || first !== last), opens = points.length > 1 && bucket !== "minute" && (bucket !== "hour" || !!clock);
   const onZoom = (a: number, b: number) => {
-    const { bucket, first, last } = period, from = points[a].day < first ? first : points[a].day, next = points[b + 1]?.day, to = bucket === "hour" || bucket === "day" ? points[b].day : next ? dayBefore(next) : last;
-    if (zoom && (from > first || to < last)) set({ range: "custom", from, to, per: null });
+    if (b - a >= points.length - 1 || (a === b ? !opens : !zoom)) return;
+    const next = points[b + 1]?.day, [from, to] = clock ? [start! + a * clock, start! + (b + 1) * clock].map(at => written(new Date(at))) : [points[a].day < first ? first : points[a].day, bucket === "hour" || bucket === "day" ? points[b].day : next ? dayBefore(next) : last];
+    if (!clock && from <= first && to >= last) return;
+    // Closer still, and then back to where one began.
+    if (search.get("range") !== "custom" || !outside) setOutside({ range: search.get("range"), from: search.get("from"), to: search.get("to"), per: search.get("per") });
+    set({ range: "custom", from, to, per: null }, { series: true });
   };
   const strip = { columns: Math.max(lines.length, results.length), totals: withRate(totals), previous: !held ? null : earlier ? withRate(previousTotals) : nothing, currency, tab: { id: (key: string) => `${uid}-${key}`, controls: `${uid}-chart` } }, picked = lines.length > 1 || results.length > 0;
   return <div className={styles.screen}><section className={styles.chartCard} aria-label={label}>
@@ -105,18 +113,18 @@ export function MetricBoard({ label, metrics, results = [], aim = null, totals, 
     <div className={styles.chartBody} id={`${uid}-chart`} role={picked ? "tabpanel" : undefined} aria-labelledby={picked ? `${uid}-${base.key}` : undefined}>
       <div className={styles.chartHead}>
         <div className={styles.legend}>
-          {!picked && <><span className={styles.heroValue}>{metric.format(totals[base.key] ?? 0)}</span>{earlier && <Change value={totals[base.key] ?? 0} previous={previousTotals[base.key] ?? 0} unit={base.unit} currency={currency} lowerIsBetter={base.lowerIsBetter} />}<span>{base.label.toLowerCase()} in this period</span></>}
+          {!picked && <><span className={styles.heroValue}>{metric.format(totals[base.key] ?? 0)}</span>{earlier && <Change value={totals[base.key] ?? 0} previous={previousTotals[base.key] ?? 0} unit={base.unit} currency={currency} lowerIsBetter={base.lowerIsBetter} />}<span>{(totals[base.key] === 1 ? base.label.replace(/s$/, "") : base.label).toLowerCase()} in this period</span></>}
           {bars && <><span className={styles.key}><i className={styles.swatch} />{base.label}</span>{bars.parts.map((name, k) => (k && !bars.points.some(point => point.parts[k]) ? null : <span key={name} className={styles.key}><i className={styles.barSwatch} data-part={k} />{name}</span>))}</>}
-          {earlier && <span className={styles.prevNote}>{before} <b>{metric.format(strip.previous && typeof strip.previous === "object" ? strip.previous[base.key] ?? 0 : 0)}</b></span>}
+          {earlier && <span className={styles.prevNote} title={period.against ?? undefined}>{before} <b>{metric.format(strip.previous && typeof strip.previous === "object" ? strip.previous[base.key] ?? 0 : 0)}</b></span>}
         </div>
         <div className={styles.chartTools}>
-          {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => set({ range: null, from: null, to: null })}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
+          {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => { setOutside(null); set(outside ?? { range: null, from: null, to: null }); }}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
           {tools}
-          {period.buckets.length > 1 && <DropdownMenu label={BUCKETS[period.bucket]} name={`Points of the chart, ${BUCKETS[period.bucket].toLowerCase()}`} items={period.buckets.map(bucket => ({ label: BUCKETS[bucket], icon: bucket === period.bucket ? <Icon icon={Tick02Icon} size={16} /> : <></>, onSelect: () => set({ per: bucket }) }))} />}
-          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} checked={compare} onCheckedChange={setCompare} />}
+          {period.buckets.length > 1 && <DropdownMenu label={BUCKETS[period.bucket]} name={`Points of the chart, ${BUCKETS[period.bucket].toLowerCase()}`} items={period.buckets.map(bucket => ({ label: BUCKETS[bucket], icon: bucket === period.bucket ? <Icon icon={Tick02Icon} size={16} /> : <></>, onSelect: () => { const other = bucket === period.usual ? null : bucket; set({ per: other }); /* What suits an hour or two says nothing about other periods. */ if (!period.buckets.includes("minute")) keep({ per: other }); } }))} />}
+          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} title={period.against ?? undefined} checked={compare} onCheckedChange={on => setCompare(on || null)} />}
         </div>
       </div>
-      <MainChart points={line} metric={metric} bars={bars} about={result && base.key !== "rate" ? index => rateText(result, points[index].values, currency) : undefined} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${points[0]?.day}-${points.length}`} onZoom={onZoom} marks={marks} onMark={onMark} />
+      <MainChart points={line} metric={metric} bars={bars} about={result && base.key !== "rate" ? index => rateText(result, points[index].values, currency) : undefined} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${period.renews ? "now" : points[0]?.at}-${points.length}`} onZoom={onZoom} opens={opens ? `Double-click to open this ${bucket}` : undefined} marks={marks} onMark={onMark} />
     </div>
   </section></div>;
 }

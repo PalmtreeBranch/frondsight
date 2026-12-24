@@ -10,7 +10,7 @@ import type { SentRow } from "./alert-sent";
 export const sentRows = (site: Site, role: Role, messages: Message[], alone = false): SentRow[] => messages.map(({ key, at, kind, rule, account, held, words, places }) => {
   const all = can(role, "manage"), name = rule?.name ?? OTHERS[kind] ?? kind;
   return {
-    key, when: dateTime(at, site.timezone), subject: words?.subject ?? (account ? `${name}: ${account}` : name), from: alone ? null : { name, ...(rule?.id ? { href: `/${site.id}/alerts/${rule.id}` } : {}) }, held,
+    key, when: dateTime(at, site.timezone), subject: words?.subject ?? (account ? `${name}: ${account}` : name), from: alone ? null : { name, ...(rule?.id ? { path: `/${site.id}/alerts/${rule.id}` } : {}) }, held,
     ...(words ? { words: { body: words.body, lines: words.lines, ...(words.footer ? { footer: words.footer } : {}), href: words.path } } : {}),
     places: places.map(place => ({ id: place.id, name: all ? place.name : place.sort, state: place.state, when: place.at ? dateTime(place.at, site.timezone) : "", why: all ? place.why : null, tried: place.tried, again: place.again })),
   };

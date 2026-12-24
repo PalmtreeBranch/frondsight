@@ -14,32 +14,41 @@ const types = {
   },
 } as pg.CustomTypesConfig;
 
-const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsightReady?: Promise<void>; __frondsightPooler?: boolean; __frondsightAddress?: string };
+const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsightReady?: Promise<void>; __frondsightPooler?: boolean; __frondsightAddress?: string; __frondsightStop?: pg.Pool };
 
 /** The server gives up first, so a slow query frees its connection. The longer limit here is for a server that no longer answers. */
 const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
 /** A process that dies in the middle of a transaction, or is put to sleep there, holds what others need for so long and no longer. */
 const IDLE_LIMIT = 60_000;
 /**
- * A connection pooler hands every transaction to another connection, so a setting has to come with the transaction, and must
- * not outlast it. Compiling a query costs more than it saves here: with two million events, a funnel over a year takes a third
- * of the time without it.
+ * How Postgres goes about our questions. Compiling one costs more than it saves here: with two million events, a funnel over a
+ * year takes a third of the time without it. Rows are written in the order of time, so those of a month lie side by side, and
+ * fetching them out of a large table costs far less than Postgres takes for granted. Left to itself (4) it reads the whole
+ * table, which is ten times the work for a filtered month out of five million events. With the 1.1 that is often advised it
+ * walks through a whole year row by row.
  */
-const begin = (slow = false) => ["begin", `set local idle_in_transaction_session_timeout = ${IDLE_LIMIT}`, ...(holder.__frondsightPooler ? ["set local jit = off", `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
+const SETTINGS = Object.entries({ jit: "off", random_page_cost: "1.5" });
+/** A connection pooler hands every transaction to another connection, so a setting has to come with the transaction, and must not outlast it. */
+const begin = (slow = false) => ["begin", `set local idle_in_transaction_session_timeout = ${IDLE_LIMIT}`, ...(holder.__frondsightPooler ? [...SETTINGS.map(([name, value]) => `set local ${name} = ${value}`), `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
 
 /** How many connections this process holds at most. Reports get only a part of them (query/ask.ts). Where a process sleeps between two requests there can be many of them, and each keeps its own. */
 export const poolSize = () => numberEnv("DATABASE_POOL_SIZE", sleeps() ? 5 : 10, 1, 200);
 
-export function pool(): pg.Pool {
-  if (holder.__frondsightPool) return holder.__frondsightPool;
+/** Where the database is, and how to talk to it. */
+function way(): pg.PoolConfig {
   const { DATABASE_URL, DATABASE_HOST, DATABASE_PASSWORD } = process.env;
   if (!DATABASE_URL && !DATABASE_HOST) throw new Error("DATABASE_URL is not set. Point it at a Postgres 14 or newer database.");
-  const created = new pg.Pool({
+  return {
     // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
     ...(DATABASE_URL ? { connectionString: holder.__frondsightAddress ?? DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
-    max: poolSize(), types, query_timeout: CLIENT_LIMIT, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000,
-    ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: "-c jit=off" }),
-  });
+    types, query_timeout: CLIENT_LIMIT, connectionTimeoutMillis: 10_000,
+    ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: SETTINGS.map(([name, value]) => `-c ${name}=${value}`).join(" ") }),
+  };
+}
+
+export function pool(): pg.Pool {
+  if (holder.__frondsightPool) return holder.__frondsightPool;
+  const created = new pg.Pool({ ...way(), max: poolSize(), idleTimeoutMillis: 30_000 });
   created.on("error", error => console.error("[frondsight] idle database connection failed:", error.message));
   holder.__frondsightPool = created;
   return askFirst(created);
@@ -116,8 +125,39 @@ function withoutRow(error: unknown): never {
   throw error;
 }
 
-export async function sql<T = Row>(text: string, values: unknown[] = []): Promise<T[]> {
+/** Tells the database to stop. It takes a connection of its own, since those of the pool can all be busy with what is to end. */
+async function stop(client: pg.PoolClient): Promise<void> {
+  const helper = (holder.__frondsightStop ??= askFirst(new pg.Pool({ ...way(), max: 1, idleTimeoutMillis: 5_000, allowExitOnIdle: true }).on("error", () => {})));
+  await helper.query("select pg_cancel_backend($1)", [(client as unknown as { processID: number }).processID]).catch(() => {});
+}
+/** A question for as long as somebody waits for the answer. A pooler gives no way to stop one, so there it runs out. */
+async function until<T>(signal: AbortSignal, text: string, values: unknown[]): Promise<T[]> {
+  const client = await pool().connect();
+  if (signal.aborted) { client.release(); throw signal.reason; }
+  let broken: Error | undefined, told: Promise<void> | undefined, again: NodeJS.Timeout | undefined, over = false;
+  // The database passes over a word that reaches it before the question does. So it is told until the question is over.
+  const lost = (error: Error) => { broken ??= error; }, end = () => { told = stop(client).then(() => { if (!over) again = setTimeout(end, 100); }); };
+  client.on("error", lost); signal.addEventListener("abort", end, { once: true });
+  try { return (await client.query(text, plain(values))).rows as T[]; }
+  catch (error) {
+    // A question that was stopped leaves the connection as it was. After anything else nobody knows, such as when no answer came in time.
+    if ((error as { code?: string }).code !== "57014") lost(error as Error);
+    if (signal.aborted) throw signal.reason;
+    return withoutRow(error);
+  }
+  finally {
+    over = true; signal.removeEventListener("abort", end); clearTimeout(again);
+    // Until the database has heard of it, the next question on this connection would be the one that is stopped.
+    await told; client.release(broken);
+    if (!broken) client.off("error", lost);
+  }
+}
+
+/** `signal` ends when nobody waits for the answer any more. */
+export async function sql<T = Row>(text: string, values: unknown[] = [], signal?: AbortSignal | null): Promise<T[]> {
   await ready();
+  signal?.throwIfAborted();
+  if (signal && !holder.__frondsightPooler) return until<T>(signal, text, values);
   if (holder.__frondsightPooler) return (await tx(db => db.query(text, values))).rows as T[];
   return (await pool().query(text, plain(values)).catch(withoutRow)).rows as T[];
 }

@@ -77,7 +77,7 @@ describe("what search engines see of a service", () => {
     service();
     const said = (path: string) => proxy(new NextRequest(`https://stats.example.com${path}`)).headers.get("x-robots-tag");
     for (const path of PUBLIC_PAGES) { expect(said(path), path).toBe("all"); expect(said(`${path}?utm_source=news`), path).toBe("all"); }
-    for (const path of ["/login", "/signup", "/account", "/demo-ab12", "/demo-ab12/pricing", "/pricing/", "/pricing/x", "/Pricing", "/terms.txt", "//pricing", "/robots.txt", "/docs/search", "/docs/tracking.md", "/docs/a/b/c", "/docs/", "/docs//x", "/news/feed.xml", "/news/next"]) expect(said(path), path).toBeNull();
+    for (const path of ["/login", "/signup", "/account", "/demo-ab12", "/demo-ab12/pricing", "/pricing/", "/pricing/x", "/Pricing", "/terms.txt", "//pricing", "/robots.txt", "/docs/search", "/docs/tracking.md", "/docs/text/tracking", "/docs/text/install/wordpress", "/docs/a/b/c", "/docs/", "/docs//x", "/news/feed.xml", "/news/next"]) expect(said(path), path).toBeNull();
     expect(await robots()).toEqual({ rules: { userAgent: "*", allow: "/" }, sitemap: "https://stats.example.com/sitemap.xml" });
     // The documentation and the versions stand in it one by one. Every page in the list may be listed, and none stands there twice.
     const listed = (await sitemap()).map(({ url }) => { expect(url).toMatch(/^https:\/\/stats\.example\.com\//); return url.slice("https://stats.example.com".length); });

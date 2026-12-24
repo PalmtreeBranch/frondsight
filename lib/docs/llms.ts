@@ -33,7 +33,7 @@ It sets no cookies, and it stores no names, email addresses or IP addresses of v
 - \`null\` in an answer means that nobody knows. Never tell it as 0.
 - A call to FrondSight that fails must never break the product or delay a purchase.
 
-Every page below is Markdown. Without \`.md\` at the end, its address is the page for people.
+Every address below that ends in \`.md\` is Markdown. Without that ending, it is the page for people.
 
 ${groups.filter(({ title }) => title !== OWN).map(({ title }) => `## ${title}
 

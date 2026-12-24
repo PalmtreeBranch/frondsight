@@ -40,7 +40,7 @@ export function FrameShell({ email, password, mail, places, at, children }: Me &
       actions: [{ id: "new", label: "New workspace", icon: icons.add, onSelect: () => go("/workspace/new") }],
     }}
     nav={nav} sections={sections} address={id => paths.get(id)}
-    email={email} detail={here?.role} places={here ? [here] : places}>
+    email={email} detail={here?.role} places={here ? [here] : places} site={undefined}>
     {page_}
   </MemberShell>;
 }
@@ -51,7 +51,7 @@ function OwnFrame({ email, places, known, nav, items, paths, active, children }:
   return <MemberShell skip="Skip to the page" activeId={active}
     workspace={{ name: "FrondSight", mark: <Mark />, panel: close => <SiteSwitcher sites={known} to={id => `/${id}`} after={places.some(place => place.adds) ? [{ id: "add", label: "Add a site", icon: icons.add, href: "/new" }] : []} onClose={close} /> }}
     nav={nav} sections={[{ id: "own", label: "Sites", items }]} address={id => paths.get(id)}
-    email={email} detail={places[0]?.role} places={[]}>
+    email={email} detail={places[0]?.role} places={[]} site={undefined}>
     {children}
   </MemberShell>;
 }

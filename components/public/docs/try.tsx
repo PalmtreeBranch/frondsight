@@ -2,7 +2,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/arc/button/button";
 import { ui } from "@/components/app/ui";
-import { curlOf } from "@/lib/docs/asking.ts";
+import { curlOf, filterOf } from "@/lib/docs/asking.ts";
 import { tidy } from "@/lib/docs/tidy.ts";
 import type { TryField, Trying } from "@/lib/docs/trying.ts";
 import { Choose } from "./choose";
@@ -11,7 +11,7 @@ import styles from "./try.module.css";
 
 interface Answer { status: number; took: number; text: string; curl: string }
 /** What stands behind the name of a filter, in words. One that is newer than this list shows itself. */
-const TESTS: Record<string, string> = { "": "is", ".not": "is not", ".has": "contains", ".hasnt": "does not contain" };
+const TESTS: Record<string, string> = { "": "is", ".not": "is not", ".has": "contains", ".hasnt": "does not contain", ".least": "is at least", ".most": "is at most" };
 
 /** Asks the report that a page describes with somebody's own numbers. Nothing is asked before they press the button. */
 export function Try({ report, sites, site, trying: { fields, filters }, address }: { report: string; sites: { id: string; name: string }[]; site?: string; trying: Trying; /** Where this install is, for the line to copy. */ address: string }) {
@@ -20,7 +20,7 @@ export function Try({ report, sites, site, trying: { fields, filters }, address 
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
     const form = new FormData(event.currentTarget), said = (name: string) => String(form.get(name) ?? "").trim(), settings: [string, string][] = fields.flatMap(({ name }) => (said(name) ? [[name, said(name)] as [string, string]] : []));
-    for (const { id, key } of rows) if (key && said(`value-${id}`)) settings.push([`filter.${key}${said(`test-${id}`)}`, said(`value-${id}`)]);
+    for (const { id, key } of rows) if (key && said(`value-${id}`)) settings.push([filterOf(key, said(`test-${id}`), said(`property-${id}`)), said(`value-${id}`)]);
     const curl = curlOf(report, settings, { address, key: "fs_read_..." }), from = performance.now(); setBusy(true); setProblem("");
     try {
       const response = await fetch(`/api/app/${encodeURIComponent(said("site"))}/try`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ report, settings: new URLSearchParams(settings).toString() }) }), text = await response.text(), took = performance.now() - from;
@@ -63,11 +63,13 @@ function Entry({ field: { name, kind, options, min, max, needed, start } }: { fi
 function Filter({ id, name, filters, choose, remove }: { id: number; name: string; filters: Trying["filters"]; choose: (key: string) => void; remove?: () => void }) {
   // Whoever adds or removes a filter with the keyboard goes on from there.
   const leave = ({ previousElementSibling: before, nextElementSibling: after }: Element) => [before, after].map(row => row?.querySelector("select")).find(Boolean)?.focus();
-  return <div className={styles.filter} role="group" aria-label="A filter">
-    <Choose autoFocus={id > 0} value={name} onChange={event => choose(event.currentTarget.value)} aria-label="What it looks at"><option value="" data-none>No filter</option>{filters.map(({ key }) => <option key={key} value={key}>{key}</option>)}</Choose>
+  const property = name.endsWith(":");
+  return <div className={styles.filter} role="group" aria-label="A filter" data-property={property || undefined}>
+    <Choose autoFocus={id > 0} value={name} onChange={event => choose(event.currentTarget.value)} aria-label="What it looks at"><option value="" data-none>No filter</option>{filters.map(({ key }) => <option key={key} value={key}>{key.endsWith(":") ? `${key}…` : key}</option>)}</Choose>
     {name && <>
+      {property && <input name={`property-${id}`} aria-label="Name of the property" placeholder="plan" required maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} />}
       <Choose key={name} name={`test-${id}`} aria-label="How it compares">{filters.find(({ key }) => key === name)?.tests.map(test => <option key={test} value={test}>{TESTS[test] ?? test}</option>)}</Choose>
-      <input name={`value-${id}`} aria-label={`Value for ${name}`} required maxLength={300} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+      <input name={`value-${id}`} aria-label={property ? "Value of the property" : `Value for ${name}`} required maxLength={300} autoComplete="off" autoCapitalize="none" spellCheck={false} />
     </>}
     {remove && <button type="button" className={styles.more} onClick={event => { leave(event.currentTarget.parentElement!); remove(); }}>Remove</button>}
   </div>;

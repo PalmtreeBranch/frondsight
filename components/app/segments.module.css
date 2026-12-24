@@ -1,0 +1,10 @@
+/* The list of segments, and the line that says that one is being changed. */
+.list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.list > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px 0; }
+.list > li + li { border-top: 1px solid var(--border-subtle); }
+.words { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--text-secondary); font-size: var(--text-sm); }
+.tools { display: flex; flex-wrap: wrap; align-items: center; margin-inline: -10px; }
+.order { display: inline-flex; margin-left: auto; }
+.rename { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
+.changing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; border: 1px solid var(--accent-soft-hover); border-radius: var(--radius-control); padding: 8px 8px 8px 14px; background: var(--accent-soft); font-size: var(--text-sm); }
+.changing > p { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }

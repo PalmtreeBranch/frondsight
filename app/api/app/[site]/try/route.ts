@@ -5,7 +5,9 @@ import { forMember } from "../../access.ts";
 
 /** Asks a report for whoever reads about it in the documentation. A program with a read key gets the same answer, word for word. */
 export const POST = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async site => {
-  const { report: name, settings } = parse((await readBody(request, 40_000)) ?? "") ?? {}, report = typeof name === "string" ? reportByName(name) : undefined;
+  const text = await readBody(request, 40_000);
+  if (text === null) return json({ error: "The settings are larger than 40 kB. Ask for less at once." }, 413);
+  const { report: name, settings } = parse(text) ?? {}, report = typeof name === "string" ? reportByName(name) : undefined;
   if (!report) return json({ error: "There is no such report." }, 404);
-  return answerTo(report, site, new URLSearchParams(typeof settings === "string" ? settings : ""));
+  return answerTo(report, site, new URLSearchParams(typeof settings === "string" ? settings : ""), request.signal);
 });

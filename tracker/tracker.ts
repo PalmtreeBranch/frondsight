@@ -40,10 +40,10 @@ export const count = (script: Tag | null) => {
   const local = !on("local") && /^$|^127\.|^\[::1|(^|\.)(local(host)?|test)$/.test(location.hostname);
   const muted = () => !at || !data.site || nav.webdriver || store("ignore") || local || !(on("frames") || tried(() => top!.location.href));
   const id = () => crypto.getRandomValues(new Uint32Array(4)).join("");
-  /** Ids, tokens and addresses never leave the page, and neither does the query string. */
+  /** Ids, tokens and addresses never leave the page, and neither does the query string. A year stays: the address of a post often has one. */
   const scrub = (path: string) => path.split("/").map(part => {
     const text = tried(() => decodeURIComponent(part)) || part;
-    return /@/.test(text) ? ":redacted" : /^([\da-f]{8}-?([\da-f]{4}-?){3}[\da-f]{12}|\d{4,}|[\da-f]{16,}|[^-_.]{20,})$/i.test(text) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
+    return /@/.test(text) ? ":redacted" : /^([\da-f]{8}-?([\da-f]{4}-?){3}[\da-f]{12}|(?!(19|20)..$)\d{4,}|[\da-f]{16,}(-\d+)?|[^-_.]{20,})$/i.test(text) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
   }).join("/");
 
   /** The site that linked here, and the campaign in the address. */

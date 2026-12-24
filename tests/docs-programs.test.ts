@@ -69,6 +69,8 @@ describe("/llms.txt", () => {
     off = hostedOn(); const stranger = await signedIn(), said = await (await first()).text(), [main, rest] = said.split("## Optional"), named = (part: string) => [...part.matchAll(/^- \[[^\]]+\]\(([^)]+)\): \S.*[.]$/gm)].map(match => match[1]);
     expect(said).toMatch(/^# FrondSight\n\n> .+\n\n/); expect(said).not.toMatch(/undefined|analytics\.example\.com|[—!](?!\w)/); expect(said.length).toBeLessThan(12_000);
     expect(named(main)).toEqual(expect.arrayContaining(chapters().filter(one => one.group !== OWN).map(({ path }) => `${ADDRESS}/docs/${path}.md`))); expect(named(rest).slice(0, 2)).toEqual(chapters().filter(one => one.group === OWN).map(({ path }) => `${ADDRESS}/docs/${path}.md`));
+    // The terms and what is new are pages for people, so it does not call them Markdown.
+    expect(said).toContain("Every address below that ends in `.md` is Markdown."); expect(named(rest).some(address => !address.endsWith(".md"))).toBe(true);
     // Nothing that it names may lead nowhere, whether it stands in a list or in a sentence.
     for (const [address] of said.matchAll(/https:\/\/stats\.example\.com[^\s)"`]*(?<![.,])/g)) { const path = address.slice(ADDRESS.length); if (path.endsWith(".md")) expect((await read(path, stranger)).status, path).toBe(200); else expect(["/pricing", "/signup", "/new", "/f.js", "/api/v1/openapi.json", "/api/mcp", "/news", "/terms", "/privacy", "/dpa"]).toContain(path); }
   });

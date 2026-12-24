@@ -6,6 +6,7 @@ import { Input } from "@/components/arc/input/input";
 import { inDollars, UNTRIED } from "@/lib/billing/dollars.ts";
 import { LARGER, plans } from "@/lib/billing/plans.ts";
 import { count } from "@/lib/format.ts";
+import { hasCustomers } from "@/lib/launch/own.ts";
 import { facts } from "@/lib/legal/facts.ts";
 import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
@@ -33,7 +34,7 @@ export function Offer({ heading: Heading, id, title, lead, more, field }: { head
 export async function Start({ beside, field }: { beside?: boolean; field?: boolean }) {
   const { trial, price } = facts(), email = supportEmail(), note = [trial, beside ? "" : price].filter(Boolean).join(" ");
   if (await signedIn()) return <div className={styles.start}><LinkButton plain size="md" href="/">Open FrondSight</LinkButton></div>;
-  if (!signupOpen()) return <p className={styles.note}>You cannot sign up here yet.{email && <> Write to <a href={`mailto:${email}`}>{email}</a>, and you hear when you can.</>}</p>;
+  if (!signupOpen()) return <p className={styles.note}>{(await hasCustomers()) ? "Nobody new can sign up here at the moment." : "You cannot sign up here yet."}{email && <> Write to <a href={`mailto:${email}`}>{email}</a>, and you hear when you can.</>}</p>;
   const go = trial ? "Start a free trial" : "Create an account";
   return <div className={styles.start}>
     {field ? <form action="/signup" className={styles.site}>

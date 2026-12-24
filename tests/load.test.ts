@@ -15,6 +15,7 @@ import { DIMENSIONS, type Dimension } from "../lib/query/filters.ts";
 import { runBefore, runFunnel } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { breakdown } from "../lib/query/web.ts";
+import { WHOLE, writeLink } from "../lib/query/whole-link.ts";
 import { listSpend, renameCampaign, saveSpend } from "../lib/spend.ts";
 import { tally } from "../lib/usage/meter.ts";
 
@@ -187,34 +188,36 @@ describe("on an install of your own", () => {
 });
 
 describe("lists of visitors", () => {
-  it("count everybody once for each value, however often they came, and put them beside everybody there was", async () => {
+  it("count everybody once for each value, however often they came, signed in or not, and put them beside everybody there was", async () => {
     const site = await makeSite(), now = Date.now(), range = resolveRange({ range: "30d" }, site.timezone, new Date(now));
     let seed = 11; const one = <T>(...list: T[]) => { seed = (seed * 16_807) % 2_147_483_647; return list[seed % list.length]; };
-    const visits = Array.from({ length: 400 }, (_, i) => ({
-      site_id: "s1", id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, visitor_id: `v${one(...Array(60).keys())}`, started_at: new Date(now - i * 7_200_000).toISOString(), channel: one("Direct", "Email", "Social"),
+    const visits = Array.from({ length: 400 }, (_, i) => ({ who: one(...Array(60).keys()), i })).map(({ who, i }) => ({
+      site_id: "s1", id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, visitor_id: `v${who}`, user_id: who < 8 ? one(null, "u1", "u2", "u3") : null, started_at: new Date(now - i * 7_200_000).toISOString(), channel: one("Direct", "Email", "Social"),
       referrer_host: one(null, "a.example.com", "b.example.com"), utm_source: one(null, "news"), utm_medium: one(null, "email"), utm_campaign: one(null, "spring", "autumn"), utm_content: one(null, "blue", "red"), utm_term: one(null, "x"),
-      entry_path: one(null, "/", "/a"), exit_path: one(null, "/", "/b"), country: one(null, "SE", "NO"), region: one(null, "Vest", "Nord"), city: one(null, "Nord", "By"), device: one(null, "desktop", "mobile"), browser: one(null, "Firefox"), os: one(null, "Linux"),
+      entry_path: one(null, "/", "/a"), exit_path: one(null, "/", "/b"), country: one(null, "SE", "NO"), region: one(null, "Vest", "Nord"), city: one(null, "Nord", "By"), device: one(null, "desktop", "mobile"), browser: one(null, "Firefox"), os: one(null, "Linux"), hostname: one(null, "example.com", "app.example.com"),
     }));
     const events = visits.flatMap(visit => Array.from({ length: one(0, 1, 2, 5) }, (_, n) => ({ site_id: "s1", ts: visit.started_at, source: "browser", visitor_id: visit.visitor_id, session_id: visit.id, ...one<object>({ name: "$pageview", path: "/" }, { name: "$pageview", path: "/a" }, { name: "click" }, { name: "play" }) } as Record<string, string>)));
     for (const [table, rows] of [["sessions", visits], ["events", events]] as const) { const columns = [...new Set(rows.flatMap(row => Object.keys(row)))].join(", "); await sql(`insert into frondsight.${table} (${columns}${table === "sessions" ? ", last_at" : ""}) select ${columns}${table === "sessions" ? ", started_at" : ""} from json_populate_recordset(null::frondsight.${table}, $1)`, [JSON.stringify(rows)]); }
 
-    const seen = visits.filter(visit => Date.parse(visit.started_at) >= +range.from && Date.parse(visit.started_at) < +range.to), inside = new Map(seen.map(visit => [visit.id, visit])), all = new Set(seen.map(visit => visit.visitor_id)).size;
+    const seen = visits.filter(visit => Date.parse(visit.started_at) >= +range.from && Date.parse(visit.started_at) < +range.to), inside = new Map(seen.map(visit => [visit.id, visit]));
+    /** Whoever signed in counts once, however many days they came, and with them the visits they made on the same day before they did. */
+    const people = (list: Pick<(typeof visits)[number], "visitor_id" | "user_id">[]) => { const known = new Set(list.filter(visit => visit.user_id).map(visit => visit.visitor_id)); return new Set(list.flatMap(visit => (visit.user_id ? [`user ${visit.user_id}`] : known.has(visit.visitor_id) ? [] : [visit.visitor_id]))).size; }, all = people(seen);
     /** What a visit says. A region and a city stand with where they lie. */
-    const says = (visit: (typeof visits)[number], key: Dimension) => (key === "region" ? visit.country && visit.region && `${visit.country}:${visit.region}` : key === "city" ? visit.country && visit.city && `${visit.country}:${visit.region ?? ""}:${visit.city}` : visit[DIMENSIONS[key].column]);
+    const says = (visit: (typeof visits)[number], key: Dimension) => (key === "region" ? visit.country && visit.region && `${visit.country}:${visit.region}` : key === "city" ? visit.country && visit.city && `${visit.country}:${visit.region ?? ""}:${visit.city}` : key === "service" ? visit.utm_source ?? visit.referrer_host : visit[DIMENSIONS[key].column]);
     /** The plain way: every value with the people behind it, and how often it was. */
-    const count = (rows: { value: string | null; who: string }[]) => { const found: Record<string, { who: Set<string>; times: number }> = {}; for (const { value, who } of rows) if (value !== null) { const entry = (found[value] ??= { who: new Set(), times: 0 }); entry.who.add(who); entry.times++; } return found; };
+    const count = (rows: { value: string | null; visit: (typeof visits)[number] }[]) => { const found: Record<string, { who: (typeof visits)[number][]; times: number }> = {}; for (const { value, visit } of rows) if (value !== null) { const entry = (found[value] ??= { who: [], times: 0 }); entry.who.push(visit); entry.times++; } return Object.entries(found).map(([value, { who, times }]) => ({ value, visitors: people(who), times })); };
     expect(seen.length).toBeGreaterThan(300); expect(seen.length).toBeLessThan(visits.length); expect(all).toBeGreaterThan(50);
     for (const key of Object.keys(DIMENSIONS) as Dimension[]) {
-      const none = /^(utm_|referrer)/.test(key) ? null : NONE, rows = await breakdown(site, range, key), right = count(seen.map(visit => ({ value: says(visit, key) ?? none, who: visit.visitor_id })));
-      expect([key, Object.fromEntries(rows.map(row => [row.value, [row.visitors, row.share]]))]).toEqual([key, Object.fromEntries(Object.entries(right).map(([value, { who }]) => [value, [who.size, who.size / all]]))]);
+      const none = /^(utm_|referrer|service)/.test(key) ? null : NONE, rows = await breakdown(site, range, key), right = count(seen.map(visit => ({ value: says(visit, key) ?? none, visit })));
+      expect([key, Object.fromEntries(rows.map(row => [row.value, [row.visitors, row.share]]))]).toEqual([key, Object.fromEntries(right.map(({ value, visitors }) => [value, [visitors, visitors / all]]))]);
     }
     for (const key of ["page", "event"] as const) {
-      const right = count(events.filter(event => inside.has(event.session_id) && (event.name === "$pageview") === (key === "page")).map(event => ({ value: key === "page" ? event.path : event.name, who: event.visitor_id }))), rows = await breakdown(site, range, key);
-      expect([key, Object.fromEntries(rows.map(row => [row.value, [row.visitors, row.extra, row.share]]))]).toEqual([key, Object.fromEntries(Object.entries(right).map(([value, { who, times }]) => [value, [who.size, times, who.size / all]]))]);
+      const right = count(events.filter(event => inside.has(event.session_id) && (event.name === "$pageview") === (key === "page")).map(event => ({ value: key === "page" ? event.path : event.name, visit: inside.get(event.session_id)! }))), rows = await breakdown(site, range, key);
+      expect([key, Object.fromEntries(rows.map(row => [row.value, [row.visitors, row.extra, row.share]]))]).toEqual([key, Object.fromEntries(right.map(({ value, visitors, times }) => [value, [visitors, times, visitors / all]]))]);
     }
     for (const by of Object.keys(SOURCE_BY).filter(key => key !== "link") as SourceBy[]) {
-      const right = count(seen.map(visit => ({ value: says(visit, by as Dimension) ?? NONE, who: visit.visitor_id }))), report = await sourceReport(site, range, { by });
-      expect([by, Object.fromEntries(report.rows.map(row => [row.value, row.visitors])), report.totals.visitors, report.direct]).toEqual([by, Object.fromEntries(Object.entries(right).map(([value, { who }]) => [value, who.size])), all, new Set(seen.filter(visit => visit.channel === "Direct").map(visit => visit.visitor_id)).size]);
+      const right = count(seen.map(visit => ({ value: by === "whole_link" ? writeLink(WHOLE.map(part => says(visit, part) ?? null)) : says(visit, by as Dimension) ?? NONE, visit }))), report = await sourceReport(site, range, { by });
+      expect([by, Object.fromEntries(report.rows.map(row => [row.value, row.visitors])), report.totals.visitors, report.direct]).toEqual([by, Object.fromEntries(right.map(({ value, visitors }) => [value, visitors])), all, people(seen.filter(visit => visit.channel === "Direct"))]);
     }
   });
 });

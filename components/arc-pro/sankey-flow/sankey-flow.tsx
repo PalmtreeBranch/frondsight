@@ -187,7 +187,8 @@ export function SankeyFlow({ nodes, links, label, columns, unit = "", totalLabel
   const svg = useRef<SVGSVGElement>(null);
   const labelLayer = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref, () => figure.current as HTMLElement);
-  const seen = useInView(figure, { once: true, amount: .3 });
+  // It starts when a strip of it is in view. A share of it never is where it is much wider than the window, as on a phone.
+  const seen = useInView(figure, { once: true, margin: "0px 0px -100px 0px" });
   const visible = useInView(figure, { amount: 0 });
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {

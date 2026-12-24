@@ -13,5 +13,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ name
   if (!now.reports) return json({ error: lockedText(now) }, 402);
   const report = reportByName((await params).name);
   if (!report) return json({ error: "There is no such report.", reports: reports.map(({ name, description, input }) => ({ name, description, settings: input.properties, ...(input.required ? { required: input.required } : {}) })) }, 404);
-  return answerTo(report, site, new URL(request.url).searchParams);
+  return answerTo(report, site, new URL(request.url).searchParams, request.signal);
 }

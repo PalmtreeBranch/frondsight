@@ -5,6 +5,7 @@ import PublicLayout from "../app/(public)/layout.tsx";
 import DocsLayout from "../app/(public)/docs/layout.tsx";
 import SearchPage, { metadata } from "../app/(public)/docs/search/page.tsx";
 import * as answers from "../app/(public)/docs/search.json/route.ts";
+import { findFor } from "../components/public/docs/search.tsx";
 import { library } from "../lib/docs/read.ts";
 import { near, search } from "../lib/docs/search.ts";
 import { WORDS } from "../lib/docs/words.ts";
@@ -23,6 +24,7 @@ describe("looking something up", () => {
       "who is there right now": "/docs/live", "public link": "/docs/sharing", "back up": "/docs/hosting#back-up", "how do you sell": "/docs/selling", slack: "/docs/messages",
       // What a table or a bold word explains is found there, and not where it is only mentioned.
       "bounce rate": "/docs/figures#visits", "why is my revenue wrong": "/docs/figures#when-a-number-looks-wrong", retention: "/docs/retention", journeys: "/docs/retention", csv: "/docs/reports#downloads", "compare with last year": "/docs/reports#periods", "leave out an account": "/docs/accounts#leave-one-out",
+      segment: "/docs/filters#segments", "save a filter": "/docs/filters#segments", audience: "/docs/filters#segments", wildcard: "/docs/filters", "regular expression": "/docs/filters", "filter does not contain": "/docs/filters", "filter is not": "/docs/filters",
     })) expect(first(question), question).toBe(to);
     expect(places("ad blocker")).toContain("/docs/tracking#through-your-own-site"); expect(places("refunded")).toContain("/docs/figures#accounts-and-money"); expect(places("Réfund")).toEqual(places("refund"));
   });
@@ -36,9 +38,10 @@ describe("looking something up", () => {
       ["/docs/figures#visits", "what is a visitor?", "session length"], ["/docs/reports#lists", "visitors by country"], ["/docs/api#get-a-key", "api key"],
       ["/docs/settings#your-account", "change my password", "change my email", "delete my account"], ["/docs/settings#help", "support", "how do I contact you"], ["/docs/settings#site", "rename a site"], ["/docs/install#see-whether-it-works", "is the script working", "test the script"], ["/docs/tracking#when-nothing-arrives", "no visits", "I see no visits", "nothing shows up"],
       ["/docs/tracking#leave-your-own-visits-out", "leave out a country", "exclude a country", "block a country", "spam"], ["/docs/figures#visits", "are bots counted?", "bot traffic"], ["/docs/bots#what-is-counted", "hide a bot", "exclude GPTBot", "block a crawler"], ["/docs/events", "goal", "custom goals", "custom events"], ["/docs/figures#what-came-of-visits", "Conversion", "conversion rate"],
-      ["/docs/settings#site", "add a second site", "multiple sites"], ["/docs/settings#your-account", "dark mode"], ["/docs/reports#periods", "last 24 hours", "hourly"], ["/docs/install", "page speed", "does the script slow down my site"], ["/docs/figures#visits", "unique visitors"],
+      ["/docs/settings#site", "add a second site", "multiple sites"], ["/docs/settings#your-account", "dark mode"], ["/docs/reports#periods", "last 24 hours", "last 30 minutes", "hourly"], ["/docs/install", "page speed", "does the script slow down my site"], ["/docs/figures#visits", "unique visitors"],
       ["/docs/server#stripe", "stripe", "how do I connect Stripe?", "Stripe API key"], ["/docs/server#a-webhook-to-know-at-once", "Stripe webhook"], ["/docs/selling#another-provider-or-invoices-of-your-own", "does it work with PayPal?", "Lemon Squeezy"], ["/docs/selling#see-whether-it-works", "test mode"], ["/docs/hosting", "is FrondSight open source?", "license"], ["/docs/hosting", "system requirements", "how much memory does it need"], ["/docs/privacy", "where is my data stored?", "where are your servers", "data processing agreement"], ["/docs/history#google-analytics", "Google Analytics"], ["/docs/people#all-sites-or-some-of-them", "for my clients"],
       ["/docs/settings#plan-and-invoices", "how much does it cost?", "is there a free plan", "what happens when I reach my limit"], ["/docs/tracking#leave-your-own-visits-out", "opt out", "opt-out"], ["/docs/attribution#channels", "why is direct traffic so high?"], ["/docs/figures#when-a-number-looks-wrong", "how accurate is it?"], ["/docs/figures#visits", "how long is a visit"], ["/docs/reports#downloads", "export everything"],
+      ["/docs/settings#site", "timezone", "change the timezone"], ["/docs/tracking#returning-visitors", "cookieless", "cookie-free", "no cookies"], ["/docs/attribution#channels", "AI traffic", "visitors from AI"], ["/docs/api#when-something-goes-wrong", "limits", "rate limits", "API limits"], ["/docs/settings#plan-and-invoices", "how many events do I have left"], ["/docs/server#what-counts", "coupons", "discount codes"],
       // The names of others for our figures, and our own as they stand in the app.
       ["/docs/figures#subscriptions", "ltv", "churn", "value of a customer", "Late payments", "In a year, as it is now"], ["/docs/figures#leads", "cost per lead", "From lead to customer"], ["/docs/figures#accounts-and-money", "refunds"],
     ]) for (const question of questions) expect(first(question), question).toBe(to);
@@ -76,7 +79,7 @@ describe("looking something up", () => {
     for (const [question, line] of [["arr", "In a year, as it is now: "], ["rename my site", "Name: "], ["cancel my plan", "An admin chooses, changes or cancels the plan there."], ["delete my account", "Deleting the account "]]) expect(lineOf(question), question).toContain(line);
   });
   it("reads a row of a table as a sentence, and shows code only where no sentence has the word", () => {
-    expect(lineOf("refunds")).toMatch(/^Refunds: What /);
+    expect(lineOf("refunds")).toMatch(/^Refunds: What /); expect(search("limits").map((_, i) => lineOf("limits", i))).not.toContain("Limits.");
     const at = (question: string, place: string) => search(question, 20).find(({ to }) => to === place)?.line.map(([text]) => text).join("");
     expect(at("revenue", "/docs/database#write-the-mapping-yourself")).toMatch(/^revenue: The column /); expect(at("delete a user", "/docs/privacy#delete-someone")).not.toMatch(/delete from/); expect(at("/api/v1/events", "/docs/api#send-data")).toMatch(/^curl /);
   });
@@ -88,6 +91,8 @@ describe("looking something up", () => {
     search("warm"); const asked = ["how do I leave out my own visits when I am signed in", "atribution of revenu", "x".repeat(200), Array(24).fill("revenue").join(" "), "why is my revenue wrong"], from = process.cpuUsage(); for (let i = 0; i < 5; i++) for (const question of asked) search(question);
     // How long it works, and not how much time passes: the machine may be busy with something else.
     const { user, system } = process.cpuUsage(from); expect((user + system) / 25_000, "2 to 5 ms for each question").toBeLessThan(100);
+    const cost = (question: string) => { const from = process.cpuUsage(); for (let i = 0; i < 10; i++) search(question); const { user, system } = process.cpuUsage(from); return user + system; };
+    expect(cost(Array(24).fill("visits").join(" ")), "a word that stands there twice is asked for once").toBeLessThan(cost("visits") * 4); expect(places("visits visits visits")).toEqual(places("visits"));
   });
   it("knows how far one word is from another", () => {
     expect(near("atribution", "attribution", 1)).toBe(true); expect(near("webhok", "webhooks", 1)).toBe(true); expect(near("trakcing", "tracking", 1)).toBe(true); expect(near("funnel", "tunnel", 1)).toBe(true); expect(near("script", "stripe", 1)).toBe(false); expect(near("identfy", "identify", 1)).toBe(true); expect(near("revenue", "rev", 1)).toBe(false);
@@ -118,5 +123,13 @@ describe("the page and the list below the field", () => {
     for (let i = 0; i < 61; i++) last = (await ask(stranger, "mrr", from("203.0.113.9"))).status;
     expect(last).toBe(429); expect((await ask(stranger, "mrr", from("203.0.113.10"))).status).toBe(200);
     stranger.headers.set("x-forwarded-for", "203.0.113.9"); expect(words(await open(stranger, "mrr"))).toContain("That was a lot of searches in a short time.");
+  });
+  it("take only what a search answers, whatever else comes back", async () => {
+    // While a new version starts, something in between can answer for it, with a page, with nothing or with other JSON.
+    const all = [{ to: "/docs/live", page: "Who is there now", line: [["Live", true]] }], asked: string[] = []; off = () => vi.unstubAllGlobals();
+    const from = async (answer: () => Response | Promise<Response>) => { vi.stubGlobal("fetch", async (to: string) => { asked.push(to); return answer(); }); return findFor("a&b=%_ é"); };
+    expect(await from(() => Response.json({ found: all }))).toEqual(all); expect(asked).toEqual(["/docs/search.json?q=a%26b%3D%25_%20%C3%A9"]); expect(await from(() => Response.json({ found: [] }))).toEqual([]);
+    for (const odd of [{}, null, 7, "found", [], { found: null }, { found: "all" }, { found: { length: 3 } }]) expect(await from(() => Response.json(odd)), JSON.stringify(odd)).toBeUndefined();
+    expect(await from(() => new Response("<html>"))).toBeUndefined(); expect(await from(() => new Response(null, { status: 204 }))).toBeUndefined(); expect(await from(() => Response.json({ found: all }, { status: 429 }))).toBeUndefined(); expect(await from(() => Promise.reject(new TypeError("offline")))).toBeUndefined();
   });
 });
