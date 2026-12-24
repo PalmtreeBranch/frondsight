@@ -24,15 +24,15 @@ function pooler(settings: "refused" | "dropped"): Promise<Server> {
   return new Promise(done => server.listen(0, "127.0.0.1", () => done(server)));
 }
 
-const ASK = "select current_setting('jit') as jit, current_setting('statement_timeout') as limit";
+const ASK = "select current_setting('jit') as jit, current_setting('random_page_cost') as page, current_setting('statement_timeout') as limit";
 const world = globalThis as unknown as Record<string, unknown>, direct = process.env.TEST_DATABASE_URL!;
 afterEach(async () => { await pool().end(); for (const name of Object.keys(world)) if (name.startsWith("__frondsight")) delete world[name]; });
 afterAll(() => { process.env.DATABASE_URL = direct; });
 
 it("gives every connection its limits when nothing stands between", async () => {
   process.env.DATABASE_URL = direct;
-  expect(await sql(ASK)).toEqual([{ jit: "off", limit: "55s" }]);
-  expect((await pool().query(ASK)).rows).toEqual([{ jit: "off", limit: "55s" }]);
+  expect(await sql(ASK)).toEqual([{ jit: "off", page: "1.5", limit: "55s" }]);
+  expect((await pool().query(ASK)).rows).toEqual([{ jit: "off", page: "1.5", limit: "55s" }]);
 });
 
 describe.each(["refused", "dropped"] as const)("behind a pooler where settings are %s", settings => {
@@ -41,9 +41,9 @@ describe.each(["refused", "dropped"] as const)("behind a pooler where settings a
     address.hostname = "127.0.0.1"; address.port = String((server.address() as AddressInfo).port); process.env.DATABASE_URL = address.href;
     try {
       await ready();
-      expect(await sql(ASK)).toEqual([{ jit: "off", limit: "55s" }]);
-      expect((await tx(db => db.query(ASK))).rows).toEqual([{ jit: "off", limit: "55s" }]);
-      expect((await tx(db => db.query(ASK), { slow: true })).rows).toEqual([{ jit: "off", limit: "15min" }]);
+      expect(await sql(ASK)).toEqual([{ jit: "off", page: "1.5", limit: "55s" }]);
+      expect((await tx(db => db.query(ASK))).rows).toEqual([{ jit: "off", page: "1.5", limit: "55s" }]);
+      expect((await tx(db => db.query(ASK), { slow: true })).rows).toEqual([{ jit: "off", page: "1.5", limit: "15min" }]);
       await expect(sql("select 1 / $1::int", [0])).rejects.toThrow(/division by zero/);
       expect(await sql("select $1::text as text", ["still\0here"])).toEqual([{ text: "stillhere" }]);
       // The next one on this connection may be your own app.

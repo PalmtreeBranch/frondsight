@@ -17,11 +17,15 @@ const holder = globalThis as unknown as { __frondsightPool?: pg.Pool; __frondsig
 /** The server gives up first, so a slow query frees its connection. The longer limit here is for a server that no longer answers. */
 const SERVER_LIMIT = 55_000, CLIENT_LIMIT = 60_000, SLOW_LIMIT = 15 * 60_000;
 /**
- * A connection pooler hands every transaction to another connection, so a setting has to come with the transaction, and must
- * not outlast it. Compiling a query costs more than it saves here: with two million events, a funnel over a year takes a third
- * of the time without it.
+ * How Postgres goes about our questions. Compiling one costs more than it saves here: with two million events, a funnel over a
+ * year takes a third of the time without it. Rows are written in the order of time, so those of a month lie side by side, and
+ * fetching them out of a large table costs far less than Postgres takes for granted. Left to itself (4) it reads the whole
+ * table, which is ten times the work for a filtered month out of five million events. With the 1.1 that is often advised it
+ * walks through a whole year row by row.
  */
-const begin = (slow = false) => ["begin", ...(holder.__frondsightPooler ? ["set local jit = off", `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
+const SETTINGS = Object.entries({ jit: "off", random_page_cost: "1.5" });
+/** A connection pooler hands every transaction to another connection, so a setting has to come with the transaction, and must not outlast it. */
+const begin = (slow = false) => ["begin", ...(holder.__frondsightPooler ? [...SETTINGS.map(([name, value]) => `set local ${name} = ${value}`), `set local statement_timeout = ${SERVER_LIMIT}`] : []), ...(slow ? [`set local statement_timeout = ${SLOW_LIMIT}`] : [])].join("; ");
 
 /** How many connections this process holds at most. Reports get only a part of them (query/ask.ts). */
 export const poolSize = () => numberEnv("DATABASE_POOL_SIZE", 10, 1, 200);
@@ -34,7 +38,7 @@ function way(): pg.PoolConfig {
     // Docker Compose names the database it brings along in parts, so its password may hold any symbol.
     ...(DATABASE_URL ? { connectionString: holder.__frondsightAddress ?? DATABASE_URL } : { host: DATABASE_HOST, user: "frondsight", database: "frondsight", password: DATABASE_PASSWORD || "frondsight" }),
     types, query_timeout: CLIENT_LIMIT, connectionTimeoutMillis: 10_000,
-    ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: "-c jit=off" }),
+    ...(holder.__frondsightPooler ? {} : { statement_timeout: SERVER_LIMIT, options: SETTINGS.map(([name, value]) => `-c ${name}=${value}`).join(" ") }),
   };
 }
 
