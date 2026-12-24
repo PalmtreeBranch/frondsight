@@ -1,5 +1,6 @@
 import { noteRisen, tellRisen } from "../alerts/likely.ts";
 import { siteById } from "../core/sites.ts";
+import { learnVisits } from "../insights/chances.ts";
 import { forgetScores, learnFrom, scoreOn, scoreSome } from "../insights/score.ts";
 import { SCORES, type ScoreState } from "../insights/shown.ts";
 import { isoDate, localDate } from "../query/range.ts";
@@ -15,13 +16,15 @@ export const scores: Chore<ScoreState & Record<string, unknown>> = {
   sites: "select id from frondsight.sites where closed_at is null and coalesce(score, own_accounts)",
   async run(site, { state, now, signal }) {
     if (!site || !(await standing(site.workspace_id)).reports) return { state };
-    const day = isoDate(now, site.timezone), next: ScoreState = { day: state.day, learned: state.learned, after: state.after ?? null, ...(state.first ? { first: true } : {}) };
+    const day = isoDate(now, site.timezone), next: ScoreState = { day: state.day, learned: state.learned, ...(state.visits ? { visits: state.visits } : {}), after: state.after ?? null, ...(state.first ? { first: true } : {}) };
     // The first time it does not wait for the night: somebody has just switched it on.
     if (state.day !== day && (!state.learned || localDate(now, site.timezone).hour >= NIGHT)) {
       const learned = await learnFrom(site, { now, forMs: 11_000, signal, knew: state.learned?.kind === "known" });
       // Null means that there was not enough time to read them all. What was learned before still holds.
       Object.assign(next, { day, learned: learned ?? state.learned, after: "" });
       if (next.learned?.kind !== "known") { await forgetScores(site.id); next.after = null; } else if (state.learned?.kind !== "known") next.first = true;
+      // A site with very many visits may take too long. What was learned from them before still holds.
+      next.visits = await learnVisits(site, day, now).catch(() => state.visits);
     }
     const weights = next.learned;
     if (weights?.kind === "known") {
