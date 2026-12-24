@@ -48,7 +48,7 @@ for (const row of answer.rows) console.log(row.value, row.visitors);
 
 A setting that a report does not know is passed over, so look at the spelling when one seems to do nothing. A value that makes no sense is an error, and the error says what would.
 
-**The period.** `range` is `30m`, `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `3m`, `6m`, `12m`, `week`, `month`, `year` or `all`. For any other period, give `from` and `to`, as days such as `2026-12-01` or as moments with their time zone such as `2026-12-01T09:00:00Z`. A last day counts whole, and a last moment is where the period is over. Without either it is the last 30 days. A report with figures from before compares with the period right before, with `versus=year` with the same days a year earlier, and with `versus=none` with nothing. `per` cuts a series into `minute` (up to three hours), `hour` (up to two weeks), `day`, `week` or `month`.
+**The period.** `range` is `30m`, `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `3m`, `6m`, `12m`, `week`, `month`, `year` or `all`. For any other period, give `from` and `to`, as days such as `2026-12-01` or as moments with their time zone such as `2026-12-01T09:00:00Z`. A last day counts whole, and a last moment is where the period is over. A day that does not exist, such as `2026-02-31`, is an error. Without either it is the last 30 days. A report with figures from before compares with the period right before, with `versus=year` with the same days a year earlier, and with `versus=none` with nothing. `per` cuts a series into `minute` (up to three hours), `hour` (up to two weeks), `day`, `week` or `month`.
 
 ### Filters
 

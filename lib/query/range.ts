@@ -61,12 +61,19 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR, HALF_HOUR = 30 * MIN
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** A moment with its zone. In an address a plus sign that nobody encoded arrives as a space. */
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[ +-]\d{2}:?\d{2})$/;
+/** A day or a moment, on a day that the calendar has. A computer makes 3 March of 2026-02-31, and that is a period nobody asked for. */
+function isTime(text: unknown): text is string {
+  if (typeof text !== "string" || !(DATE.test(text) || MOMENT.test(text))) return false;
+  const [year, month, day] = text.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(5, 10) === text.slice(5, 10);
+}
 /** Nothing was counted before. A year with a digit too few is a slip of the hand, and no database knows the days that far back. */
 export const EARLIEST = "1970-01-01";
 /** Where a day or a moment begins, or with `over` where that day is over. What lies before all counting or in the next century is moved to its edge. */
 function momentOf(text: string | null | undefined, timeZone: string, over = false): Date | null {
-  const day = DATE.exec(text || ""), at = day ? localMidnight(+day[1], +day[2], +day[3] + (over ? 1 : 0), timeZone) : MOMENT.test(text || "") ? new Date(text!.replace(" ", "+")) : null;
-  if (!at || !Number.isFinite(at.getTime())) return null;
+  if (!isTime(text)) return null;
+  const day = DATE.exec(text), at = day ? localMidnight(+day[1], +day[2], +day[3] + (over ? 1 : 0), timeZone) : new Date(text.replace(" ", "+"));
+  if (!Number.isFinite(at.getTime())) return null;
   const [first, last] = [1970, 2100].map(year => localMidnight(year, 1, 1, timeZone));
   return at < first ? first : at > last ? last : at;
 }
@@ -75,7 +82,7 @@ function momentOf(text: string | null | undefined, timeZone: string, over = fals
 export interface RangeInput { range?: string | null; from?: string | null; to?: string | null; /** One of BUCKETS: how much time a point of the chart stands for. */ per?: string | null; /** One of VERSUS. */ versus?: string | null }
 
 /** Whether it says which time a report is about. If not, it is the last 30 days, or what somebody chose the last time (remember.ts). */
-export const namesPeriod = ({ range, from, to }: { range?: unknown; from?: unknown; to?: unknown }) => RANGE_OPTIONS.some(({ key }) => key === range) || (typeof from === "string" && typeof to === "string" && [from, to].every(text => DATE.test(text) || MOMENT.test(text)));
+export const namesPeriod = ({ range, from, to }: { range?: unknown; from?: unknown; to?: unknown }) => RANGE_OPTIONS.some(({ key }) => key === range) || (isTime(from) && isTime(to));
 
 /** Periods that begin with the first day of a month and go until now, and those that begin so many days back. */
 const MONTHS: Partial<Record<RangeKey, number>> = { month: 1, "3m": 3, "6m": 6, "12m": 12 }, DAYS: Partial<Record<RangeKey, number>> = { today: 0, yesterday: 1, "7d": 6, "30d": 29, "90d": 89 };

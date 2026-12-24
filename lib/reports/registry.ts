@@ -79,7 +79,7 @@ async function rangeOf(site: Site, args: Record<string, any>): Promise<Range> {
   if (per && !Object.hasOwn(BUCKETS, per)) throw new Error(`per must be one of ${Object.keys(BUCKETS).join(", ")}.`);
   if (versus && !Object.hasOwn(VERSUS, versus)) throw new Error(`versus must be one of ${Object.keys(VERSUS).join(", ")}.`);
   const found = await periodOf(site, { range, from, to, per, versus });
-  if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, or moments such as 2026-12-01T09:00:00Z, with from first.");
+  if (from && found.key !== "custom") throw new Error("from and to must be days written as YYYY-MM-DD, or moments such as 2026-12-01T09:00:00Z, on days that the calendar has, with from first.");
   if (per && found.bucket !== per) throw new Error(`This period cannot be cut into one entry per ${per}, only per ${found.buckets.join(" or per ")}.`);
   return found;
 }
