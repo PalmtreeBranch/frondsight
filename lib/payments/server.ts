@@ -5,11 +5,12 @@
  * are the same thing.
  *
  * One id counts once, also when `/api/v1/events` told of it before: both write "s:" and the id. A refund that goes by the id of
- * its payment, as DataFast's callers send it, stands beside it as "s:<id>:refund".
+ * its payment, as DataFast's callers send it, stands beside it as "s:<id>:refund". So does a trial, as "s:<id>:trial", because
+ * the first payment after it can have the same number.
  */
 import type { Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { goneAmong, unforget } from "../ingest/erase.ts";
+import { goneAmong, ofErased, unforget } from "../ingest/erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime } from "../ingest/event.ts";
 import { touchAccount } from "../ingest/identity.ts";
 import { cleanId, cleanProps, idsOf, type NamesIds, type Props } from "../ingest/privacy.ts";
@@ -35,6 +36,7 @@ export interface PaymentsResult {
 const PEOPLE = ["email", "customer_email", "customerEmail", "name", "customer_name", "customerName"];
 /** What takes "s:<id>" out of the way of a refund that has no id of its own. */
 const BACK = ":refund";
+export const TRIED = ":trial";
 /** A payment and the refunds that name it. Without the name of the event Postgres cannot use the index `events_own_refunds`. */
 export const REFUNDS = "e.name = 'refund' and e.source = 'server'";
 export const NO_ADDRESS = "Send an id of your own. How to make one from an address: /docs/payments#when-all-you-have-is-an-email-address";
@@ -132,21 +134,23 @@ export async function recordPayments(site: Site, inputs: PaymentInput[], now = n
     await inServerTurn(db, site.id);
     const providers = await connectedTo(db, site.id), connected = new Set(providers.filter((name): name is Other => name !== "stripe")), leaves = (await ownPayments(db, site.id)).leaves;
     const whose = new Map(checked.map((item): [Checked, Paid] => { const customer = item.who.customer && customerHere(item.who.customer, connected); return [item, { who: whoseIs({ ...item.who, customer }), customer, at: item.ts }]; }));
-    const keys = [...new Set(checked.flatMap(({ id, of }) => [keyFor(id), keyFor(id) + BACK, keyFor(of), keyFor(of) + BACK]))];
+    const keys = [...new Set(checked.flatMap(({ id, of }) => [keyFor(id), keyFor(id) + BACK, keyFor(id) + TRIED, keyFor(of), keyFor(of) + BACK]))];
     const here = new Map((await db.query("select e.dedupe_key as key, e.name, e.account_id as account, e.user_id as \"user\", coalesce(e.was, e.revenue)::float8 as amount, coalesce(e.was_currency, e.currency) as currency, e.props from frondsight.events e where e.site_id = $1 and e.dedupe_key = any($2) for update", [site.id, keys])).rows.map((row): [string, Line] => [row.key, row as unknown as Line]));
     const back = new Map((await db.query(`select e.props ->> 'payment' as payment, -sum(coalesce(e.was, e.revenue))::float8 as amount from frondsight.events e where e.site_id = $1 and ${REFUNDS} and e.props ->> 'payment' = any($2) group by 1`, [site.id, keys])).rows.map(row => [row.payment as string, row.amount as number]));
-    const waiting = new Set(back.keys()), deleted = await goneAmong(db, site.id, { payment: keys }), again: string[] = [], recount: string[] = [];
+    const waiting = new Set(back.keys()), deleted = await goneAmong(db, site.id, { payment: [...keys, ...keys.map(ofErased)] }), again: string[] = [], recount: string[] = [];
     const owners = await Owners.of(db, site, [...whose.values()]);
     await owners.seat([...whose].sort(([a], [b]) => a.ts.getTime() - b.ts.getTime()).map(([, { who }]) => who));
     const found = new Map<Checked, Owner | null>(), took = { accepted: 0, duplicates: 0, erased: 0, unknownVisits: 0 }, wrong: Wrong[] = [], refused: Wrong[] = [], accounts = new Set<string>();
-    const isHere = ({ id, kind }: Checked) => { const line = here.get(keyFor(id)); return kind === "refund" ? here.has(keyFor(id) + BACK) || (!!line && (line.amount ?? 0) < 0) : !!line; };
+    const isHere = ({ id, kind }: Checked) => { const line = here.get(keyFor(id)); return kind === "refund" ? here.has(keyFor(id) + BACK) || (!!line && (line.amount ?? 0) < 0) : !!line || (kind === "trial" && here.has(keyFor(id) + TRIED)); };
+    /** It was of somebody who is erased. Sent without their name, it would come back as that of nobody. */
+    const erased = (id: string) => deleted("payment", ofErased(keyFor(id)));
     for (const [item, paid] of [...whose].sort(([a], [b]) => a.ts.getTime() - b.ts.getTime())) if (!isHere(item)) found.set(item, await owners.find(paid, null, { only: item.kind === "refund" }));
     await owners.save();
     for (const item of checked) {
       const { index, id, kind, props } = item, paidKey = keyFor(item.of), payment = kind === "refund" ? here.get(paidKey) : undefined, fail = (field: string, message: string) => { wrong.push({ index, field, message }); };
       if (isHere(item)) { took.duplicates++; continue; }
       const owner = found.get(item), no = full.get(item);
-      if (!owner || (kind === "refund" && !payment && deleted("payment", paidKey))) { took.erased++; continue; }
+      if (!owner || erased(id) || (kind === "refund" && !payment && (deleted("payment", paidKey) || erased(item.of)))) { took.erased++; continue; }
       if (item.who.visit !== null && !owner.visit) took.unknownVisits++;
       if (no) { tally(db, item.ts, { refused: 1 }); refused.push({ index, field: "", message: no.text }); continue; }
       let { amount, currency } = item, account = owner.account;
@@ -170,7 +174,7 @@ export async function recordPayments(site: Site, inputs: PaymentInput[], now = n
       }
       const customer = whose.get(item)!.customer;
       if (customer) props.customer ??= customer;
-      const key = kind === "refund" && (!item.named || item.of === id || here.has(keyFor(id))) ? keyFor(id) + BACK : keyFor(id), money = kind === "trial" ? { revenue: null, currency: null } : { revenue: kind === "refund" ? -amount! : amount, currency };
+      const key = kind === "refund" && (!item.named || item.of === id || here.has(keyFor(id))) ? keyFor(id) + BACK : kind === "trial" ? keyFor(id) + TRIED : keyFor(id), money = kind === "trial" ? { revenue: null, currency: null } : { revenue: kind === "refund" ? -amount! : amount, currency };
       const name = kind === "trial" ? "trial_started" : kind === "refund" ? "refund" : "payment_received", { visit } = owner, user = owner.user ?? payment?.user ?? null;
       if (!(await insertEvent(db, { siteId: site.id, ts: item.ts, name, source: "server", accountId: account, userId: user, props, ...money, dedupe: key, sessionId: visit?.sessionId, visitorId: visit?.visitorId, country: visit?.country, device: visit?.device, hostname: visit?.hostname }))) { took.duplicates++; continue; }
       took.accepted++;

@@ -3,7 +3,7 @@
  * sends the state whenever that changes, or all of them every night: the same state twice changes nothing. From there on they
  * are what a connected provider would have told, so Recurring revenue, trials and the events of a subscription follow.
  */
-import type { Queryable } from "../core/db.ts";
+import { tx, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { inOrder, readTime } from "../ingest/event.ts";
 import { touchAccount } from "../ingest/identity.ts";
@@ -123,12 +123,12 @@ function shape(id: string, { status, currency, said, interval, plan, at, dates }
 const facts = ({ accountId, customerId, plan, status, currency, monthly, startedAt, trialEndsAt, canceledAt, endsAt, endedAt, props }: Subscription) =>
   JSON.stringify([accountId, customerId ?? null, plan, status, currency, round(monthly, 4), startedAt, trialEndsAt ?? null, canceledAt ?? null, endsAt ?? null, endedAt ?? null, props?.interval ?? null]);
 
-/** Takes one out with everything that it told, or says why not. */
+/** Takes one out with everything that it told, or says why not. The month stays as it was, see drop.ts. */
 export async function dropSubscription(site: Site, id: string): Promise<{ status: 200 | 404 | 409; message: string }> {
-  return storing(site, async (db: Queryable) => {
+  return tx(async (db: Queryable) => {
     await inServerTurn(db, site.id);
     const names = namesOf(nameOf(id)), rows = (await db.query("select id, source from frondsight.subscriptions where site_id = $1 and id = any($2) for update", [site.id, names])).rows, own = rows.find(row => row.source === "server"), other = rows.find(row => row.source !== "server");
     if (own) { await dropSubscriptions(db, site.id, [own.id]); return { status: 200, message: "" }; }
     return other ? { status: 409, message: `${other.source === "sync" ? "Your database tells" : `${PROVIDERS[other.source as Provider] ?? "A provider"} tells`} us this subscription, and would bring it back. Take it out there.` } : { status: 404, message: "There is no subscription with this id." };
-  });
+  }, { slow: true });
 }
