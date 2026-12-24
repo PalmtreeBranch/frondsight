@@ -46,7 +46,7 @@ async function Accounts({ site, rule, page, query }: { site: Site; rule: Account
 /** How many stand at the highest step already, and where they are listed. */
 async function Likely({ site, editable, query }: { site: Site; editable: boolean; query: Query }) {
   const now = await likelyNow(site);
-  return <p className={ui.hint}>{likelyText(now, site.account_noun, plural(site.account_noun))} {now.now ? <Link className={ui.link} href={carry(`/${site.id}/accounts`, query, { sort: "likely" })}>See them</Link> : now.off && editable && <Link className={ui.link} href={`/${site.id}/settings`}>Settings</Link>}</p>;
+  return <p className={ui.hint}>{likelyText(now, site.account_noun, plural(site.account_noun))} {now.now ? <Link className={ui.link} href={carry(`/${site.id}/accounts`, query, { sort: "likely" })}>See them</Link> : now.off && editable && <Link className={ui.link} href={carry(`/${site.id}/settings`, query)}>Settings</Link>}</p>;
 }
 
 /** One alert: whether it goes, what it is about now, and what it sent. */
@@ -58,7 +58,7 @@ export default async function AlertPage({ params, searchParams }: { params: Para
   return <Page title={rule.name} back={{ href: carry(`/${site.id}/alerts`, query), label: "Alerts" }} lead={saysMore(rule.name, text) ? text : undefined} actions={manage && <RuleActions siteId={site.id} id={rule.id} name={rule.name} enabled={rule.enabled} />}>
     {!rule.enabled && <Alert tone="info" title="This alert is off">{accounts ? "The list is still kept up to date, but no messages are sent." : "No messages are sent until it is switched on again."}</Alert>}
     {waits && (rule.enabled ? <Alert tone="warning" title="This alert is on hold">{waits}</Alert> : <Alert tone="warning" title={waits} />)}
-    {none && rule.enabled && <Alert tone="warning" title="This alert has nowhere to go">{manage ? none : "None of its places can be reached."} Until that changes, it is only listed here. {manage && <Link className={ui.link} href={own ? carry(`/${site.id}/alerts/${rule.id}/edit`, query) : `/${site.id}/settings?tab=notifications`}>{own ? "Choose where it goes" : "Choose where alerts go"}</Link>}</Alert>}
+    {none && rule.enabled && <Alert tone="warning" title="This alert has nowhere to go">{manage ? none : "None of its places can be reached."} Until that changes, it is only listed here. {manage && <Link className={ui.link} href={own ? carry(`/${site.id}/alerts/${rule.id}/edit`, query) : carry(`/${site.id}/settings`, query, { tab: "notifications" })}>{own ? "Choose where it goes" : "Choose where alerts go"}</Link>}</Alert>}
     {rule.kind === "traffic" && <Part instead={busy => <p className={ui.hint} role="status">{busy ?? "Counting the last hour…"}</p>}>{async () => <p className={ui.hint}>{trafficText(await trafficNow(site))}</p>}</Part>}
     {rule.kind === "likely" && <Likely site={site} editable={manage} query={query} />}
     {accounts && <Part instead={busy => <Section title={capital(plural(site.account_noun))}><p className={ui.hint} role="status">{busy ?? "Looking for those that match…"}</p></Section>}>{() => Accounts({ site, rule: accounts, page: pageNumber(query.p), query })}</Part>}

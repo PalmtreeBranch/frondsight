@@ -39,7 +39,7 @@ export default async function Accounts({ params, searchParams }: { params: Promi
   const status = STATUSES.find(item => item.value === text(query.status))?.value ?? "all", sort = sorts.find(item => item.value === text(query.sort))?.value ?? "last_seen", page = Math.min(10_000, Math.max(1, Math.floor(Number(text(query.p))) || 1)), q = text(query.q) ?? "";
   const { filters, bar, any } = await narrowed(site, member, query, "accounts"), hidden = notSingly(filters);
   const [counts, { rows, total }, silent] = await Promise.all([accountCounts(site, filters), hidden ? { rows: [], total: 0 } : listAccounts(site, { status, sort, page, search: q, filters }), silentAccounts(site, filters)]), nobody = any && !counts.all && !counts.excluded;
-  if (!any && !counts.all && !counts.excluded) return <Page title={Nouns}><EmptyState icon={<Icon icon={Building03Icon} size={20} />} title={`No ${nouns} yet`} description={`They come from your database, from identify on the page, or from events your server sends with an account id.`} action={<LinkButton href={`/${site.id}/settings?tab=database`}>Connect a database</LinkButton>} /></Page>;
+  if (!any && !counts.all && !counts.excluded) return <Page title={Nouns}><EmptyState icon={<Icon icon={Building03Icon} size={20} />} title={`No ${nouns} yet`} description={`They come from your database, from identify on the page, or from events your server sends with an account id.`} action={<LinkButton href={carry(`/${site.id}/settings`, query, { tab: "database" })}>Connect a database</LinkButton>} /></Page>;
   return <Page title={Nouns} lead={EXPLAIN[status] || undefined} actions={<>{!hidden && !nobody && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "accounts", p: null })} />}<FilterButton {...bar} /></>}>
     {/* The order that somebody left stands in the address as well. There is no period to choose here, so nothing else does. */}
     <Named added={left ? { sort: left } : {}} />
@@ -58,6 +58,6 @@ export default async function Accounts({ params, searchParams }: { params: Promi
     </Table> : hidden ? <p className={ui.card}>{hidden}</p> : nobody ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/accounts`} filters={filters} of="accounts" none={`No ${nouns} fit.`} silent={silent} />
       : <EmptyState title={`No ${nouns} match`} description={`Try ${q ? "a shorter search, or " : ""}another status${any ? ", or fewer filters" : ""}.`} />}
     <Pager page={page} perPage={50} total={total} />
-    {rating ? <p className={ui.hint}><strong>Likely to pay.</strong> {rating.text}</p> : can(member.role, "manage") && rows.some(row => row.revenue > 0) && <p className={ui.hint}>FrondSight can tell which {nouns} are likely to pay, by what others did before they paid. <Link className={ui.link} href={`/${site.id}/settings`}>Switch it on in Settings</Link>.</p>}
+    {rating ? <p className={ui.hint}><strong>Likely to pay.</strong> {rating.text}</p> : can(member.role, "manage") && rows.some(row => row.revenue > 0) && <p className={ui.hint}>FrondSight can tell which {nouns} are likely to pay, by what others did before they paid. <Link className={ui.link} href={carry(`/${site.id}/settings`, query)}>Switch it on in Settings</Link>.</p>}
   </Page>;
 }

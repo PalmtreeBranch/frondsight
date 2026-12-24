@@ -282,7 +282,7 @@ describe("a page", () => {
       expect(await see(bob, name, "ours", ours), name).toBe(404); expect(await see(bob, name, "none", ours), name).toBe(404); expect(await see(nobody, name, "ours", ours), name).toBe("/login");
       const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
       // A page that is not for their role says so, and leads on. Every other one is there.
-      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toContain(`href="/ours${name.startsWith("import") ? "/settings" : ""}"`);
+      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toMatch(name.startsWith("import") ? /href="\/ours\/settings[?"]/ : /href="\/ours"/);
       for (const who of [ann, eve]) { const whole = String(await see(who, name, "ours", ours)); expect(whole, name).toMatch(/^(<!--.*?-->)*</); expect(text(whole), name).not.toContain(onlyFor("manage")); }
     }
   });

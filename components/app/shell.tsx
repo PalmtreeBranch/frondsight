@@ -29,7 +29,7 @@ export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place,
     ]}
     address={id => carry(id === "overview" ? `/${siteId}` : `/${siteId}/${id}`, search)}
     email={email} detail={ROLES[role].label} places={place ? [place] : []}
-    entries={place ? [] : [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${siteId}/settings?tab=team`) }]}
+    entries={place ? [] : [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(carry(`/${siteId}/settings`, search, { tab: "team" })) }]}
     sidebarFooter={!place?.locked && <LiveFooter siteId={siteId} onOpen={() => go(carry(`/${siteId}/live`, search))} />}>
     {children}
   </MemberShell>;

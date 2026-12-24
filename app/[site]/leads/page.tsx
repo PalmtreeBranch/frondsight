@@ -94,7 +94,7 @@ async function Report({ site, range, query, filters, editable, ask }: { site: Si
       {shown.length > 0 && <PlacesCredit by={by} />}
       <p className={ui.hint}>{capital(an(noun))} with several leads counts once, and they share it. Everything is counted up to today, also for a period that has passed.</p>
       {totals.already > 0 && <p className={ui.hint}>{count(totals.already)} {totals.already === 1 ? "lead" : "leads"} came from {nouns} that paid already. They count as leads, and not as new customers.</p>}
-      {!paying && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Connect Stripe</Link>, or <Link className={ui.link} href={`/${site.id}/settings?tab=database`}>read your subscriptions from your database</Link>, to see which leads become customers.</p>}
+      {!paying && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "stripe" })}>Connect Stripe</Link>, or <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "database" })}>read your subscriptions from your database</Link>, to see which leads become customers.</p>}
       {rows.length > shown.length && <p className={ui.hint}>The first {shown.length} of {count(rows.length)} are shown. The download has all of them.</p>}
       {report.truncated && <p className={ui.hint}>This period has more leads than one report can follow, so the latest 50,000 are counted.</p>}
     </Section>

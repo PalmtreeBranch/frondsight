@@ -17,7 +17,7 @@ import { CLASSES, type BotClass } from "@/lib/bots/data.ts";
 import { idsOf, nameOf, wordsIn } from "@/lib/bots/groups.ts";
 import { botSettings } from "@/lib/bots/settings.ts";
 import { count, percent, pointLabels } from "@/lib/format.ts";
-import { withQuery } from "@/lib/href.ts";
+import { carry, withQuery } from "@/lib/href.ts";
 import { narrowed as narrowedBy, openPage, pageNumber, rangeProps, text, type Search } from "@/lib/page.ts";
 import { botFiles, botPages, botReport, botSeries, botState, errorShare, neverFetched, type BotFilters } from "@/lib/query/bots.ts";
 import { wholeHours } from "@/lib/query/range.ts";
@@ -30,7 +30,7 @@ const TABS = [{ value: "all", label: "All" }, ...Object.entries(CLASSES).map(([v
 export default async function Bots({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, range: asked, query } = await openPage(params, searchParams), path = `/${site.id}/bots`, state = await botState(site), range = wholeHours(asked, site.timezone);
   if (!state.last) return <Page title="Bots" lead={LEAD}><EmptyState icon={<Icon icon={AiBrain01Icon} size={20} />} title="See which assistants read your site" description="ChatGPT, Claude, Google and others run no scripts, so your own server has to tell which of them opened which page. One file or one setting does it."
-    action={can(member.role, "manage") ? <LinkButton href={`/${site.id}/settings?tab=bots`}>Connect it</LinkButton> : <AskAdmin workspace={site.workspace_id} />} /></Page>;
+    action={can(member.role, "manage") ? <LinkButton href={carry(`/${site.id}/settings`, query, { tab: "bots" })}>Connect it</LinkButton> : <AskAdmin workspace={site.workspace_id} />} /></Page>;
 
   const type = Object.hasOwn(CLASSES, text(query.class) ?? "") ? (text(query.class) as BotClass) : undefined, bot = wordsIn([text(query.bot)])[0], doubted = text(query.unconfirmed) === "1", wanted = text(query.q)?.slice(0, 200).trim(), number = pageNumber(query.p);
   // What is hidden in the settings is counted all the same, and shown when somebody asks for it: by a link below, or by naming one bot.
@@ -46,7 +46,7 @@ export default async function Bots({ params, searchParams }: { params: Promise<{
   const shown = narrowed ?? report, share = errorShare(shown.totals), about = shown.exact ? "" : "About ", failed = everything.totals.failed, open = Date.now() - range.to.getTime() < 60_000 ? series.at.length - 1 : undefined;
   const points = series.at.map((at, i) => ({ ...pointLabels(at, range.bucket), values: series.lines.map(line => line.values[i]) }));
   return <Page title="Bots" lead={LEAD} actions={<RangePicker {...rangeProps(asked, site.timezone)} />}>
-    <FilterBar {...bar} never="Bots are not visitors, so filters change nothing here." />
+    <FilterBar {...bar} never="Filters are about visitors, and bots are none." />
     <div className={ui.tableScroll}><QueryTabs name="class" label="What they come for" fallback="all" value={type ?? "all"} options={TABS} /></div>
     {range !== asked && <p className={ui.hint}>Bots are counted by the hour, so this is {range.label}.</p>}
     <p className={ui.hint}>{type ? CLASSES[type].text : "Every page or file that a bot asked for counts once."}{bot && <> Only {nameOf(bot)}. <Link className={ui.link} href={withQuery(path, query, { bot: null, p: null })}>Show all</Link></>}</p>

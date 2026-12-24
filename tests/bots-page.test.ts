@@ -23,7 +23,7 @@ const came = (bot: string, path: string, hits: number, { ago = 2, proof = "list"
 
 describe("the page Bots", () => {
   it("says how to connect it, and shows whoever may do that where", async () => {
-    const { ann, vic } = await start(), page = String(await ann.show(BotsPage, { site: "s1" })); expect(page).toContain("See which assistants read your site"); expect(page).toContain("/s1/settings?tab=bots");
+    const { ann, vic } = await start(), page = String(await ann.show(BotsPage, { site: "s1" })); expect(page).toContain("See which assistants read your site"); expect(page).toMatch(/"\/s1\/settings\?(range=30d&amp;)?tab=bots"/);
     const other = String(await vic.show(BotsPage, { site: "s1" })); expect(other).toContain("See which assistants read your site"); expect(other).not.toContain("tab=bots");
   });
   it("shows who came, for what, what they read and what they missed, and leaves out what only claimed to be a bot", async () => {

@@ -43,7 +43,7 @@ function usePreview(siteId: string, body: string | null): PreviewState {
 const WAYS: Record<Place["kind"], string> = { slack: "Chat", mail: "Mail", hook: "Web address", phone: "Phones and browsers" };
 /** Where all alerts of the site go, or places of its own. */
 function WhereFields({ siteId, places, share, where, onChange }: Pick<FormProps, "siteId" | "places" | "share"> & { where: string[] | null; onChange: (where: string[] | null) => void }) {
-  const usual = places.filter(way => way.on), reached = usual.filter(way => !way.not), settings = share && <Link className={ui.link} href={`/${siteId}/settings?tab=notifications`}>{places.some(way => way.kind !== "mail") || usual.length ? "Change where they go" : "Set up Slack, mail or a web address"}</Link>;
+  const { search } = useQuery(), usual = places.filter(way => way.on), reached = usual.filter(way => !way.not), settings = share && <Link className={ui.link} href={carry(`/${siteId}/settings`, search, { tab: "notifications" })}>{places.some(way => way.kind !== "mail") || usual.length ? "Change where they go" : "Set up Slack, mail or a web address"}</Link>;
   return <>
     <div className={styles.choice}><SegmentedControl label="Where to" options={[{ value: "all", label: "Where all alerts go" }, { value: "own", label: "Only here" }]} value={where ? "own" : "all"} onValueChange={next => onChange(next === "own" ? usual.map(way => way.place) : null)} /></div>
     {!where ? <p className={ui.hint}>{reached.length ? `That is ${listed(reached.map(way => way.name))}.` : "No place is set up yet, so nothing would arrive."} {usual.filter(way => way.not).map(way => way.not).join(" ")} {settings}</p>

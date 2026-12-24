@@ -12,10 +12,10 @@ import { ui } from "./ui";
 export const NEVER = "A browser that blocked the script, another device, or an account from before the script.";
 const total = (counts: Record<Seen, number>) => counts.visit + counts.direct + counts.told + counts.never, seen = (counts: Record<Seen, number>) => counts.visit + counts.direct;
 
-/** What to do so that more visits are known, the same wherever it stands. */
-const Helps = ({ siteId }: { siteId: string }) => <ul className={ui.bullets}>
-  <li><Link className={ui.link} href={`/${siteId}/settings?tab=install`}>Send the script and the visits through your own site</Link>, so that blockers let them pass.</li>
-  <li><Link className={ui.link} href={`/${siteId}/settings?tab=install`}>Say who is signed in</Link>, right after the signup and on every page. That ties the visits before it to the account.</li>
+/** What to do so that more visits are known, the same wherever it stands. `script` is the address of the page about it. */
+const Helps = ({ script }: { script: string }) => <ul className={ui.bullets}>
+  <li><Link className={ui.link} href={script}>Send the script and the visits through your own site</Link>, so that blockers let them pass.</li>
+  <li><Link className={ui.link} href={script}>Say who is signed in</Link>, right after the signup and on every page. That ties the visits before it to the account.</li>
   <li>Ask visitors whether they may be recognised for longer than a day, and call <span className={ui.code}>{'frondsight("consent", true)'}</span> after a yes. Until then, whoever comes back tomorrow counts as somebody new.</li>
 </ul>;
 
@@ -23,7 +23,7 @@ const Helps = ({ siteId }: { siteId: string }) => <ul className={ui.bullets}>
  * How complete a report about sources is: of how many new accounts and customers a visit is known, and what became of the
  * others. Every number leads to its accounts. `to` is the address of that list.
  */
-export function SeenBefore({ siteId, known, nouns, accounts, paying, to }: { siteId: string; known: NonNullable<SourceReport["known"]>; nouns: string; accounts: boolean; paying: boolean; to: (what: New, seen: Seen[] | null) => string }) {
+export function SeenBefore({ script, known, nouns, accounts, paying, to }: { script: string; known: NonNullable<SourceReport["known"]>; nouns: string; accounts: boolean; paying: boolean; to: (what: New, seen: Seen[] | null) => string }) {
   const lines = ([["signed_up", known.signups, `new ${nouns}`, accounts], ["paid", known.customers, "new customers", paying]] as const).filter(([, counts, , on]) => on && total(counts));
   if (!lines.length) return null;
   const link = (what: New, which: Seen[] | null, number: number): ReactNode => (number ? <Link className={ui.link} href={to(what, which)}>{count(number)}</Link> : count(number)), missing = lines.some(([, counts]) => seen(counts) < total(counts));
@@ -34,14 +34,14 @@ export function SeenBefore({ siteId, known, nouns, accounts, paying, to }: { sit
         counts.visit > 0 && <span key="visit">{link(what, ["visit"], counts.visit)} came from somewhere we can name</span>, counts.direct > 0 && <span key="direct">{link(what, ["direct"], counts.direct)} came directly</span>,
         counts.told > 0 && <span key="told">{link(what, ["told"], counts.told)} have no visit, but their signup or a lead says where they came from</span>, counts.never > 0 && <span key="never">{link(what, ["never"], counts.never)} {counts.never === 1 ? "was" : "were"} never seen</span>,
       ].filter(Boolean).map((words, i, all) => <span key={i}>{i > 0 && (i === all.length - 1 ? " and " : ", ")}{words}</span>)}.</p>)}
-      {missing && <><p className={ui.hint}>Never seen: {NEVER.charAt(0).toLowerCase() + NEVER.slice(1)} What helps:</p><Helps siteId={siteId} /></>}
+      {missing && <><p className={ui.hint}>Never seen: {NEVER.charAt(0).toLowerCase() + NEVER.slice(1)} What helps:</p><Helps script={script} /></>}
     </div></details>
   </div>;
 }
 
 /** Behind "No known visit" in a table, or behind "No visit to go by" where only a visit could say it, as with the country. */
-export const UnknownVisit = ({ siteId, by }: { siteId: string; by: SourceBy }) => <Explain label={`What is ${valueLabel(by, UNKNOWN).toLowerCase()}?`}>
+export const UnknownVisit = ({ script, by }: { script: string; by: SourceBy }) => <Explain label={`What is ${valueLabel(by, UNKNOWN).toLowerCase()}?`}>
   {isTold(by) ? <p>This was done by people of whom no visit is known.</p> : <p>The credit for these goes to no visit, so nobody can say which {SOURCE_BY[by].label.toLowerCase()} it was. Their signup or a lead told where they came from, or nothing is known of their way at all.</p>}
   <p className={ui.hint}>{isTold(by) ? NEVER : `Why a visit is missing: ${NEVER.charAt(0).toLowerCase()}${NEVER.slice(1)}`} What helps:</p>
-  <Helps siteId={siteId} />
+  <Helps script={script} />
 </Explain>;

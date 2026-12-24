@@ -34,8 +34,8 @@ const STEADY = 10;
 
 /** What customers pay every month, how that changed, and where those customers came from. */
 export async function Recurring({ site, range, query, filters, editable }: { site: Site; range: Range; query: Query; filters: Filters; editable: boolean }) {
-  const noun = site.account_noun, nouns = plural(noun), path = `/${site.id}/revenue`, settings = `/${site.id}/settings`;
-  if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe or another payment provider with a key, or read the table with your subscriptions from your own database. Then you see what comes in every month, who upgraded, and who left." action={<div className={ui.row}><LinkButton href={`${settings}?tab=stripe`}>Connect payments</LinkButton><LinkButton variant="secondary" href={`${settings}?tab=database`}>Read your database</LinkButton></div>} />;
+  const noun = site.account_noun, nouns = plural(noun), path = `/${site.id}/revenue`, settings = (tab?: string) => carry(`/${site.id}/settings`, query, { tab });
+  if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe or another payment provider with a key, or read the table with your subscriptions from your own database. Then you see what comes in every month, who upgraded, and who left." action={<div className={ui.row}><LinkButton href={settings("stripe")}>Connect payments</LinkButton><LinkButton variant="secondary" href={settings("database")}>Read your database</LinkButton></div>} />;
   const [keys, details, links] = await Promise.all([propKeys(site.id), subscriptionKeys(site.id), sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [site.id])]);
   const options = [{ value: "plan", label: "Plan" }, ...details.map(key => ({ value: `sub:${key}`, label: key })), ...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key === "plan" || details.includes(key) ? `${key} of the ${noun}` : key }))];
   const by = (options.find(option => option.value === text(query.split))?.value ?? "plan") as RecurringBy, model: Model = isModel(query.credit) ? query.credit : "first", credited = isSourceBy(by), label = options.find(option => option.value === by)!.label;
@@ -74,7 +74,7 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
           <tr><td><strong>At the end</strong></td><td className={ui.num}><strong>{count(totals.payers)}</strong></td><td className={ui.num}><strong>{write(totals.closing)}</strong></td></tr>
         </Table>
       </div>}
-      {left.short > 0 && <p className={ui.hint}>{count(left.short)} that ended within {site.short_days} days {left.short === 1 ? "is" : "are"} left out, as <Link className={ui.link} href={settings}>Settings</Link> says.</p>}
+      {left.short > 0 && <p className={ui.hint}>{count(left.short)} that ended within {site.short_days} days {left.short === 1 ? "is" : "are"} left out, as <Link className={ui.link} href={settings()}>Settings</Link> says.</p>}
       {left.soon && <div className={ui.row}><p className={ui.hint}>{count(left.soon.short)} of the {count(left.soon.ended)} that ever ended did so within {SHORT} days. If those were tests or mistakes, they should not count as {nouns} that left.</p>{editable && <LeaveOutShort siteId={site.id} days={SHORT} />}</div>}
     </Section>}
     <Section title="Where it comes from" hint={credited ? MODELS[model].hint : by === "plan" ? `Whoever has two plans counts under both.` : by.startsWith("prop:") ? `By what each ${noun} has as its ${by.slice(5)} now.` : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "recurring", view: null })} />}>
@@ -84,7 +84,7 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
       </Table>}
       {shown.length > 0 && <PlacesCredit by={by} />}
       {steady && shown.some(row => row.figures.months < STEADY && row.figures.moves.lost.payers >= .05) && <p className={ui.hint}>Lost per month is left empty where only a few {nouns} pay. One of them more or less would change it completely.</p>}
-      {left.unlinked.payers > 0 && <p className={ui.hint}>{count(left.unlinked.payers)} {left.unlinked.payers === 1 ? "customer pays" : "customers pay"} {write(left.unlinked.monthly)} a month without being tied to {an(noun)}, so nobody knows where they came from. <Link className={ui.link} href={`${settings}?tab=stripe`}>Tie them</Link>.</p>}
+      {left.unlinked.payers > 0 && <p className={ui.hint}>{count(left.unlinked.payers)} {left.unlinked.payers === 1 ? "customer pays" : "customers pay"} {write(left.unlinked.monthly)} a month without being tied to {an(noun)}, so nobody knows where they came from. <Link className={ui.link} href={settings("stripe")}>Tie them</Link>.</p>}
       {left.free > 0 && <p className={ui.hint}>{count(left.free)} {left.free === 1 ? "subscription costs" : "subscriptions cost"} nothing and {left.free === 1 ? "is" : "are"} not counted.</p>}
       {left.currencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {left.currencies.map(row => `${money(Math.round(row.monthly), row.currency)} a month`).join(", ")}.</p>}
       {report.truncated && <p className={ui.hint}>There are more {nouns} than one report can follow, so the sources are worked out from a part of them.</p>}
