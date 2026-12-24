@@ -100,7 +100,11 @@ const rows = (table: string, count: number, since: string, minutes: number) => i
 /** Stripe tells us everything that it has not told us yet. */
 async function news() { while (told < stripe.events.length) { const { body, headers } = stripe.sent(stripe.events[told++]); expect((await openBilling(new Request(`${HERE}/api/billing/webhook`, { method: "POST", body, headers }))).status).toBe(200); } }
 /** The work in the background goes round once, all of it. */
-async function round() { const { sites } = await (await openCron(new Request(`${HERE}/api/cron`, { headers: { authorization: "Bearer around" } }))).json(); expect(sites.flatMap((site: { errors: string[] }) => site.errors)).toEqual([]); }
+async function round() {
+  const { sites } = await (await openCron(new Request(`${HERE}/api/cron`, { headers: { authorization: "Bearer around" } }))).json(); expect(sites.flatMap((site: { errors: string[] }) => site.errors)).toEqual([]);
+  // It answers after five seconds, whether a read has come to its end or not. On a busy machine it has not.
+  const running = globalThis as unknown as Record<string, Map<string, { done: Promise<void> }> | undefined>; await Promise.all(["__frondsightReads", "__frondsightStripe"].flatMap(name => [...(running[name]?.values() ?? [])]).map(read => read.done));
+}
 /** Why an amount for a part of a month may be off by one. */
 const CENT = "It is counted to the second, and on a slow machine a cent of it is gone by then";
 /** Ten in the morning of that day. Whatever is due by then has happened: at Stripe, and here. */
