@@ -47,7 +47,7 @@ function told(fields: Fields, inset = "", seen: { where: string; of: Fields }[] 
   });
 }
 
-interface Schema { type?: string; enum?: string[]; description?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; items?: { properties: Record<string, Schema> } }
+interface Schema { type?: string; enum?: string[]; description?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; items?: { enum?: string[]; properties: Record<string, Schema> } }
 /** Settings that many reports share, in words for a person. */
 const COMMON: Record<string, (schema: Schema) => string> = {
   range: ({ enum: all }) => `${codes(all!)}. Left out, it is the last 30 days. [What each one means](../reports.md#periods).`,
@@ -65,6 +65,7 @@ function settingOf(name: string, schema: Schema, names: string[], ours = ""): [s
   // Without a period to choose, the first and the last day stand on their own, and the report says so itself.
   if (COMMON[name] && (!schema.enum || schema.enum.length > 2) && (!["from", "to"].includes(name) || names.includes("range"))) return [name, COMMON[name](schema)];
   const { enum: all, minimum, maximum, minItems, maxItems, items, type, description = ours } = schema, said = description === ours ? ours : marked(description, names);
+  if (type === "array" && items?.enum) return [name, `${codes(items.enum)}. ${said} Several go with a comma in between.`];
   if (type === "array" && items) return [name, `${said.replace(/ Example: .*$/, "")} Written as JSON, with ${minItems} to ${maxItems} steps. Each step has ${codes(["event", "page"]).replace(", ", " or ")}, and may have ${codes(Object.keys(items.properties).filter(key => key !== "event" && key !== "page")).replace(", ", " and ")}.`];
   // Some descriptions name their values themselves.
   const values = all && !all.every(value => new RegExp(`\\b${value}\\b`).test(description)) ? `${codes(all)}.` : type === "boolean" ? "`true` or `false`." : type === "integer" ? `A whole number${maximum ? `, ${minimum ?? 0} to ${maximum}` : ""}.` : "";

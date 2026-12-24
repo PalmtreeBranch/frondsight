@@ -15,7 +15,8 @@ type PartName = (typeof BUYER_PARTS)[number];
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], hours = (block: number) => `${String(block * 4).padStart(2, "0")}:00-${String(block * 4 + 4).padStart(2, "0")}:00`;
 
 export async function buyersAnswer(site: Site, range: Range, viewer: Viewer, filters: Filters, asked: { by?: unknown; parts?: unknown }) {
-  const by = asked.by ?? "channel", parts: readonly unknown[] = Array.isArray(asked.parts) && asked.parts.length ? asked.parts : BUYER_PARTS;
+  // In an address it is one text with commas, and some programs send it as JSON.
+  const by = asked.by || "channel", named: unknown[] = Array.isArray(asked.parts) ? asked.parts : String(asked.parts ?? "").replace(/[[\]"]/g, "").split(",").map(part => part.trim()).filter(Boolean), parts: readonly unknown[] = named.length ? named : BUYER_PARTS;
   if (!isBuyersBy(by)) throw new Error(`by must be one of ${BUYERS_BY.join(", ")}.`);
   const wrong = parts.find(part => !BUYER_PARTS.includes(part as PartName));
   if (wrong !== undefined) throw new Error(`parts can hold ${BUYER_PARTS.join(", ")}, and not ${String(wrong).slice(0, 40)}.`);

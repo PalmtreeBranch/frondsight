@@ -390,7 +390,7 @@ const every: Report[] = [
     description: "What the people who paid for the first time in a period have in common. where: which sources, countries or devices they came from, with the share of visitors who paid. before: what they did in the 90 days before the first payment, beside accounts that did not pay. when: payments by weekday and blocks of four hours, on the clocks of the site. time: days and visits from the first visit to the first payment. back: new and returning visitors, and for how many that is known. likely: accounts that have not paid and look most like those that did, whatever the period. Everything here says what goes together with paying, and nothing says why. With enough false there are too few visitors or payments to go by.",
     async run(site, args) {
       const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "money", FULL), { empty, ...answer } = await buyersAnswer(site, range, FULL, filters, args);
-      return tidy({ period: said(range), currency: site.currency, ...note, ...(args.by === "country" ? await estimatedFor("country") : {}), ...await nothingFits(site, range, filters, "visitors", empty), ...answer });
+      return tidy({ period: said(range), currency: site.currency, ...note, ...await nothingFits(site, range, filters, "visitors", empty), ...answer });
     },
   },
   {

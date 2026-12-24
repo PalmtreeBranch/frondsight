@@ -7,6 +7,7 @@ import { boughtIn, doneBefore, onlyDates, originsOf, peakOf, takenOf } from "../
 import { chanceOf, chancesOf, learnVisits, type VisitsLearned } from "../lib/insights/chances.ts";
 import { journeys } from "../lib/query/journeys.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { answerTo } from "../lib/reports/asked.ts";
 import { reports } from "../lib/reports/registry.ts";
 
 beforeEach(reset);
@@ -135,6 +136,9 @@ describe("get_buyers", () => {
     const site = await makeSite(); await visit(site, "ann", "2026-12-04T10:00Z", "/", { aid: "a", uid: "ann" }); await pays(site, "a", "2026-12-04T11:00Z", 100);
     const whole = await ask(site); expect(whole).toMatchObject({ visitors: 1, customers: 1, revenue: 100, enough: false, needs: { visitors: 200, payments: 5 }, time: { firstVisitKnown: 1, paidOnFirstVisit: 1 } }); expect(whole.likely.accounts).toEqual([]);
     expect(Object.keys(await ask(site, { parts: ["when"] }))).not.toContain("where"); expect((await ask(site, { by: "country", parts: ["where"] })).where.by).toBe("country");
+    // Over HTTP every setting is one text.
+    const http = async (query: string) => { const answer = await answerTo(reports.find(({ name }) => name === "get_buyers")!, site, new URLSearchParams(`from=2026-12-01&to=2026-12-19&${query}`), new AbortController().signal); return [answer.status, Object.keys(await answer.json() as object).filter(key => ["where", "before", "when", "time", "back", "likely", "error"].includes(key))]; };
+    expect(await http("parts=where,time")).toEqual([200, ["where", "time"]]); expect(await http(`parts=${encodeURIComponent('["when"]')}`)).toEqual([200, ["when"]]); expect((await http("parts=&by="))[1]).toHaveLength(6); expect(await http("parts=where,why")).toEqual([400, ["error"]]);
     await expect(ask(site, { by: "city" })).rejects.toThrow("by must be one of"); await expect(ask(site, { parts: ["why"] })).rejects.toThrow("and not why");
     // An account does not keep every page of its visits, so nobody is compared or listed by one.
     const paged = await ask(site, { filters: { page: "/" } }); expect(paged.customers).toBe(1); expect(paged.before.compared).toBeNull(); expect(paged.likely.why).toMatch(/An account keeps/);
