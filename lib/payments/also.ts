@@ -2,7 +2,7 @@
 import { sql } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { REACHES } from "../auth/rights.ts";
-import type { Provider } from "./names.ts";
+import { PROVIDERS, type Provider } from "./names.ts";
 
 export interface Also { provider: Provider; id: string; name: string; /** Only some of its products count there. */ chose: boolean }
 /** Only sites that this person may open are named, and nothing is said about the others. Stripe never says whose account it is, so there a payment that both sites have gives it away, or a product: from the first moment on, and also where each site counts products of its own. A product can have a number that somebody made up, and two accounts can make up the same one. */
@@ -13,3 +13,11 @@ export const alsoAt = ({ id, workspace_id }: Pick<Site, "id" | "workspace_id">, 
    union all select 'stripe', s.id, s.name, c.chosen is not null from near s join frondsight.stripe_connections c on c.site_id = s.id join frondsight.stripe_connections here on here.site_id = $1
      where exists (select 1 from frondsight.events e where e.site_id = s.id and e.dedupe_key in (select dedupe_key from newest)) or (c.test = here.test and exists (select 1 from jsonb_object_keys(here.sold) product where starts_with(product, 'prod_') and c.sold ? product))
    order by 1, 3`, [id, workspace_id, memberId]);
+
+/** Which of these sites have a payment since then that another of them has as well, so that a sum over all of them counts it more than once. Amounts in different currencies never come into one sum. Two shops can number their orders alike, but not at the same moment and with the same amount. */
+export const countedAtSeveral = async (sites: string[], since: Date): Promise<string[]> => (sites.length < 2 ? [] : (await sql<{ id: string }>(
+  `with these as (select id, currency from frondsight.sites where id = any($1))
+   select distinct unnest(array[here.id, there.id]) as id from these here
+     cross join lateral (select e.dedupe_key, e.ts, e.revenue from frondsight.events e where e.site_id = here.id and e.ts >= $2 and e.revenue > 0 and e.source = any($3) and e.dedupe_key is not null order by e.ts desc limit 20) paid
+     join these there on there.id <> here.id and there.currency = here.currency
+     join frondsight.events e on e.site_id = there.id and e.dedupe_key = paid.dedupe_key and e.revenue = paid.revenue and e.ts between paid.ts - interval '1 minute' and paid.ts + interval '1 minute'`, [sites, since, Object.keys(PROVIDERS)])).map(({ id }) => id));
