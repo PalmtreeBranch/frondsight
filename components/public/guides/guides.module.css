@@ -1,0 +1,9 @@
+.list { display: grid; gap: 28px 48px; margin: 0; padding: 0; list-style: none; }
+.list h2 { font-size: var(--text-lg); letter-spacing: -.01em; line-height: 1.35; }
+.list a { text-underline-offset: 4px; }
+.list p { margin-top: 4px; max-width: 60ch; color: var(--text-secondary); text-wrap: pretty; }
+@media (min-width: 800px) { .list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.compared :is(td, th) { min-width: 9rem; }
+.compared small { display: block; margin-top: 6px; color: var(--text-secondary); font-size: var(--text-xs); }
+.start { margin-top: 40px; }
