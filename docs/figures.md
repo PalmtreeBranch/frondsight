@@ -9,6 +9,7 @@ Every figure that FrondSight shows, and how it is counted. All days are days in 
 | Visitors | How many came, each counted once in the period. Without [consent](tracking.md#returning-visitors) somebody is recognised for one day, so a person who comes on three days is three visitors. Whoever [signed in](tracking.md#say-who-is-signed-in) is one, on however many days and devices. |
 | Visits | One stay on the site. It ends after 30 minutes in which nothing happens. A click on another campaign link begins a new one, so that this click gets its credit. |
 | Page views | How often a page was opened, also by an app that changes pages without a reload. |
+| Pages per visitor | Page views, divided by visitors. |
 | Bounce rate | The share of visits with one page and nothing else. Whoever clicked something that you [count as an event](tracking.md#events) has not bounced. |
 | Visit time | From opening the first page to leaving the last one, on average over all visits. |
 | New | Visitors who came for the first time. Only of people who signed in or [agreed to be recognised](tracking.md#returning-visitors) can that be told. |
@@ -29,8 +30,12 @@ These stand in the second row of figures on the overview, and beside each channe
 | New recurring | What those new customers pay a month. |
 | Revenue | Everything that was paid in the period, less what was paid back in it. **First payments** come from new customers, **Later payments** from those you had. |
 | An event of yours | Everybody who did it, once each. Choose it with **Count an event**. |
-| Conversion | How many of a hundred visitors became what the chosen figure counts. |
-| Per visitor | The chosen amount, divided by the visitors. |
+| Conversion | How many of a hundred visitors became what the chosen figure counts. While an amount is chosen, it is about **New paying**, or the closest that your site has. |
+| Per visitor | The chosen amount, divided by the visitors. While something else is chosen, it is about **Revenue**. |
+
+Both rates count from the first visit of all. What was sold before the script was on the site has no visitors beside it, so it stays out of them, and the box says since when it counts. No rate is shown when more people did something than came, because then somebody from before has a part in it.
+
+Two rows of the lists are no place. **Direct** are visits that came without a link: somebody typed the address, used a bookmark, or came from an app that does not say so. **No known visit** is what came from people without a recorded visit, such as customers from before the script was on the site.
 
 An account is whatever pays you: a company, a team, a shop, a person. **Settings → Site** has the word that your reports use for it.
 

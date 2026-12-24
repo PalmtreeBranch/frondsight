@@ -22,6 +22,8 @@ Choose one at the top right, from the last 30 minutes and the last 24 hours to t
 - **Last 3 months**, 6 and 12 months begin with the first day of a month and count the month that goes on.
 - A star puts a period beside the button, up to five of them.
 - Drag across a chart to look at a part of it. A click opens the numbers of one month, one day or one hour, and **Only this day** leads there. So does a double click. **Reset period** leads back.
+- One key is enough on every page of a site: **T** today, **Y** yesterday, **W** 7 days, **M** 30 days, **Q** 90 days, **A** all time, **N** the last 30 minutes. **C** compares, **F** filters, **L** opens Live and **?** shows the whole list, where you can also switch them off.
+- The round arrow reads the numbers again and leaves everything else as it is. A page that was open for a while says how old its numbers are, and reads them anew when you come back to it.
 - An address can name moments too: `?from=2026-12-01T09:00Z&to=2026-12-01T11:00Z`. The time needs its zone. What stands in `to` does not count any more.
 
 **Compare with** in the same menu holds everything against the period before, the same days a year ago, or nothing. Below the choice stands which days those are. A period that still goes on is held against as much of the earlier one. At noon on the 10th, this month is compared with the first nine and a half days of last month.

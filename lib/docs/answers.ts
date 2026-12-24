@@ -3,6 +3,8 @@
  * for programs are made from this. A test asks every report of the made-up site and fails for a field without a sentence, for a
  * sentence whose field is gone, and for a report that is missing here. `scripts/api-docs.ts` writes the examples.
  */
+import { MEANINGS } from "../meanings.ts";
+
 export type Kind = "number" | "text" | "moment" | "day" | "true or false" | "object" | "list";
 export interface Field {
   kind: Kind; says: string;
@@ -42,7 +44,7 @@ const PERIOD: Fields = {
 };
 const MONEY: Fields = { currency: text("The currency of every amount, such as `EUR`. It is the one of the site.") };
 const WEB: Fields = {
-  visitors: number("Visitors, each counted once."), visits: number("Visits."), pageviews: number("Page views."), pagesPerVisitor: sometimes(number("Page views, divided by visitors.")),
+  visitors: number(MEANINGS.visitors), visits: number(MEANINGS.visits), pageviews: number(MEANINGS.pageviews), pagesPerVisitor: sometimes(number(MEANINGS.pagesPerVisitor)),
   bounceRate: number("The share of visits with one page and nothing else, from 0 to 1."), duration: number("How long a visit took on average, in seconds."),
   imported: number("How many of the visitors are sums of another tool from before. Nobody knows what those did, so leave them out of a rate."),
 };

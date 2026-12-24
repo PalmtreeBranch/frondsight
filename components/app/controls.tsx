@@ -1,7 +1,7 @@
 "use client";
 import { ArrowLeft01Icon, ArrowRight01Icon, Calendar03Icon, StarIcon, Target02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { usePathname } from "next/navigation";
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
 import { Popover, PopoverTrigger } from "@/components/arc/popover/popover";
@@ -12,7 +12,9 @@ import { eventTitle } from "@/lib/query/conditions.ts";
 import { EARLIEST, headingOf, isoDate, RANGE_OPTIONS, resolveRange, STARS, VERSUS, type Heading, type RangeAddress, type RangeKey } from "@/lib/query/range.ts";
 import { withTime, type Added } from "@/lib/href.ts";
 import { useTitles } from "./event-titles";
+import { PERIOD_KEY } from "./keys";
 import { Panel, pop } from "./panel";
+import { Refresh } from "./refresh";
 import styles from "./period.module.css";
 import { cx, ui } from "./ui";
 import { useQuery, waitsFor } from "./use-query.ts";
@@ -101,6 +103,9 @@ export function RangePicker({ page, timezone, now, added, closer = true }: { /**
   // Half an hour is over soon, so the page moves on with the clock.
   useRefresh(value === "30m" && !pending ? 60_000 : null);
   const pick = (key: RangeKey) => { setOpen(false); set({ range: key, from: null, to: null }); if (key !== "30m") keep({ range: key }); };
+  const chosen = useRef(pick);
+  useEffect(() => { chosen.current = pick; });
+  useEffect(() => { const pressed = (event: Event) => { const key = (event as CustomEvent<RangeKey>).detail; if (closer || key !== "30m") chosen.current(key); }; window.addEventListener(PERIOD_KEY, pressed); return () => window.removeEventListener(PERIOD_KEY, pressed); }, [closer]);
   const beside = (name: string, icon: typeof ArrowLeft01Icon, address: RangeAddress | null) => <Button variant="secondary" size="sm" iconOnly aria-label={name} disabled={!address} onClick={() => address && set({ ...address }, { series: true })}><Icon icon={icon} /></Button>;
   return <>
     {stars.length > 0 && <div className={styles.stars} role="group" aria-label="Periods with a star">{RANGE_OPTIONS.filter(({ key }) => stars.includes(key)).map(({ key, label }) => <Button key={key} variant="ghost" size="sm" aria-label={label} aria-pressed={key === value} onClick={() => pick(key)}>{label.replace(/^Last (?=\d)/, "")}</Button>)}</div>}
@@ -121,6 +126,7 @@ export function RangePicker({ page, timezone, now, added, closer = true }: { /**
       </div>
     </Panel>
     </Popover>{beside("Later period", ArrowRight01Icon, later)}</div>
+    <Refresh now={now} />
   </>;
 }
 

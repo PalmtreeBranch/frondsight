@@ -44,16 +44,16 @@ const dayBefore = (day: string) => new Date(Date.parse(day) - 86_400_000).toISOS
 const STEP: Partial<Record<Bucket, number>> = { minute: 60_000, hour: 3_600_000 };
 
 const GAP = 8;
-/** So many equal columns, beside others of the same width in one row. */
-const wide = (columns: number) => ({ flex: `${columns} 0 ${(columns - 1) * GAP}px`, gridTemplateColumns: `repeat(${columns}, minmax(max-content, 1fr))` });
+/** So many equal columns, beside others of the same width in one row. In a `full` one each is as wide as its number needs. */
+const wide = (columns: number, full: boolean) => ({ flex: `${columns} 0 ${full ? "auto" : `${(columns - 1) * GAP}px`}`, gridTemplateColumns: `repeat(${columns}, ${full ? "auto" : "minmax(max-content, 1fr)"})` });
 /** A row of figures. On a narrow screen it can be pushed to the side as a whole. */
 function Strip({ rest = 0, children }: { /** So many columns stay empty, so that the tiles stand under those of the row above. */ rest?: number; children: ReactNode }) {
   const strip = useEdgeFade<HTMLDivElement>("x");
   return <div ref={strip} className={styles.kpiStrip}><div className={styles.kpiRow}>{children}{rest > 0 && <span className={styles.kpiRest} style={{ flex: `${rest} 0 ${(rest - 1) * GAP}px` }} />}</div></div>;
 }
 /** Figures next to each other, one of them chosen. `tone` is the colour of what it draws, so a figure and its marks belong together. */
-function Tiles({ name, items, chosen, totals, previous, before, since, tone, currency, tab, onChoose }: {
-  name: string; items: BoardMetric[]; chosen: string; /** What the earlier number is called. */ before: string; /** The day from which on these are known, when the period began sooner. */ since?: string; totals: Record<string, number>; /** Null when there is nothing to hold them against, and a text when there was nothing before. */ previous: Record<string, number> | string | null; tone?: "bars"; currency: string; tab: { id: (key: string) => string; controls: string }; onChoose: (key: string) => void;
+function Tiles({ name, items, full = false, chosen, totals, previous, before, since, tone, currency, tab, onChoose }: {
+  name: string; items: BoardMetric[]; /** There are more in this row than in the one above. */ full?: boolean; chosen: string; /** What the earlier number is called. */ before: string; /** The day from which on these are known, when the period began sooner. */ since?: string; totals: Record<string, number>; /** Null when there is nothing to hold them against, and a text when there was nothing before. */ previous: Record<string, number> | string | null; tone?: "bars"; currency: string; tab: { id: (key: string) => string; controls: string }; onChoose: (key: string) => void;
 }) {
   const at = items.findIndex(item => item.key === chosen), last = items.length - 1;
   const onKeys = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -63,7 +63,7 @@ function Tiles({ name, items, chosen, totals, previous, before, since, tone, cur
     const tile = event.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")[next];
     tile?.focus({ preventScroll: true }); tile?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
-  return <div className={styles.kpis} role="tablist" aria-label={name} data-tone={tone} onKeyDown={onKeys} style={wide(items.length)}>
+  return <div className={styles.kpis} role="tablist" aria-label={name} data-tone={tone} onKeyDown={onKeys} style={wide(items.length, full)}>
     {items.map(({ key, label, unit, lowerIsBetter, hint }, i) => { const value = totals[key], was = previous && typeof previous === "object" ? previous[key] : undefined; const tile = <button key={key} type="button" role="tab" id={tab.id(key)} aria-selected={i === at} aria-controls={tab.controls} tabIndex={i === Math.max(0, at) ? 0 : -1} className={styles.kpi} onClick={() => onChoose(key)}>
       <span className={styles.kpiLabel}>{label}</span>
       <span className={styles.kpiValue}>{value === undefined ? "–" : write(unit, currency).format(value)}</span>
@@ -103,7 +103,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
   const metric = useMemo<Metric>(() => ({ ...base, ...write(base.unit, currency) }), [base, currency]);
   const line = useMemo(() => {
     const rate = rates.find(({ key }) => key === base.key), of = (values: Record<string, number>) => (rate ? Math.max(0, rated(rate, values) ?? 0) : values[base.key]);
-    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, previous: (rate?.of ?? base).key in point.previous ? of(point.previous) : undefined }));
+    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, unknown: !!rate && rated(rate, point.values) === undefined, previous: (rate?.of ?? base).key in point.previous ? of(point.previous) : undefined }));
   }, [points, base.key, rates]);
   const bars = useMemo<ChartBars | undefined>(() => result && {
     label: result.label, unit: result.unit, ...write(result.unit, currency), parts: result.parts?.map(part => part.label) ?? [result.label],
@@ -132,8 +132,8 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
     {picked && <div className={styles.strips}>
       <Strip><Tiles {...strip} name={results.length ? "Drawn as a line" : "Metric"} items={metrics} chosen={base.key} onChoose={setChosen} /></Strip>
       {result && <Strip rest={metrics.length - results.length - rates.length}>
-        <Tiles {...strip} name="Drawn as bars, and shown in the lists" items={results} chosen={result.key} tone="bars" onChoose={choose} />
-        {rates.length > 0 && <Tiles {...strip} name="Rates, drawn as a line" items={rates} chosen={base.key} since={since} onChoose={setChosen} />}
+        <Tiles {...strip} full={results.length + rates.length > metrics.length} name="Drawn as bars, and shown in the lists" items={results} chosen={result.key} tone="bars" onChoose={choose} />
+        {rates.length > 0 && <Tiles {...strip} full={results.length + rates.length > metrics.length} name="Rates, drawn as a line" items={rates} chosen={base.key} since={since} onChoose={setChosen} />}
       </Strip>}
     </div>}
     <div className={styles.chartBody} id={`${uid}-chart`} role={picked ? "tabpanel" : undefined} aria-labelledby={picked ? `${uid}-${base.key}` : undefined}>
@@ -147,7 +147,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
           {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => { setOutside(null); set(outside ?? { range: null, from: null, to: null }); }}>Reset period</Button> : zoom && <span className={styles.chartHint}>{opens ? `Click ${bucket === "hour" ? "an hour" : `a ${bucket}`} to open it, or drag across several` : "Drag across the chart to zoom"}</span>}
           {tools}
           {period.buckets.length > 1 && <DropdownMenu label={BUCKETS[period.bucket]} name={`Points of the chart, ${BUCKETS[period.bucket].toLowerCase()}`} items={period.buckets.map(bucket => ({ label: BUCKETS[bucket], icon: bucket === period.bucket ? <Icon icon={Tick02Icon} size={16} /> : <></>, onSelect: () => { const other = bucket === period.usual ? null : bucket; set({ per: other }); /* What suits an hour or two says nothing about other periods. */ if (!period.buckets.includes("minute")) keep({ per: other }); } }))} />}
-          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} title={period.against ?? undefined} checked={compare} onCheckedChange={on => setCompare(on || null)} />}
+          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-keyshortcuts="C" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} title={period.against ?? undefined} checked={compare} onCheckedChange={on => setCompare(on || null)} />}
         </div>
       </div>
       <MainChart points={line} metric={metric} bars={bars} facts={facts} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${period.renews ? "now" : points[0]?.at}-${points.length}`} onZoom={onZoom} only={opens ? `Only this ${bucket}` : undefined} onNote={onNote && (index => onNote(...days(index)))} marks={marks} onMark={onMark} />

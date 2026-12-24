@@ -105,7 +105,7 @@ export function smoothParts(pts: [number, number][]): string[] {
   return parts;
 }
 
-export interface ChartPoint { label: string; long: string; value: number; /** Missing where the earlier period was over already. */ previous?: number }
+export interface ChartPoint { label: string; long: string; value: number; /** Nobody can know it here. It is drawn at the bottom and said to be unknown. */ unknown?: boolean; /** Missing where the earlier period was over already. */ previous?: number }
 
 /** What stands as bars beneath the line, on a scale of its own. The parts of a bar stack from the bottom up, and what is less than nothing hangs down. */
 export interface ChartBars { label: string; unit: Metric["unit"]; format: (value: number) => string; axis: (value: number) => string; parts: string[]; points: { total: number; parts: number[]; previous?: number }[] }
@@ -174,6 +174,8 @@ export function MainChart({ points, metric, bars, facts, compare, before, viewKe
   const [lastKey, setLastKey] = useState(viewKey);
   if (lastKey !== viewKey) { setLastKey(viewKey); setActive(null); setDrag(null); setHeld(null); }
   const close = useCallback(() => { setHeld(null); plotRef.current?.focus({ preventScroll: true }); }, []);
+  // On a phone it stands below the chart, which may be out of sight.
+  useEffect(() => { if (held !== null) box.current?.scrollIntoView({ block: "nearest" }); }, [held]);
   // A click beside the chart closes the box. Within it, a click on another point opens the box of that one.
   useEffect(() => {
     if (held === null) return;
@@ -243,7 +245,7 @@ export function MainChart({ points, metric, bars, facts, compare, before, viewKe
   const labelEvery = Math.max(1, Math.ceil(points.length / labelCount));
   const left = (i: number) => (chart.x(i) / W) * 100;
   const rescale = reduce ? instant : motionTokens.spring.smooth;
-  const was = compare ? focus?.previous : undefined, delta = focus && was ? ((focus.value - was) / was) * 100 : 0;
+  const was = compare ? focus?.previous : undefined, delta = focus && !focus.unknown && was ? ((focus.value - was) / was) * 100 : 0;
   const bar = spot === null ? undefined : bars?.points[spot], barWas = compare ? bar?.previous : undefined, open = spot !== null && spot >= (openFrom ?? points.length), told = spot === null ? [] : facts?.(spot) ?? [], more = told.filter(fact => fact.brief), earlier = told.some(fact => fact.was !== null);
   /** With more than one part, each that is something gets a line, and the whole comes last. */
   const split = bars && bar && bars.parts.length > 1 ? bars.parts.flatMap((label, k) => (bar.parts[k] ? [{ label, k, value: bar.parts[k] }] : [])) : [];
@@ -289,7 +291,7 @@ export function MainChart({ points, metric, bars, facts, compare, before, viewKe
         <span className={styles.crosshair} style={{ left: `${left(spot!)}%` }} aria-hidden="true" />
         {held === null && <div className={styles.tooltip} data-side={left(spot!) > 55 ? "left" : "right"} style={{ left: `${left(spot!)}%` }}>
           <span className={styles.tooltipDate}>{focus.long}{open && ", not over yet"}</span>
-          <span className={styles.tooltipRow}><i className={styles.swatch} />{metric.label}<b>{metric.format(focus.value)}</b></span>
+          <span className={styles.tooltipRow}><i className={styles.swatch} />{metric.label}<b>{focus.unknown ? "–" : metric.format(focus.value)}</b></span>
           {was !== undefined && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} />{before}<b>{metric.format(was)}</b></span>}
           {was !== undefined && was > 0 && metric.unit !== "percent" && <span className={styles.tooltipDelta} data-good={delta >= 0 !== !!metric.lowerIsBetter ? "" : undefined}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}% on the {before.toLowerCase()}</span>}
           {split.map(part => <span key={part.k} className={styles.tooltipRow}><i className={styles.barSwatch} data-part={part.k} />{part.label}<b>{bars!.format(part.value)}</b></span>)}
@@ -299,9 +301,9 @@ export function MainChart({ points, metric, bars, facts, compare, before, viewKe
           {facts && <span className={styles.tooltipHint}>Click to keep this open</span>}
         </div>}
       </>}
-      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${open ? ", not over yet" : ""}: ${bars ? `${metric.label} ` : ""}${metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}${bar ? `. ${bars!.label} ${bars!.format(bar.total)}${barWas !== undefined ? `, ${before.toLowerCase()} ${bars!.format(barWas)}` : ""}` : ""}${more.map(fact => `. ${fact.label} ${fact.value}`).join("")}` : ""}</span>
+      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${open ? ", not over yet" : ""}: ${bars ? `${metric.label} ` : ""}${focus.unknown ? "not known" : metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}${bar ? `. ${bars!.label} ${bars!.format(bar.total)}${barWas !== undefined ? `, ${before.toLowerCase()} ${bars!.format(barWas)}` : ""}` : ""}${more.map(fact => `. ${fact.label} ${fact.value}`).join("")}` : ""}</span>
     </div>
-    {held !== null && focus && <div className={styles.dayLayer}><div ref={box} className={styles.dayBox} role="dialog" aria-label={focus.long} data-side={left(held) > 55 ? "left" : "right"} style={{ "--at": `${left(held)}%` } as CSSProperties} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
+    {held !== null && focus && <div className={styles.dayLayer}><div ref={box} className={styles.dayBox} role="group" aria-label={focus.long} data-side={left(held) > 55 ? "left" : "right"} style={{ "--at": `${left(held)}%` } as CSSProperties} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <div className={styles.dayHead}><strong>{focus.long}{open && ", not over yet"}</strong></div>
       <table className={styles.dayFacts}>{earlier && <thead><tr><td /><th scope="col">Now</th><th scope="col">{before}</th></tr></thead>}<tbody>{told.map(fact => <tr key={fact.key}><th scope="row">{fact.label}</th><td>{fact.value}</td>{earlier && <td>{fact.was ?? "–"}</td>}</tr>)}</tbody></table>
       <div className={styles.dayFoot}>

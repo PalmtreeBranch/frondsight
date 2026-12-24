@@ -111,6 +111,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A launch is no longer cut off in the middle. Once a year, when a month goes beyond three times the plan, the visits to your sites are counted up to ten times the plan without a click.
 - For whoever runs a service: plans are called by the events that they hold. Sizes of 2, 5 and 10 million events a month have a price, and are sold after `deploy/hosted/try-size.sh` has tried them under full load on a server of its own. [Selling a larger size](docs/service.md#selling-a-larger-size) says how.
 - **One currency for every sum.** A new site converts payments in other currencies by the rates of the European Central Bank. Where a site does not, Overview, Sources, Revenue and All sites say how much is missing, with the button that converts it. Before the currency of a site changes, a question says what is counted anew.
+- **Conversion and Per visitor stand side by side** at the end of the second row, whatever the chart draws, and count from the first visit on. Pages per visitor is new in the first row. Rest on a figure to read what it means, click a day to keep all of its numbers open, and find ten rows in each list, a thousand in the full one.
+- One key chooses the period: **T** for today, **W** for 7 days, and more under **?**. A round arrow reads the numbers again. The theme can go back to following your system.
 
 ## 0.2.0, 22 December 2026
 

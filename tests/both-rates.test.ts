@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { rateOf, ratesOf } from "../components/arc-pro/analytics/metric-board.tsx";
 import { resultsOf } from "../lib/aim.ts";
 import { siteById } from "../lib/core/sites.ts";
-import { boardOf } from "../lib/query/board.ts";
+import { DIRECT, MEANINGS, NO_VISIT } from "../lib/meanings.ts";
+import { boardOf, METRICS } from "../lib/query/board.ts";
 import { outcomes, ratedOf } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { webOverview } from "../lib/query/web.ts";
@@ -49,4 +51,11 @@ it("tells an assistant the same, and what is in no sum", async () => {
   expect(all.web.pagesPerVisitor).toBe(2); expect(all.results).toMatchObject({ revenue: 840, conversionRate: .25, revenuePerVisitor: 10 }); expect(new Date(all.ratesSince).getTime()).toBe(ago(5).getTime());
   expect([all.notCounted, all.notCountedWhy]).toEqual([[{ currency: "USD", payments: 1, amount: 49 }], "off"]);
   const few = await run({ range: "30d", filters: { channel: "Email" } }); expect(Object.hasOwn(few, "notCounted")).toBe(false);
+});
+
+it("explains the same figures on the page and in the documentation", () => {
+  const doc = readFileSync(new URL("../docs/figures.md", import.meta.url), "utf8"), row = (label: string) => doc.includes(`| ${label} |`);
+  expect(METRICS.map(metric => [metric.label, row(metric.label), metric.hint === MEANINGS[metric.key as keyof typeof MEANINGS]])).toEqual(METRICS.map(metric => [metric.label, true, true]));
+  expect(["Leads", "New accounts", "New paying accounts", "New recurring", "Revenue", "Conversion", "Per visitor"].filter(label => !row(label))).toEqual([]);
+  expect(doc).toContain(DIRECT.slice("Visits that came without a link: ".length)); expect(doc).toContain(NO_VISIT.slice("What came ".length));
 });

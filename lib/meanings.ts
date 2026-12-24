@@ -10,6 +10,15 @@ export const MEANINGS = {
   bounceRate: "The share of visits with one page and nothing else.",
   duration: "From opening the first page to leaving the last one, on average over all visits.",
 } as const;
+/** What came of visits. */
+export const RESULT_MEANINGS = {
+  goals: "Everybody who did it, once each.",
+  leads: "People who asked for something: a form, a call, a booking.",
+  signups: "Accounts that were created in this period.",
+  customers: "Accounts that paid for the first time in this period.",
+  recurring: "What those new customers pay a month.",
+  revenue: "Everything that was paid in this period, less what was paid back.",
+} as const;
 /** The two rates, for the result that each goes by. */
 export const conversionMeans = (label: string) => `Out of every hundred visitors, how many count under ${label}.`;
 export const eachMeans = (label: string) => `${label}, divided by visitors.`;
