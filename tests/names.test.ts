@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { CALLS, CLICK_IDS, COMMANDS, FIELDS, MARKED, MOVED, TAG, TRACKS } from "../lib/ingest/names.ts";
 import { MARKS } from "../lib/links.ts";
 
-const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), script = ["tracker", "more"].map(name => read(`tracker/${name}.ts`)).join("\n"), guide = read("docs/tracking.md"), server = read("lib/ingest/record.ts");
+const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), script = ["tracker", "more", "pay-more"].map(name => read(`tracker/${name}.ts`)).join("\n"), guide = read("docs/tracking.md"), server = read("lib/ingest/record.ts");
 const all = (text: string, pattern: RegExp) => [...new Set([...text.matchAll(pattern)].map(match => match.slice(1).find(Boolean)!))].sort(), dashed = (name: string) => name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
 
 it("the list has every attribute of the tag, in the script and in the guide", () => {

@@ -12,7 +12,7 @@ export const MARKED = ["data-frondsight-event", "data-frondsight-lead", "data-fr
 /** The marks of DataFast that /f-moved.js reads as they stand. What is added to the first two with a dash is a detail. */
 export const MOVED = ["data-fast-goal", "data-fast-scroll", "data-fast-scroll-threshold", "data-fast-scroll-delay"] as const;
 /** What the code of a page can say, such as frondsight("track", "report_exported"). */
-export const CALLS = ["track", "lead", "identify", "reset", "page", "consent", "ignore", "count", "ignored", "link"] as const;
+export const CALLS = ["track", "lead", "identify", "reset", "page", "consent", "ignore", "count", "ignored", "link", "pay"] as const;
 
 /**
  * Names that a message can have and no event: a page view, who is signed in, that they signed out, and that the page is still

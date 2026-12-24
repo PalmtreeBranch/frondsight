@@ -42,7 +42,7 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
     history: { state: null, pushState: turn, replaceState: turn }, navigation: trail && { currentEntry: { index: trail.length }, entries: () => [...trail, url].map(url => ({ url })) },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, text: string) => { requests.push({ address, beacon: true }); took(JSON.parse(text)); return true; } },
-    document: { referrer, prerendering: early, hidden, currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [], querySelector: (what: string) => (what === ":target" ? null : body?.querySelectorAll(what)[0] ?? null), getElementById: (id: string) => body?.querySelectorAll("").find((one: any) => one.getAttribute("id") === id) ?? null },
+    document: { createElement: (tag: string) => el(tag), referrer, prerendering: early, hidden, currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [], querySelector: (what: string) => (what === ":target" ? null : body?.querySelectorAll(what)[0] ?? null), getElementById: (id: string) => body?.querySelectorAll("").find((one: any) => one.getAttribute("id") === id) ?? null },
     IntersectionObserver: class { of = new Set<any>(); constructor(run: (list: any[]) => void) { sights.push({ run, of: this.of }); } observe(what: any) { this.of.add(what); } unobserve(what: any) { this.of.delete(what); } disconnect() { this.of.clear(); } }, MutationObserver: class { constructor(run: () => void) { changes.push(run); } observe() {} },
   };
   window.window = window; window.top = frame ? { get location() { throw new Error("another site"); } } : window;
@@ -63,8 +63,9 @@ function el(tag: string, attributes: Record<string, string> = {}, ...children: a
   const camel = (name: string) => name.slice(5).replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
   const node: any = {
     tag, children, contentWindow: tag === "iframe" ? { frame: true } : undefined, dataset: Object.fromEntries(Object.entries(attributes).filter(([name]) => name.startsWith("data-")).map(([name, value]) => [camel(name), value])),
-    attributes: Object.entries(attributes).map(([name, value]) => ({ name, value })), hasAttribute: (name: string) => name in attributes, getAttribute: (name: string) => attributes[name] ?? null, setAttribute: (name: string, value: string) => { node[name] = attributes[name] = value; }, value: attributes.value,
-    matches: (what: string) => what.split(",").some(one => { const [, name, attribute, value, not] = /^(\w*)(?:\[([\w-]+)(?:=([\w-]+))?\])?(?::not\(\[([\w-]+)\]\))?$/.exec(one)!; return (!name || name === tag) && !(not in attributes) && (!attribute || (attribute in attributes && (value === undefined || attributes[attribute] === value))); }),
+    attributes: Object.entries(attributes).map(([name, value]) => ({ name, value })), hasAttribute: (name: string) => name in attributes, getAttribute: (name: string) => attributes[name] ?? null, setAttribute: (name: string, value: string) => { node[name] = attributes[name] = value; }, removeAttribute: (name: string) => { delete node[name]; delete attributes[name]; }, value: attributes.value,
+    append: (child: any) => { child.parent = node; children.push(child); }, remove: () => { node.parent.children.splice(node.parent.children.indexOf(node), 1); },
+    matches: (what: string) => what.split(",").some(one => { const [, name, mark, attribute, value, not] = /^([\w-]*)(?:\.(\w+))?(?:\[([\w-]+)(?:=([\w-]+))?\])?(?::not\(\[([\w-]+)\]\))?$/.exec(one)!; return (!name || name === tag) && (!mark || (attributes.class ?? "").split(" ").includes(mark)) && !(not in attributes) && (!attribute || (attribute in attributes && (value === undefined || attributes[attribute] === value))); }),
     closest: (what: string) => { for (let at = node; at; at = at.parent) if (at.matches(what)) return at; return null; },
     querySelectorAll: (what: string) => children.flatMap(child => [...(child.matches(what) ? [child] : []), ...child.querySelectorAll(what)]),
     querySelector: (what: string) => node.querySelectorAll(what)[0] ?? null,
@@ -163,15 +164,97 @@ describe("the script on a website", () => {
     expect(open("https://shop.example/pricing", { storage: mine.storage }).sent).toEqual([]);
     expect(open("https://shop.example/?frondsight=count", { storage: mine.storage }).sent).toHaveLength(1);
   });
-  it("ties a Stripe payment link to the visit, and only when asked to", () => {
-    const page = open("https://shop.example/", { data: { payments: "true" } }), buy = link("https://buy.stripe.com/abc?prefilled_promo_code=X"), other = link("https://other.example/pay");
-    page.fire("click", buy.event); page.fire("click", other.event);
-    expect(buy.a.href).toBe(`https://buy.stripe.com/abc?prefilled_promo_code=X&client_reference_id=${page.window.frondsight.visit}`);
-    expect(page.window.frondsight.visit).toBe(`fs_visit_${page.sent[0].k}`); expect(other.a.href).toBe("https://other.example/pay");
-    const own = link("https://buy.stripe.com/abc?client_reference_id=org7"); page.fire("click", own.event); expect(own.a.href).toMatch(/=org7$/);
-    const polar = link("https://buy.polar.sh/polar_cl_x?discount_code=X"); page.fire("click", polar.event); expect(polar.a.href).toBe(`https://buy.polar.sh/polar_cl_x?discount_code=X&reference_id=${page.window.frondsight.visit}`);
-    const near = link("https://buy.polar.sh.example/x"); page.fire("click", near.event); expect(near.a.href).toBe("https://buy.polar.sh.example/x");
-    const plain = link("https://buy.stripe.com/abc"); open("https://shop.example/").fire("click", plain.event); expect(plain.a.href).toBe("https://buy.stripe.com/abc");
+  describe("on the way to a checkout", () => {
+    const shop = (data: Record<string, string> = { payments: "true" }, more: Options = {}) => { const page = open("https://shop.example/", { data, ...more }); return { page, visit: page.window.frondsight.visit as string, press: (target: any, type = "click", button = 0) => { page.fire(type, click(target, type, button)); return target; } }; };
+    const after = (to: string, sign?: object, data?: Record<string, string>, own: Record<string, string> = {}) => { const { page, press } = shop(data); if (sign) page.api("identify", sign); return press(el("a", { href: to, ...own })).href.replace(page.window.frondsight.visit, "VISIT"); };
+    it("ties a payment link of Stripe and of Polar to the visit, and only when asked to", () => {
+      const { page, visit, press } = shop(); expect(visit).toBe(`fs_visit_${page.sent[0].k}`);
+      expect(press(el("a", { href: "https://buy.stripe.com/abc?prefilled_promo_code=X" })).href).toBe(`https://buy.stripe.com/abc?prefilled_promo_code=X&client_reference_id=${visit}`);
+      expect(press(el("a", { href: "https://buy.polar.sh/polar_cl_x?discount_code=X" })).href).toBe(`https://buy.polar.sh/polar_cl_x?discount_code=X&reference_id=${visit}`);
+      expect(after("https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_x/redirect")).toBe("https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_x/redirect?reference_id=VISIT");
+      for (const other of ["https://other.example/pay", "https://buy.polar.sh.example/x", "https://notpolar.sh/x", "https://buy.stripe.com.example/x", "https://dashboard.stripe.com/x"]) expect(after(other)).toBe(other);
+      for (const data of [{}, { payments: "false" }] as Record<string, string>[]) expect(after("https://buy.stripe.com/abc", undefined, data)).toBe("https://buy.stripe.com/abc");
+      // A button of the mouse that opens a new tab, and one that opens a menu.
+      expect(press(el("a", { href: "https://buy.stripe.com/abc" }), "auxclick", 1).href).toMatch(/fs_visit_/); expect(press(el("a", { href: "https://buy.stripe.com/abc" }), "auxclick", 2).href).toBe("https://buy.stripe.com/abc");
+    });
+    it("takes the account along that is signed in, as long as Stripe would keep its id", () => {
+      expect(after("https://buy.stripe.com/abc", { accountId: "org_42" })).toBe("https://buy.stripe.com/abc?client_reference_id=org_42");
+      // Stripe drops these without a word, and an address of a person never goes into a link.
+      for (const accountId of ["org:42", "anna@example.com", "a b", "x".repeat(201)]) expect(after("https://buy.stripe.com/abc", { accountId })).toBe("https://buy.stripe.com/abc?client_reference_id=VISIT");
+      expect(after("https://buy.stripe.com/abc", { userId: "u1" })).toBe("https://buy.stripe.com/abc?client_reference_id=VISIT");
+      for (const own of ["org7", "fs_visitor", "x-fs_visit_1"]) expect(after(`https://buy.stripe.com/abc?client_reference_id=${own}`, { accountId: "a" })).toBe(`https://buy.stripe.com/abc?client_reference_id=${own}`);
+      expect(after("https://buy.stripe.com/abc?client_reference_id=fs_visit_1&x=2", { accountId: "a" })).toBe("https://buy.stripe.com/abc?client_reference_id=a&x=2"); expect(after("https://buy.stripe.com/abc?client_reference_id=")).toBe("https://buy.stripe.com/abc?client_reference_id=VISIT");
+    });
+    it("does not put the payment of one account on another that was here before", () => {
+      const { page, press } = shop(), upgrade = el("a", { href: "https://buy.stripe.com/abc" }), whose = () => new URL(press(upgrade).href).searchParams.get("client_reference_id");
+      expect(whose()).toBe(page.window.frondsight.visit); page.go("/pricing"); page.pass(0); expect(whose()).toBe(page.window.frondsight.visit);
+      for (const accountId of ["one", "two", "one"]) { page.api("identify", { accountId }); expect(whose()).toBe(accountId); }
+      page.api("reset"); expect(whose()).toBe(page.window.frondsight.visit);
+    });
+    it("knows a checkout on a domain of the shop's own by its mark", () => {
+      for (const mark of ["", "stripe"]) expect(after("https://pay.shop.example/abc", undefined, undefined, { "data-frondsight-pay": mark })).toBe("https://pay.shop.example/abc?client_reference_id=VISIT");
+      expect(after("https://pay.shop.example/abc", { accountId: "org_1" }, undefined, { "data-frondsight-pay": "polar" })).toBe("https://pay.shop.example/abc?reference_id=org_1");
+      expect(after("https://pay.shop.example/abc", undefined, {}, { "data-frondsight-pay": "" })).toBe("https://pay.shop.example/abc");
+    });
+    it("gives a script the address with everything in it", () => {
+      const { page, visit } = shop({}); expect(page.api("pay", "https://buy.stripe.com/abc?a=1")).toBe(`https://buy.stripe.com/abc?a=1&client_reference_id=${visit}`); expect(page.api("pay", "https://buy.polar.sh/x")).toBe(`https://buy.polar.sh/x?reference_id=${visit}`);
+      expect(page.api("pay", "https://pay.shop.example/x")).toBe(`https://pay.shop.example/x?client_reference_id=${visit}`); expect(page.api("pay", "https://pay.shop.example/x", "polar")).toBe(`https://pay.shop.example/x?reference_id=${visit}`);
+      for (const odd of ["/checkout", "https://", "", undefined, null]) expect(page.api("pay", odd)).toBe(odd);
+      // Before the script is there, or where a blocker stops it, the line in the guide goes on with the address as it is.
+      const way = (window: any) => { window.to = "https://buy.stripe.com/abc"; return runInNewContext('window.frondsight?.("pay", to) ?? to', window); }; expect(way({ window: {} })).toBe("https://buy.stripe.com/abc"); const early: any = {}; early.window = early; runInNewContext(QUEUE, early); expect(way(early)).toBe("https://buy.stripe.com/abc"); expect(way(page.window)).toContain(visit);
+      // Nobody is there yet.
+      expect(open("https://shop.example/", { data: { auto: "false" } }).api("pay", "https://buy.stripe.com/abc")).toBe("https://buy.stripe.com/abc");
+    });
+    it("adds it to a button of Polar when it is pressed, and takes it out again", () => {
+      const button = el("button", { "data-polar-checkout": "https://buy.polar.sh/polar_cl_x?theme=dark" }, el("span")), own = el("a", { href: "https://pay.shop.example/x", "data-polar-checkout": "" }), { page, visit, press } = shop(undefined, { body: el("body", {}, button, own) });
+      press(button.children[0]); press(button); expect(button.getAttribute("data-polar-checkout")).toBe(`https://buy.polar.sh/polar_cl_x?theme=dark&reference_id=${visit}`); press(own); expect(own.href).toBe(`https://pay.shop.example/x?reference_id=${visit}`);
+      page.pass(1_000); expect(button.getAttribute("data-polar-checkout")).toBe("https://buy.polar.sh/polar_cl_x?theme=dark"); expect(own.href).toBe("https://pay.shop.example/x");
+      const kept = el("button", { "data-polar-checkout": "https://buy.polar.sh/x?reference_id=org7" }), empty = el("button", { "data-polar-checkout": "" }); press(kept); press(empty); expect(kept.getAttribute("data-polar-checkout")).toMatch(/=org7$/); expect(empty.getAttribute("data-polar-checkout")).toBe("");
+    });
+    it("adds it to a button of Paddle beside what the shop says there", () => {
+      const button = (said?: string) => el("a", { class: "btn paddle_button", ...(said === undefined ? {} : { "data-custom-data": said }) }), { page, visit, press } = shop(), says = (target: any) => target.getAttribute("data-custom-data");
+      const own = press(button('{"plan":"pro"}')), none = press(button()); expect(JSON.parse(says(own))).toEqual({ plan: "pro", frondsight_visit: visit }); expect(JSON.parse(says(none))).toEqual({ frondsight_visit: visit });
+      page.pass(1_000); expect(says(own)).toBe('{"plan":"pro"}'); expect(says(none)).toBeNull();
+      for (const said of ['{"frondsight_visit":"other"}', "[1]", "{broken", "pro"]) expect(says(press(button(said)))).toBe(said);
+      const { press: quiet } = shop({}); expect(says(quiet(button()))).toBeNull();
+    });
+    it("gives it to Stripe's button and table, also when they come later or somebody signs in", async () => {
+      const mark = (element: any) => element.getAttribute("client-reference-id"), button = el("stripe-buy-button", { "publishable-key": "pk" }), table = el("stripe-pricing-table", { "publishable-key": "pk" }), own = el("stripe-buy-button", { "publishable-key": "pk", "client-reference-id": "org7" }), body = el("body", {}, button, own);
+      const { page, visit } = shop(undefined, { body }), told = () => new Promise(done => setTimeout(done)); expect([mark(button), mark(own)]).toEqual([visit, "org7"]);
+      body.append(table); page.change(); page.pass(500); expect(mark(table)).toBe(visit);
+      page.go("/pricing"); page.pass(0); expect(mark(button)).toBe(page.window.frondsight.visit); expect(mark(button)).not.toBe(visit);
+      for (const [accountId, is] of [["one", "one"], ["two", "two"], ["org:3", ""]]) { page.api("identify", { accountId }); await told(); expect([mark(button), mark(table), mark(own)]).toEqual([is || page.window.frondsight.visit, is || page.window.frondsight.visit, "org7"]); }
+      page.api("identify", { accountId: "one" }); page.api("reset"); await told(); expect(mark(button)).toBe(page.window.frondsight.visit);
+    });
+    it("puts it into a form that leads to a checkout, where the browser drops what stands in the address", () => {
+      const { page, visit } = shop(), send = (form: any, submitter?: any) => { page.fire("submit", { target: form, submitter }); return form.children.map((field: any) => [field.name ?? field.getAttribute("name"), field.value]); };
+      const form = el("form", { action: "https://buy.stripe.com/abc?locale=de" }); expect(send(form)).toEqual([["client_reference_id", visit]]); page.pass(1_000); expect(form.children).toEqual([]);
+      expect(send(el("form", { action: "https://buy.polar.sh/x" }))).toEqual([["reference_id", visit]]); expect(send(el("form", { action: "https://pay.shop.example/x", "data-frondsight-pay": "" }))).toEqual([["client_reference_id", visit]]);
+      expect(send(el("form", { action: "/buy" }), el("button", { formaction: "https://buy.stripe.com/abc" }))).toEqual([["client_reference_id", visit]]);
+      expect(send(el("form", { action: "https://buy.stripe.com/abc" }, el("input", { name: "client_reference_id", value: "org7" })))).toEqual([["client_reference_id", "org7"]]); expect(send(el("form", { action: "https://buy.stripe.com/abc" }, el("input", { name: "client_reference_id", value: "" })))).toEqual([["client_reference_id", visit]]);
+      for (const other of [{ action: "https://shop.example/buy" }, { action: "/buy" }, {}] as Record<string, string>[]) expect(send(el("form", other))).toEqual([]);
+    });
+    it("asks for the second file only where something other than a link opens a checkout, and works without it", async () => {
+      const button = () => el("body", {}, el("button", { "data-polar-checkout": "https://buy.polar.sh/x" })), asks = (body?: any, data: Record<string, string> = { payments: "true" }) => open("https://shop.example/", { split: "yes", data, body }).brought.length;
+      expect(asks()).toBe(0); expect(asks(el("body", {}, el("a", { href: "https://buy.stripe.com/abc" })))).toBe(0); expect(asks(button(), {})).toBe(0); expect(asks(el("body", {}, el("form")), {})).toBe(0);
+      for (const body of [button(), el("body", {}, el("a", { class: "paddle_button" })), el("body", {}, el("stripe-pricing-table", { "publishable-key": "pk" })), el("body", {}, el("form"))]) expect(asks(body)).toBe(1);
+      const late = el("body"), page = open("https://shop.example/", { split: "yes", data: { payments: "true" }, body: late }), buy = el("stripe-buy-button", { "publishable-key": "pk" }); late.append(buy); page.change(); page.pass(500); expect(page.brought).toHaveLength(1);
+      const link = el("a", { href: "https://buy.stripe.com/abc" }); page.fire("click", click(link)); expect(link.href).toContain(page.window.frondsight.visit); await page.arrive(); expect(buy.getAttribute("client-reference-id")).toBe(page.window.frondsight.visit);
+      const never = open("https://shop.example/", { split: "never", data: { payments: "true" }, body: button() }); await never.arrive(); never.fire("click", click(link)); expect(link.href).toContain(never.window.frondsight.visit);
+    });
+  });
+  it("says which checkout somebody comes back from, and nothing else that stands in the address", () => {
+    const LIVE = `cs_live_${"a1B2".repeat(12)}`, TEST = `cs_test_${"c3D4".repeat(12)}`, UUID = "3f2b8c1e-1111-4222-8333-abcdefabcdef", TXN = `txn_${"01h8bxryvn6x".repeat(2)}ab`, back = (address: string) => open(`https://shop.example${address}`).sent[0].co;
+    expect([back(`/thanks?session_id=${LIVE}`), back(`/thanks?plan=pro&session_id=${TEST}#top`), back(`/thanks?checkout_session=${LIVE}`), back(`/thanks?checkout_id=${UUID}&customer_session_token=x`), back(`/pay?_ptxn=${TXN}`)]).toEqual([LIVE, TEST, LIVE, UUID, TXN]);
+    // An app that has its pages behind #.
+    expect(back(`/#/thanks?session_id=${LIVE}`)).toBe(LIVE); expect(back(`/?session_id=${LIVE}#/thanks`)).toBe(LIVE);
+    const SECRET = `cs_${"9f8e7d6c".repeat(5)}`;
+    for (const address of ["/thanks?session_id=abc", "/thanks?checkout_id=123", `/?session_id=${UUID}`, "/?lang=cs_CZ", `/?consumer_secret=${SECRET}`, "/?id=txn_1", `/?payment=${TXN}`, "/?session_id={CHECKOUT_SESSION_ID}", "/?checkout_id=", `/${LIVE}`, "/"]) { const { sent } = open(`https://shop.example${address}`); expect(sent[0].co, address).toBeUndefined(); expect(JSON.stringify(sent), address).not.toMatch(/abc"|123"|cs_|txn_|3f2b8c1e/); }
+    // With the page view, and with nothing that comes after it.
+    const page = open(`https://shop.example/thanks?session_id=${LIVE}`); page.api("track", "asked"); page.go("/thanks?tab=2"); page.go("/orders"); page.pass(0); expect(page.sent.map(message => [message.n, message.co])).toEqual([["$pageview", LIVE], ["asked", undefined], ["$pageview", undefined]]);
+    const app = open("https://shop.example/"); app.go(`/done?checkout_id=${UUID}`); app.pass(0); expect(app.sent.map(message => message.co)).toEqual([undefined, UUID]);
+    // Nothing leaves a page that said so, and a page that gave another address is counted without it.
+    expect(open(`https://shop.example/thanks?session_id=${LIVE}`, { before: `${QUEUE};frondsight("page", null)` }).sent).toEqual([]); expect(JSON.stringify(open(`https://shop.example/thanks?session_id=${LIVE}`, { before: `${QUEUE};frondsight("page", "/thanks")` }).sent)).not.toContain("cs_live_");
   });
   it("counts clicks only of the kinds that were named", () => {
     const page = open("https://shop.example/", { data: { track: "outbound downloads" } });
@@ -262,6 +345,8 @@ describe("one person on two hosts", () => {
   it("takes the id along at the click, and never before", () => {
     const page = open("https://www.example.com/", { data: hosts, storage: agreed() }), app = link("https://app.example.com/signup?plan=pro#top"); expect(app.a.href).toBe("https://app.example.com/signup?plan=pro#top"); page.fire("click", app.event);
     expect(app.a.href).toMatch(new RegExp(`^https://app\\.example\\.com/signup\\?plan=pro#top#frondsight_id_s1_${id}_[0-9a-z]+$`)); page.pass(1_000); expect(app.a.href).toBe("https://app.example.com/signup?plan=pro#top");
+    // Pressed twice, it is put back as it was before the first time.
+    page.fire("click", app.event); page.pass(300); page.fire("click", app.event); page.pass(1_000); expect(app.a.href).toBe("https://app.example.com/signup?plan=pro#top");
     for (const to of ["https://example.org/", "https://blog.example.org/a"]) { const other = link(to); page.fire("auxclick", { ...other.event, button: 1 }); expect(other.a.href).toMatch(/#frondsight_id_s1_/); }
     for (const to of ["https://www.example.com/b", "https://badexample.com/", "https://example.com.evil.example/", "mailto:a@example.com"]) { const other = link(to); page.fire("click", other.event); expect(other.a.href).toBe(to); }
   });
