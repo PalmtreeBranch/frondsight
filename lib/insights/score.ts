@@ -32,7 +32,7 @@ const DAY = 86_400_000, BEGAN = "coalesce(a.created_at, a.first_seen_at)";
 const MOST = 50_000, AT_ONCE = 2_000;
 
 /** When an account paid first, or first had a subscription that costs something: the moment it became a customer, as on Revenue. In any currency. */
-const paidSql = (site: Pick<Site, "short_days">, siteId: string, account: string) => `least(
+export const paidSql = (site: Pick<Site, "short_days">, siteId: string, account: string) => `least(
   (select min(e.ts) from frondsight.events e where e.site_id = ${siteId} and e.account_id = ${account} and e.revenue > 0),
   (select min(c.at) from frondsight.subscriptions b join frondsight.subscription_changes c on c.site_id = b.site_id and c.subscription_id = b.id
     where b.site_id = ${siteId} and b.account_id = ${account} and c.monthly > 0 and c.how <> 'planned' and c.at <= now() and not coalesce(b.status = 'ended' and b.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)))`;
