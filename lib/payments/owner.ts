@@ -25,7 +25,7 @@ import { claimVisits, type Visit } from "../ingest/visit.ts";
 import { linkCustomer, moveAccount } from "../stripe/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 import { forgetCheckout, visitsWith } from "./checkouts.ts";
-import { whoIs } from "./common.ts";
+import { isUnique, whoIs } from "./common.ts";
 import type { Whose } from "./types.ts";
 
 /** Somebody who paid, or whose something is. */
@@ -290,15 +290,20 @@ export class Owners {
     return owners;
   }
 
-  /** The account that one of the shop's own ids stands for, as far as that is certain. Many write the id of their user under the name of an account. That one stands for the account the user is in. */
+  /**
+   * The account that one of the shop's own ids stands for, as far as that is certain. Many write the id of their user under the
+   * name of an account. A long one stands for the account the user is in, and a short one is what it is called.
+   */
   private named({ account, user, external, hints }: Whose): string | null {
-    const inside = (id: string | null | undefined) => (id ? this.users.get(id) ?? null : null), known = (id: string) => inside(id) ?? (this.accounts.has(id) || (this.users.has(id) && !this.own) ? id : null);
-    const sure = (account && !this.accounts.has(account) ? inside(account) : null) ?? account ?? inside(user) ?? (user && !this.own ? user : null) ?? (external ? known(external) : null);
+    const inside = (id: string | null | undefined) => (id ? this.users.get(id) ?? null : null), alone = (id: string) => (this.own ? null : id), here = (id: string) => (this.accounts.has(id) ? id : this.users.get(id) === null ? alone(id) : null);
+    const sure = (account && isUnique(account) && !this.accounts.has(account) ? inside(account) : null) ?? account ?? (user ? inside(user) ?? alone(user) : null) ?? (external && !this.unclear(external) ? inside(external) ?? here(external) : null);
     if (sure) return sure;
-    // An id under a name of the shop's own counts when exactly one account can be meant.
-    const found = new Set(hints.flatMap(hint => known(hint) ?? []));
+    // An id under a name of the shop's own counts when exactly one account can be meant. A short one comes from our script, which writes the account into a link.
+    const found = new Set(hints.flatMap(hint => (isUnique(hint) ? inside(hint) : null) ?? here(hint) ?? []));
     return found.size === 1 ? [...found][0] : null;
   }
+  /** Beside a customer stands an id that is a user in some account here, and as short as it is, it can be another account as well. */
+  private unclear(id: string | null): boolean { const home = id && !isUnique(id) ? this.users.get(id) : null; return !!home && home !== id; }
 
   /** What the script calls the visit that it was, as far as anybody says so. */
   private keyOf({ who, checkout }: Pick<Paid, "who" | "checkout">): string | null { return who.visit && this.visits.has(who.visit) ? who.visit : (checkout ? this.back.get(checkout) : null) ?? who.visit; }
@@ -339,7 +344,7 @@ export class Owners {
     const user = this.gone("user", who.user) ? null : who.user, sure = firm ?? theirs ?? seenIn(visit, customer, loose), said = !!(named ?? visit);
     // Without a payment there has to be somebody who can pay later on.
     if (only && !sure && !(visit && customer)) return { account: null, user, visit, said };
-    const key = this.keyOf(paid), account = sure ?? who.external ?? tied ?? customer ?? stored ?? (key ? buyerOf(key) : null);
+    const key = this.keyOf(paid), account = sure ?? (this.unclear(who.external) ? null : who.external) ?? tied ?? customer ?? stored ?? (key ? buyerOf(key) : null);
     if (!account) return { account, user, visit, said };
     // What was here already ties nobody anew: reading the past again must not undo what a newer payment said. That one's visit says less than a name.
     if (customer && account !== tied && (!theirs || (account !== stored && !(past && !this.young.has(customer) && !(loose && named))))) await this.tie(customer, account, corrected, !firm && !!sure);

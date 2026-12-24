@@ -63,6 +63,9 @@ export function timeOf(value: unknown): Date | null {
   return at >= FIRST && at < LAST ? new Date(at) : null;
 }
 
+/** Only a long id is not by chance that of two. Many shops count their users and their accounts, and the user with number 12 is not the account with number 12. */
+export const isUnique = (id: string) => id.length >= 8;
+
 const ACCOUNT = ["account_id", "accountId", "org_id", "orgId", "organization_id", "organizationId"], USER = ["user_id", "userId"];
 /** Ours, and the one that a checkout of Stripe or Polar has room for in its address. */
 const VISIT = ["frondsight_visit", "reference_id"], DATAFAST = "datafast_visitor_id";
@@ -84,7 +87,7 @@ export function visitFrom(...metadata: unknown[]): { visit: string | null; dataf
 export function whoseOf(customer: unknown, metadata: unknown[], external?: unknown, guard = true): Whose {
   const all = metadata.map(thing), hints = new Set<string>(), named = new Set([...ACCOUNT, ...USER, ...VISIT, DATAFAST]);
   // Whatever else stands there can be a number of anything, so a short one is left alone. A text with a space is no id.
-  const hint = (value: unknown) => { const id = typeof value === "string" && value.length >= 8 && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
+  const hint = (value: unknown) => { const id = typeof value === "string" && isUnique(value) && !/[\s@]/.test(value) ? own(value) : null; if (id && !looksPersonal(id) && hints.size < 20) hints.add(id); };
   // Our script writes the account there when somebody is signed in, and that can be as short as "1523". It counts when it is known here.
   const beside = own(all.map(data => data.reference_id).find(value => value && !visitKey(value)));
   if (beside) hints.add(beside);

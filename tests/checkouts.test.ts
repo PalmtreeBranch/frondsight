@@ -163,6 +163,31 @@ describe("a payment and its page end the same, whichever is first", () => {
   }, 120_000);
 });
 
+/** Many shops count their companies and their users, so that user 12 is in company 40, and company 12 is somebody else. */
+describe("an id that a company and a user can both have", () => {
+  const LONG = "7f3c9a12-user", ways: [string, (id: string) => Promise<unknown>][] = [
+    ["account_id at Stripe", id => buys(2, { customer: "cus_1", metadata: { account_id: id } })], ["a payment link of Stripe", id => buys(2, { customer: "cus_1", client_reference_id: id })],
+    ...([["account_id", { account: "" }], ["user_id", { user: "" }], ["the id beside the customer", { external: "" }], ["the reference of a link", { hints: [""] }]] as const).map(([name, more]): [string, (id: string) => Promise<unknown>] => [`${name} at Polar`, id => save(site, "polar", told({ payments: [paid({ customer: "c1", ...JSON.parse(JSON.stringify(more).replaceAll('""', JSON.stringify(id))) })] }), {})]),
+  ];
+  // Whose the payment is: when only the user is known here, when the company with that number is known too, and for an id that is no such number.
+  const WHOSE: Record<string, [string, string, string]> = {
+    "account_id at Stripe": ["12", "12", "40"], "a payment link of Stripe": ["12", "12", "40"], "account_id at Polar": ["12", "12", "40"], "user_id at Polar": ["40", "40", "40"],
+    "the id beside the customer at Polar": ["polar:c1", "polar:c1", "40"], "the reference of a link at Polar": ["polar:c1", "12", "40"],
+  };
+  it.each(ways)("%s", async (name, pay) => {
+    await recordServerEvents(site, [{ event: "opened", accountId: "40", userId: "12" }, { event: "opened", accountId: "40", userId: LONG }], at(0)); const before = await accounts(); expect(before.map(({ id }) => id)).toEqual(["40"]);
+    const [alone, both, long] = WHOSE[name]; await pay("12"); expect(await owners()).toEqual([alone]);
+    for (const [id, whose, company] of [["12", both, true], [LONG, long, false]] as const) {
+      site = await makeSite(`${id}_${company}`, { currency: "USD", workspace_id: workspace }); await recordServerEvents(site, [{ event: "opened", accountId: "40", userId: id }, ...(company ? [{ event: "opened", accountId: "12" }] : [])], at(0));
+      await pay(id); expect((await sql("select account_id from frondsight.events where site_id = $1 and revenue is not null", [site.id])).map(row => row.account_id)).toEqual([whose]);
+    }
+  });
+  it.each(["account", "user", "external"] as const)("is one customer where nobody shares an account, whatever number they buy under (%s)", async name => {
+    for (const customer of ["c1", "c2"]) await save(site, "polar", told({ payments: [paid({ id: `of_${customer}`, customer, [name]: "12" })] }), {});
+    expect(await owners()).toEqual(["12", "12"]); expect((await accounts()).map(({ id }) => id)).toEqual(["12"]);
+  });
+});
+
 describe("a payment at Polar and at Paddle", () => {
   it.each([["polar", POLAR], ["paddle", PADDLE]] as const)("%s finds the page with its number, whichever is first", async (provider, number) => {
     await look(0, AD); await look(3, { co: number.toUpperCase().toLowerCase() }); await save(site, provider, told({ payments: [paid({ customer: "c1", checkout: number })] }), {}); expect(await accounts()).toMatchObject([{ id: `${provider}:c1`, channel: "Paid search" }]);
