@@ -1,5 +1,5 @@
 import { endSearch } from "../search/connection.ts";
-import { confirmPassword } from "../auth/password.ts";
+import { prove } from "../auth/proof.ts";
 import { REACHES, type Role } from "../auth/rights.ts";
 import { ALONE_DAYS } from "../billing/plans.ts";
 import { one, sql, tx } from "../core/db.ts";
@@ -32,9 +32,9 @@ export async function accountPage(memberId: string): Promise<AccountPage> {
  * the hash that remembers a trial. Refused while a workspace would be left without an admin. Each workspace is left as `leave`
  * does it: the keys they made end, and the rest goes over to its owner.
  */
-export async function deleteAccount(memberId: string, password: unknown, later: Later): Promise<void> {
+export async function deleteAccount(memberId: string, proof: unknown, later: Later): Promise<void> {
   mustBeHosted();
-  await confirmPassword(memberId, password);
+  await prove(memberId, "delete", proof);
   const gone = await tx(async db => {
     const { email, workspaces } = await holdMine(db, memberId), left = (await db.query(`select w.name from frondsight.workspace_members p join frondsight.workspaces w on w.id = p.workspace_id where p.member_id = $1 and w.closed_at is null and ${ONLY_ADMIN} order by w.created_at, w.id`, [memberId])).rows;
     if (left.length) throw onlyAdmin(left.map(row => row.name));

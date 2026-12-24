@@ -1,5 +1,5 @@
 import { endSearch } from "../search/connection.ts";
-import { confirmPassword } from "../auth/password.ts";
+import { prove } from "../auth/proof.ts";
 import { mayAddSite, ownerOf, refusedText, siteFor, sitesFor, workspaceFor, type Role } from "../auth/rights.ts";
 import { can, isRole, type Right } from "../auth/roles.ts";
 import { isUuid, pool, sql, tx, type Queryable } from "../core/db.ts";
@@ -28,15 +28,16 @@ export const peopleOf = (workspaceId: string) => sql<Person>("select m.id, m.ema
 export const siteIn = (path: string): string => { try { return decodeURIComponent(path.split(/[/?#]/)[1] ?? ""); } catch { return ""; } };
 /**
  * Where somebody goes who has just come into a workspace or made one: to the page that their invitation opens, to its first
- * site, to adding one, or to what the workspace says about itself. "/" would open the first one they are in.
+ * site, to adding one, or to what the workspace says about itself. "/" would open the first one they are in. `website` is the
+ * one that they wrote down before they signed up, and it stands in the form when they add it.
  */
-export async function wayIn(memberId: string, workspaceId: string, opens: string | null = null): Promise<string> {
+export async function wayIn(memberId: string, workspaceId: string, opens: string | null = null, website?: string): Promise<string> {
   const found = await workspaceFor(memberId, workspaceId);
   if (!found) return "/";
   const { workspace: { id } } = found, open = (await standing(id)).reports;
   if (open && opens && (await siteFor(memberId, siteIn(opens)))?.site.workspace_id === id) return opens;
   const site = open && (await sitesFor(memberId)).find(site => site.workspace_id === id);
-  return site ? `/${site.id}` : open && mayAddSite(found) ? `/new?workspace=${id}` : `/workspace/${id}`;
+  return site ? `/${site.id}` : open && mayAddSite(found) ? `/new?${new URLSearchParams({ workspace: id, ...(website ? { site: website } : {}) })}` : `/workspace/${id}`;
 }
 
 export interface Place { id: string; name: string; role: Role }
@@ -210,11 +211,11 @@ export async function leave(memberId: string, workspaceId: string, later: Later)
 }
 
 /**
- * Hands a workspace over. Only its owner does that, with their password, because the new one can take them out. Only an admin can
- * be the owner. All admins are told, so that nobody can do it behind their backs.
+ * Hands a workspace over. Only its owner does that, with a proof, because the new one can take them out. Only an admin can be
+ * the owner. All admins are told, so that nobody can do it behind their backs.
  */
-export async function makeOwner(memberId: string, workspaceId: string, id: string, password: unknown, later: Later): Promise<{ email: string }> {
-  await confirmPassword(memberId, password);
+export async function makeOwner(memberId: string, workspaceId: string, id: string, proof: unknown, later: Later): Promise<{ email: string }> {
+  await prove(memberId, "owner", proof);
   const { place, from, to } = await tx(async db => {
     const place = await hold(db, workspaceId, memberId, "people"), owner = await ownerOf(place.id, db), person = await personIn(db, place, id);
     if (owner!.id !== memberId) throw new Error(await ownsText(place, owner!.email, db, memberId));
@@ -236,12 +237,12 @@ export async function rename(memberId: string, workspaceId: string, name: unknow
 }
 
 /** What a session is made of. */
-export interface Signed { id: string; session_epoch: number }
-/** For an address that nobody signs in with yet. Of two at once the second one waits here, and finds the first. */
-export async function newMember(db: Queryable, email: string, passwordHash: string): Promise<Signed> {
-  const [member] = (await db.query("insert into frondsight.members (email, password_hash) values ($1, $2) on conflict do nothing returning id, session_epoch", [email, passwordHash])).rows;
+export interface Signed { id: string; email: string; session_epoch: number }
+/** For an address that nobody signs in with yet. Of two at once the second one waits here, and finds the first. Without a password somebody comes in with Google, or by mail. */
+export async function newMember(db: Queryable, email: string, passwordHash: string | null): Promise<Signed> {
+  const [member] = (await db.query("insert into frondsight.members (email, password_hash) values ($1, $2) on conflict do nothing returning id, email, session_epoch", [email, passwordHash])).rows;
   if (!member) throw hasAccount(email);
   return member;
 }
 /** Only for whoever has shown with a link that the address is theirs. */
-export const hasAccount = (email: string) => new Error(`There is an account for ${email} already. Sign in with its password.`);
+export const hasAccount = (email: string) => new Error(`There is an account for ${email} already. Sign in with it.`);

@@ -1,4 +1,4 @@
-import { CEILING, CLOSE_DAYS, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS, PAST_DUE_DAYS, plans, TRIAL_DAYS, TRIAL_EVENTS } from "../billing/plans.ts";
+import { CEILING, CLOSE_DAYS, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS, LAUNCH_EVENTS, LAUNCH_MONTHS, LIFTED, PAST_DUE_DAYS, plans, TRIAL_DAYS, TRIAL_EVENTS } from "../billing/plans.ts";
 import { billingReady, billingSettings, operator, ownSite, supportEmail } from "../operator.ts";
 import { IN_TRIAL, PER_SITE, PER_WORKSPACE } from "../workspace/caps.ts";
 
@@ -41,15 +41,20 @@ export function facts() {
     change: withPlans("You can change your plan on any day. What is left of the old one counts towards the new one, and you see the amount before you agree."),
     failed: withPlans(`When a payment fails, you have ${many(PAST_DUE_DAYS, "day")} to pay it. Until then everything goes on as before.`),
     refund: withPlans("Cancelling does not pay back what is left of a month or a year."),
+    invoices: withPlans("The Plan tab of your workspace leads to your invoices and to the way you pay."),
     business: "This service is for businesses, not for consumers.",
+    alone: "Whoever works for themselves counts as a business. Write your own name where it asks for the company.",
 
     // What counts, and what happens when it is a lot.
     counted: "An event is one thing that happened and was stored: a page view, an action you track, a lead, a payment, a refund, a change of a subscription, or an event read from your own database.",
-    free: "Accounts, people, bots that we recognise, visits from domains that are not on your list, and anything that arrives twice do not count.",
+    free: "Accounts, people, bots that we recognise, what you choose to leave out, visits from domains that are not on your list, and anything that arrives twice do not count.",
+    bots: withPlans("Visits of bots that your server tells us about have a room of their own, as large as your plan."),
     month: "An event counts in the month in which it happened, in UTC.",
     past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of your plan.`),
     over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
     ceiling: withPlans(`Collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
+    // `roomForLaunch` in lib/usage/launch.ts holds the conditions.
+    launch: withPlans(`Once in ${word(LAUNCH_MONTHS)} months we make room for a good launch by ourselves. Until that month ends, visits are counted up to ${word(LIFTED)} times your plan, and at most up to ${many(LAUNCH_EVENTS, "event")}. It takes a plan that is paid for, and free room on our servers.`),
     size: withPlans(`A month is also full when what is stored for it takes up ${EVENT_KB} kB for each event of ${word(CEILING)} times your plan. Accounts, people, leads, subscriptions and ad spend count towards that too.`),
     slowed: withPlans("While a month is over your plan, some of what the script sends is left out when very much comes from one IP address, such as a large office."),
     gaps: withPlans("Your reports name the days on which events were left out because a month was full or over your plan."),
@@ -77,9 +82,9 @@ export function facts() {
     region: who?.region ? `Your data ${who.backupDays ? "and its backups are" : "is"} kept in ${who.region}.` : "",
     companies: !who ? "" : who.subprocessors.length ? "The companies that handle your data for us are listed in the data processing agreement." : "No other company handles your data for us.",
     agreement: "The data processing agreement is part of signing up. It holds the standard contractual clauses of the European Commission, word for word.",
-    address: "An IP address is used, in memory, to work out the place and an id for one day. It is not stored with your data.",
+    address: "An IP address is used, in memory, to work out the place and an id for one day, and to leave out visits that you do not want counted. It is not stored with your data.",
     mistakes: "Emails and phone numbers that arrive by mistake are dropped where we recognise them. That is a safety net, not a guarantee.",
-    pages: `These pages set no cookies and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
+    pages: `These pages set no cookies unless you sign up or sign in, and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
 
     // What reaches you without looking.
     alerts: "Say once what counts as stuck and what as quiet, and FrondSight tells you by email, in a chat or on your phone when an account gets there. You are told once, and not again every morning.",

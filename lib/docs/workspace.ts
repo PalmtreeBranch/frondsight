@@ -32,12 +32,12 @@ export const PLACES: Record<string, Answered & { given: unknown }> = {
   get_plan: {
     part: "Everything else", about: "Which plan a workspace has, and how much of this month is used.", ask: {}, more: "Only a service has plans. On an install of your own this address does not exist.",
     answer: {
-      state: text("How the workspace stands, such as `trial`, `active` or `past_due`."), plan: maybe(text("The name of the plan. Null in a trial.")), free: yes("Whether it was given free of charge."), until: maybe(moment("When the time ends that is paid for, or the trial.")), renews: yes("Whether it goes on by itself then."),
+      state: text("How the workspace stands, such as `trial`, `active` or `past_due`."), plan: maybe(text("What the plan is called, which is how many events it holds. Null in a trial.")), free: yes("Whether it was given free of charge."), until: maybe(moment("When the time ends that is paid for, or the trial.")), renews: yes("Whether it goes on by itself then."),
       reports: yes("Whether the reports can be read."), collects: yes("Whether visits are taken in."), month: text("Which month is counted, such as `2026-12`, in UTC."),
       events: group("Page views and events of your own.", { used: number("How many came in this month."), inPlan: number("How many are in the plan."), stopsAt: maybe(number("Where nothing more is taken in until the month is over. Null for nowhere.")), refused: number("How many were turned away this month.") }),
       sites: group("The sites of the workspace.", { used: number("How many there are."), room: number("How many there can be.") }),
     },
-    given: { state: "active", plan: "Growth", free: false, until: "2027-01-14T09:30:00.000Z", renews: true, reports: true, collects: true, month: "2026-12", events: { used: 214310, inPlan: 500000, stopsAt: 1500000, refused: 0 }, sites: { used: 2, room: 50 } },
+    given: { state: "active", plan: "500,000 events a month", free: false, until: "2027-01-14T09:30:00.000Z", renews: true, reports: true, collects: true, month: "2026-12", events: { used: 214310, inPlan: 500000, stopsAt: 1500000, refused: 0 }, sites: { used: 2, room: 50 } },
   },
   list_keys: {
     part: "Everything else", about: "Every key of a workspace, and when each was used last.", ask: {}, list: true, more: KEYS,

@@ -12,7 +12,7 @@ import { cx, ui } from "./ui";
 export function AuthLayout({ children }: { children: ReactNode }) {
   const { hosted, operator } = useService(), name = <><Mark field size={24} />FrondSight</>, main = <main className={cx(ui.authMain, hosted && ui.main)} tabIndex={hosted ? -1 : undefined}><div className={ui.authBox}>{children}</div></main>;
   return <div className={ui.auth}>
-    <div className={ui.field}>{hosted ? <a href="/" rel="noreferrer" className={cx(ui.brand, styles.home)}>{name}</a> : <span className={ui.brand}>{name}</span>}<Mark field size={320} /><p className={ui.fieldText}>See what makes your product grow</p></div>
+    <header className={ui.field}>{hosted ? <a href="/" rel="noreferrer" className={cx(ui.brand, styles.home)}>{name}</a> : <span className={ui.brand}>{name}</span>}<Mark field size={320} /><p className={ui.fieldText}>See what makes your product grow</p></header>
     {hosted ? <div className={styles.side}>{main}<footer className={styles.foot}>
       {operator && <span>FrondSight is run by {operator}</span>}
       <a href="/terms" rel="noreferrer">Terms</a><a href="/privacy" rel="noreferrer">Privacy</a><a href="/dpa" rel="noreferrer">Data processing</a>

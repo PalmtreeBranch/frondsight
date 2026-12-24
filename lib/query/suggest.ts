@@ -1,6 +1,8 @@
 import { plural, type Site } from "../core/sites.ts";
+import { hiddenEvents, titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
+import { median } from "./funnel-math.ts";
 import type { FunnelDraft } from "./funnels.ts";
 import { WINDOWS } from "./windows.ts";
 import type { Known } from "./known.ts";
@@ -21,7 +23,9 @@ export function usualOrder(rows: First[], start: string, end?: string, most = 5)
   const chain: { name: string; people: Map<string, number> }[] = [{ name: start, people: begun }];
   const least = Math.max(3, begun.size * .02), goal = end === undefined ? undefined : first.get(end);
   const leads = (people: Map<string, number>) => { let both = 0, before = 0; for (const [account, at] of goal!) { const was = people.get(account); if (was !== undefined) { both++; if (was < at) before++; } } return both >= goal!.size * .5 && before >= both * .7; };
-  const rest = [...first].filter(([name, people]) => name !== start && name !== end && people.size >= least && (!goal || leads(people))).sort((a, b) => b[1].size - a[1].size);
+  // Of two that equally many did, the sooner goes first. Else the way in which the database hands them over would decide.
+  const usually = (people: Map<string, number>) => median([...people].flatMap(([account, at]) => { const from = begun.get(account); return from === undefined ? [] : at - from; })) ?? Infinity;
+  const rest = [...first].filter(([name, people]) => name !== start && name !== end && people.size >= least && (!goal || leads(people))).sort((a, b) => b[1].size - a[1].size || usually(a[1]) - usually(b[1]));
   if (goal && goal.size >= least) rest.push([end!, goal]);
   for (const [name, people] of rest) {
     const last = chain[chain.length - 1].people, went = new Map<string, number>();
@@ -45,22 +49,24 @@ const PRICES = /^\/([a-z]{2}\/)?(pricing|prices|price|plans|priser|paket|preise|
 
 /** Funnels that fit what this site records, made from its own events. Nothing is guessed that has not happened yet. */
 export async function suggestFunnels(site: Site, known: Known): Promise<Suggestion[]> {
-  const [rows, [paid]] = await Promise.all([
+  const [hidden, all, payments] = await Promise.all([
+    hiddenEvents(site.id),
     ask<First>(site.id, `
       with a as (select id, created_at from frondsight.accounts where site_id = $1 and not excluded and coalesce(created_at, first_seen_at) > now() - interval '180 days' order by coalesce(created_at, first_seen_at) desc limit 2000)
       select e.account_id as account, e.name, (extract(epoch from min(e.ts)) * 1000)::float8 as at from a join frondsight.events e on e.site_id = $1 and e.account_id = a.id
       where e.name <> '$pageview' and not starts_with(e.name, '$') and (a.created_at is null or e.ts >= a.created_at - interval '1 hour') group by 1, 2`, [site.id]),
-    ask<{ name: string }>(site.id, "select name from frondsight.events where site_id = $1 and revenue > 0 and account_id is not null group by 1 order by count(distinct account_id) desc limit 1", [site.id]),
+    ask<{ name: string }>(site.id, "select name from frondsight.events where site_id = $1 and revenue > 0 and account_id is not null group by 1 order by count(distinct account_id) desc limit 50", [site.id]),
   ]);
+  const rows = all.filter(row => !hidden.has(row.name)), paid = payments.find(row => !hidden.has(row.name));
   const reach = new Map<string, number>();
   for (const row of rows) reach.set(row.name, (reach.get(row.name) ?? 0) + 1);
   const start = reach.has(site.signup_event) ? site.signup_event : [...reach].sort((a, b) => b[1] - a[1])[0]?.[0], signup = start === site.signup_event ? start : undefined;
-  const found: Suggestion[] = [], nouns = plural(site.account_noun), label = (event: string) => conditionLabel({ event }).toLowerCase();
-  const paying = start && paid && paid.name !== start ? usualOrder(rows, start, paid.name) : undefined, whole = !!paying && paying.events.length > 2 && paying.events.at(-1) === paid.name;
+  const called = await titles(site.id), found: Suggestion[] = [], nouns = plural(site.account_noun), label = (event: string) => conditionLabel({ event }, called).toLowerCase();
+  const paying = start && paid && paid.name !== start ? usualOrder(rows, start, paid.name) : undefined, whole = !!paying && paying.events.length > 2 && paying.events.at(-1) === paid?.name;
   const { events, hours } = whole ? paying : start ? usualOrder(rows, start) : { events: [], hours: 0 };
   if (events.length > 1) found.push({
     key: "usual", text: whole ? `What most ${nouns} do on the way to their first payment, in the usual order.` : `The order in which most ${nouns} get going, worked out from what they have done so far.`,
-    draft: { name: `${start === signup ? "Signup" : conditionLabel({ event: events[0] })} to ${whole ? "first payment" : label(events[events.length - 1])}`, entity: "account", ordering: "sequential", window_hours: windowFor(hours), steps: events.map(event => ({ event })) },
+    draft: { name: `${start === signup ? "Signup" : conditionLabel({ event: events[0] }, called)} to ${whole ? "first payment" : label(events[events.length - 1])}`, entity: "account", ordering: "sequential", window_hours: windowFor(hours), steps: events.map(event => ({ event })) },
   });
   const visited = known.pages.length > 0, prices = known.pages.find(page => PRICES.test(page));
   if (visited && signup) found.push({

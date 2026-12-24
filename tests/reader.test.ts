@@ -17,6 +17,7 @@ import { fileFrom } from "../components/app/download.tsx";
 import { listRules, waitingRules } from "../lib/alerts/rules.ts";
 import { Busy } from "../lib/core/gate.ts";
 import { saveRules, sorted } from "../lib/core/rules.ts";
+import { forgetKept } from "../lib/core/kept.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
 import { BUSY } from "../lib/query/busy.ts";
 import * as insights from "../lib/query/funnel-insights.ts";
@@ -26,12 +27,13 @@ import { written } from "../lib/usage/meter.ts";
 import type { State } from "../lib/workspace/standing.ts";
 
 vi.mock("../lib/query/funnel-insights.ts", async load => { const real = await load<typeof import("../lib/query/funnel-insights.ts")>(); return { ...real, drivers: vi.fn(real.drivers) }; });
-vi.mock("../lib/query/funnels.ts", async load => { const real = await load<typeof import("../lib/query/funnels.ts")>(); return { ...real, runFunnel: vi.fn(real.runFunnel) }; });
+vi.mock("../lib/query/funnels.ts", async load => { const real = await load<typeof import("../lib/query/funnels.ts")>(); return { ...real, seeSteps: vi.fn(real.seeSteps) }; });
 vi.mock("../lib/alerts/rules.ts", async load => { const real = await load<typeof import("../lib/alerts/rules.ts")>(); return { ...real, countMatches: vi.fn(real.countMatches) }; });
 const { countMatches } = await import("../lib/alerts/rules.ts");
 
 let off = () => {};
-beforeEach(reset);
+// Every test has a site with the same id, so what was worked out for the one before has to go.
+beforeEach(async () => { await reset(); forgetKept("s1"); });
 afterEach(() => { off(); off = () => {}; vi.unstubAllGlobals(); });
 afterAll(stop);
 
@@ -69,10 +71,10 @@ describe("the funnels", () => {
   const steps = [{ event: "signup" }, { event: "live" }], funnel = (name: string) => insert("funnels", { site_id: "s1", name, steps: JSON.stringify(steps) });
   it("shows the others of the list when one cannot be worked out in time", async () => {
     const { ann } = await open(); for (const id of ["a", "b"]) await happened("signup", 1, id); await happened("live", .5, "a"); await funnel("First"); await funnel("Second");
-    const busy = vi.mocked(funnels.runFunnel).mockRejectedValueOnce(new Busy()), said = await read(ann, Funnels);
+    const busy = vi.mocked(funnels.seeSteps).mockRejectedValueOnce(new Busy()), said = await read(ann, Funnels);
     expect(busy).toHaveBeenCalled(); expect(said).toContain(BUSY); expect(said).toContain("1 of 2 accounts finished"); expect(said).toContain("First"); expect(said).toContain("Second");
     // Anything else is a mistake, and belongs to the page for those.
-    vi.mocked(funnels.runFunnel).mockRejectedValueOnce(new Error("broken")); await expect(ann.show(Funnels, { site: "s1" })).rejects.toThrow("broken");
+    vi.mocked(funnels.seeSteps).mockRejectedValueOnce(new Error("broken")); await expect(ann.show(Funnels, { site: "s1" })).rejects.toThrow("broken");
   });
   it("tells of one account in words that fit one", async () => {
     const { ann } = await open(); await happened("signup", 1, "a"); await happened("live", .5, "a"); const { id } = await funnel("First");

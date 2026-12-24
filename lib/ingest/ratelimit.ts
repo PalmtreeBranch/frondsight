@@ -50,6 +50,8 @@ const all = () => ({
   shared: new Limiter(20, 40), shareTry: new Limiter(10 / HOUR, 10), shareTries: new Limiter(300 / HOUR, 300),
 
   // Only a hosted install asks these.
+  /** The page views of a workspace in the month of a launch, in place of `siteHits`. */
+  launchHits: new Limiter(10_000, 20_000),
   /** What one address sends with the script while the month of its site is over the plan. By site and address. */
   overPlan: new Limiter(20, 100),
   /** Pages and their numbers, by workspace. */
@@ -73,12 +75,14 @@ export const limits = (holder.__frondsightLimits ??= all());
 export const limitKey = (site: { id: string; workspace_id: string }) => (hosted() ? site.workspace_id : site.id);
 
 const warned = new Map<string, number>();
+/** What limits the page views of a workspace. In the month of a launch it lets more through. */
+export const hitLimit = (launch: boolean) => (launch ? limits.launchHits : limits.siteHits);
 /** Says once every ten minutes that a site hits its ceiling, so nobody wonders where the numbers went. */
-export function warnFull(siteId: string, now = Date.now()) {
+export function warnFull(siteId: string, now = Date.now(), launch = false) {
   if (now - (warned.get(siteId) ?? 0) < 600_000) return;
   warned.delete(siteId); warned.set(siteId, now);
   if (warned.size > 1_000) warned.delete(warned.keys().next().value!);
-  console.warn(`[frondsight] ${siteId}: more than 6,000 browser events in a minute. The rest are turned away.`);
+  console.warn(`[frondsight] ${siteId}: more than ${launch ? "10,000" : "6,000"} browser events in a minute. The rest are turned away.`);
 }
 
 /** IPv6 hands every home a whole block of addresses, so a limit counts the block and not the single address. */

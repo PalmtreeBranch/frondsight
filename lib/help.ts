@@ -19,6 +19,7 @@ export const PAGES: Record<string, About> = {
   "/[site]/leads?view=setup": { name: "Leads, Set up", at: "tracking#leads" },
   "/[site]/revenue": { name: "Revenue", at: "revenue" },
   "/[site]/revenue?view=recurring": { name: "Revenue, Recurring revenue", at: "attribution#recurring-revenue" },
+  "/[site]/buyers": { name: "Buyers", at: "buyers" },
   "/[site]/bots": { name: "Bots", at: "bots" },
   "/[site]/funnels": { name: "Funnels", at: "funnels" },
   "/[site]/funnels/new": { name: "New funnel", at: "funnels#make-one" },

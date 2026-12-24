@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useScreenShell } from "@/components/arc-pro/screen-shell/screen-shell";
 import { carry } from "@/lib/href.ts";
 import { icons } from "./icons";
+import { MeProvider, type Me } from "./me";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { SiteSwitcher, type ListedSite } from "./site-switcher";
 import { SiteTile } from "./site-tile";
@@ -13,7 +14,7 @@ import { useQuery } from "./use-query.ts";
 import { ROLES, type Role } from "@/lib/auth/roles.ts";
 
 /** The frame around the pages of a site. `place` is its workspace, on a service. While that one is locked, no report can be read. */
-export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place, children }: { sites: ListedSite[]; siteId: string; email: string; role: Role; /** They can add a site beside it. */ adds: boolean; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
+export function AppShell({ sites, siteId, email, password, mail, role, adds, nouns, bots, place, children }: Me & { sites: ListedSite[]; siteId: string; role: Role; /** They can add a site beside it. */ adds: boolean; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
   const go = useGo(), { search, pending } = useQuery(), active = usePathname().split("/")[2] || "overview", site = sites.find(item => item.id === siteId);
   const after = [
     ...(sites.length > 1 ? [{ id: "all", label: "All sites", icon: icons.sites, href: "/sites" }] : []),
@@ -23,15 +24,14 @@ export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place,
     workspace={{ name: site?.name ?? "FrondSight", mark: <SiteTile id={siteId} name={site?.name ?? "FrondSight"} icon={site?.icon} />, panel: close => <SiteSwitcher sites={sites} siteId={siteId} to={id => carry(`/${id}`, search, {}, id === siteId ? "all" : "time")} after={after} onClose={close} /> }}
     nav={[{ id: "overview", label: "Overview", icon: icons.overview }, { id: "visits", label: "Visits", icon: icons.visits }, { id: "live", label: "Live", icon: icons.live }]}
     sections={[
-      { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "leads", label: "Leads", icon: icons.leads }, { id: "revenue", label: "Revenue", icon: icons.revenue }, ...(bots ? [{ id: "bots", label: "Bots", icon: icons.bots }] : [])] },
+      { id: "growth", label: "Growth", items: [{ id: "sources", label: "Sources", icon: icons.sources }, { id: "leads", label: "Leads", icon: icons.leads }, { id: "revenue", label: "Revenue", icon: icons.revenue }, { id: "buyers", label: "Buyers", icon: icons.buyers }, ...(bots ? [{ id: "bots", label: "Bots", icon: icons.bots }] : [])] },
       { id: "product", label: "Product", items: [{ id: "funnels", label: "Funnels", icon: icons.funnels }, { id: "retention", label: "Retention", icon: icons.retention }, { id: "journeys", label: "Journeys", icon: icons.journeys }, { id: "events", label: "Events", icon: icons.events }, { id: "accounts", label: nouns.charAt(0).toUpperCase() + nouns.slice(1), icon: icons.accounts }] },
       { id: "manage", label: "Manage", items: [{ id: "notes", label: "Notes", icon: icons.notes }, { id: "alerts", label: "Alerts", icon: icons.alerts }, { id: "settings", label: "Settings", icon: icons.settings }] },
     ]}
     address={id => carry(id === "overview" ? `/${siteId}` : `/${siteId}/${id}`, search)}
     email={email} detail={ROLES[role].label} places={place ? [place] : []} site={{ id: siteId, name: site?.name ?? "FrondSight" }}
-    entries={place ? [] : [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(carry(`/${siteId}/settings`, search, { tab: "team" })) }]}
     sidebarFooter={!place?.locked && <LiveFooter siteId={siteId} onOpen={() => go(carry(`/${siteId}/live`, search))} />}>
-    {children}
+    <MeProvider email={email} password={password} mail={mail}>{children}</MeProvider>
   </MemberShell>;
 }
 

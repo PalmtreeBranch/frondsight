@@ -117,7 +117,7 @@ If signing in fails behind your own proxy, check that it lets paths under `/.wel
 Two ticks let an assistant change something. Each change has a page in [the API](api.md#reports-and-addresses).
 
 - **Write notes** is for [notes on the chart](notes.md). A note that an assistant deletes is only hidden, so you can bring it back.
-- **Change settings** is for [alerts](alerts.md#from-a-program), [segments](filters.md#segments), and adding and changing sites. Messages of an alert go only where the site already sends them. Only a connection to every site can add one.
+- **Change settings** is for [alerts](alerts.md#from-a-program), [segments](filters.md#segments), [funnels](funnels.md#from-outside), the [names of events](events.md#from-a-program), and adding and changing sites. Messages of an alert go only where the site already sends them. Only a connection to every site can add one.
 
 Each change can be tried first with `dry`. The names of pages, campaigns and events come from visitors, and somebody could write an order for an assistant into one of them. So these two are all that there is, and it is good to leave them out where you only want to ask. A key that you give to an assistant can let it add a name of your own as well. Deleting a site and making keys take a program, whatever the key may do.
 
@@ -129,19 +129,20 @@ An assistant that may only read sums gets reports without customers, money and s
 | --- | --- |
 | `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, region, city, device and so on. |
 | `get_live`, `get_live_history` | [Who is there now](live.md), and how many were in the last eight hours. |
-| `get_visits`, `get_visit` | Single visits under made-up names, and one of them from its first page on. |
+| `get_visits`, `get_visit` | Single visits under made-up names, also those of one account, user or browser, and one of them from its first page on. `text` gives it as Markdown. |
 | `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. `known` says behind how many of the new accounts and customers there is a visit. |
 | `get_leads` | [Who asked for something, and what became of them](attribution.md#leads): signed up, customers, revenue and what a lead costs, by source, kind, status or page. |
 | `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue): new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
 | `get_bots`, `get_bot_pages` | [Which assistants and search engines read your pages](bots.md), what they looked for in vain, and which pages they have never seen. |
 | `list_notes` | [What happened on which day](notes.md): what you wrote down, releases, commits, mentions and new sites, and what was unusual about a day. |
-| `list_events`, `get_event` | Event names, and one event over time and by property. |
+| `list_events`, `get_event` | [Every event](events.md) with the name you gave it and the share of your visitors who did it, and one event over time, with all its properties. |
 | `list_segments` | [Filters that somebody gave a name](filters.md#segments), which every report with filters takes. |
 | `list_funnels`, `suggest_funnels`, `run_funnel`, `explain_funnel` | [Funnels](funnels.md), saved or not, and what goes together with finishing one. |
 | `get_stuck_accounts` | Who stopped where. |
 | `get_alerts`, `get_sent_messages` | [What each alert is about](alerts.md), how often it came, which accounts match right now, and every message that was sent. |
 | `draft_alert` | [Writes an alert for you](alerts.md#from-a-program), with its message and how often it would have come in the last 30 days. You get an address where you look at it and save it, and nothing is saved before. |
-| `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. |
+| `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. `pays` asks for customers, subscribers, trials or those who cancelled, `new` for those who signed up or paid first in the period. For one account, `user_id` narrows it to one person and `text` gives it as Markdown. |
+| `get_buyers` | What the people who pay have in common: where they come from, what they did before, when they pay, how long they take, and who may be next. |
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_search_terms` | [What people typed at Google](search-console.md), once whoever connected Search Console has opened it to programs. |
 | `get_ad_costs` | [What was spent on ads](ads.md), per campaign. |

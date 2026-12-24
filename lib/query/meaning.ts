@@ -45,3 +45,5 @@ export const aboutMoney = (name: string): boolean => MONEY_EVENTS.includes(name)
 export const maybeMoney = (part: string): boolean => MONEY_EVENTS.some(name => name.includes(part.toLowerCase()));
 /** Whether a name says something about a customer or what they paid. Only those who may see customers can ask who reached it. */
 export const aboutCustomers = (name: string): boolean => isWord(name) || aboutMoney(name);
+/** Whether a name says who paid, or what became of a subscription. How many signed up or sent a lead is a sum that everybody with a key may read. */
+export const tellsMoney = (name: string): boolean => aboutMoney(name) || !!meaning(name)?.event;

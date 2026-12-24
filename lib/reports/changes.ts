@@ -1,4 +1,6 @@
 import { alertChanges } from "./alerts.ts";
+import { eventChanges } from "./events.ts";
+import { funnelChanges } from "./funnels.ts";
 import { noteChanges } from "./notes.ts";
 import { segmentChanges } from "./segments.ts";
 import { siteChanges } from "./sites.ts";
@@ -6,9 +8,9 @@ import type { By, Change } from "./types.ts";
 import { didYouMean, quoted, Wrong } from "./wrong.ts";
 
 /** Everything that a program can change, once. `POST /api/v1/changes/<name>` takes this list. */
-export const changes: Change[] = [...alertChanges, ...segmentChanges, ...noteChanges, ...siteChanges];
+export const changes: Change[] = [...alertChanges, ...segmentChanges, ...eventChanges, ...funnelChanges, ...noteChanges, ...siteChanges];
 /** What there was when keys had no rights yet. A key for sending from then goes on doing it. */
-export const BEFORE: readonly Change[] = [...alertChanges, ...segmentChanges];
+export const BEFORE: readonly Change[] = [...alertChanges, ...segmentChanges, ...eventChanges, ...funnelChanges];
 export const changeByName = (name: string) => changes.find(change => change.name === name);
 
 /**

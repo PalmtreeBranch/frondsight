@@ -15,6 +15,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import { can } from "@/lib/auth/roles.ts";
 import { CLASSES, type BotClass } from "@/lib/bots/data.ts";
 import { idsOf, nameOf, wordsIn } from "@/lib/bots/groups.ts";
+import { publicBot } from "@/lib/bots/public.ts";
 import { botSettings } from "@/lib/bots/settings.ts";
 import { count, percent, pointLabels } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
@@ -49,7 +50,7 @@ export default async function Bots({ params, searchParams }: { params: Promise<{
     <FilterBar {...bar} never="Filters are about visitors, and bots are none." />
     <div className={ui.tableScroll}><QueryTabs name="class" label="What they come for" fallback="all" value={type ?? "all"} options={TABS} /></div>
     {range !== asked && <p className={ui.hint}>Bots are counted by the hour, so this is {range.label}.</p>}
-    <p className={ui.hint}>{type ? CLASSES[type].text : "Every page or file that a bot asked for counts once."}{bot && <> Only {nameOf(bot)}. <Link className={ui.link} href={withQuery(path, query, { bot: null, p: null })}>Show all</Link></>}</p>
+    <p className={ui.hint}>{type ? CLASSES[type].text : "Every page or file that a bot asked for counts once."}{bot && <> Only {nameOf(bot)}. <Link className={ui.link} href={withQuery(path, query, { bot: null, p: null })}>Show all</Link>{publicBot(bot) && <>. <Link className={ui.link} href={`/bots/${bot}`}>What it is, and how to keep it out</Link></>}</>}</p>
     <Stats>
       <Stat label="Pages fetched" value={`${about}${count(shown.totals.fetches)}`} delta={<Delta range={range} value={shown.totals.fetches} previous={shown.before?.fetches ?? 0} />} />
       {!type && report.classes.filter(item => item.id !== "other").map(item => <Stat key={item.id} label={item.name} value={count(item.fetches)} delta={<Delta range={range} value={item.fetches} previous={item.before} />} />)}

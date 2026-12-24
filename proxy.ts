@@ -1,10 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isPublic } from "./components/public/pages.ts";
+import { cookieOf, renewed, SESSION } from "./lib/auth/ticket.ts";
+import { SESSION_DAYS } from "./lib/billing/plans.ts";
 import { publicUrl } from "./lib/core/env.ts";
 import { signupOpen } from "./lib/operator.ts";
 
 /** An address such as /% or /100%off fits no page. Left alone, Next.js answers it as if the server were broken. */
 const readable = (path: string) => { try { decodeURIComponent(path); return true; } catch { return false; } };
+
+/** Somebody opens a page, by a link, a bookmark or loading it again. What a page fetches ahead by itself can still be on its way when they sign out, and would sign them in again. */
+const opens = ({ method, headers }: NextRequest) => method === "GET" && (headers.has("sec-fetch-mode") ? headers.get("sec-fetch-mode") === "navigate" : !headers.has("rsc") && !!headers.get("accept")?.includes("text/html"));
 
 /**
  * Only scripts that carry this request's nonce may run. Names, properties and paths on these pages come from strangers, and
@@ -31,6 +36,9 @@ export function proxy(request: NextRequest) {
   response.headers.set("content-security-policy", policy);
   // Sent only when you have said that this address is served over https, so a test on plain http is never locked out.
   if (own.startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");
+  // Whoever uses FrondSight stays signed in. It is done here because no page can set a cookie, and it asks nobody: the page looks whether the sign-in still counts.
+  const fresh = opens(request) ? renewed(request.cookies.get(SESSION)?.value) : undefined;
+  if (fresh) response.cookies.set(SESSION, fresh, cookieOf(request.headers, own, SESSION_DAYS * 86_400));
   // next.config.ts keeps every page out of search engines. Here a service takes that back for the few that are there to be found, once nothing is missing and strangers can sign up.
   if (isPublic(request.nextUrl.pathname) && signupOpen()) response.headers.set("x-robots-tag", "all");
   return response;

@@ -1,8 +1,10 @@
+import { plans } from "../billing/plans.ts";
 import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted, sleeps } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { supportEmail } from "../operator.ts";
 import { ceilingIn, standing, type Standing } from "../workspace/standing.ts";
+import { roomForLaunch } from "./launch.ts";
 
 /**
  * What a workspace takes in, by the day it happened in UTC, and whether it may take in more. A self-hosted install counts
@@ -150,8 +152,8 @@ export interface Usage { /** Such as "2026-12". */ month: string; events: number
 
 /** A day can stand below zero for a moment, when something is taken off that is not written down yet. */
 const total = (column: string, when = "true") => `greatest(0, coalesce(sum(u.${column}) filter (where ${when}), 0))`;
-/** The day on which the workspace was made. What happened before it uses up no month. */
-const MADE = "(w.created_at at time zone 'UTC')::date";
+/** The day on which the workspace was made, for a question in which `w` is the workspace. What happened before it uses up no month. */
+export const MADE = "(w.created_at at time zone 'UTC')::date";
 
 /** Asked anew every time, for screens and messages. */
 export async function usageOf(workspaceId: string, now = new Date()): Promise<Usage> {
@@ -242,10 +244,12 @@ export async function refusals<T>(site: Pick<Site, "id" | "workspace_id">, from:
 /** Whoever floods the script, whose site id is public, must not push out what comes with a key. So that is measured without what came from browsers. */
 async function full(workspaceId: string, now: Standing, from: From, at: Date): Promise<Refusal | undefined> {
   const { past, amount, trialEndsAt } = await roomOf(workspaceId, at), month = dayOf(at).slice(0, 7), browser = from === "browser" ? 0 : 1;
-  const most = (past ? now.past! : ceilingIn(now, { trial_ends_at: trialEndsAt }, month)!) + (from === "payments" ? payments(now) : 0);
+  const most = (past ? now.past! : ceilingIn(now, { trial_ends_at: trialEndsAt }, month, from === "browser")!) + (from === "payments" ? payments(now) : 0);
   const few = amount.events - browser * amount.browser < most;
   if (few && amount.bytes - browser * amount.browserBytes < most * EVENT_BYTES) return undefined;
-  const what = now.plan ? "plan" : "trial", way = now.plan === "scale" ? writeTo("for a larger one") : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
+  const more = from === "browser" && !past ? await roomForLaunch({ id: workspaceId, trial_ends_at: trialEndsAt }, now, at) : undefined;
+  if (more) return full(workspaceId, more, from, at);
+  const what = now.plan ? "plan" : "trial", way = now.plan && now.limit! >= plans.at(-1)!.events ? writeTo("for a larger one") : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
   if (past) return { reason: "full", text: `The ${what} of this workspace has no more room for events from before it was made. ${way}` };
   const when = month === dayOf(new Date()).slice(0, 7) ? `until ${monthAfter(month).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}` : `for ${new Date(`${month}-01`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`;
   // Few events with a lot in them fill a month as well, and whoever reads that they sent too many looks for the mistake in the wrong place.

@@ -1,11 +1,11 @@
+import { about } from "./about.ts";
 import { Params, sql } from "../core/db.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { count, date } from "../format.ts";
 import { ask, askOne, patiently, step as inStep } from "../query/ask.ts";
 import { boughtBy, wonBefore } from "../query/attribution.ts";
-import { conditionSql, type Step } from "../query/conditions.ts";
+import { conditionSql, stepLabel, type Step, type Titles } from "../query/conditions.ts";
 import { isActivity } from "../query/filters.ts";
-import { stepLabel } from "../query/funnels.ts";
 import { isoDate } from "../query/range.ts";
 import { chanceOf, learn, lookAt, LOOKS, Looks, MOST_STEPS, NEEDS, sayOf, signsBefore, stepAt, STEPS_FROM, sumOf, WATCHED, type Counted, type Diary, type Learned, type Sign, type Weights } from "./learn.ts";
 
@@ -32,7 +32,7 @@ const DAY = 86_400_000, BEGAN = "coalesce(a.created_at, a.first_seen_at)";
 const MOST = 50_000, AT_ONCE = 2_000;
 
 /** When an account paid first, or first had a subscription that costs something: the moment it became a customer, as on Revenue. In any currency. */
-const paidSql = (site: Pick<Site, "short_days">, siteId: string, account: string) => `least(
+export const paidSql = (site: Pick<Site, "short_days">, siteId: string, account: string) => `least(
   (select min(e.ts) from frondsight.events e where e.site_id = ${siteId} and e.account_id = ${account} and e.revenue > 0),
   (select min(c.at) from frondsight.subscriptions b join frondsight.subscription_changes c on c.site_id = b.site_id and c.subscription_id = b.id
     where b.site_id = ${siteId} and b.account_id = ${account} and c.monthly > 0 and c.how <> 'planned' and c.at <= now() and not coalesce(b.status = 'ended' and b.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)))`;
@@ -76,7 +76,7 @@ async function knownSince(siteId: string): Promise<{ since: Date; own: boolean }
 export async function mainSteps(siteId: string): Promise<Step[]> {
   const steps = (await askOne<{ steps: Step[] }>(siteId, "select steps from frondsight.funnels where site_id = $1 and off_at is null order by position, created_at limit 1", [siteId]))?.steps ?? [];
   // A step that was saved by an older version and cannot be asked for any more is no reason to give no score at all.
-  return steps.filter(step => { try { conditionSql(step, new Params()); return true; } catch { return false; } }).slice(0, MOST_STEPS);
+  return steps.filter(step => { if (step.absent) return false; try { conditionSql(step, new Params()); return true; } catch { return false; } }).slice(0, MOST_STEPS);
 }
 
 /**
@@ -148,12 +148,12 @@ const sides: Record<Exclude<Sign["kind"], "step" | "channel">, (n: number) => [h
   prices: n => (n === 1 ? ["Looked at the prices", "Has not looked at the prices"] : [`Looked at the prices on ${n} days or more`, `Looked at the prices on fewer than ${n} days`]),
 };
 /** The signs from `score_why` in words, and whether each speaks for paying. They say what goes together with paying, never that it is the reason. */
-export function signsOf(weights: Pick<Weights, "signs">, ids: string[] | null): { text: string; up: boolean }[] {
+export function signsOf(weights: Pick<Weights, "signs">, ids: string[] | null, called?: Titles): { text: string; up: boolean }[] {
   return (ids ?? []).flatMap(id => {
     const lacks = id.startsWith("-"), sign = weights.signs.find(one => one.id === (lacks ? id.slice(1) : id));
     // The signs can have been learned anew since this account was looked at.
     if (!sign) return [];
-    const [has, not] = sign.kind === "step" ? [stepLabel(sign.step!), `Not yet: ${stepLabel(sign.step!)}`] : sign.kind === "channel" ? [`Came by ${sign.channel}`, ""] : sides[sign.kind](sign.least!);
+    const [has, not] = sign.kind === "step" ? [stepLabel(sign.step!, called), `Not yet: ${stepLabel(sign.step!, called)}`] : sign.kind === "channel" ? [`Came by ${sign.channel}`, ""] : sides[sign.kind](sign.least!);
     return [{ text: lacks ? `${not}, as ${100 - sign.paid} of 100 who paid and ${100 - sign.others} of 100 others.` : `${has}, as ${sign.paid} of 100 who paid did and ${sign.others} of 100 others.`, up: (lacks ? sign.lacks : sign.has) > 0 }];
   });
 }
@@ -182,8 +182,7 @@ export async function firstYear(site: Site, now = new Date()): Promise<number | 
   for (const { won: at, payments } of (await boughtBy(site, won.map(([who]) => who), now)).values()) for (const payment of payments) if (payment.at < at + 365 * DAY) sum += payment.revenue;
   return sum / won.length;
 }
-/** Two digits, because more would be a promise: 1,234 is about 1,200. */
-export const about = (amount: number): number => { if (!(amount > 0)) return 0; const size = 10 ** (Math.floor(Math.log10(amount)) - 1); return Number((Math.round(amount / size) * size).toPrecision(2)); };
+export { about };
 /** What an account at this step could bring in its first year: the share that paid at this step, times what a customer brings. Null while nobody knows. */
 export function couldBring(weights: Pick<Weights, "tried">, score: number, year: number | null): number | null {
   if (year === null || !(year > 0)) return null;

@@ -13,6 +13,7 @@ import { meaning } from "@/lib/query/meaning.ts";
 import { READY, type Ready } from "@/lib/query/ready.ts";
 import type { Choice, Choices } from "@/lib/query/values.ts";
 import type { Segment } from "@/lib/segments.ts";
+import { useTitles } from "./event-titles";
 import styles from "./filter-bar.module.css";
 import { ui } from "./ui";
 import type { Changes } from "./use-query.ts";
@@ -105,12 +106,12 @@ const isOn = ({ filters }: Ready, tests: FilterTest[]) => testsOf(filters).every
 
 /** The first step: what to filter by. What this page cannot follow is not offered, and said below. Above the fields stands what one press does: a filter that is ready, or a segment. */
 function Fields({ bar, tests, segment, onPick, onApply, onManage }: { bar: Bar; tests: FilterTest[]; /** The id of the one that is chosen. */ segment: string | null; onPick: (key: FilterKey) => void; onApply: (changes: Changes) => void; onManage?: () => void }) {
-  const [text, setText] = useState(""), wanted = loose(text), offer = useOffered<Offer>(bar, ""), names = offer.data?.props ?? [], full = tests.length >= MOST_FILTERS, all = bar.segments ?? NO_SEGMENTS;
+  const titles = useTitles(), [text, setText] = useState(""), wanted = loose(text), offer = useOffered<Offer>(bar, ""), names = offer.data?.props ?? [], full = tests.length >= MOST_FILTERS, all = bar.segments ?? NO_SEGMENTS;
   const every: FilterKey[] = full ? [] : [...FILTER_KEYS, ...names.map(name => `account:${name}` as FilterKey)].filter(key => !wanted || includes(nameOf(bar, key), wanted) || includes(GROUPS[groupOf(key)], wanted) || includes(key, wanted));
   const reasons = new Map<string, string[]>();
   for (const key of every) { const why = whyNot(bar.subject, { key, test: "is" }); if (why) reasons.set(why, [...(reasons.get(why) ?? []), nameOf(bar, key)]); }
   const options = (group: Group): Option[] => every.filter(key => groupOf(key) === group && !whyNot(bar.subject, { key, test: "is" })).map(key => {
-    const said = tests.filter(test => test.key === key).map(test => `${test.test === "is" ? "" : `${TESTS[test.test].replace("is ", "")} `}${filterWords(test).value}`).join(", ") || undefined;
+    const said = tests.filter(test => test.key === key).map(test => `${test.test === "is" ? "" : `${TESTS[test.test].replace("is ", "")} `}${filterWords(test, undefined, undefined, false, titles).value}`).join(", ") || undefined;
     return { id: key, label: nameOf(bar, key), side: said, said };
   });
   const fits = READY.filter(item => offer.data?.ready.includes(item.id) && testsOf(item.filters).every(test => !whyNot(bar.subject, test) && (!full || tests.some(({ name }) => name === test.name)))), called = all.filter(({ name }) => includes(name, wanted)), shown = wanted ? called : called.filter(({ id }, at) => at < FIRST || id === segment);
@@ -154,9 +155,9 @@ const TIMES = Array.from({ length: 10 }, (_, n) => ({ value: String(n + 1), coun
 
 /** The second step: how to compare, and with what. */
 function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar; start: Pick<FilterTest, "key" | "test" | "values">; /** What the page is narrowed to. */ tests: FilterTest[]; /** One filter is changed here. Otherwise every way to compare is a filter of its own. */ chip: boolean; onBack?: () => void; onApply: (test: Test, values: string[]) => void }) {
-  const { key } = start, [test, setTest] = useState(start.test), [given, setGiven] = useState(start.values), [picked, setPicked] = useState(start.values), [top, setTop] = useState(start.values), [text, setText] = useState(""), [full, setFull] = useState(false);
+  const { key } = start, titles = useTitles(), [test, setTest] = useState(start.test), [given, setGiven] = useState(start.values), [picked, setPicked] = useState(start.values), [top, setTop] = useState(start.values), [text, setText] = useState(""), [full, setFull] = useState(false);
   const { data, failed, again } = useOffered<Choices & { places?: PlacesTold | null }>(bar, key === "visits" ? null : key), offer = key === "visits" ? { rows: TIMES, more: true } : data, part = partly(test), wanted = text.trim(), low = loose(wanted);
-  const labelOf = (value: string) => (part ? `“${value}”` : key === "visits" ? several(Number(value), "visit") : choiceLabel(key, value)), counted = COUNTED(key), typed = asTyped(key, test, wanted);
+  const labelOf = (value: string) => (part ? `“${value}”` : key === "visits" ? several(Number(value), "visit") : choiceLabel(key, value, titles)), counted = COUNTED(key), typed = asTyped(key, test, wanted);
   const tests = offered(key).filter(item => !whyNot(bar.subject, { key, test: item }) || item === start.test), barred = offered(key).map(item => whyNot(bar.subject, { key, test: item })).find(Boolean);
 
   const change = (next: Test) => {
@@ -192,7 +193,7 @@ function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar;
     <Choose label={part ? "Part of the name" : key === "visits" ? "How many" : "Find a value"} text={text} onText={next => { setText(next); setFull(false); }} many busy={!offer && !failed} onPick={toggle} onEnter={apply}
       groups={[{ options: part || (low && !options.length) ? [...own, ...options] : [...options, ...own], empty: part ? undefined : failed ? <>The values could not be read. {typeable(key) && "Type the whole value, or "}<button type="button" className={styles.again} onClick={again}>{typeable(key) ? "try again" : "Try again"}</button>.</> : !offer ? "Loading values…" : low ? "Nothing here is called that." : "Nothing was recorded yet." }]}>
       {full && <p className={ui.hint} role="status">Fifty values are the most.</p>}
-      {part ? near.length > 0 && <p className={ui.hint}>Finds {list.format([...near.slice(0, 3).map(row => choiceLabel(key, row.value)), ...(near.length > 3 ? [`${count(near.length - 3)} more`] : [])])}.</p>
+      {part ? near.length > 0 && <p className={ui.hint}>Finds {list.format([...near.slice(0, 3).map(row => choiceLabel(key, row.value, titles)), ...(near.length > 3 ? [`${count(near.length - 3)} more`] : [])])}.</p>
         : <>{hits.length > SHOWN && <p className={ui.hint}>And {count(hits.length - SHOWN)} more. Type to find them.</p>}
           {!!offer?.rows.some(row => row.count) && <p className={ui.hint}>{counted.note}{typeable(key) && " Not there? Type the whole value."}</p>}</>}
       {(key === "page" || key === "entry" || key === "exit") && !part && <p className={ui.hint}>{BELOW}</p>}

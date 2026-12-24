@@ -12,7 +12,7 @@ export interface Workspace {
   id: string; name: string; created_at: Date;
   /** Empty for one that is nobody's customer. Such a one never ends. */
   trial_ends_at: Date | null;
-  gift_plan: string | null; gift_until: Date | null; lifted_until: Date | null;
+  gift_plan: string | null; gift_until: Date | null; lifted_until: Date | null; /** When a launch last made room by itself. */ self_lifted_at: Date | null;
   suspended_at: Date | null; suspended_for: string | null; ended_at: Date | null; closed_at: Date | null; delete_after: Date | null;
 }
 

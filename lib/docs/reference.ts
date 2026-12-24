@@ -51,7 +51,7 @@ function told(fields: Fields, inset = "", seen: { where: string; of: Fields }[] 
   });
 }
 
-interface Schema { type?: string; enum?: string[]; description?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; items?: { properties?: Record<string, Schema> } }
+interface Schema { type?: string; enum?: string[]; description?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; items?: { enum?: string[]; properties?: Record<string, Schema> } }
 /** Settings that many reports share, in words for a person. */
 const COMMON: Record<string, (schema: Schema) => string> = {
   range: ({ enum: all }) => `${codes(all!)}. Left out, it is the last 30 days. [What each one means](../reports.md#periods).`,
@@ -70,8 +70,9 @@ function settingOf(name: string, schema: Schema, names: string[], ours = ""): [s
   if (name === "filters") return ["filter.<name>", NARROW];
   // Without a period to choose, the first and the last day stand on their own, and the report says so itself.
   if (COMMON[name] && (!schema.enum || schema.enum.length > 2) && (!["from", "to", "timezone"].includes(name) || names.includes("range"))) return [name, COMMON[name](schema)];
-  const { enum: all, minimum, maximum, minItems, maxItems, items, type, description = ours } = schema, said = description === ours ? ours : marked(description, names);
-  if (type === "array" && items?.properties) return [name, `${said.replace(/ Example: .*$/, "")} Written as JSON, with ${minItems} to ${maxItems} steps. Each step has ${codes(["event", "page"]).replace(", ", " or ")}, and may have ${codes(Object.keys(items.properties).filter(key => key !== "event" && key !== "page")).replace(", ", " and ")}.`];
+  const { enum: given, minimum, maximum, minItems, maxItems, items, type, description = ours } = schema, all = given?.filter(Boolean), said = description === ours ? ours : marked(description, names);
+  if (type === "array" && items?.enum) return [name, `${codes(items.enum)}. ${said} Several go with a comma in between.`];
+  if (type === "array" && items?.properties) return [name, `${said.replace(/ Example: .*$/, "")} Written as JSON, with ${minItems} to ${maxItems} steps. Each step has ${codes(["event", "page"]).replace(", ", " or ")}, and may have ${codes(Object.keys(items.properties).filter(key => key !== "event" && key !== "page")).replace(/, (?=[^,]*$)/, " and ")}. [What they mean](../funnels.md#from-outside).`];
   // Some descriptions name their values themselves.
   const values = all && !all.every(value => new RegExp(`\\b${value}\\b`).test(description)) ? `${codes(all)}.` : type === "boolean" ? "`true` or `false`." : type === "array" ? "A list." : type === "integer" ? `A whole number${maximum ? `, ${minimum ?? 0} to ${maximum}` : ""}.` : "";
   return [name, [values, said].filter(Boolean).join(" ")];
@@ -88,7 +89,7 @@ const block = (language: string, lines: string) => `\`\`\`${language}\n${lines}\
 const wantsOf = (name: string): string => !wants(name).length ? "**Key.** Any key." : `**Key.** One that may do this: ${wants(name).map(right => RIGHTS[right].label.toLowerCase()).join(" and ")}. [Where to make one](../api.md#get-a-key).`;
 
 function pageOf(report: Pick<Report, "name" | "title" | "description" | "input">): ReferenceSheet {
-  const { name, title } = report, { about, part, more, answer, list } = SAID[name], { ask, answer: example } = EXAMPLES[name], { curl, js } = askedWith(name, ask);
+  const { name, title } = report, { about, part, more, answer, list, bare } = SAID[name], { ask, answer: example } = EXAMPLES[name], { curl, js } = askedWith(name, ask);
   const text = `# ${title}: ${code(name)}
 
 ${marked(report.description, [...namesIn(answer), ...Object.keys(report.input.properties), ...valuesIn(report.input)])}
@@ -118,7 +119,7 @@ ${block("json", tidy(example))}
 ## Fields
 
 ${list ? "The answer is a list. Each entry has these fields.\n\n" : ""}${told(answer).join("\n")}
-`;
+${bare ? `\n## Without a setting\n\n${bare.says}\n\n${told(bare.answer).join("\n")}\n` : ""}`;
   return { path: `api/${name}`, name: title, about, part, description: `${about} Its settings, every field and an example.`, source: "lib/docs/answers.ts", text };
 }
 

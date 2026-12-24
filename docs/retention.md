@@ -25,6 +25,8 @@ What people do next, step by step. The picture begins with whatever came first, 
 - The same thing several times in a row counts as one step.
 - **Stopped** means that nothing came after it. **Other** adds up the ways that few took.
 
+**Ending at** turns the picture round. Choose a page or an event, such as the signup or a payment, and read backwards what came before it, up to the first time that it happened. A payment that your provider reports belongs to no visit, so follow accounts there. [What makes people pay](buyers.md) sums up what those who paid have in common.
+
 Start with the page where most ads lead, or with the signup. The first band that goes to **Stopped** is the place to work on.
 
 When there are more than 20,000 visits or 2,000 accounts in the period, the picture is drawn from so many, picked at random, and says so. The shares stay about the same.

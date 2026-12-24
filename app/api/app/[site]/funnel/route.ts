@@ -1,7 +1,7 @@
 import { json, parse, readBody } from "@/lib/api/http.ts";
 import { limits } from "@/lib/ingest/ratelimit.ts";
 import { doneAfter, reachedStep } from "@/lib/query/funnel-insights.ts";
-import { parseShape, runFunnel, type FunnelShape } from "@/lib/query/funnels.ts";
+import { beyondText, beyondVisitors, parseShape, runFunnel, type FunnelShape } from "@/lib/query/funnels.ts";
 import { periodOf } from "@/lib/query/period.ts";
 import { forMember } from "../../access.ts";
 
@@ -11,6 +11,6 @@ export const POST = (request: Request, { params }: { params: Promise<{ site: str
   const input = parse(await readBody(request, 20_000) ?? "");
   let funnel: FunnelShape;
   try { funnel = parseShape(input, 1); } catch (error) { return json({ error: (error as Error).message }, 400); }
-  const range = await periodOf(site, input?.range ?? {}), { progress, segments: _, ...result } = await runFunnel(site, funnel, range);
-  return { ...result, next: funnel.steps.length < 12 ? await doneAfter(site, funnel, reachedStep(progress, funnel.steps.length - 1)) : [] };
+  const range = await periodOf(site, input?.range ?? {}), [{ progress, segments: _, ...result }, beyond] = await Promise.all([runFunnel(site, funnel, range), beyondVisitors(site, funnel)]);
+  return { ...result, beyond: beyond.map(({ step, money }) => ({ step, text: beyondText(money) })), next: funnel.steps.length < 12 ? await doneAfter(site, funnel, reachedStep(progress, funnel.steps.length - 1, false, funnel.steps)) : [] };
 }, { reader: request });

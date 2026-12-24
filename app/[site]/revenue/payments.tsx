@@ -7,6 +7,7 @@ import { PlacesCredit } from "@/components/app/places-credit";
 import { SourceName } from "@/components/app/source-name";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
+import { titles } from "@/lib/event-names.ts";
 import { dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import type { Tag } from "@/lib/links.ts";
@@ -16,7 +17,7 @@ import { text, type Query } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, moneyReport, SOURCE_BY, type MoneyBy, type MoneyTotals } from "@/lib/query/attribution.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import { asksVisit, type Filters } from "@/lib/query/filters.ts";
 import { chartPeriod, type Range } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
@@ -30,7 +31,7 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
   const nouns = plural(site.account_noun), noun = site.account_noun, path = `/${site.id}/revenue`;
   const [keys, links] = await Promise.all([propKeys(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id])]), linkNames = Object.fromEntries(links.map(link => [link.id, link.name]));
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:");
-  const report = await moneyReport(site, range, { by, model, filters }), hidden = notSingly(filters), { totals, previous, timing } = report, write = (value: number) => money(Math.round(value), site.currency);
+  const called = await titles(site.id), report = await moneyReport(site, range, { by, model, filters }), hidden = notSingly(filters), { totals, previous, timing } = report, write = (value: number) => money(Math.round(value), site.currency);
   const values = (row: Pick<MoneyTotals, "revenue" | "fresh" | "repeat">) => ({ revenue: row.revenue, fresh: row.fresh, repeat: row.repeat });
   const points: BoardPoint[] = report.series.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: {} }));
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost);
@@ -79,8 +80,8 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
       </div>}
     </Section>}
     {hidden && report.recent.length > 0 && <Section title="Latest payments"><p className={ui.card}>{hidden}</p></Section>}
-    {!hidden && report.recent.length > 0 && <Section title="Latest payments"><Table label="Latest payments" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }]}>
-      {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{humanEvent(row.name)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td></tr>)}
+    {!hidden && report.recent.length > 0 && <Section title="Latest payments"><Table label="Payments, the latest first" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }]}>
+      {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{eventTitle(row.name, called)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td></tr>)}
     </Table></Section>}
   </>;
 }

@@ -12,6 +12,10 @@ export type { Mark, MarkKind, SeriesPoint } from "./series-math.ts";
 export interface Series { key: string; name: string; color?: Color | `--${string}` }
 /** A line down the plot where the counting changes: "Only totals by day before this". */
 export interface Seam { at: number; text: string }
+/** A line across the plot that the others are held against: "Your plan: 500,000". */
+export interface Limit { value: number; text: string }
+/** Another number for each point, which one scale cannot hold as well. It is told and stands in the table, and it is not drawn. */
+export interface Aside { name: string; values: (number | null)[] }
 
 const colorOf = (series: Series, i: number) => (series.color?.startsWith("--") ? `var(${series.color})` : paint((series.color as Color) ?? IN_ORDER[i % IN_ORDER.length]));
 const sign = (text: string, value: number) => (value > 0 ? `+${text}` : value < 0 ? text.replace("-", "−") : text);
@@ -21,10 +25,10 @@ const sign = (text: string, value: number) => (value > 0 ? `+${text}` : value < 
  * part off and on, the pointer or the arrow keys read out a point, and "Table" writes the same as numbers. A click or Enter gives
  * the point to `onPick`, and dragging (or Shift with the arrows, then Enter) gives a stretch to `onZoom`.
  */
-export function SeriesChart({ kind, label, series, points, unit, currency, total, signed, before = "Before", openFrom, marks, onMark, seams, onPick, onZoom, table: beginsAsTable = false }: {
+export function SeriesChart({ kind, label, series, points, unit, currency, total, signed, before = "Before", openFrom, expectedFrom, limit, aside, marks, onMark, seams, onPick, onZoom, table: beginsAsTable = false }: {
   kind: "lines" | "bars"; /** What it shows, for whoever hears it: "Revenue". */ label: string; series: Series[]; points: SeriesPoint[]; unit: Unit; currency?: string;
-  /** What all parts of a bar make together: "Revenue". */ total?: string; /** With + and − in front, for what came and went. */ signed?: boolean; /** What the time before is called, when points have one. */ before?: string;
-  /** The first point that is not over yet. */ openFrom?: number; marks?: Mark[]; onMark?: (from: number, to: number) => void; seams?: Seam[];
+  /** What all parts of a bar make together: "Revenue". Lines are only added up when this is given. */ total?: string; /** With + and − in front, for what came and went. */ signed?: boolean; /** What the time before is called, when points have one. */ before?: string;
+  /** The first point that is not over yet. */ openFrom?: number; /** The first one that has not come yet, so its values are only expected. */ expectedFrom?: number; limit?: Limit; aside?: Aside; marks?: Mark[]; onMark?: (from: number, to: number) => void; seams?: Seam[];
   onPick?: (at: number) => void; onZoom?: (from: number, to: number) => void; table?: boolean;
 }) {
   const said = useId(), plot = useRef<HTMLDivElement>(null), pressed = useRef(false), [{ width, height }, setBox] = useState<Box>({ width: 800, height: 220 });
@@ -38,12 +42,12 @@ export function SeriesChart({ kind, label, series, points, unit, currency, total
   }, [asTable]);
 
   const some = series.map((_, k) => k).filter(k => !off.includes(series[k].key)), shown = some.length ? some : series.map((_, k) => k), bars = kind === "bars", last = points.length - 1, open = openFrom ?? points.length;
-  const { format: plain, axis } = written(unit, currency), format = (value: number) => (signed ? sign(plain(value), value) : plain(value)), scale = scaleOf(kind, points, shown, unit);
+  const { format: plain, axis } = written(unit, currency), format = (value: number) => (signed ? sign(plain(value), value) : plain(value)), scale = scaleOf(kind, points, shown, unit, limit?.value);
   const x = (i: number) => (bars || points.length === 1 ? ((i + .5) / points.length) * width : (i / last) * width), y = (value: number) => ((scale.max - value) / (scale.max - scale.min || 1)) * height, left = (i: number) => `${(x(i) / width) * 100}%`, top = (value: number) => `${(y(value) / height) * 100}%`;
   const drawn = bars ? barPaths(points, shown, scale, { width, height }, open) : null, lines = bars ? [] : shown.map(k => ({ k, now: linePaths(points.map(point => point.values[k]), x, y, open), was: linePaths(points.map(point => point.before?.[k]), x, y) }));
-  const nothing = !points.some(({ values, before }) => shown.some(k => values[k] || before?.[k])), compared = points.some(point => point.before), summed = bars && series.length > 1;
-  /** Names at the ends of up to four lines, so that nobody has to go by colour alone. */
-  const ends = !bars && shown.length > 1 && shown.length < 5 && !nothing ? shown.flatMap(k => { const at = points.findLastIndex(point => point.values[k] != null); return at < 0 ? [] : [{ k, top: y(points[at].values[k]!) }]; }) : [], tops = apart(ends.map(end => end.top), 15, height);
+  const nothing = !points.some(({ values, before }) => shown.some(k => values[k] || before?.[k])), compared = points.some(point => point.before), summed = (bars || !!total) && series.length > 1;
+  /** Names at the ends of the lines, so that nobody has to go by colour alone. */
+  const ends = !bars && shown.length > 1 && !nothing ? shown.flatMap(k => { const at = points.findLastIndex(point => point.values[k] != null); return at < 0 ? [] : [{ k, top: y(points[at].values[k]!) }]; }) : [], tops = apart(ends.map(end => end.top), 15, height);
 
   const at = (event: PointerEvent) => { const box = plot.current!.getBoundingClientRect(), share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)); return bars ? Math.min(last, Math.floor(share * points.length)) : Math.round(share * last); };
   const wide = drag !== null && Math.abs(drag.to - drag.from) >= 1, zoom = () => { onZoom!(Math.min(drag!.from, drag!.to), Math.max(drag!.from, drag!.to)); setDrag(null); setActive(null); };
@@ -60,25 +64,26 @@ export function SeriesChart({ kind, label, series, points, unit, currency, total
     setDrag(now => (event.shiftKey && onZoom ? { from: now?.from ?? active ?? last, to: next } : null)); setActive(next);
   };
 
-  const focus = active === null ? null : points[active], when = (i: number) => `${points[i].long}${i >= open ? ", not over yet" : ""}`;
+  const focus = active === null ? null : points[active], when = (i: number) => `${points[i].long}${i >= (expectedFrom ?? points.length) ? ", expected" : i >= open ? ", not over yet" : ""}`, beside = active === null ? null : aside?.values[active] ?? null;
   const rows = focus ? shown.flatMap(k => (focus.values[k] == null || (summed && !focus.values[k] && !focus.before?.[k]) ? [] : [{ k, value: focus.values[k]!, was: focus.before?.[k] }])) : [], all = focus && summed ? together(focus.values, shown) : null, allBefore = focus && summed ? together(focus.before, shown) : null;
-  const aloud = focus ? `${when(active!)}: ${[...rows.map(({ k, value, was }) => `${series[k].name} ${format(value)}${was != null ? `, ${before.toLowerCase()} ${format(was)}` : ""}`), ...(all !== null && rows.length > 1 ? [`${total ?? "Together"} ${format(all)}`] : [])].join("; ") || "nothing"}` : "";
+  const aloud = focus ? `${when(active!)}: ${[...rows.map(({ k, value, was }) => `${series[k].name} ${format(value)}${was != null ? `, ${before.toLowerCase()} ${format(was)}` : ""}`), ...(all !== null && rows.length > 1 ? [`${total ?? "Together"} ${format(all)}`] : []), ...(beside === null ? [] : [`${aside!.name} ${plain(beside)}`])].join("; ") || "nothing"}` : "";
   const every = Math.max(1, Math.ceil(points.length / Math.max(2, Math.min(8, Math.floor(width / 100))))), swatch = (k: number) => ({ "--mine": colorOf(series[k], k) }) as CSSProperties;
 
   return <figure className={styles.chart} data-kind={kind}>
     <figcaption className={styles.head}>
-      {series.length > 1 && <div className={styles.legend} role="group" aria-label="What is shown">{series.map((one, k) => <button key={one.key} type="button" aria-pressed={shown.includes(k)} onClick={() => setOff(shown.includes(k) ? (shown.length > 1 ? series.filter((_, j) => j === k || !shown.includes(j)).map(({ key }) => key) : []) : off.filter(key => key !== one.key))}><i style={swatch(k)} aria-hidden="true" />{one.name}</button>)}</div>}
+      {series.length > 1 && <div className={styles.legend} role="group" aria-label="What is shown">{series.map((one, k) => <button key={one.key} type="button" aria-pressed={shown.includes(k)} onClick={() => setOff(shown.includes(k) ? (shown.length > 1 ? series.filter((_, j) => j === k || !shown.includes(j)).map(({ key }) => key) : []) : off.filter(key => key !== one.key))}><i style={swatch(k)} aria-hidden="true" /><span>{one.name}</span></button>)}</div>}
       <button type="button" className={styles.turn} aria-pressed={asTable} onClick={() => { setAsTable(!asTable); setActive(null); setDrag(null); }}>Table</button>
     </figcaption>
-    {asTable ? <div className={styles.numbers}><Table label={`${label}, as numbers`} head={[{ label: "When" }, ...shown.map(k => ({ label: series[k].name, num: true })), ...(summed && shown.length > 1 ? [{ label: total ?? "Together", num: true }] : []), ...(compared ? [{ label: before, num: true }] : [])]}>
-      {points.map((point, i) => { const whole = together(point.values, shown), was = together(point.before, shown); return <tr key={i}><td>{when(i)}</td>{shown.map(k => <td key={k} className={ui.num}>{point.values[k] == null ? "–" : format(point.values[k]!)}</td>)}{summed && shown.length > 1 && <td className={ui.num}>{whole === null ? "–" : format(whole)}</td>}{compared && <td className={ui.num}>{was === null ? "–" : bars || shown.length === 1 ? format(was) : shown.map(k => (point.before?.[k] == null ? "–" : format(point.before[k]!))).join(" / ")}</td>}</tr>; })}
+    {asTable ? <div className={styles.numbers}><Table label={`${label}, as numbers`} head={[{ label: "When" }, ...shown.map(k => ({ label: series[k].name, num: true })), ...(summed && shown.length > 1 ? [{ label: total ?? "Together", num: true }] : []), ...(compared ? [{ label: before, num: true }] : []), ...(aside ? [{ label: aside.name, num: true }] : [])]}>
+      {points.map((point, i) => { const whole = together(point.values, shown), was = together(point.before, shown); return <tr key={i}><td>{when(i)}</td>{shown.map(k => <td key={k} className={ui.num}>{point.values[k] == null ? "–" : format(point.values[k]!)}</td>)}{summed && shown.length > 1 && <td className={ui.num}>{whole === null ? "–" : format(whole)}</td>}{compared && <td className={ui.num}>{was === null ? "–" : bars || shown.length === 1 ? format(was) : shown.map(k => (point.before?.[k] == null ? "–" : format(point.before[k]!))).join(" / ")}</td>}{aside && <td className={ui.num}>{aside.values[i] == null ? "–" : plain(aside.values[i]!)}</td>}</tr>; })}
     </Table></div> : <div className={styles.frame} data-names={ends.length ? "" : undefined}>
       {marks?.length && onMark ? <Marks marks={marks} points={points} width={width} left={x} onMark={onMark} /> : null}
       <div className={styles.values} aria-hidden="true">{scale.ticks.map(tick => <span key={tick} style={{ top: top(tick) }}>{axis(tick).replace("-", "−")}</span>)}</div>
       <div ref={plot} className={styles.plot} role="img" tabIndex={0} aria-describedby={said} data-opens={onPick ? "" : undefined}
-        aria-label={`${label} over time. The arrow keys read out one point after the other.${onPick ? " Enter opens it." : ""}${onZoom ? " Hold Shift to mark several, then Enter to see only those." : ""}`}
+        aria-label={`${label} over time.${limit ? ` ${limit.text}.` : ""} The arrow keys read out one point after the other.${onPick ? " Enter opens it." : ""}${onZoom ? " Hold Shift to mark several, then Enter to see only those." : ""}`}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={event => { if (event.pointerType === "mouse" && !pressed.current) setActive(null); }} onKeyDown={onKey} onBlur={() => { setActive(null); setDrag(null); }}>
         {scale.ticks.map(tick => <span key={tick} className={styles.grid} data-zero={tick === 0 ? "" : undefined} style={{ top: top(tick) }} aria-hidden="true" />)}
+        {limit && !nothing && <span className={styles.limit} style={{ top: top(limit.value) }} aria-hidden="true"><span>{limit.text}</span></span>}
         {bars && focus && <span className={styles.slot} style={{ left: `${(active! / points.length) * 100}%`, width: `${100 / points.length}%` }} aria-hidden="true" />}
         {nothing ? <span className={styles.empty}>Nothing in this period</span> : <svg className={styles.svg} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
           {drawn?.parts.map((part, i) => <g key={series[shown[i]].key} style={swatch(shown[i])}>{part.done && <path className={styles.bar} d={part.done} />}{part.open && <path className={styles.bar} data-open="" d={part.open} />}</g>)}
@@ -96,6 +101,7 @@ export function SeriesChart({ kind, label, series, points, unit, currency, total
             {rows.map(({ k, value, was }) => <span key={k} className={styles.row}><i style={swatch(k)} /><span>{series[k].name}</span><b>{format(value)}</b>{was != null && !summed && <small>{format(was)} {before.toLowerCase()}</small>}</span>)}
             {!rows.length && <span className={styles.row}>{shown.every(k => focus.values[k] == null) ? "Not known" : "Nothing"}</span>}
             {all !== null && (rows.length > 1 || allBefore !== null) && <span className={styles.row} data-sum=""><span>{total ?? "Together"}</span><b>{format(all)}</b>{allBefore !== null && <small>{format(allBefore)} {before.toLowerCase()}</small>}</span>}
+            {beside !== null && <span className={styles.row}><span>{aside!.name}</span><b>{plain(beside)}</b></span>}
           </div>
         </>}
         <span id={said} className={styles.unseen} role="status">{aloud}</span>

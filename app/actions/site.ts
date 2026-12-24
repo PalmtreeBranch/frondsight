@@ -8,19 +8,19 @@ import { domainToUnicode } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
-import { ADDS, mayAddSite, openSite, openWorkspace, refusedText, workspacesFor } from "@/lib/auth/access.ts";
+import { ADDS, mayAddSite, openSite, openWorkspace, refusedText, sitesFor, workspacesFor } from "@/lib/auth/access.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
-import { sql, tx, type Queryable } from "@/lib/core/db.ts";
+import { sql, type Queryable } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
+import { NO_WEBSITE, readable, websiteOf } from "@/lib/core/website.ts";
 import { carry } from "@/lib/href.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { joinDomains } from "@/lib/ingest/joined.ts";
-import { parseFunnel } from "@/lib/query/funnels.ts";
-import { roomFor } from "@/lib/workspace/caps.ts";
+import * as funnels from "@/lib/funnels.ts";
 import { addSite, currencyOf, endSite, hostnamesOf, siteName, storeSite, timezoneOf } from "@/lib/workspace/sites.ts";
-import { idOf, run, word } from "./run.ts";
+import { idOf, run, word, type Result } from "./run.ts";
 
 /* Sites */
 
@@ -33,13 +33,25 @@ async function placeFor(memberId: string, chosen: unknown): Promise<string> {
   return first.id;
 }
 
-export async function createSite(_: unknown, form: FormData) {
+/** A site that somebody has already, for the domain that they add once more. */
+export interface Twin { id: string; name: string; host: string }
+/**
+ * The address of the website is enough: the site is called after it, and counts visits there and nowhere else. Whoever opened
+ * the other fields sends a name and the domains instead. For a domain that is there already the site comes back, and `again`
+ * makes a second one all the same.
+ */
+export async function createSite(_: unknown, form: FormData): Promise<Result<{ twin?: Twin }>> {
   let id = "";
-  const result = await run(async () => {
+  const result = await run<{ twin?: Twin }>(async () => {
     const member = await requireMember(), { workspace } = await openWorkspace(await placeFor(member.id, form.get("workspace")), "manage");
-    id = await addSite(workspace.id, { name: siteName(form.get("name")), hostnames: hostnamesOf(form.get("hostnames")), timezone: timezoneOf(form.get("timezone")), currency: currencyOf(form.get("currency")), noun: word(form.get("account_noun"), 24).toLowerCase() || "account" });
+    const website = form.has("website") ? websiteOf(form.get("website")) : undefined;
+    if (form.has("website") && !website) throw new Error(NO_WEBSITE);
+    const name = siteName(word(form.get("name"), 60) || (website ? readable(website) : "")), hosts = website ? [website] : hostnamesOf(form.get("hostnames"));
+    const twin = !form.has("again") && (await sitesFor(member.id)).find(site => hosts.some(host => site.hostnames.includes(host)));
+    if (twin) return { twin: { id: twin.id, name: twin.name, host: readable(hosts.find(host => twin.hostnames.includes(host))!) } };
+    id = await addSite(workspace.id, { name, hostnames: hosts, timezone: await timezoneOf(form.get("timezone")), currency: currencyOf(form.get("currency")), noun: word(form.get("account_noun"), 24).toLowerCase() || "account" });
   });
-  if (result.ok) redirect(`/${id}`);
+  if (result.ok && !result.twin) redirect(`/${id}`);
   return result;
 }
 
@@ -73,7 +85,7 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   // A site from before the install had many customers keeps what it has.
   if (hosted() && (kept ?? Infinity) > HISTORY_MONTHS && kept !== site.retention_months) throw new Error(`Visits and events are kept for at most ${HISTORY_MONTHS} months.`);
   await storeSite(site, {
-    name, hostnames: hostnamesOf(form.get("hostnames")), timezone: timezoneOf(form.get("timezone")), currency: currencyOf(form.get("currency")), account_noun: word(form.get("account_noun"), 24).toLowerCase() || "account", signup_event: word(form.get("signup_event"), 80) || "signup_completed",
+    name, hostnames: hostnamesOf(form.get("hostnames")), timezone: await timezoneOf(form.get("timezone")), currency: currencyOf(form.get("currency")), account_noun: word(form.get("account_noun"), 24).toLowerCase() || "account", signup_event: word(form.get("signup_event"), 80) || "signup_completed",
     account_label_prop: word(form.get("account_label_prop"), 64) || null, account_link_template: link || null, privacy_guard: hosted() || (plans ? form.get("privacy_guard") === "on" : site.privacy_guard), retention_months: kept, short_days: shortDays(form.get("short_days")), aim: readAim(form.get("aim")), convert: form.get("convert") === "on",
   }, db => shared(form.get("shares"), site.id, db) ?? Promise.resolve());
   refresh();
@@ -119,30 +131,26 @@ export async function deleteSite(id: string, typed: string) {
 export async function saveFunnel(siteId: string, id: string | null, input: unknown, along?: string) {
   let saved = id;
   const result = await run(async () => {
-    const { site } = await openSite(siteId, "manage"), f = parseFunnel(input), values = [site.id, f.name, f.entity, f.ordering, f.window_hours, JSON.stringify(f.steps)];
-    const [row] = id
-      ? await sql("update frondsight.funnels set name = $2, entity = $3, ordering = $4, window_hours = $5, steps = $6 where site_id = $1 and id = $7 returning id", [...values, idOf(id)])
-      : await tx(async db => {
-        await roomFor("funnels", site.id, db);
-        return (await db.query("insert into frondsight.funnels (site_id, name, entity, ordering, window_hours, steps, position) values ($1, $2, $3, $4, $5, $6, (select coalesce(max(position), 0) + 1 from frondsight.funnels where site_id = $1)) returning id", values)).rows;
-      });
-    if (!row) throw new Error("This funnel no longer exists.");
-    saved = row.id;
+    const { site } = await openSite(siteId, "manage"), row = id ? await funnels.changeFunnel(site, id, input) : await funnels.addFunnel(site, input);
+    if ("id" in row) saved = String(row.id);
   });
   if (result.ok) redirect(carry(`/${siteId}/funnels/${saved}`, new URLSearchParams(String(along ?? ""))));
   return result;
 }
 export async function deleteFunnel(siteId: string, id: string, along?: string) {
-  const result = await run(async () => { const { site } = await openSite(siteId, "manage"); await sql("delete from frondsight.funnels where site_id = $1 and id = $2", [site.id, idOf(id)]); });
+  // One that somebody else has deleted a moment ago is gone as well.
+  const result = await run(async () => { const { site } = await openSite(siteId, "manage"); await funnels.deleteFunnel(site, id).catch(error => { if (error.message !== funnels.FUNNEL_GONE) throw error; }); });
   if (result.ok) redirect(carry(`/${siteId}/funnels`, new URLSearchParams(String(along ?? ""))));
   return result;
 }
+export const switchFunnel = async (siteId: string, id: string, on: boolean) => run(async () => { const { site } = await openSite(siteId, "manage"); await funnels.switchFunnel(site, id, on); refresh(); });
+export const orderFunnels = async (siteId: string, ids: string[]) => run(async () => { const { site } = await openSite(siteId, "manage"); await funnels.orderFunnels(site, ids); refresh(); });
 
 /* Accounts */
 
 export const setExcluded = async (siteId: string, accountId: string, excluded: boolean) => run(async () => {
   const { site } = await openSite(siteId, "manage");
-  await sql("update frondsight.accounts set excluded = $3, excluded_by = 'manual' where site_id = $1 and id = $2", [site.id, String(accountId), excluded === true]);
+  await sql("update frondsight.accounts set excluded = $3, excluded_by = 'manual' where site_id = $1 and id = $2", [site.id, String(accountId), excluded === true]); forgetKept(site.id);
   refresh();
 });
 export async function eraseAccount(siteId: string, accountId: string) {

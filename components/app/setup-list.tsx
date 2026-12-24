@@ -19,11 +19,11 @@ import { useQuery } from "./use-query.ts";
  * From nothing to a first answer. Every step looks for itself whether it is done, none has to come first, and the one that
  * is next stands open.
  */
-export function SetupList({ state, compact, nouns, ...install }: InstallProps & { state: SetupState; nouns: string; /** On a page that already has numbers, the list is one line until it is opened. */ compact?: boolean }) {
+export function SetupList({ state, compact, nouns, domains, ...install }: InstallProps & { state: SetupState; nouns: string; /** Where visits count. */ domains: string[]; /** On a page that already has numbers, the list is one line until it is opened. */ compact?: boolean }) {
   const { siteId, noun } = install, next = STEPS.find(step => !state[step]), [open, setOpen] = useState<string | null>(compact ? null : next ?? null), [wide, setWide] = useState(!compact), { busy, act } = useAct(), toast = useToast();
   const { search } = useQuery(), to = (path: string, label: string, own: Record<string, string> = {}) => <Link className={ui.link} href={carry(`/${siteId}/${path}`, search, own)}>{label}</Link>;
   const steps: Record<(typeof STEPS)[number], { title: string; text: string; body: ReactNode }> = {
-    visit: { title: "Put the script on your site", text: "Shows visitors, and which search, ad, link or post brought them.", body: <><InstallGuide {...install} tag={state.tag} /><InstallStatus siteId={siteId} origin={state.tag ?? install.origin} stopped={state.stopped} /></> },
+    visit: { title: "Put the script on your site", text: "Shows visitors, and which search, ad, link or post brought them.", body: <><InstallGuide {...install} tag={state.tag} /><InstallStatus siteId={siteId} origin={state.tag ?? install.origin} own={!!state.tag} domains={domains} stopped={state.stopped} /></> },
     account: {
       title: `Say which ${noun} it is`, text: `One line after sign-in ties ${an(noun)} to the visit that brought it.`,
       body: <><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("reset"); // on sign-out`} /><p className={ui.hint}>Use the ids from your own database, never names or email addresses.</p></>,

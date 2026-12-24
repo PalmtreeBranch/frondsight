@@ -1,4 +1,4 @@
-import { humanEvent } from "./query/conditions.ts";
+import { eventTitle, type Titles } from "./query/conditions.ts";
 import type { Figure, OutcomePoint } from "./query/outcomes.ts";
 
 /** Something that comes of visits, as the overview shows it: in the second row of figures, under the line, and in every list. */
@@ -15,10 +15,10 @@ export const readAim = (value: unknown): string | null => (typeof value === "str
 export interface Has { account: boolean; lead: unknown; paid: boolean; recurring: boolean }
 
 /** What a site has had so far, from the first thing that comes of a visit to the last. A figure that can only be zero is left out. */
-export function resultsOf(has: Has, nouns: string, goal: string | null): Result[] {
+export function resultsOf(has: Has, nouns: string, goal: string | null, titles?: Titles): Result[] {
   const paying = has.paid || has.recurring;
   return [
-    ...(goal ? [{ key: "goals", label: humanEvent(goal), unit: "count", hint: `Everybody who did "${goal}", once each` } as const] : []),
+    ...(goal ? [{ key: "goals", label: eventTitle(goal, titles), unit: "count", hint: `Everybody who did "${goal}", once each` } as const] : []),
     ...(has.lead ? [{ key: "leads", label: "Leads", unit: "count", hint: "Forms, calls and bookings" } as const] : []),
     ...(has.account ? [{ key: "signups", label: `New ${nouns}`, unit: "count", hint: "Signed up in this period" } as const] : []),
     ...(paying ? [{ key: "customers", label: "New paying", unit: "count", hint: "Paid for the first time in this period" } as const] : []),

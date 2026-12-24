@@ -19,6 +19,7 @@ import Journeys from "../app/[site]/journeys/page.tsx";
 import Leads from "../app/[site]/leads/page.tsx";
 import Overview from "../app/[site]/page.tsx";
 import Retention from "../app/[site]/retention/page.tsx";
+import Buyers from "../app/[site]/buyers/page.tsx";
 import Revenue from "../app/[site]/revenue/page.tsx";
 import Sources from "../app/[site]/sources/page.tsx";
 import Visits from "../app/[site]/visits/page.tsx";
@@ -32,7 +33,7 @@ import { reportByName } from "../lib/reports/registry.ts";
 const page: { bar?: any } = {};
 vi.mock("../components/app/filter-bar.tsx", async real => ({ ...(await real<object>()), FilterBar: (props: object) => { page.bar = props; return null; } }));
 const { FilterBar } = await vi.importActual<typeof import("../components/app/filter-bar.tsx")>("../components/app/filter-bar.tsx");
-const PAGES = { accounts: Accounts, bots: Bots, events: Events, "events/[name]": OneEvent, funnels: Funnels, "funnels/[id]": OneFunnel, "funnels/new": NewFunnel, journeys: Journeys, leads: Leads, retention: Retention, revenue: Revenue, sources: Sources, visits: Visits };
+const PAGES = { accounts: Accounts, bots: Bots, buyers: Buyers, events: Events, "events/[name]": OneEvent, funnels: Funnels, "funnels/[id]": OneFunnel, "funnels/new": NewFunnel, journeys: Journeys, leads: Leads, retention: Retention, revenue: Revenue, sources: Sources, visits: Visits };
 
 const file = join(mkdtempSync(join(tmpdir(), "places-")), "small.mmdb"), LINK = "https://db-ip.com", GUESS = "Regions and cities are estimated from the network of a visitor.", CREDIT = "IP Geolocation by DB-IP (https://db-ip.com)";
 const set = (settings: Record<string, string>) => { vi.unstubAllEnvs(); for (const [name, value] of Object.entries({ PLACES: "", PLACE_HEADERS: "", ...settings })) vi.stubEnv(name, value); lookAgain(); };

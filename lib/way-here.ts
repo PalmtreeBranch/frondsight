@@ -1,0 +1,15 @@
+import { date } from "./format.ts";
+
+/** What the credit of an account stands on, in one sentence. `first` is when its first visit or lead was, as far as it is still kept. */
+export function creditWords(by: string | null, { first, seen, timezone }: { first: Date | null; seen: Date | null; timezone: string }): string {
+  const gone = "Came with a visit that is older than what this site keeps.", on = (what: string, at: Date | null) => (at ? `Came with the ${what} of ${date(at, timezone)}.` : gone);
+  switch (by) {
+    case "visit": return on("visit", first);
+    case "lead": return on("lead", first);
+    case "day": return "Credited by an earlier visit that day from the same browser and network. That can have been somebody else in the same office.";
+    case "api": return "Your server said so when it sent this account.";
+    case "sync": return "Read from your database.";
+    case "import": return `Brought along from another tool${seen ? `, which first saw it on ${date(seen, timezone)}` : ""}.`;
+    default: return "Unknown. No visit was linked to this account.";
+  }
+}

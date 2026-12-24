@@ -16,7 +16,7 @@ Everybody makes keys for themselves, under **Settings → API and assistants**. 
 | Costs only, Notes only, Bots only | Sends that one thing. |
 | Everything | All that a key can do. |
 
-**Choose yourself** ticks each right by itself. "Change settings" is for [sites](#sites-and-keys-from-a-program), [alerts](alerts.md#from-a-program) and [segments](filters.md#segments).
+**Choose yourself** ticks each right by itself. "Change settings" is for [sites](#sites-and-keys-from-a-program), [alerts](alerts.md#from-a-program), [segments](filters.md#segments), [funnels](funnels.md#from-outside) and the [names of events](events.md#from-a-program).
 
 The key is shown once, so copy it into the settings of your program. It never belongs in a page, an app or a repository. A key that only reads one site begins with `fs_read_`, one that does more there with `fs_write_`, and one that opens several sites with `fs_token_`. Older keys go on as they did.
 

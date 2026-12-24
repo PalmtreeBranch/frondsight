@@ -3,7 +3,7 @@ import { outOfLists } from "../auth/rights.ts";
 import { HISTORY_MONTHS } from "../billing/plans.ts";
 import { ICON } from "../chores/icons.ts";
 import { runSoon } from "../chores/soon.ts";
-import { tx, type Queryable } from "../core/db.ts";
+import { sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { forgetKept } from "../core/kept.ts";
 import { randomId, randomToken } from "../core/secret.ts";
@@ -26,9 +26,18 @@ export function hostnamesOf(value: unknown): string[] {
   const kept = hosts.map(host => { const plain = domainToASCII(host); if (!/^[a-z0-9.-]+$/.test(plain)) throw new Error(`"${host}" is not a domain.`); return plain; });
   return [...new Set(kept)].slice(0, DOMAINS);
 }
-export function timezoneOf(value: unknown): string {
-  const zone = word(value, 60) || "UTC";
-  try { new Intl.DateTimeFormat("en", { timeZone: zone }); return zone; } catch { throw new Error(`"${zone}" is not a time zone. Write it like Europe/Stockholm.`); }
+/** What this runtime calls a time zone. Every name of the same one gives the same. */
+const zoneCalled = (name: string): string | undefined => { try { return new Intl.DateTimeFormat("en", { timeZone: name }).resolvedOptions().timeZone; } catch { return undefined; } };
+/**
+ * A time zone by a name that the database knows, because retention, accounts and others work out their days there. Browsers go on calling some by
+ * the old name, such as Asia/Calcutta for all of India, and the lists of many servers only have the new one, Asia/Kolkata.
+ */
+export async function timezoneOf(value: unknown): Promise<string> {
+  const zone = word(value, 60) || "UTC", called = zoneCalled(zone);
+  if (!called) throw new Error(`"${zone}" is not a time zone. Write it like Europe/Stockholm.`);
+  const known = (await sql<{ name: string }>("select name from pg_timezone_names where name !~ '^(posix|right)/' order by name")).map(({ name }) => name), found = known.includes(zone) ? zone : known.find(name => zoneCalled(name) === called);
+  if (!found) throw new Error(`The database does not know the time zone "${zone}". Choose another one with the same clock.`);
+  return found;
 }
 export function currencyOf(value: unknown): string {
   const code = word(value, 60).toUpperCase();

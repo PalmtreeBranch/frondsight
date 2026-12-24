@@ -7,6 +7,7 @@ import { Popover, PopoverTrigger } from "@/components/arc/popover/popover";
 import { filterWords } from "@/lib/labels.ts";
 import { filterLabel, filtersFor, testsOf, together, type FilterKey, type FilterTest, type Said } from "@/lib/query/filters.ts";
 import type { Segment } from "@/lib/segments.ts";
+import { useTitles } from "./event-titles";
 import styles from "./filter-bar.module.css";
 import { askAhead, byTouch, FilterEditor, Places, type Bar } from "./filter-editor";
 import { Panel, pop } from "./panel";
@@ -109,7 +110,7 @@ const Words = ({ name, value }: { name: string; value: string }) => <span classN
 const Away = ({ what, onClick }: { what: string; onClick: () => void }) => <button type="button" className={styles.away} aria-label={`Take away: ${what}`} onClick={onClick}><Icon icon={Cancel01Icon} size={14} /></button>;
 
 function Chip({ bar, item, search, why, onAway, onChange }: { bar: Bar; item: FilterTest; search: URLSearchParams; why?: string; onAway: () => void; onChange: (changes: Changes, name: string | null) => void }) {
-  const [open, setOpen] = useState(false), { name, value } = filterWords(item, bar.noun, bar.called?.[item.key]), whole = filterWords(item, bar.noun, bar.called?.[item.key], true).value;
+  const [open, setOpen] = useState(false), titles = useTitles(), { name, value } = filterWords(item, bar.noun, bar.called?.[item.key], false, titles), whole = filterWords(item, bar.noun, bar.called?.[item.key], true, titles).value;
   return <span data-chip={item.name} data-left={why ? "" : undefined} className={styles.chip}>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild><button type="button" className={styles.words} title={why ?? `${name} ${whole}`} aria-label={`${name} ${whole}. ${why ? `Not used here: ${why} ` : ""}Change this filter`}><Words name={name} value={value} /></button></PopoverTrigger>
@@ -121,13 +122,13 @@ function Chip({ bar, item, search, why, onAway, onChange }: { bar: Bar; item: Fi
 
 /** A segment is one thing that fits or does not, so its filters stand behind its name. */
 function SegmentChip({ bar, name, parts, why, onAway, onChange, onOpen }: { bar: Bar; name: string; /** Its filters, with the reason for each that this page leaves out. Null while the page is on its way. */ parts: { test: FilterTest; why?: string }[] | null; why?: string; onAway: () => void; onChange: (() => void) | null; /** Null when it and the filters on top of it do not make one set. */ onOpen: (() => void) | null }) {
-  const [open, setOpen] = useState(false), off = why ?? (parts?.length && parts.every(part => part.why) ? "This page leaves out all of its filters." : undefined), then = (act: () => void) => () => { setOpen(false); act(); };
+  const [open, setOpen] = useState(false), titles = useTitles(), off = why ?? (parts?.length && parts.every(part => part.why) ? "This page leaves out all of its filters." : undefined), then = (act: () => void) => () => { setOpen(false); act(); };
   return <span data-chip="segment" data-segment="" data-left={off ? "" : undefined} className={styles.chip}>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild><button type="button" className={styles.words} title={off ?? `Segment ${name}`} aria-label={`Segment ${name}. ${off ? `Not used here: ${off} ` : ""}Show its filters`}><Words name="Segment" value={name} /></button></PopoverTrigger>
       <Panel align="start" aria-label={`Segment ${name}`}><div className={pop}>
         <p className={cx(ui.legend, ui.breakAll)}>{name}</p>
-        {!parts ? <p className={ui.hint}>Loading…</p> : parts.length ? <ul className={styles.parts}>{parts.map(({ test, why }) => { const words = filterWords(test, bar.noun, bar.called?.[test.key], true); return <li key={test.name} data-left={why ? "" : undefined} title={why}><i>{words.name}</i> {words.value}</li>; })}</ul> : <p className={ui.hint}>It has no filters any more, so it fits everybody.</p>}
+        {!parts ? <p className={ui.hint}>Loading…</p> : parts.length ? <ul className={styles.parts}>{parts.map(({ test, why }) => { const words = filterWords(test, bar.noun, bar.called?.[test.key], true, titles); return <li key={test.name} data-left={why ? "" : undefined} title={why}><i>{words.name}</i> {words.value}</li>; })}</ul> : <p className={ui.hint}>It has no filters any more, so it fits everybody.</p>}
         <div className={ui.row}>
           {bar.manage && onChange && <Button variant="secondary" size="sm" onClick={then(onChange)}>Change</Button>}
           {onOpen && !!parts?.length && <Button variant="ghost" size="sm" title="Puts its filters into the bar for you alone. The segment stays as it is." onClick={then(onOpen)}>Use as filters</Button>}

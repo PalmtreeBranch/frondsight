@@ -1,5 +1,30 @@
 /** Holds an answer against what the reference of the API says about it. */
+import { sql } from "../lib/core/db.ts";
 import type { Field, Fields } from "../lib/docs/answers.ts";
+import { CHANGES } from "../lib/docs/changing.ts";
+
+/** Steps with everything that one can hold. */
+export const STEPS = [{ page: "/pricing", match: "ends", host: "example.com", label: "Looked at the prices" }, { event: "left", absent: true }, { event: "signup_completed", filters: [{ key: "plan", op: "is", value: "pro" }] }];
+/**
+ * Makes a site ready for the example of a change. What is deleted or switched has to be there, no two segments and no two funnels
+ * have the same name, and only an event that came once can be named. A funnel is asked for by its id, which is that of the example.
+ */
+export async function before(name: string, siteId: string, make: (name: string, body: Record<string, unknown>) => Promise<unknown>): Promise<void> {
+  if (name.endsWith("_event")) { await sql("delete from frondsight.event_names where site_id = $1", [siteId]); await sql("insert into frondsight.events (site_id, ts, name, source) values ($1, now(), 'demo_booked', 'server')", [siteId]); if (name === "hide_event") await make("name_event", CHANGES.name_event.send); return; }
+  // The note that is changed or deleted is there, and the one that is added is not.
+  if (name.endsWith("_note")) {
+    await sql("delete from frondsight.notes where id = 12 or (site_id = $1 and body = 'Version 2.4')", [siteId]);
+    if (name !== "add_note") await sql("insert into frondsight.notes (id, site_id, at, kind, body, link, made_by) overriding system value values (12, $1, now(), 'release', 'Version 2.4', 'https://example.com/changes', 'key')", [siteId]);
+    return;
+  }
+  if (/_funnels?$/.test(name)) {
+    await sql("delete from frondsight.funnels where site_id = $1", [siteId]); if (name === "save_funnel") return; const { ids } = CHANGES.order_funnels.send as { ids: string[] };
+    for (const [i, id] of ids.toReversed().entries()) await sql("insert into frondsight.funnels (id, site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, 'mixed', 720, $4, $5)", [id, siteId, i ? "Other" : "Pricing to payment", JSON.stringify(i ? STEPS : CHANGES.save_funnel.send.steps), i]);
+    return;
+  }
+  if (name === "save_alert") return;
+  const first = name === "save_segment" ? "delete_segment" : name === "delete_segment" ? "save_segment" : "save_alert"; await make(first, CHANGES[first].send);
+}
 
 /** Goes through an answer with what is said about it. `seen` collects the paths that had something in them. */
 export function odd(value: any, fields: Fields, path: string, seen: Set<string>): string[] {
@@ -35,10 +60,3 @@ function wrong(value: any, field: Field, here: string, seen: Set<string>): strin
 }
 /** The path of every field that has a sentence. */
 export const paths = (fields: Fields, path: string): string[] => Object.entries(fields).flatMap(([name, field]) => [`${path}.${name}`, ...(field.of ? paths(field.of, `${path}.${name}`) : [])]);
-
-/** For the examples of changes about notes: the one that is changed or deleted is there, and the one that is added is not. */
-export async function noteFor(name: string, site: string, sql: (text: string, values?: unknown[]) => Promise<unknown>): Promise<void> {
-  if (!name.endsWith("_note")) return;
-  await sql("delete from frondsight.notes where id = 12 or (site_id = $1 and body = 'Version 2.4')", [site]);
-  if (name !== "add_note") await sql("insert into frondsight.notes (id, site_id, at, kind, body, link, made_by) overriding system value values (12, $1, now(), 'release', 'Version 2.4', 'https://example.com/changes', 'key')", [site]);
-}

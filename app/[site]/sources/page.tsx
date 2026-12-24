@@ -29,6 +29,7 @@ import { sql } from "@/lib/core/db.ts";
 import { sortingText } from "@/lib/core/rules.ts";
 import { ask, askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
+import { titles } from "@/lib/event-names.ts";
 import { count, money, part, percent, pointLabels, several } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { listCampaigns, numberIn } from "@/lib/ingest/campaign.ts";
@@ -41,7 +42,7 @@ import { requestOrigin } from "@/lib/origin.ts";
 import { narrowed, openPage, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
 import { isModel, MODELS, UNKNOWN } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, LINES, SOURCE_BY, sourceReport, type Followed, type SourceFigures } from "@/lib/query/attribution.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, type Filters } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import type { New } from "@/lib/query/newcomers.ts";
@@ -76,7 +77,7 @@ const DRAWN: Record<string, Followed> = { visitors: "visitors", leads: "leads", 
 
 async function Report({ site, range, query, filters }: { site: Site; range: Range; query: Query; filters: Filters }) {
   const by = isSourceBy(query.by) ? query.by : "channel", model = isModel(query.credit) ? query.credit : "first", goal = goalIn(text(query.goal), null), path = `/${site.id}/sources`;
-  const [has, names, links] = await Promise.all([
+  const called = await titles(site.id), [has, names, links] = await Promise.all([
     askOne(site.id, "select exists (select 1 from frondsight.sessions where site_id = $1) as visits, exists (select 1 from frondsight.accounts where site_id = $1 and created_at is not null) as accounts, exists (select 1 from frondsight.events where site_id = $1 and revenue is not null) as money, exists (select 1 from frondsight.subscriptions where site_id = $1) as recurring, exists (select 1 from frondsight.leads where site_id = $1) as leads", [site.id]),
     known(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id]),
   ]);
@@ -92,7 +93,7 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
   const columns: Column<SourceFigures>[] = [
     { key: "visitors", label: "Visitors", cell: row => count(row.visitors), value: row => row.visitors },
     ...(has!.leads ? [figure("leads", "Leads")] : []),
-    ...(goal ? [figure("goals", humanEvent(goal))] : []),
+    ...(goal ? [figure("goals", eventTitle(goal, called))] : []),
     ...(has!.accounts ? [figure("signups", `New ${nouns}`), { key: "rate", label: "Signed up", cell: (row: SourceFigures) => rate(signedUp(row)), value: signedUp, of: (row: SourceFigures) => row.visitors }] : []),
     ...(paying ? [figure("customers", "New paying"), { key: "paid", label: "Paid", cell: (row: SourceFigures) => rate(paid(row)), value: paid, of: (row: SourceFigures) => row.visitors }] : []),
     ...(has!.money ? [{ key: "payments", label: "Payments", cell: (row: SourceFigures) => part(row.payments), value: (row: SourceFigures) => row.payments }, { key: "revenue", label: "Revenue", cell: (row: SourceFigures) => write(row.revenue), value: (row: SourceFigures) => row.revenue }, { key: "each", label: "Per visitor", cell: (row: SourceFigures) => { const amount = each(row); return amount === null ? "" : write(Math.round(amount * 100) / 100); }, value: each, of: (row: SourceFigures) => row.visitors }] : []),
@@ -113,7 +114,7 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
     {!blank && <Stats>
       <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta range={range} value={totals.visitors} previous={past.visitors} />} />
       {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta range={range} value={totals.leads} previous={past.leads} format={part} />} />}
-      {goal && <Stat label={humanEvent(goal)} value={part(totals.goals)} delta={<Delta range={range} value={totals.goals} previous={past.goals} format={part} />} />}
+      {goal && <Stat label={eventTitle(goal, called)} value={part(totals.goals)} delta={<Delta range={range} value={totals.goals} previous={past.goals} format={part} />} />}
       {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Delta range={range} value={totals.signups} previous={past.signups} format={part} />} />}
       {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={past.customers} format={part} />} />}
       {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta range={range} value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
@@ -124,7 +125,7 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
       <div className={ui.picks}>
         <QuerySelect name="by" label="Split by" fallback="channel" value={by} options={BY} keep={{ tabs: "sources" }} />
         {(has!.accounts || paying || goal) && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={CREDIT} />}
-        {goals.length > 0 && <QuerySelect name="goal" label="Also count" fallback="none" keep="goal" value={goal ?? "none"} options={[{ value: "none", label: "No other event" }, ...goals.map(name => ({ value: name, label: humanEvent(name) }))]} />}
+        {goals.length > 0 && <QuerySelect name="goal" label="Also count" fallback="none" keep="goal" value={goal ?? "none"} options={[{ value: "none", label: "No other event" }, ...goals.map(name => ({ value: name, label: eventTitle(name, called) }))]} />}
       </div>
       {report.known && <SeenBefore script={script} known={report.known} noun={site.account_noun} accounts={!!has!.accounts} paying={!!paying} to={(what, seen) => accounts(what, seen ? { seen: seen.join() } : {})} />}
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No visits in this period." /> : <LineTicks most={LINES} gone={gone}>
@@ -157,7 +158,7 @@ async function Links({ site, range, query, filters, editable }: { site: Site; ra
     <Section title="Saved links" hint={links.length ? "Credit goes to the last visit that came from somewhere." : undefined}>{links.length ? <Table label="Saved links" head={[{ label: "Link" }, { label: "Visitors", num: true }, { label: `New ${plural(site.account_noun)}`, num: true }, { label: "New paying", num: true }, { label: "Revenue", num: true }, { label: "", num: true }]}>
       {links.map(link => { const row = of.get(link.id); return <tr key={link.id}><td><span className={ui.itemText}><strong>{link.name}</strong><span className={cx(ui.hint, ui.truncate)} title={link.url}>{link.url.replace(/^https?:\/\//, "")}</span></span></td><td className={ui.num}>{count(row?.visitors ?? 0)}</td><td className={ui.num}><Behind href={behind("signed_up", link.id)} what={[`new ${site.account_noun}`, `new ${plural(site.account_noun)}`]} where={`through ${link.name}`}>{part(row?.signups ?? 0)}</Behind></td><td className={ui.num}><Behind href={behind("paid", link.id)} what={["new customer", "new customers"]} where={`through ${link.name}`}>{part(row?.customers ?? 0)}</Behind></td><td className={ui.num}>{money(row?.revenue ?? 0, site.currency)}</td><td className={ui.num}><LinkActions siteId={site.id} id={link.id} name={link.name} url={link.url} editable={editable} /></td></tr>; })}
     </Table> : <p className={ui.card}>No links saved yet. A link works without being saved. Saving it adds it to this list, with what it brought.</p>}</Section>
-    {campaigns.length > 0 && <Section id="campaigns" title="Campaigns from ads" hint={`Many ads say only the number of their campaign. Costs with the column Campaign ID bring the names along, and you can give a name yourself.${Object.keys(filters).length ? " Visitors are counted here without your filters." : ""}`}><Table label="Campaigns from ads" head={[{ label: "Campaign" }, { label: "In the ad account" }, { label: "Visitors in 90 days", num: true }, ...(editable ? [{ label: "", num: true }] : [])]}>
+    {campaigns.length > 0 && <Section id="campaigns" title="Campaigns from ads" hint={`Many ads say only the number of their campaign. Costs with the column Campaign ID bring the names along, and you can give a name yourself.${Object.keys(filters).length ? " Visitors are counted here without your filters." : ""}`}><Table label="Campaigns with their names" head={[{ label: "Campaign" }, { label: "In the ad account" }, { label: "Visitors in 90 days", num: true }, ...(editable ? [{ label: "", num: true }] : [])]}>
       {campaigns.map(({ id, title, name, source, visitors, tagged }) => <tr key={id}><td>{name ?? <span className={ui.muted}>No name yet</span>}</td><td><span className={ui.itemText}>{title && <span>{title}</span>}<span className={ui.hint}>{[source, id].filter(Boolean).join(", ")}</span></span></td><td className={ui.num}>{count(visitors)}</td>{editable && <td className={ui.num}>{tagged ? <span className={ui.hint}>Named on the link</span> : <CampaignName siteId={site.id} id={id} label={`campaign ${title ?? id}`} name={name} />}</td>}</tr>)}
     </Table></Section>}
   </>;

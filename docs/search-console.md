@@ -40,6 +40,8 @@ An example: a page brought 700 euros, and in the same days it got four clicks fo
 
 People can sign in once this install has a client at Google. Without one, the key above works.
 
+This is another client than the one for [signing in to FrondSight with Google](signing-in.md#for-whoever-runs-frondsight-signing-in-with-google), and a project of its own at Google.
+
 1. In Google Cloud, make a project for this, and switch on the **Google Search Console API**.
 2. Under **Google Auth Platform**, fill in the name and an address for questions. Choose **External** if people outside your organisation will connect.
 3. Under **Data access**, add the scope `https://www.googleapis.com/auth/webmasters.readonly`.

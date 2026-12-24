@@ -1,7 +1,7 @@
 /** What the reference says about the addresses that take data: each example is sent to the real one, and so is every field that it names. */
 import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { noteFor, odd, paths } from "./docs-fits.ts";
+import { before, odd, paths, STEPS } from "./docs-fits.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { createKey } from "../lib/auth/keys.ts";
@@ -60,10 +60,11 @@ it("makes every change as the reference says, and nothing at all with dry", asyn
   // tests/api-sites.test.ts does the same for sites, which need another key.
   for (const { name } of changes.filter(change => !siteChanges.includes(change))) {
     const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>();
-    // What is deleted has to be there, and no two segments have the same name.
-    const before = name.endsWith("_note") ? null : name.startsWith("delete_") ? name.replace("delete_", "save_") : name === "save_segment" ? "delete_segment" : null, ready = async () => { await noteFor(name, "s1", sql); if (before) await make(before, CHANGES[before].send); };
+    const ready = () => before(name, "s1", make);
     await ready(); const first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
     await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true); // Only what an assistant deletes is hidden, and this is a key.
+    // Not every example has a step with everything in it.
+    const whole = name === "save_funnel" ? { ...send, steps: STEPS } : name === "switch_funnel" ? { id: (CHANGES.order_funnels.send.ids as string[])[0], on: false } : null; if (whole) { await ready(); expect(odd((await make(name, whole)).answer, fields, name, seen)).toEqual([]); }
     expect(paths(fields, name).filter(path => !seen.has(path) && path !== "delete_note.hidden"), "a sentence without a field").toEqual([]);
   }
 });

@@ -14,9 +14,6 @@
 .sites > .find, .sites > p { padding-left: 10px; }
 .sites > .find { padding-block: 4px; padding-right: 6px; }
 
-/* The buttons of a long dialog stay in sight. The dialog has this much room around what stands in it. */
-.foot { position: sticky; z-index: 1; bottom: 0; display: grid; gap: 12px; margin: 0 calc(-1 * var(--space-6)) calc(-1 * var(--space-6)); padding: 12px var(--space-6) var(--space-6); background: var(--surface-raised); }
-
 /* A link to the form shows its heading too. */
 .invite { scroll-margin-top: 72px; }
 

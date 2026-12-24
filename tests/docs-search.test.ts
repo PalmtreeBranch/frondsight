@@ -35,6 +35,7 @@ describe("looking something up", () => {
       ["/docs/people#all-sites-or-some-of-them", "only one site", "freelancer", "client access"], ["/docs/people#your-own-order-of-sites", "sort sites", "favicon"], ["/docs/reports#several-sites", "switch site"], ["/docs/messages#your-own-program", "webhook", "zapier"], ["/docs/tracking#campaign-tags", "click id", "gclid"], ["/docs/tracking#returning-visitors", "cookie"], ["/docs/sharing#a-figure-on-your-own-website", "badge", "embed", "counter"], ["/docs/install/builder", "lovable"],
       ["/docs/own-domain", "ad blockers"], ["/docs/alerts#make-an-alert", "spike"], ["/docs/figures#when-a-number-looks-wrong", "why does Stripe show something else?", "fewer visitors than Google Analytics", "revenue is missing"],
       ["/docs/privacy#keep-less", "how long is my data kept?", "data retention"], ["/docs/attribution#which-visit-gets-the-credit", "last click", "attribution model"], ["/docs/revenue#the-way-to-a-first-payment", "customer journey"], ["/docs/attribution#channels", "ChatGPT traffic", "referrer"],
+      ["/docs/buyers", "what makes people pay", "revenue insights", "when do people buy", "time to purchase"], ["/docs/score", "likely to buy", "lead scoring"], ["/docs/retention#journeys", "ending at"], ["/docs/accounts#the-list", "customer list"], ["/docs/visits#all-visits-of-one-person", "visits of one person"],
       ["/docs/server", "server side tracking"], ["/docs/server#any-other-language", "send events from Python"], ["/docs/tracking#in-an-app-on-a-phone", "track a mobile app", "iOS", "React Native"], ["/docs/events#one-event", "custom properties"], ["/docs/tracking#say-who-is-signed-in", "identify users"], ["/docs/settings#your-account", "how do I log out"], ["/docs/tracking#try-it-out", "debug"], ["/docs/tracking#one-visitor-on-several-domains", "cross domain tracking"], ["/docs/server#accounts-and-users", "b2c", "users without accounts"], ["/docs/server#javascript", "npm package"],
       ["/docs/figures#visits", "what is a visitor?", "session length"], ["/docs/reports#lists", "visitors by country"], ["/docs/api#get-a-key", "api key"],
       ["/docs/settings#your-account", "change my password", "change my email", "delete my account"], ["/docs/settings#help", "support", "how do I contact you"], ["/docs/settings#site", "rename a site"], ["/docs/install#see-whether-it-works", "is the script working", "test the script"], ["/docs/tracking#when-nothing-arrives", "no visits", "I see no visits", "nothing shows up"],
@@ -59,11 +60,12 @@ describe("looking something up", () => {
   it("finds the page of all versions, which stands beside the docs", () => {
     for (const ask of ["what is new?", "What's new", "changelog", "release notes", "news"]) expect(search(ask)[0], ask).toEqual({ to: "/news", page: "What is new", line: [["Every version of FrondSight with what it brought.", false]] });
     expect(places("new accounts")).not.toContain("/news"); expect(existsSync(new URL("../app/(public)/news/page.tsx", import.meta.url))).toBe(true);
+    for (const ask of ["list of bots", "which bots are there", "keep out a bot", "block bots with robots.txt"]) expect(places(ask), ask).toContain("/bots");
   });
   it("leads only to places that exist, up to ten of them and three on one page", () => {
     for (const [says] of WORDS) for (const say of says.split(", ")) {
       const found = search(say); expect(found.length, say).toBeGreaterThan(0); expect(found.length).toBeLessThanOrEqual(10); expect(new Set(found.map(({ to }) => to)).size).toBe(found.length);
-      for (const { to, page, heading, line } of found.filter(({ to }) => to !== "/news")) {
+      for (const { to, page, heading, line } of found.filter(({ to }) => to.startsWith("/docs/"))) {
         const [path, id] = to.slice("/docs/".length).split("#"), sheet = library().all.get(path); expect(sheet?.title, to).toBe(page);
         if (id) expect(sheet!.blocks.some(block => block.kind === "heading" && block.id === id), to).toBe(true); else expect(heading).toBeUndefined();
         expect(line.map(([text]) => text).join("").trim(), to).not.toBe(""); expect(line.map(([text]) => text).join("").length, to).toBeLessThan(170);

@@ -1,0 +1,5 @@
+/* Names in lines, as they fit. Each is a link, so there is room for a finger between them. */
+.names { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 10px 0 0; padding: 0; list-style: none; }
+.names a { display: inline-flex; min-height: 32px; align-items: center; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px; }
+@media (hover: hover) and (pointer: fine) { .names a:hover { color: var(--foreground); text-decoration-color: currentColor; } }
+@media (pointer: coarse) { .names a { min-height: 44px; } }

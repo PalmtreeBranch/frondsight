@@ -7,6 +7,7 @@ import { isUuid, one } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { tagOrigin } from "../domain/names.ts";
+import { count } from "../format.ts";
 import { OWN_NAME, snippet } from "../snippet.ts";
 import { usageOf } from "../usage/meter.ts";
 import { PER_WORKSPACE, roomFor } from "../workspace/caps.ts";
@@ -51,7 +52,7 @@ export const placeReports: WorkspaceReport[] = [
       forEvery(opened, "The plan");
       const now = await standing(opened.workspaceId, true), used = await usageOf(opened.workspaceId);
       return {
-        state: now.state, plan: planById(now.plan)?.name ?? null, free: now.gift, until: now.until, renews: now.state === "active" && !now.cancels && !now.gift, reports: now.reports, collects: now.collects,
+        state: now.state, plan: planById(now.plan) ? `${count(planById(now.plan)!.events)} events a month` : null, free: now.gift, until: now.until, renews: now.state === "active" && !now.cancels && !now.gift, reports: now.reports, collects: now.collects,
         month: used.month, events: { used: used.events, inPlan: now.limit, stopsAt: now.ceiling, refused: used.refused }, sites: { used: sites.length, room: PER_WORKSPACE.sites },
       };
     },
@@ -88,7 +89,7 @@ export const placeChanges: WorkspaceChange[] = [
     description: "Adds a site to the workspace, for a key that opens every site. The answer has the tag for its pages. When a site has one of the domains already, nothing is added and the answer says which one it is, so a script can run twice.",
     async run({ opened }, args, _, { dry }) {
       forEvery(opened, "Adding a site");
-      const wanted = { name: read("name", () => siteName(args.name)), hostnames: domainsOf(args.domains), timezone: read("timezone", () => timezoneOf(args.timezone)), currency: read("currency", () => currencyOf(args.currency)) };
+      const wanted = { name: read("name", () => siteName(args.name)), hostnames: domainsOf(args.domains), timezone: await read("timezone", () => timezoneOf(args.timezone)), currency: read("currency", () => currencyOf(args.currency)) };
       const free = async (sites: { id: string; name: string; hostnames: string[] }[]) => {
         const there = sites.find(site => site.hostnames.some(host => wanted.hostnames.includes(host))), host = there?.hostnames.find(host => wanted.hostnames.includes(host));
         if (there) throw new Wrong("taken", `The site ${there.name} has ${host} already. Its id is ${there.id}.`, { field: "domains", known: [{ id: there.id, name: there.name }] });

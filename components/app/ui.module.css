@@ -307,6 +307,7 @@ details[open] > .link { margin-bottom: 8px; }
   .stat { padding: 14px; }
   .card:not(.flush) { padding: 16px; }
   .card.trail { padding-left: 36px; }
+  .miniSteps li { grid-template-columns: minmax(0, 1fr) 28% 40px; }
   .picks { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .item { flex-wrap: wrap; }
   .checkBody, .lineBody { padding-left: 0; }

@@ -1,8 +1,8 @@
 /** Whoever copies a request from a page of the API gets an answer. Every line for a terminal and every one in JavaScript is run here, against the real addresses. */
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { noteFor, odd } from "./docs-fits.ts";
-import { makeSite, reset, sql, stop } from "./helpers.ts";
+import { before, odd } from "./docs-fits.ts";
+import { makeSite, reset, stop } from "./helpers.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { ANSWERS } from "../lib/docs/answers.ts";
 import { CHANGES } from "../lib/docs/changing.ts";
@@ -59,9 +59,7 @@ describe("the page of", () => {
     const lines = blocks.flatMap(block => (block.kind === "code" && block.language !== "json" ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(name === "run_funnel" ? ["bash", "js", "bash"] : ["bash", "js"]);
     const fields = ANSWERS[name] ?? TAKES[name] ?? CHANGES[name];
     for (const { language, code } of lines) {
-      await noteFor(name, "other", sql);
-      // One of them deletes the alert that another one switches off. A segment is there to be deleted, and not when its name is wanted.
-      if (name in CHANGES) for (const before of name === "save_segment" ? ["delete_segment"] : name === "delete_segment" ? ["save_segment"] : ["save_alert"]) await call(`${ADDRESS}/api/v1/changes/${before}`, { method: "POST", headers: { authorization: `Bearer ${env.FRONDSIGHT_WRITE_KEY}` }, body: JSON.stringify(CHANGES[before].send) });
+      if (name in CHANGES) await before(name, "other", (first, body) => call(`${ADDRESS}/api/v1/changes/${first}`, { method: "POST", headers: { authorization: `Bearer ${env.FRONDSIGHT_WRITE_KEY}` }, body: JSON.stringify(body) }));
       const { status, answer } = await (language === "bash" ? curl(code) : run(code)); expect(status, `${code}\n${JSON.stringify(answer).slice(0, 300)}`).toBe(200);
       for (const one of Array.isArray(answer) ? answer : [answer]) expect(odd(one, fields.answer, name, new Set())).toEqual([]);
     }

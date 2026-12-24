@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { createContext, startTransition, useCallback, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { sawNews } from "@/app/actions/help";
 import { ArcProvider } from "@/components/arc/lib/arc-provider";
 import Toast from "@/components/arc/toast/toast";
@@ -27,6 +27,8 @@ export function Providers({ service, news = false, children }: { service: Servic
   const show = useCallback((title: string, description?: string) => setToast({ title, description, open: true }), []);
   // Next leaves a page that is not there to the browser, and what React puts into a head there does not run.
   useLayoutEffect(() => { if (!document.documentElement.dataset.theme) setTheme(); }, []);
+  // Many computers turn dark in the evening, while the page is open. A theme that somebody has chosen stays.
+  useEffect(() => { const system = matchMedia("(prefers-color-scheme: dark)"); system.addEventListener("change", setTheme); return () => system.removeEventListener("change", setTheme); }, []);
   return <ArcProvider link={Link}>
     <ServiceContext.Provider value={service}><NewsContext.Provider value={useMemo(() => ({ fresh, open }), [fresh, open])}><ToastContext.Provider value={show}>{children}</ToastContext.Provider></NewsContext.Provider></ServiceContext.Provider>
     <div className={ui.toaster}>{toast && <Toast title={toast.title} description={toast.description} open={toast.open} duration={Math.max(4_500, 60 * `${toast.title} ${toast.description ?? ""}`.length)} onOpenChange={open => setToast(current => current && { ...current, open })} />}</div>

@@ -37,8 +37,8 @@ const refused = (description: string, later = false, more: Json = {}): Json => (
 export function openapi(address: string): Json {
   const examples = given as unknown as Record<string, { answer: unknown }>, page = (name: string) => ({ externalDocs: { url: `${address}/docs/api/${name}` } });
   const asking = everyReport().filter(({ name }) => name in SAID).map(report => {
-    const { about, part, answer, list } = SAID[report.name], one = schemaOf(answer);
-    return [`/api/v1/reports/${report.name}`, { get: { operationId: report.name, tags: [part], summary: report.title, description: `${about} ${report.description}`, ...page(report.name), security: [{ key: [] }], parameters: parameters(report), responses: { 200: { description: about, content: { "application/json": { schema: list ? { type: "array", items: one } : one, example: examples[report.name]?.answer ?? PLACES[report.name]?.given } } }, ...failures(400, 401, 402, 403, 404, 429, 500, 503) } } }] as const;
+    const { about, part, answer, list, bare } = SAID[report.name], one = schemaOf(answer), schema = list ? { type: "array", items: one } : bare ? { anyOf: [one, { type: "array", items: schemaOf(bare.answer), description: bare.says }] } : one;
+    return [`/api/v1/reports/${report.name}`, { get: { operationId: report.name, tags: [part], summary: report.title, description: `${about} ${report.description}`, ...page(report.name), security: [{ key: [] }], parameters: parameters(report), responses: { 200: { description: about, content: { "application/json": { schema, example: examples[report.name]?.answer ?? PLACES[report.name]?.given } } }, ...failures(400, 401, 402, 403, 404, 429, 500, 503) } } }] as const;
   });
   const sending = Object.entries(TAKES).map(([name, { title, about, says, much, body, several, query, send, answer, given }]) => {
     const one = schemaOf(body, true);

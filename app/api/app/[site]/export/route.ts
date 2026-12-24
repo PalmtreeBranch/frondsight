@@ -11,13 +11,15 @@ import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
 import { whereToTurn } from "@/lib/operator.ts";
-import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
+import { isPays, listAccounts, PAYS, SORTS, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
 import { busyText } from "@/lib/query/busy.ts";
 import { isModel, MODELS, UNKNOWN, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
+import { hiddenEvents, titles } from "@/lib/event-names.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel, splitName, whoOf } from "@/lib/query/events.ts";
 import { DIMENSIONS, type Filters, type Subject } from "@/lib/query/filters.ts";
-import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
+import { getFunnel, peopleAt, seeFunnel, type AtStep } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
 import { placesNamed } from "@/lib/places/credit.ts";
 import { choiceRows, listRows, outcomes } from "@/lib/query/outcomes.ts";
@@ -53,12 +55,22 @@ class Missing extends Error { status = 404; }
 class TooLarge extends Missing { status = 413; }
 const askedFor = (site: Site, range: Range, query: Query, filters: Filters) => leadReport(site, range, { by: isLeadBy(query.by) ? query.by : "channel", model: isModel(query.credit) ? query.credit : "first", filters, kind: query.kind || null });
 /** Tables with a line for each account, lead or change. */
-const SINGLY = new Set(["lead_list", "changes", "stopped", "event_accounts", "accounts", "newcomers"]);
+const SINGLY = new Set(["lead_list", "changes", "stopped", "reached", "event_accounts", "accounts", "newcomers"]);
 /** Tables of how things are now, whatever the period says. */
 const NOW = new Set(["accounts", "alert", "retention", "sent"]);
 
 /** What each table is made of, as its page is, so that both follow the same filters. An alert has conditions of its own. */
-const SUBJECTS: Partial<Record<string, Subject>> = { sources: "money", breakdown: "money", leads: "money", lead_list: "money", revenue: "money", recurring: "accounts", changes: "accounts", stopped: "funnels", events: "events", event: "events", event_accounts: "events", accounts: "accounts", newcomers: "money", retention: "accounts" };
+const SUBJECTS: Partial<Record<string, Subject>> = { sources: "money", breakdown: "money", leads: "money", lead_list: "money", revenue: "money", recurring: "accounts", changes: "accounts", stopped: "funnels", reached: "funnels", events: "events", event: "events", event_accounts: "events", accounts: "accounts", newcomers: "money", retention: "accounts" };
+
+/** Who is at a step of a funnel. Of a visitor without an account it is the visit in which they reached it. */
+async function atStep(site: Site, range: Range, query: Query, filters: Filters, who: AtStep): Promise<string> {
+  const funnel = await getFunnel(site.id, query.id ?? ""), step = Number(query.step) - 1;
+  if (!funnel || !(Number.isInteger(step) && step >= 0 && step < funnel.steps.length - (who === "stopped" ? 1 : 0))) throw new Missing("This funnel, or this step of it, no longer exists.");
+  if (funnel.entity === "visitor" && !site.single_visits) throw new Missing("This site does not show visits one by one.");
+  const { progress, now } = await seeFunnel(site, funnel, range, undefined, filters), rows = await peopleAt(site, funnel, progress, step, who, now, { limit: 50_000 }), keys = keysOf(rows), account = funnel.entity === "account", last = step === funnel.steps.length - 1, visits = !account && site.single_visits;
+  return toCsv(["Id", ...(account ? [] : ["Account"]), "Reached this step", "Time to finish ends", ...(who === "stopped" ? ["Still has time"] : last ? [] : ["Went on"]), "Last seen", "Channel", ...(visits ? ["Visit", "Country", "First page"] : []), ...keys],
+    rows.map(row => [row.entity, ...(account ? [] : [row.accountId]), row.since, row.deadline, ...(who === "reached" && last ? [] : [(who === "stopped" ? row.waiting : row.wentOn) ? "yes" : "no"]), row.lastSeen, row.channel, ...(visits ? [row.visit?.id, row.visit?.country, row.visit?.entry] : []), ...cellsOf(keys, row.props)]));
+}
 
 /** The tables of the dashboard, whole and as they are filtered on screen. */
 const tables: Record<string, (site: Site, range: Range, query: Query, filters: Filters, viewer: Viewer) => Promise<string>> = {
@@ -104,21 +116,17 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
     const rows = await matches(site.id, rule, 50_000), keys = keysOf(rows);
     return toCsv(["Id", "Since", "Over the limit since", "Last seen", "Channel", ...keys], rows.map(row => [row.account_id, row.since, row.due, row.last_seen_at, row.channel, ...cellsOf(keys, row.props)]));
   },
-  async stopped(site, range, query, filters) {
-    const funnel = await getFunnel(site.id, query.id ?? ""), step = Number(query.step) - 1;
-    if (!funnel || !(Number.isInteger(step) && step >= 0 && step < funnel.steps.length - 1)) throw new Missing("This funnel, or this step of it, no longer exists.");
-    const now = new Date(), { progress } = await runFunnel(site, funnel, range, undefined, now, filters), rows = await stoppedAt(site, funnel, progress, step, now, 50_000), keys = keysOf(rows);
-    return toCsv(["Id", ...(funnel.entity === "account" ? [] : ["Account"]), "Reached this step", "Time to finish ends", "Still has time", "Last seen", "Channel", ...keys], rows.map(row => [row.entity, ...(funnel.entity === "account" ? [] : [row.accountId]), row.since, row.deadline, row.waiting ? "yes" : "no", row.lastSeen, row.channel, ...cellsOf(keys, row.props)]));
-  },
+  stopped: (site, range, query, filters) => atStep(site, range, query, filters, "stopped"),
+  reached: (site, range, query, filters) => atStep(site, range, query, filters, "reached"),
   async retention(site, _, query, filters) {
     const { asked } = cohortsAsked(query), { cohorts } = await retention(site, asked, filters), name = asked.period.charAt(0).toUpperCase() + asked.period.slice(1);
     // Empty is what nobody can know yet. The period that is still running can only go up.
     return toCsv(["Started", asked.entity === "user" ? "Users" : "Accounts", ...Array.from({ length: asked.cohorts }, (_, k) => `${name} ${k}`), "Not over yet"], cohorts.map(cohort => [cohort.start, cohort.size, ...cohort.counts, cohort.partial === null ? null : `${name} ${cohort.partial}`]));
   },
   async events(site, range, query, filters) {
-    const rows = pickEvents((await eventList(site, range, filters)).rows, query);
+    const [found, hidden, named] = await Promise.all([eventList(site, range, filters), hiddenEvents(site.id), titles(site.id)]), rows = pickEvents(found.rows.filter(row => !hidden.has(row.name)), query, named);
     const held = range.versus !== "none";
-    return toCsv(["Event", "Sent from", "Times", ...(held ? [range.versus === "year" ? "Times a year before" : "Times before"] : []), "Accounts", "Visitors", "Last seen"], rows.map(row => [row.name, row.origins.map(origin => ORIGINS[origin]).join(", "), row.count, ...(held ? [row.previous] : []), row.accounts, row.visitors, row.last]));
+    return toCsv(["Event", "Sent from", "Times", ...(held ? [range.versus === "year" ? "Times a year before" : "Times before"] : []), "Accounts", "Visitors", "Last seen", "Called", `Revenue ${site.currency}`], rows.map(row => [row.name, row.origins.map(origin => ORIGINS[origin]).join(", "), row.count, ...(held ? [row.previous] : []), row.accounts, row.visitors, row.last, eventTitle(row.name, named), row.revenue]));
   },
   async event(site, range, query, filters) {
     if (!query.name || !isEventBy(query.by)) throw new Missing("Choose an event, and what to split it by.");
@@ -131,8 +139,8 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   },
   async accounts(site, _, query, filters) {
     const pick = <T extends string>(value: string | undefined, allowed: readonly T[]) => allowed.find(item => item === value);
-    const { rows } = await listAccounts(site, { search: query.q, status: pick<AccountStatus>(query.status, ["all", "active", "quiet", "inactive", "excluded"]), sort: pick<AccountSort>(query.sort, ["last_seen", "created", "events", "revenue", "likely"]), perPage: 50_000, filters }), keys = keysOf(rows), rated = rows.some(row => row.score !== null);
-    return toCsv(["Id", "Created", "Last seen", "Channel", "Active days, 30 days", "Events, 30 days", "Users", `Revenue ${site.currency}`, ...(rated ? ["Likely to pay, 1 to 5"] : []), ...keys], rows.map(row => [row.id, row.created_at, row.last_seen_at, row.channel, row.activeDays, row.events, row.users, row.revenue, ...(rated ? [row.score] : []), ...cellsOf(keys, row.props)]));
+    const { rows } = await listAccounts(site, { search: query.q, status: pick<AccountStatus>(query.status, ["all", "active", "quiet", "inactive", "excluded"]), sort: pick<AccountSort>(query.sort, SORTS) ?? (isPays(query.pays) ? PAYS[query.pays].sort : undefined), pays: isPays(query.pays) ? query.pays : null, perPage: 50_000, filters }), keys = keysOf(rows), rated = rows.some(row => row.score !== null);
+    return toCsv(["Id", "Created", "Last seen", "Channel", "Active days, 30 days", "Events, 30 days", "Users", `Revenue ${site.currency}`, ...(rated ? ["Likely to pay, 1 to 5"] : []), "Paid first", "First visit", "Trial ends", "Cancelled on", "Runs until", "Country", "Device", "Browser", "System", ...keys], rows.map(row => [row.id, row.created_at, row.last_seen_at, row.channel, row.activeDays, row.events, row.users, row.revenue, ...(rated ? [row.score] : []), row.firstPaid, row.firstVisit, row.trialEnds, row.canceled, row.runsUntil, row.country, row.device, row.browser, row.os, ...cellsOf(keys, row.props)]));
   },
   async newcomers(site, range, query, filters) {
     const asked = newIn(query);

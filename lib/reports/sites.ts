@@ -23,8 +23,11 @@ export const SITE_FIELDS = {
   name: text("What it is called here, up to 60 characters."), domains: { type: "array", items: { type: "string" }, description: `The domains it is on, such as ["example.com"], ${DOMAINS} at most. Subdomains count along. Visits from others are not let in.` },
   timezone: text("Where its days begin and end, such as Europe/Stockholm."), currency: text("Three letters, such as EUR. All amounts are counted in it."),
 };
-/** Runs what reads one field, and says which field it was when it could not. */
-export function read<T>(field: string, work: () => T): T { try { return work(); } catch (error) { throw error instanceof Error && !(error instanceof Wrong) ? new Wrong("wrong_value", error.message, { field }) : error; } }
+/** Runs what reads one field, and says which field it was when it could not. What the database says about itself is no sentence for a program. */
+export function read<T>(field: string, work: () => T): T {
+  const said = (error: unknown): never => { throw error instanceof Error && error.name === "Error" && !("code" in error) && !(error instanceof Wrong) ? new Wrong("wrong_value", error.message, { field }) : error; };
+  try { const value = work(); return value instanceof Promise ? value.catch(said) as T : value; } catch (error) { return said(error); }
+}
 export function domainsOf(value: unknown): string[] {
   if (!Array.isArray(value) || !value.length || value.length > DOMAINS || value.some(one => typeof one !== "string" || !one.trim())) throw new Wrong("wrong_value", `domains must be a list of 1 to ${DOMAINS} domains, such as ["example.com"].`, { field: "domains" });
   const domains = read("domains", () => value.flatMap(one => { const [host] = hostnamesOf(one); return host ? [host] : []; }));
@@ -42,7 +45,7 @@ export const siteChanges: Change[] = [
     description: "Changes the name, the domains, the time zone, the currency or the aim of a site. It leaves what you do not send. domains replaces the whole list. Another time zone cuts the days anew, and another currency counts all amounts again, also the old ones.",
     async run(site, { name, domains, timezone, currency, aim }, _, { dry }) {
       const wanted = {
-        ...(name === undefined ? {} : { name: read("name", () => siteName(name)) }), ...(domains === undefined ? {} : { hostnames: domainsOf(domains) }), ...(timezone === undefined ? {} : { timezone: read("timezone", () => timezoneOf(timezone)) }),
+        ...(name === undefined ? {} : { name: read("name", () => siteName(name)) }), ...(domains === undefined ? {} : { hostnames: domainsOf(domains) }), ...(timezone === undefined ? {} : { timezone: await read("timezone", () => timezoneOf(timezone)) }),
         ...(currency === undefined ? {} : { currency: read("currency", () => currencyOf(currency)) }), ...(aim === undefined ? {} : { aim: aim === "none" ? null : readAim(aim) }),
       };
       if (!Object.keys(wanted).length) throw new Wrong("missing", "Give at least one field to change.");

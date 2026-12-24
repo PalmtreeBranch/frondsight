@@ -1,13 +1,13 @@
 # Track a website
 
-Put the script in the head of every page. **Settings → Tracking** has it with your address and site id filled in, and says where it goes in Next.js, Vite, Nuxt, SvelteKit, Astro, React Router, Angular, Gatsby, VitePress, Hugo, Laravel, Rails, Django, WordPress, Shopify, Webflow, Framer, Wix, Squarespace, Ghost, Bubble, Carrd, HubSpot, BigCommerce, Lovable and Google Tag Manager. It also has a prompt that lets a coding assistant do the whole setup.
+Put the script in the head of every page. **Settings → Tracking** has it with your address and site id filled in, and says where it goes in Next.js, Vite, Nuxt, SvelteKit, Astro, React Router, Angular, Gatsby, VitePress, Hugo, Laravel, Rails, Django, WordPress, Shopify, Webflow, Framer, Wix, Squarespace, Ghost, Bubble, Carrd, Notion, HubSpot, BigCommerce, Lovable and Google Tag Manager. It also has a prompt that lets a coding assistant do the whole setup, and one that lets it find out why nothing arrives.
 
 ```html
-<script>window.frondsight=window.frondsight||function(){(frondsight.q=frondsight.q||[]).push(arguments)};</script>
-<script defer src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
+<script>window.frondsight = window.frondsight || function () { (frondsight.q = frondsight.q || []).push(arguments) }</script>
+<script async src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 ```
 
-The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is about 3 kB, sets no cookies and stores nothing on the device.
+The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is about 3 kB, sets no cookies and stores nothing on the device. Your page opens and works without it, also when FrondSight does not answer. Only code that waits for the window's `load` event waits for every script on the page, so for this one too.
 
 ## Say who is signed in
 
@@ -98,6 +98,8 @@ Both take properties with `data-frondsight-prop-…`, and both can be the step o
 
 A property is a text of up to 255 characters, a number, or true or false, and an event has room for 30. What can name a person is left out, such as `email`, `name`, `phone` and `message`, or a text with an email address in it. **Settings → Tracking** says which ones were left out and how often.
 
+[Events](events.md) says how to give them names of your own, and what the pages about them show.
+
 Anyone can block a browser script, close the tab too early, or send made-up data to a public address. Record signups, payments and whatever else matters [from your server](server.md) or [your database](database.md).
 
 ## Script settings
@@ -161,7 +163,7 @@ List them under **Settings → Tracking → One visitor across these domains**. 
 
 When somebody who agreed clicks a link to another of these domains, or sends a form there, the script adds their id to the address, behind a `#`. On the next page it is taken out again before anything is counted. It holds for two minutes, and only for somebody who comes from one of these domains. A link that is copied and sent on joins nobody.
 
-- Put the script in the head of these pages, above the scripts of your app. Then the id is gone before the app reads its address. A tag manager brings the script later. For that, an app with addresses such as `/#/orders` needs `data-hash="true"` on its tag, and looks at its address once more.
+- This tag says `defer` where the others say `async`, because the id has to be gone before an app reads its address. So put it in the head, above the scripts of your app. They wait for it then, also when FrondSight takes long to answer. A tag manager brings the script later. For that, an app with addresses such as `/#/orders` needs `data-hash="true"` on its tag, and looks at its address once more.
 - A site that sends no referrer cannot join them. The same goes for a link with `rel="noreferrer"`.
 - Link to the other domain itself. Where a link leads to a page of `www` that your server sends on to `app`, the script sees only the first address, and nothing goes along.
 - Where your own code opens the other domain, ask for the address: `location.href = frondsight("link", url) || url`. Without a yes, or for any other address, it gives back the same one.
@@ -236,7 +238,7 @@ A site that comes from DataFast can keep its code and its marks. Put one more li
 <script defer src="https://analytics.example.com/f-moved.js"></script>
 ```
 
-If the script comes from [a name of your own](own-domain.md#with-one-dns-record), take this file from there too, and give the line `crossorigin="anonymous"` as well.
+It says `defer`, because it has to be there before their script. If the script comes from [a name of your own](own-domain.md#with-one-dns-record), take this file from there too, and give the line `crossorigin="anonymous"` as well.
 
 | What stands in your pages | What counts here |
 | --- | --- |
@@ -257,12 +259,17 @@ Put `data-debug="true"` on the script tag and open the console of your browser. 
 
 ## When nothing arrives
 
-- When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in.
-- A content security policy has to allow your FrondSight address in `script-src` and `connect-src`, and the first line with a nonce or a hash.
-- An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it. Everywhere else, let the script come [from your own domain](own-domain.md).
-- The browser console on your site says why a visit was left out, for example on localhost. With [`data-debug`](#try-it-out) it says what became of each message.
-- A page in a frame on another host counts only with `data-frames="true"`. The preview in a website builder is often such a frame.
-- The network tab of the browser shows what the server answered to each message, in the header `x-frondsight`:
+Look at these in this order. **Settings → Tracking** has the same list below the line that waits for the first visit, with your own domains and addresses in it.
+
+1. **Your browser is left out.** If you once opened your site with `?frondsight=ignore`, open it with `?frondsight=count`. What stands under **Settings → Exclusions** is left out too, and the list says how often that has happened.
+2. **A blocker stops the script.** EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it. Everywhere else, let the script come [from your own domain](own-domain.md).
+3. **Your banner waits for a yes.** If it loads scripts only after somebody has agreed, agree on your own site first.
+4. **A content security policy forbids it.** The console of the browser names it then. [What to add to it](policy.md), for Next.js, Vercel, Netlify, Nginx, Apache, WordPress and a tag in the page.
+5. **The domain is not on the list.** When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in. On localhost visits count only with `data-local="true"`, and in a frame on another host only with `data-frames="true"`. The preview in a website builder is often such a frame.
+6. **Your site still shows an old page.** Publish it again, and empty its cache. A caching plugin such as WP Rocket or LiteSpeed Cache can also delay scripts until somebody moves the mouse, or put them all into one file. Leave `f.js` out of both.
+7. **The device cannot reach the script.** Open `/f.js` at the address of your FrondSight on the same device. If no code shows up, something on the way blocks it, such as the network of a company.
+
+With [`data-debug`](#try-it-out) the console says what became of each message. The network tab shows the same in the header `x-frondsight` of each answer:
 
 | Answer | `x-frondsight` | Means |
 | --- | --- | --- |
@@ -277,4 +284,30 @@ Put `data-debug="true"` on the script tag and open the console of your browser. 
 
 `x-frondsight-why` also comes with `ok` when a part of the message was left out, such as `The property email is left out: it can name a person.`
 
-- [On a service](server.md#on-a-service), nothing is taken in when the workspace has no plan any more, or its month is full. The Tracking page says so, and above the reports stand the days from which something is missing. The console on your site does not, because everybody can read it.
+[On a service](server.md#on-a-service), nothing is taken in when the workspace has no plan any more, or its month is full. The Tracking page says so, and above the reports stand the days from which something is missing. The console on your site does not, because everybody can read it.
+
+### Let an assistant look for it
+
+An assistant that knows your code, or the one that builds your site, can go through all of this. **Settings → Tracking** has the text with your address, your site and your domains in it.
+
+```text
+FrondSight, our analytics, is in this project, but no visit arrives. Find out why, repair what is in this project, and tell me in plain words what it was.
+
+These two lines have to be in the head of every page, once each and word for word. If the second has more attributes that begin with data-, they stay.
+
+<script>window.frondsight = window.frondsight || function () { (frondsight.q = frondsight.q || []).push(arguments) }</script>
+<script async src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
+
+Look at the pages as the published site sends them, not only at the code. Check in this order:
+
+1. Are both lines on every page? Look for pages that use another layout, for a part of the code that adds them only later or only sometimes, and for a site that has not been published since they were added.
+2. Is data-site exactly "your-site-id", and is src exactly "https://analytics.example.com/f.js"? A framework or a plugin can rename the attributes, bundle the script, or hold it back until somebody moves the mouse. Leave f.js out of all of that.
+3. Does a consent banner or a tag manager hold the script back until a visitor agrees? Then it does what it should. Do not change that, but tell me, and say yes in the banner when you try it.
+4. Is there a content security policy, in a header, in a meta tag, in the configuration of the host or in a plugin? script-src and connect-src have to allow https://analytics.example.com. The first line needs the nonce that the policy uses, or 'sha256-zj/hyfp2r5daCIFkFYVLYm8DCMXH5+sMW8hCV/hFngA=' in script-src. Leave the hash out when 'unsafe-inline' is there, because browsers ignore that beside a hash.
+5. Which domain is the site on? Visits count only on example.com and below. If it is another one, tell me, and I add it in FrondSight under Settings, Site.
+6. Does a cache, a service worker or a proxy of ours still hand out the page as it was before, or answer in place of https://analytics.example.com?
+
+To see it for yourself, add data-debug="true" to the second line and open the site in a browser. The script then says in the console what it sent, what was answered, and what was left out and why. On localhost it needs data-local="true" as well. Take both off again when you are done.
+
+Do not add other tracking, and never send names, email addresses, phone numbers or anything a person has written.
+```

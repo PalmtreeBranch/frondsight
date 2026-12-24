@@ -481,6 +481,8 @@ Anybody can send the name of a bot. So FrondSight looks for a proof, in this ord
 
 If most visits are not confirmed, the address that arrives is probably that of a proxy in front of your server. The notes under each server above say how to put that right.
 
+The page `/bots` lists every bot that FrondSight knows: who sends it, what it comes for, how to prove it and how to keep it out. On the page Bots, click on a bot, and a link leads there.
+
 Some cannot be recognised by anybody. Grok, Brave Search, Tavily and Copilot fetch pages with the user agent of a browser or name no bot of their own. `Google-Extended`, `Googlebot-News`, `Applebot-Extended` and `YandexAdditional` exist only in `robots.txt`, and no visit ever carries these names.
 
 ## Lists that stay new

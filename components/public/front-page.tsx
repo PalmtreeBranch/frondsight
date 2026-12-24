@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { Fragment } from "react";
 import { cx, ui } from "@/components/app/ui";
 import { plans } from "@/lib/billing/plans.ts";
 import { publicUrl } from "@/lib/core/env.ts";
+import { count } from "@/lib/format.ts";
 import { facts, NO_BACKUPS, word } from "@/lib/legal/facts.ts";
-import { billingReady, exampleLink, operator } from "@/lib/operator.ts";
+import { billingReady, exampleLink, makersLetter, operator } from "@/lib/operator.ts";
 import { MODELS } from "@/lib/query/attribution-math.ts";
 import { PublicFrame } from "./frame";
 import page from "./page.module.css";
@@ -13,22 +15,34 @@ import { Offer, Start } from "./offer";
 import { TITLE } from "./pages.ts";
 import { Picture } from "./picture";
 import { alert, monday, way } from "./pictures.ts";
+import { Questions } from "./questions";
 import { Structured } from "./structured";
+import { payments, Websites } from "./works-with";
 
 const WHAT = "FrondSight is analytics for software that is sold by subscription. It follows a visitor from the ad or search that brought them, through signup, to the invoices they pay.";
 /** Its last annex lists the companies that handle data, so where a sentence about them names it, the name leads there. */
 const AGREEMENT = "data processing agreement";
+/** What the pictures above it do not show, each with the chapter that explains it. */
+const ALSO: [what: string, chapter: string][] = [
+  ["Who is on your site right now, on a map or a globe", "live"], ["Every visit from page to page, without a name", "visits"],
+  ["The whole way of one account, from its first visit to its last payment", "accounts"], ["Who comes back after weeks, and what people do step by step", "retention"],
+  ["Which accounts are likely to pay", "score"], ["What your ads cost, and what came back", "ads"],
+  ["What people type at Google before they come, and what that earned", "search-console"], ["Which assistants and search engines read your pages", "bots"],
+  ["Notes on the chart: yours, your releases, and posts that link to you", "notes"], ["Messages in Slack, Discord and Teams, by email, on your phone or to a program of yours", "messages"],
+  ["Pages and widgets that show your numbers to others", "sharing"], ["Who may see and change what, site by site", "people"],
+  ["The script from your own domain", "own-domain"], ["An API for every report, and for everything that sends data", "api"],
+];
 export const frontMetadata = (): Metadata => publicMetadata("/", { absolute: `FrondSight: ${TITLE.charAt(0).toLowerCase()}${TITLE.slice(1)}` }, WHAT);
 
 /** What visitors of a hosted install see at "/": the way of one customer down the page, and at each station what FrondSight shows about all of them. */
 export function FrontPage() {
   const fact = facts(), where = [fact.region, fact.companies, operator()?.backupDays === 0 && NO_BACKUPS].filter(Boolean).join(" "), [before, after] = where.split(AGREEMENT);
-  const example = exampleLink();
+  const example = exampleLink(), paid = billingReady(), { tried, untried } = payments(), letter = makersLetter();
   return <PublicFrame>
     <div className={page.page} data-arc-density="comfortable">
       <section className={page.field} aria-labelledby="title"><div className={cx(page.inside, styles.hero)}>
         <h1 id="title">{TITLE}</h1>
-        <div className={styles.what}><p>{WHAT}</p><Start />{example && <a className={styles.example} href={example}>See a live example</a>}</div>
+        <div className={styles.what}><p>{WHAT}</p><Start field />{example && <a className={styles.example} href={example}>See a live example</a>}</div>
         <figure className={styles.way}>
           <ol>{way.map((mark, i) => <li key={i} data-mark={i < way.length - 2 ? undefined : ""}><span>Day {mark.day}</span><p><strong>{mark.title}</strong>{mark.detail}</p></li>)}</ol>
           <figcaption>One customer of our demo, a made-up answering service for restaurants. A visitor is recognised on another day only if they agreed.</figcaption>
@@ -83,14 +97,19 @@ export function FrontPage() {
         </section>
       </div>
 
+      <section className={cx(page.inside, styles.also)} aria-labelledby="also">
+        <h2 id="also">{paid ? "Also in every plan" : "Also in it"}</h2>
+        <ul>{ALSO.map(([what, chapter]) => <li key={chapter}><a href={`/docs/${chapter}`}>{what}</a></li>)}</ul>
+      </section>
+
       <section className={cx(page.inside, styles.connect)} aria-labelledby="connect">
         <div className={styles.begin}><h2 id="connect">Start with one script tag. Connect the rest when you like</h2><Start /></div>
         <dl>
-          <div><dt>Your website</dt><dd>The script is about 3 kB. It counts visits and where they came from. {fact.ties} <a href="/docs/install">Where the script goes</a></dd></div>
-          <div><dt>Stripe</dt><dd>Paste a key that can only read. Payments, refunds and subscriptions come in, also the ones from before you came to us. <a href="/docs/payments">How to connect Stripe</a></dd></div>
-          <div><dt>Your own Postgres</dt><dd>Pick the tables on a screen: customers, subscriptions, leads, and what people do. We only read, over an encrypted connection. <a href="/docs/database">How the tables are read</a></dd></div>
-          <div><dt>Your server</dt><dd>A small JavaScript client, or plain HTTP, for payments that do not go through Stripe, and everything else that happens in your product. <a href="/docs/server">How to send events</a></dd></div>
-          <div><dt>Claude</dt><dd>Ask about your numbers in your own words. It sees the same reports as you do. It can change something only if you allow that when you connect it. <a href="/docs/claude">How to connect Claude</a></dd></div>
+          <div><dt>Your website</dt><dd><p>The script is about 3 kB. It counts visits and where they came from. {fact.ties}</p><Websites /></dd></div>
+          <div><dt>Your payments</dt><dd><p>{tried}, and as test versions {untried}. We have not tried those with a real account yet.</p><p>Paste a key that can read your payments and change none of them. Payments, refunds and subscriptions come in, also the ones from before you came to us. <a href="/docs/payments">What each provider needs</a></p></dd></div>
+          <div><dt>Your own Postgres</dt><dd><p>Pick the tables on a screen: customers, subscriptions, leads, and what people do. We only read, over an encrypted connection. <a href="/docs/database">How the tables are read</a></p></dd></div>
+          <div><dt>Your server</dt><dd><p>A small JavaScript client, or plain HTTP, for payments that go through none of these, and everything else that happens in your product. <a href="/docs/server">How to send events</a></p></dd></div>
+          <div><dt>Assistants</dt><dd><p>Claude, ChatGPT, Cursor and others. Ask about your numbers in your own words. They see the same reports as you do. They can change something only if you allow that when you connect them. <a href="/docs/claude">How to connect one</a></p></dd></div>
         </dl>
       </section>
 
@@ -106,7 +125,14 @@ export function FrontPage() {
         </dl>
       </section>
 
-      <Offer heading="h2" id="cost" title={billingReady() ? "Every plan has everything. You choose by how many events you send" : "There is more in it than this page shows"} lead="Besides what you have seen above, there are events, retention, journeys, a timeline for each account and a live view." more={<a href="/pricing#events">What an event is, and what happens when you send more</a>} />
+      <Questions />
+
+      {letter.length > 0 && <section className={cx(page.inside, styles.maker)} aria-labelledby="maker">
+        <h2 id="maker">Who makes this</h2>
+        <div>{letter.map((lines, i) => <p key={i}>{lines.map((line, j) => <Fragment key={j}>{j > 0 && <br />}{line}</Fragment>)}</p>)}</div>
+      </section>}
+
+      <Offer heading="h2" id="cost" title={paid ? "Every plan has everything. You choose by how many events you send" : "Use it here, or on your own server"} field more={<a href="/pricing#events">What an event is, and what happens when you send more</a>} />
     </div>
     <StructuredData />
   </PublicFrame>;
@@ -118,7 +144,7 @@ function StructuredData() {
   const data = {
     "@type": "SoftwareApplication", name: "FrondSight", description: WHAT, url, applicationCategory: "BusinessApplication", operatingSystem: "Web",
     provider: who ? { "@type": "Organization", name: who.name, address: who.address, email: who.email, vatID: who.vat } : undefined,
-    offers: billingReady() ? plans.map(plan => ({ "@type": "Offer", name: plan.name, price: plan.month, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: plan.month, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } })) : undefined,
+    offers: billingReady() ? plans.map(plan => ({ "@type": "Offer", name: `${count(plan.events)} events a month`, price: plan.month, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: plan.month, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } })) : undefined,
   };
   return <Structured data={data} />;
 }

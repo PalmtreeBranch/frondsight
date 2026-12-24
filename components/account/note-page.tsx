@@ -23,7 +23,7 @@ export const WayIn = ({ inside }: { inside: boolean }) => (inside ? <LinkButton 
 export function DeadLink({ of, inside }: { of: keyof typeof DEAD; inside: boolean }) {
   const title = of === "invitation" ? "This invitation no longer works" : "This link no longer works";
   return <NotePage title={title} text={DEAD[of].replace(`${title}. `, "")}>
-    {of === "email" ? <LinkButton href="/account" size="md">Open your account</LinkButton> : <WayIn inside={inside} />}
+    {of === "email" ? <LinkButton href="/account" size="md">Open your account</LinkButton> : of === "signin" && !inside ? <LinkButton href="/login" size="md">Ask for a new one</LinkButton> : <WayIn inside={inside} />}
     {of === "signup" && !inside && <LinkButton href="/signup" variant="secondary" size="md">Sign up again</LinkButton>}
     {of === "reset" && <LinkButton href="/forgot" variant="secondary" size="md">Ask for a new link</LinkButton>}
   </NotePage>;
