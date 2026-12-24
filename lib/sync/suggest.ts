@@ -7,7 +7,7 @@ import { namesPerson } from "../ingest/privacy.ts";
 import type { Column, Table } from "./catalog.ts";
 import { cameFrom, cursorOf, keep, moneyFrom, one } from "./columns.ts";
 import { fullName, linesOf, type AccountStream, type EventStream, type Hop, type LeadStream, type Mapping, type SubscriptionStream } from "./mapping.ts";
-import { base, by, CHANGED, CREATED, HAPPENED, isLog, isNumber, isPeople, isText, isTime, last, NAMED_BY, ORG_IDS, PEOPLE, singular, snake, tableOf, USER_IDS } from "./names.ts";
+import { base, by, CHANGED, CREATED, HAPPENED, isLog, isNumber, isPeople, isText, isTime, last, NAMED_BY, ORG_IDS, PEOPLE, singular, snake, tableOf, theirId, USER_IDS } from "./names.ts";
 import { askedIn, asksFor, soldAgain, soldIn } from "./offers.ts";
 
 /* Who the customers are */
@@ -17,7 +17,8 @@ const MEDIUM = new Set("customer client merchant shop store venue restaurant cli
 /** Sign-in libraries keep a table called "accounts" with the tokens of Google and GitHub, and one called "clients". */
 const SIGN_IN = /^(provider|provider_id|provider_account_id|access_token|refresh_token|id_token|client_secret|redirect_uris?|password_hash)$/;
 
-const isSignIn = (table: Table) => table.columns.some(column => SIGN_IN.test(snake(column.name)) && !isPeople(table.name));
+/** Who a payment or a subscription is at is called "provider" as well. */
+const isSignIn = (table: Table) => !soldAgain(table) && !MONEY.test(singular(base(table.name))) && table.columns.some(column => SIGN_IN.test(snake(column.name)) && !isPeople(table.name));
 
 /** The tables that could hold the customers, the most likely one first. One without a score is only there to be picked by hand. */
 function scoredTables(tables: Table[]): { table: Table; score: number; /** Its name says that it is about customers. */ named: boolean }[] {
@@ -71,12 +72,10 @@ export interface Suggested<T> { stream: T; on: boolean; rows: number | null; not
 export interface Suggestion { table: string | null; accounts: Suggested<AccountStream>[]; subscriptions: Suggested<SubscriptionStream>[]; leads: Suggested<LeadStream>[]; events: Suggested<EventStream>[] }
 export interface Site {
   signup: string; currency: string; /** Event names that already arrive in another way. */ sent: string[];
-  /** Stripe sends payments, and with a key of its own also what becomes of every subscription there. */
-  stripe: boolean; stripeKey?: boolean;
+  /** Stripe or somebody else sends payments. Those that are connected with a key also tell what becomes of every subscription there. */
+  stripe: boolean; keys?: string[];
 }
 
-/** The customer in Stripe, wherever a table keeps it. Laravel writes it on the customer itself as "stripe_id". */
-const payerIn = (table: Table, itself = false) => by(table, ["stripe_customer_id", "stripe_customer", ...(itself ? ["stripe_id"] : [])], isText);
 /** What a subscription tells by itself, once a line reads it. */
 export const toldBySubscription = (event: EventStream["event"]) => typeof event === "string" && ((LIFECYCLE as readonly string[]).includes(event) || event === "subscription_activated");
 
@@ -164,8 +163,10 @@ export function suggest(tables: Table[], site: Site, chosen?: string): Suggestio
     const demo = customers.columns.find(column => column.type === "boolean" && /^(is_)?(demo|test|internal|sandbox|fake|staff)(_account|_org|_organization|_user)?$/.test(snake(column.name)));
     const sorted = customers.columns.find(column => /^(kind|type|environment)$/.test(snake(column.name)) && column.values?.some(value => /^(demo|test|internal|sandbox)$/i.test(value)));
     const away = demo ? [{ column: demo.name, op: "eq" as const, value: true }] : sorted ? [{ column: sorted.name, op: "in" as const, value: sorted.values!.filter(value => /^(demo|test|internal|sandbox)$/i.test(value)) }] : undefined;
-    const changed = cursorOf(customers), payer = payerIn(customers, true);
-    accounts.push({ on: true, rows: customers.rows, stream: { name: unique(base(customers.name)), table: customers.name, id, account, ...(started ? { created_at: started.name } : {}), ...(changed ? { cursor: changed } : {}), ...(payer ? { stripe_customer: payer.name } : {}), ...apart(keep(customers, [account, demo?.name], 8).props, ""), ...(away ? { exclude_when: away } : {}), ...cameFrom(customers) } });
+    // Laravel writes the customer at Stripe on the customer itself, as "stripe_id".
+    const changed = cursorOf(customers), payer = theirId(customers, "customer", site.keys, true);
+    accounts.push({ on: true, rows: customers.rows, stream: { name: unique(base(customers.name)), table: customers.name, id, account, ...(started ? { created_at: started.name } : {}), ...(changed ? { cursor: changed } : {}), ...(payer.column ? { stripe_customer: payer.column } : {}), ...apart(keep(customers, [account, demo?.name], 8).props, ""), ...(away ? { exclude_when: away } : {}), ...cameFrom(customers) } });
+    for (const column of payer.more) accounts.push({ on: true, rows: customers.rows, stream: { name: unique(base(customers.name)), table: customers.name, id, account, ...(changed ? { cursor: changed } : {}), stripe_customer: column } });
     if (started) add({ cursor: started.name, time: started.name, event: site.signup, account }, customers, `${base(customers.name)}_created`, true);
     for (const column of customers.columns) { const done = doneBy(column); if (done) moment(customers, column, done, { account }, true); }
   }
@@ -177,17 +178,17 @@ export function suggest(tables: Table[], site: Site, chosen?: string): Suggestio
     if (!way) continue;
     const { owner, member, link } = way, taken = [link.account, link.user, owner?.name, member?.name];
     const name = base(table.name), word = singular(name).replace(/_(outcome|record|entry|result|log)$/, ""), short = last(word), time = by(table, CREATED, isTime), far = link.through ? 3.5 : 0;
-    const once = !!owner && (table.unique.includes(owner.name) || (table.key!.length === 1 && table.key![0] === owner.name)), source = cameFrom(table), plans = /(^|_)(subscription|billing|plan)$/.test(word), props = keep(table, taken, 6), pays = payerIn(table);
-    const sold = soldAgain(table) ? soldIn(table, tables, link, site.currency) : undefined;
+    const once = !!owner && (table.unique.includes(owner.name) || (table.key!.length === 1 && table.key![0] === owner.name)), source = cameFrom(table), plans = /(^|_)(subscription|billing|plan)$/.test(word), props = keep(table, taken, 6), pays = theirId(table, "customer", site.keys).column;
+    const sold = soldAgain(table) ? soldIn(table, tables, link, site.currency, site.keys) : undefined;
     if (sold && (sold.priced || sold.stream.plan)) {
-      const note = isEmpty(table) ? "empty" : !sold.priced ? "prices" : !sold.sure ? "unsure" : site.stripeKey && !sold.stream.stripe_subscription ? "stripe" : undefined;
+      const note = isEmpty(table) ? "empty" : !sold.priced ? "prices" : !sold.sure ? "unsure" : site.keys?.length && !sold.named ? "stripe" : undefined;
       subscriptions.push({ stream: { name: unique("recurring"), table: table.name, id: one(table.key!), ...sold.stream }, rows: table.rows, on: !note, ...(note ? { note } : {}) });
       if (!note) running.add(table);
     }
     // What is kept about a customer belongs to one, and the first of these lines is always the table with them.
     if (customers && owner && !table.view && (source.attribution || pays || ((plans || once) && props.props && Object.keys(props.props).some(key => /plan|tier|status|source|channel|interval/.test(key))))) {
       const moved = cursorOf(table);
-      accounts.push({ on: !isEmpty(table), rows: table.rows, stream: { name: unique(name), table: table.name, id: one(table.key!), account: owner.name, ...(moved ? { cursor: moved } : {}), ...(pays ? { stripe_customer: pays.name } : {}), ...(plans || once ? apart(props.props, word) : {}), ...source } });
+      accounts.push({ on: !isEmpty(table), rows: table.rows, stream: { name: unique(name), table: table.name, id: one(table.key!), account: owner.name, ...(moved ? { cursor: moved } : {}), ...(pays ? { stripe_customer: pays } : {}), ...(plans || once ? apart(props.props, word) : {}), ...source } });
     }
     if (source.attribution) continue;
 
@@ -247,7 +248,7 @@ export function followable(tables: Table[], customers: string | null, site: Site
   return tables.map(table => {
     const time = by(table, CREATED, isTime) ?? table.columns.find(isTime), way = reach(table), missing = (needed: unknown) => ({ missing: !table.key ? "key" : !needed ? "customer" : "date" } as const);
     if (!table.key || !time) return { table, event: missing(way), subscription: missing(way?.link.account), lead: missing(true) };
-    const named = { name: base(table.name), table: table.name, id: one(table.key) }, word = singular(named.name), money = moneyIn(table, site.currency), sold = way && soldIn(table, tables, way.link, site.currency), became = becameIn(table, ownerOf);
+    const named = { name: base(table.name), table: table.name, id: one(table.key) }, word = singular(named.name), money = moneyIn(table, site.currency), sold = way && soldIn(table, tables, way.link, site.currency, site.keys), became = becameIn(table, ownerOf);
     return {
       table, lead: { stream: { ...named, ...askedIn(table, became === "theirs" ? ownerOf(table) : became)! } }, subscription: sold ? { stream: { ...named, name: "recurring", ...sold.stream } } : missing(way?.link.account),
       event: way ? { stream: { ...named, cursor: cursorOf(table, time)!, time: time.name, event: `${word}_${ADDED[last(word)] ?? "created"}`, ...way.link, ...keep(table, [way.link.account, way.link.user, money?.amount], 6), ...(money ? { revenue: money } : {}) } } : missing(way),

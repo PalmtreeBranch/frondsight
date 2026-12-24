@@ -63,7 +63,7 @@ describe("the numbers of the demo", () => {
 });
 
 describe("the open demo of a service", () => {
-  let ahead: Ahead, home: string;
+  let ahead: Ahead, home: string, /** Until when things were let in. */ reached = 0;
   beforeAll(async () => {
     service(); await reset(); forget();
     ahead = (await demoChore.run(null, { state: {} as Ahead, now, signal }) as { state: Ahead }).state; home = (await siteById(DEMO, true))!.workspace_id;
@@ -99,7 +99,7 @@ describe("the open demo of a service", () => {
     expect(over.length).toBeGreaterThan(20); expect(over.filter(row => ends.get(row[0] as string) !== new Date(row[6] as string).toISOString()).map(row => row[0])).toEqual([]);
     expect(await count("events", "account_id is not null and not exists (select 1 from frondsight.accounts a where a.site_id = 'demo' and a.id = events.account_id)")).toBe(0);
     // Whoever was at work earlier has made place.
-    await letIn(ahead, to, to + 3 * HOUR); expect(await count("events", `dedupe_key like 'demo:w:%' and ts < '${new Date(to + 2 * HOUR).toISOString()}'`)).toBe(0);
+    reached = to + 3 * HOUR; await letIn(ahead, to, reached); expect(await count("events", `dedupe_key like 'demo:w:%' and ts < '${new Date(to + 2 * HOUR).toISOString()}'`)).toBe(0);
   });
 
   it("puts nothing of an old day into a new one", async () => {
@@ -111,7 +111,7 @@ describe("the open demo of a service", () => {
     const told = await sql<{ kind: string; n: number; late: number }>("select kind, count(*)::int as n, count(*) filter (where delivered_at is null or place <> 'slack' or at > $1 or at < $1::timestamptz - interval '30 days')::int as late from frondsight.sent where site_id = 'demo' and key like '%:past:%' group by 1 order by 1", [now]);
     expect(told.map(row => row.kind)).toEqual(["payment", "quiet", "stuck"]); for (const { n, late } of told) { expect(n).toBeGreaterThan(3); expect(late).toBe(0); }
     // The payments of the day that goes on are on the list of what the alerts look at next.
-    const paid = ahead.events.filter(row => row[13] !== null && Date.parse(row[1] as string) <= Date.parse(ahead.made) + 8 * HOUR).length; expect((await sql("select 1 from frondsight.alert_queue where site_id = 'demo'")).length).toBeLessThanOrEqual(paid);
+    const paid = ahead.events.filter(row => row[13] !== null && Date.parse(row[1] as string) <= reached).length; expect((await sql("select 1 from frondsight.alert_queue where site_id = 'demo'")).length).toBeLessThanOrEqual(paid);
   });
 
   it("shows a stranger all of its reports, and every page and route is either for them or not", async () => {

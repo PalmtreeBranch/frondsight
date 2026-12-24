@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { waits } from "../alerts/queue.ts";
 import { tx, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { comeForward } from "../payments/owner.ts";
 import { countUsage, grown, refusals, sizeOf, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { forget } from "./erase.ts";
 import { dedupeId, dropEvents, inOrder, readTime, tallyEvents, tallyStored, toCount } from "./event.ts";
@@ -10,7 +11,7 @@ import { NO_SOURCE, ORIGIN, originOf, visitOrigin, type Attribution, type Origin
 import { accountFrom, nowShares, sortOut, type People } from "./person.ts";
 import { cleanName, cleanProps, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
 import { skip } from "./skipped.ts";
-import { claimVisits, isTaken, visitKey, visitNow, visitOf } from "./visit.ts";
+import { byAnother, claimVisits, isTaken, visitKey, visitNow, visitOf } from "./visit.ts";
 
 /**
  * A lead is somebody who raised a hand: they sent a form, booked a demo or tapped a phone number.
@@ -92,7 +93,10 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   if (!known && onlyKnown) return { added: false, accountId: null, missing: true };
 
   const visit = known?.session_id ? await visitNow(db, site.id, known.session_id) : given;
-  const accountId = who.of(told.accountId, told.userId, known?.account_id ?? accountFrom(visit, told.userId)), own = !!visit && !isTaken(visit, accountId, told.userId);
+  const accountId = who.of(told.accountId, told.userId, known?.account_id ?? accountFrom(visit, told.userId));
+  // Many pay first and say who they are after that. Until then a number stood in for their account.
+  if (visit?.stands && accountId && visit.accountId !== accountId && !byAnother(visit, told.userId) && (await comeForward(db, site.id, visit, accountId, { sure: true, user: who.made(told.accountId, accountId, told.userId), who: told.userId }))) visit.accountId = accountId;
+  const own = !!visit && !isTaken(visit, accountId, told.userId);
   const userId: string | null = told.userId ?? known?.user_id ?? (own ? visit!.userId : null);
   // The visit says where it came from. When that visit is somebody else's, such as a partner who sends you a customer, the lead takes the answer along.
   const origin: Origin | null = visit ? (own ? null : (await db.query(`select ${visitOrigin.map(({ name, value }) => `${value} as ${name}`).join(", ")} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [site.id, visit.sessionId])).rows[0])
@@ -112,7 +116,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   await mirror(db, site.id, id);
 
   if (known?.account_id && known.account_id !== accountId) await letGo(db, site.id, known.account_id, known);
-  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database, user: who.made(told.accountId, accountId, told.userId) });
+  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database, user: who.made(told.accountId, accountId, told.userId), there: who.there(accountId) });
   if (told.userId) await touchUser(db, site.id, { id: told.userId, accountId, first: at, trusted: true });
   if (visit && own && (accountId || userId)) await claimVisits(db, site.id, visit, userId, accountId);
   return { added: !known, accountId };

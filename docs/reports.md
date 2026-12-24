@@ -56,4 +56,4 @@ A card shows the first five rows. **Show all** opens the full list, with a field
 
 ## Several sites
 
-**All sites** in the menu at the top left has a card for each site you may see, with its visitors, its revenue and who is there right now. Above them stands what they have together: visitors, where somebody who was on two of your sites counts twice, and revenue as one sum for each currency.
+**All sites** in the menu at the top left has a card for each site you may see, with its visitors, its revenue and who is there right now. Above them stands what they have together: visitors, where somebody who was on two of your sites counts twice, and revenue as one sum for each currency. Where two of them [count the same account](payments.md#one-account-for-several-sites) at a payment provider, its payments are in that sum twice, and the page names those sites.

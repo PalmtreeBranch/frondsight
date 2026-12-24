@@ -30,7 +30,9 @@ The file is [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) by 
 
 **How likely somebody is to pay** is only worked out where you [switch it on](score.md). An account gets a step out of what it did. For a visitor without an account nothing is kept: the page compares the channel and the number of pages of the visit with sums of earlier visits, when one of you looks at it. It never goes by the country or the device, and a shared page never shows it.
 
-**From Stripe:** amounts, currencies, plan names, dates, and the ids of the customer, the payment and your account. A payment link can carry the visit it was clicked in.
+**From Stripe and other payment providers:** amounts, currencies, plan names, dates, and the ids of the customer, the payment and your account. Of the number of a checkout that a buyer comes back from, a hash is kept for three days, to find the visit behind the payment.
+
+**To your payment provider:** a payment link, a button or a checkout can carry a random key of the visit in which it was opened. It says nothing to them. Where somebody is signed in, it can be your own id of their account instead.
 
 **From your database:** the columns you pick, and no others.
 
@@ -48,7 +50,7 @@ Account and user ids are still personal data under GDPR when you can connect the
 
 Open the account and choose **Erase all data** under **Actions**, or call [the erase address](server.md#erase) from your own deletion flow. The account, its people, their visits, events, leads and payments are removed for good.
 
-A hash of each erased id is kept, so that a row your database still has, or a tab that is still open, cannot bring the account back. Nothing else is kept.
+A hash of each erased id is kept, and one of the number of each payment, so that a row your database still has, a payment provider that is read again, or a tab that is still open cannot bring the account back. Nothing else is kept.
 
 ### A visitor who agreed
 

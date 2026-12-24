@@ -38,7 +38,7 @@ async function Accounts({ site, rule, page, query }: { site: Site; rule: Account
   return <Section title={capital(nouns)} hint={total ? `${matchText(site, total)} The latest first.${from}` : matchText(site, total)} action={total > 0 && <Download href={`/api/app/${site.id}/export?report=alert&id=${rule.id}`} />}>
     {total > 0 && <><Table label={`${capital(nouns)} that match`} head={[{ label: capital(noun) }, { label: since }, { label: "Over the limit since" }, { label: "Last seen" }, { label: "Channel" }]}>
       {rows.map(row => <tr key={row.account_id}><td><Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.props)}</Link></td>
-        <td className={ui.nowrap}>{dateTime(row.since, site.timezone)}</td><td className={ui.nowrap}>{dateTime(row.due, site.timezone)}</td><td className={ui.nowrap}>{ago(row.last_seen_at, now)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td></tr>)}
+        <td className={ui.nowrap}>{dateTime(row.since, site.timezone)}</td><td className={ui.nowrap}>{dateTime(row.due, site.timezone)}</td><td className={ui.nowrap}>{ago(row.last_seen_at, now)}</td><td>{row.channel ?? <span className={ui.muted}>No known visit</span>}</td></tr>)}
     </Table><Pager page={page} perPage={perPage} total={total} /></>}
   </Section>;
 }

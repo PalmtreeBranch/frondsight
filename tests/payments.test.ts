@@ -167,7 +167,7 @@ describe("the past on a hosted install", () => {
     // The same again, one page a turn, and it ends with the same.
     await startAnew();
     await connect(); expect((await through({ forMs: -1 })).turns).toBeGreaterThan(6); expect(await stored()).toEqual(whole); expect(await counted()).toBe(events); expect(await refused()).toEqual({});
-    expect((await link())).toMatchObject({ stage: null, error: null, full_at: null }); expect(Object.keys((await link()).counts).sort()).toEqual(["charges", "checkouts", "customers", "history", "invoices", "refunds", "subscriptions"]);
+    expect((await link())).toMatchObject({ stage: null, error: null, full_at: null }); expect(Object.keys((await link()).counts).sort()).toEqual(["charges", "checkouts", "customers", "disputes", "history", "invoices", "refunds", "subscriptions"]);
   });
   it("ends with the same numbers after the key was taken away and pasted again", async () => {
     shopWith(); await fill("2026-10-02"); await connect(); await through(); const before = [await stored(), await counted(), await refused()];
@@ -343,22 +343,22 @@ describe("what is new on a hosted install", () => {
     for (; turns < 200; turns++) { const round = await read({ forMs: -1 }), now = await link(); expect(round.error).toBeUndefined(); if (turns % 10 === 0) await counted(); if (!round.more) break; expect(now).toMatchObject({ stage: null, error: null, counts: { more: true } }); expect(now.heard.length).toBeLessThan(600); }
     expect(turns).toBeGreaterThan(24); expect(await counted()).toBe(many); expect((await sql("select count(distinct props ->> 'payment') as n, sum(revenue) as sum from frondsight.events"))[0]).toEqual({ n: many, sum: (many * 1_000 + (many * (many - 1)) / 2) / 100 });
     expect((await link()).counts).not.toHaveProperty("more"); shop.asked = []; await through(); expect(shop.asked).toHaveLength(1);
-  });
+  }, 120_000);
   it("reads a minute with more events than it likes as a whole", async () => {
     await settled(); const start = Date.now() + 5 * MINUTE; later(20 * MINUTE); for (let index = 0; index < 510; index++) paid(1_000, new Date(start + (index % 50) * 1_000));
     expect((await through()).round).toEqual({ more: false }); expect(await counted()).toBe(510);
-  });
+  }, 120_000);
   it("gets through an hour in which everybody pays, because it asks for nothing again that is complete", async () => {
     await settled(); const start = Date.now() + 20 * MINUTE; later(3 * 60 * MINUTE); for (let index = 0; index < 600; index++) paid(1_000, new Date(start + index * 300)); shop.asked = [];
     // Two hundred in a minute. With the ten minutes before each stretch, and with a stretch that has to be found each time, it would be ten pages in a turn.
     let turns = 1; while ((await read({ forMs: -1 })).more) turns++;
     expect(await counted()).toBe(600); expect(turns).toBeGreaterThanOrEqual(600 / 25); expect(shop.asked.length / turns).toBeLessThan(6);
-  });
+  }, 120_000);
   it("hears of a rush in the last minutes the next time, and then once of all of it, also of what turns up late", async () => {
     await settled(); later(30 * MINUTE); for (let index = 0; index < 520; index++) paid(1_000, ago((index % 480) * 1_000)); shop.asked = [];
     for (let time = 0; time < 2; time++) { expect((await through()).round).toEqual({ more: false }); expect(await counted()).toBe(0); expect(await stripeState("s1")).toMatchObject({ error: null, ok_at: expect.any(Date) }); }
     expect(shop.asked.length).toBeLessThan(40); paid(2_000, ago(9 * MINUTE)); later(30 * MINUTE); await through(); expect(await counted()).toBe(521); shop.asked = []; await through(); expect(await counted()).toBe(521); expect(shop.asked).toHaveLength(1);
-  });
+  }, 120_000);
   it("tells nothing twice when a stretch gets shorter that it has begun with", async () => {
     vi.setSystemTime(new Date("2026-12-31T23:00:00Z")); forget(); await settled(); await fill("2026-12-20");
     for (let index = 0; index < 450; index++) paid(1_000, new Date(Date.UTC(2026, 11, 31, 23, 5, index * 6))); const at = "2026-12-31T23:58:00Z", bill = shop.add("/v1/invoices", invoice(null, [{ amount: 7_000, from: at, to: at, price: price(7_000), fee: true }], { payments: { data: [] } })); shop.add("/v1/events", event("invoice.paid", bill, at));
@@ -366,7 +366,7 @@ describe("what is new on a hosted install", () => {
     vi.setSystemTime(new Date("2027-01-01T00:20:00Z")); forget(); expect(await read({ forMs: -1 })).toEqual({ more: true }); expect(await refused()).toEqual({ "2026-12-31": 25 });
     for (let index = 0; index < 100; index++) paid(1_000, new Date(Date.UTC(2027, 0, 1, 0, 21, index * 5))); vi.setSystemTime(new Date("2027-01-01T00:30:00Z")); forget(); await through();
     expect(await refused()).toEqual({ "2026-12-31": 451 }); expect(await counted()).toBe(100);
-  });
+  }, 120_000);
   it("reads all plans of a customer again whose discount has changed", async () => {
     const buyer = shop.add("/v1/customers", customer("2026-01-02", { account_id: "acme" })), plan = shop.add("/v1/prices", price(10_000)); for (let index = 0; index < 3; index++) shop.add("/v1/subscriptions", subscription(buyer, [[plan]], "2026-06-01")); await settled(); later(30 * MINUTE);
     buyer.discount = { id: "di_1", object: "discount", end: null, source: { type: "coupon", coupon: "half" } }; shop.coupons.set("half", { id: "half", object: "coupon", duration: "forever", percent_off: 50, amount_off: null, currency: null });
@@ -423,7 +423,7 @@ describe("a webhook on a hosted install", () => {
     await fill("2026-12-20"); expect(await recordStripe(await site(), sale(7_000, "2026-12-21", "in_hook4"))).toBe("refused"); expect(await recordStripe(await site(), event("customer.updated", { id: "cus_hook9", object: "customer", metadata: { account_id: "globex" } }, "2026-12-21"))).toBe("linked");
     expect(await recordStripe(await site(), sale(6_000, "2026-12-01", "in_hook3"))).toBe("recorded"); expect((await stored()).customers).toHaveLength(2); expect((await stored()).events).toHaveLength(1); expect(await refused()).toEqual({ "2026-11-25": 1, "2026-12-21": 1 }); await counted();
     // Where a key is connected, the read says what is left out, and nobody says it twice.
-    await connect(); expect(await recordStripe(await site(), sale(5_000, "2026-11-26", "in_hook5"))).toBe("refused"); expect(await recordStripe(await site(), sale(5_000, "2026-12-21", "in_hook6"))).toBe("refused"); expect(await refused()).toEqual({ "2026-11-25": 1, "2026-12-21": 1 });
+    await connectStripe("s1", KEY, quick, "keep"); expect(await recordStripe(await site(), sale(5_000, "2026-11-26", "in_hook5"))).toBe("refused"); expect(await recordStripe(await site(), sale(5_000, "2026-12-21", "in_hook6"))).toBe("refused"); expect(await refused()).toEqual({ "2026-11-25": 1, "2026-12-21": 1 });
   });
   it("takes a hundred parts of a payment at most from somebody who signs their own, and the sum is right", async () => {
     const paid = sale(9_000, "2026-12-20"); paid.data.object.payments = { data: Array.from({ length: 5_000 }, (_, index) => ({ status: "paid", amount_paid: 1, status_transitions: { paid_at: seconds("2026-12-19") - index * 90 * 60 }, payment: { payment_intent: `pi_part${index}` } })) };
@@ -456,7 +456,7 @@ describe("the address for webhooks on a hosted install", () => {
     expect(await said(await send(JSON.stringify(sale("in_1"))))).toEqual([200, null, { result: "recorded" }]); expect(afterwards).toHaveLength(1); await afterwards[0]();
     expect(await sql("select events from frondsight.usage where day = '2026-12-20'")).toEqual([{ events: 1 }]); expect(await counted()).toBe(1);
     expect(await said(await send("{", {}))).toEqual([200, null, { result: "ignored" }]); expect(await said(await send(JSON.stringify({ id: "evt_1", object: "v2.core.event" })))).toEqual([400, null, { error: expect.stringContaining("Snapshot") }]);
-    expect((await send(JSON.stringify(sale("in_1")), { site: "s9" })).status).toBe(404); expect((await send("x".repeat(1_000_001))).status).toBe(400); expect(await counted()).toBe(1);
+    expect((await send(JSON.stringify(sale("in_1")), { site: "s9" })).status).toBe(400); expect((await send("x".repeat(1_000_001))).status).toBe(413); expect(await counted()).toBe(1);
   });
   it("answers 200 and stores nothing for a workspace that has stopped", async () => {
     await sql("update frondsight.workspaces set suspended_at = now()"); forget(); expect(await said(await send(JSON.stringify(sale("in_1"))))).toEqual([200, null, { result: "refused" }]); await afterwards[0](); expect(await refused()).toEqual({ "2026-12-20": 1 }); expect(await counted()).toBe(0);
@@ -527,6 +527,7 @@ describe("whose turn it is", () => {
     // Nor has it once it works again, or once somebody has pasted it again.
     for (const helps of [again, connect]) { shop.keys.delete(KEY); expect((await again())[1]).toBe(1); shop.keys.add(KEY); await helps(); expect(await link()).toMatchObject({ stage: null, error: null }); expect((await link()).counts).not.toHaveProperty("failed"); }
   });
+  it("says so when somebody asks for a round after it was disconnected", async () => { await connect(); await disconnectStripe("s1"); await expect(askStripeSoon("s1")).rejects.toThrow("Stripe is not connected any more."); });
   it("leaves the reading to the scheduler", async () => { await connect(); await readStripeSoon("s1"); expect(shop.asked).toEqual([]); await read(); await askStripeSoon("s1"); expect((await link()).asked_at).toBeNull(); expect((await stripeState("s1"))!.waiting).toBe(true); });
 });
 

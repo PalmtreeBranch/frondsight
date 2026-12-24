@@ -1,16 +1,17 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { at, from, insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { forgetKept } from "../lib/core/kept.ts";
 import { nameEvent } from "../lib/event-names.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { doneAfter, drivers, reachedStep } from "../lib/query/funnel-insights.ts";
 import { apart, trend, walk, type FunnelRow } from "../lib/query/funnel-math.ts";
-import { getFunnel, isSplit, parseFunnel, parseShape, runBefore, runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
+import { beyondVisitors, getFunnel, isSplit, parseFunnel, parseShape, runBefore, runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
 import { known } from "../lib/query/known.ts";
 import { resolveRange, slotAt, slotsOf } from "../lib/query/range.ts";
 import { suggestFunnels, usualOrder, type First } from "../lib/query/suggest.ts";
 import { reportByName } from "../lib/reports/registry.ts";
 
-beforeEach(reset);
+beforeEach(async () => { await reset(); forgetKept("s1"); });
 afterAll(stop);
 const HOUR = 3_600_000, now = at("2026-12-15T12:00:00Z"), range = resolveRange({ from: "2026-12-01", to: "2026-12-10" }, "Europe/Stockholm", now);
 const shape = (steps: FunnelShape["steps"], extra: Partial<FunnelShape> = {}): FunnelShape => ({ entity: "account", ordering: "sequential", window_hours: 168, steps, ...extra });
@@ -137,6 +138,22 @@ describe("what goes together with finishing", () => {
     expect((await doneAfter(site, slash, reachedStep(progress, 0))).map(item => item.label).sort()).toEqual(["Signup", "Viewed /app", "Viewed /blog/one"]);
   });
 
+  it("says which steps no visitor reaches, because no browser ever sends their events", async () => {
+    const site = await makeSite(), day = (hour: number) => new Date(start + hour * HOUR);
+    for (const ip of ["1.1.1.1", "2.2.2.2"]) await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing" }, from(ip), day(0));
+    await recordBrowserHit(site, { n: "asked", u: "https://x.se/pricing" }, from("1.1.1.1"), day(1)); await recordServerEvents(site, [{ event: "asked", accountId: "org1", timestamp: day(2).toISOString() }, { event: "activated", accountId: "org1", timestamp: day(2).toISOString() }], now);
+    for (const [source, name] of [["stripe", "invoice_paid"], ["dodo", "checkout_paid"], ["sync", "report_sent"]]) await sql("insert into frondsight.events (site_id, ts, name, source, account_id) values ($1, $2, $3, $4, 'org1')", [site.id, day(3), name, source]);
+    const beyond = async (events: string[], entity: FunnelShape["entity"] = "visitor") => { const funnel = shape([{ page: "/pricing" }, ...events.map(event => ({ event }))], { entity }); return [(await runFunnel(site, funnel, range, undefined, now)).steps.map(step => step.count), await beyondVisitors(site, funnel)]; };
+    expect(await beyond(["invoice_paid"])).toEqual([[2, 0], [{ step: 1, money: true }]]); expect(await beyond(["checkout_paid"])).toEqual([[2, 0], [{ step: 1, money: true }]]);
+    expect(await beyond(["activated"])).toEqual([[2, 0], [{ step: 1, money: false }]]); expect(await beyond(["report_sent"])).toEqual([[2, 0], [{ step: 1, money: false }]]);
+    expect(await beyond(["asked", "activated", "invoice_paid"])).toEqual([[2, 1, 0, 0], [{ step: 2, money: false }, { step: 3, money: true }]]);
+    // Nothing is said of an event that browsers send as well, of one that never came, or where not only visitors are counted.
+    expect(await beyond(["asked"])).toEqual([[2, 1], []]); expect(await beyond(["never_sent"])).toEqual([[2, 0], []]);
+    expect((await beyond(["invoice_paid"], "mixed"))[1]).toEqual([]); expect((await beyond(["invoice_paid"], "account"))[1]).toEqual([]);
+    // A browser sent it, only not in this period.
+    await recordBrowserHit(site, { n: "activated", u: "https://x.se/" }, from("3.3.3.3"), now); expect(await beyond(["activated"])).toEqual([[2, 0], []]);
+  });
+
   it("counts a difference in standard errors", () => {
     expect(apart(30, 40, 40, 80)).toBeCloseTo(4.47, 1);
     expect(apart(10, 40, 40, 80)).toBeCloseTo(-4.47, 1);
@@ -166,6 +183,13 @@ describe("suggested funnels", () => {
     expect(usualOrder(rows, "signup").events).toEqual(["signup", "setup", "paid", "monthly_report", "export"]);
     expect(usualOrder(rows, "signup", "paid").events).toEqual(["signup", "setup", "paid"]);
   });
+  it("are the same in whatever order the database gives what it found, also where equally many did two things", () => {
+    const rows = first(["signup", "setup", "invite", "paid"], 5, [1, 1, 1, .8]), usual = ["signup", "setup", "invite", "paid"];
+    const by = (sort: (a: First, b: First) => number) => usualOrder([...rows].sort(sort), "signup").events, backwards = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+    expect([by(() => 0), by((a, b) => b.at - a.at), by((a, b) => backwards(a.name, b.name)), by((a, b) => backwards(b.name, a.name))]).toEqual([usual, usual, usual, usual]);
+    // At the same moment nothing came first, so their names decide.
+    const twins = [...first(["signup"], 5, [1]), ...["b", "a"].flatMap(name => first(["", name], 5, [0, 1]))]; expect([usualOrder(twins, "signup").events, usualOrder(twins.reverse(), "signup").events]).toEqual([["signup", "a"], ["signup", "a"]]);
+  });
   it("are drawn with an axis that fits", async () => {
     const { niceScale } = await import("../components/arc-pro/analytics/chart.tsx"), ticks = (min: number, max: number, unit: "count" | "percent" | "seconds" | "money") => niceScale(min, max, unit).ticks.map(tick => Math.round(tick * 1000) / 1000);
     for (const [most, marks] of [[0, [0, 1]], [1, [0, 1]], [2, [0, 1, 2]], [3, [0, 1, 2, 3]]] as const) expect(ticks(0, most, "count")).toEqual(marks);
@@ -193,6 +217,20 @@ describe("suggested funnels", () => {
     expect(asked[0]).toMatchObject({ reached: [{ count: 12 }, { count: 9 }, { count: 5 }] });
     expect(parseFunnel(JSON.parse(new URL(asked[0].open, "https://x.se").searchParams.get("draft")!)).steps).toHaveLength(3);
   });
+  it("begin with what came first where nobody signs up", async () => {
+    const site = await makeSite(), names = ["uploaded", "shared", "invited", "exported"];
+    for (let i = 0; i < 4; i++) await recordServerEvents(site, names.map((event, n) => ({ event, accountId: `org${i}`, timestamp: new Date(Date.now() - (90 - n * 5) * HOUR).toISOString() })).reverse());
+    expect((await suggestFunnels(site, await known(site.id)))[0].draft).toMatchObject({ name: "Uploaded to exported", steps: names.map(event => ({ event })) });
+  });
+  it("count visitors only up to something that a visitor does", async () => {
+    const site = await makeSite(), ago = (hours: number) => new Date(Date.now() - hours * HOUR), last = async () => (await suggestFunnels(site, await known(site.id))).at(-1);
+    for (let i = 0; i < 3; i++) await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/" }, from(`5.5.5.${i}`), ago(3));
+    // Stripe tells most of all that a subscription began, and never which visitor that was.
+    for (let i = 0; i < 6; i++) await insert("events", { site_id: site.id, account_id: `org${i}`, name: "subscription_started", source: "stripe", ts: ago(2) });
+    for (let i = 0; i < 3; i++) await insert("events", { site_id: site.id, account_id: `org${i}`, name: "invoice_paid", source: "stripe", revenue: 19, currency: "EUR", ts: ago(2) });
+    expect(await last()).toMatchObject({ key: "payment" });
+    await recordBrowserHit(site, { n: "price_opened", u: "https://x.se/" }, from("5.5.5.1"), ago(2.9)); expect(await last()).toMatchObject({ key: "goal", draft: { entity: "visitor", steps: [{ page: "/*" }, { event: "price_opened" }] } });
+  });
 });
 
 describe("funnels for an assistant", () => {
@@ -203,7 +241,7 @@ describe("funnels for an assistant", () => {
     const steps = [{ event: "a" }, { event: "b" }], result = await run("run_funnel", site, { steps, window_hours: 24 });
     expect(result).toMatchObject({ counts: "account", window_hours: 24, entered: 2, completed: 1, steps: [{ count: 2, dropped: 1 }, { count: 1, fromPrevious: 50, before: 0 }] });
     expect(result.progress).toBeUndefined();
-    expect(await run("run_funnel", site, { steps: JSON.stringify(steps), window_hours: "24", by: "channel" })).toMatchObject({ entered: 2, segments: [{ value: "(none)", counts: [2, 1] }] });
+    expect(await run("run_funnel", site, { steps: JSON.stringify(steps), window_hours: "24", by: "channel" })).toMatchObject({ entered: 2, segments: [{ value: "(unknown)", counts: [2, 1] }] });
     expect(await run("get_stuck_accounts", site, { steps, step: 1, window_hours: 24 })).toMatchObject({ total: 1, waiting: 0, accounts: [{ accountId: "two" }] });
     expect(await run("explain_funnel", site, { steps, window_hours: 24 })).toMatchObject({ thin: true, stoppedAfter: { step: 1, count: 1 } });
   });

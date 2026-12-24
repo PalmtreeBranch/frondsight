@@ -30,8 +30,10 @@ const LONG = {
 export type Measured = keyof typeof LONG;
 /** About how many bytes a row takes, in SQL. */
 export const sizeOf = (table: Measured, row: string = table) => `(${ROW} + octet_length(concat(${LONG[table].map(column => `${row}.${column}`).join(", ")})))`;
+/** SQL: this row was there already when it was written, because somebody else wrote it at the same moment. Whoever wrote it first has counted it, and the question inside of a statement does not see it yet. */
+export const there = (row: string) => `${row}.xmax::text <> '0'`;
 /** By how many bytes the row grew that is being written, for the `returning` of the statement. The question inside still sees it as it was before, and `key` says which one that is. A self-hosted install counts nothing, so it is not asked. */
-export const grown = (table: Measured, row: string, key: string) => (hosted() ? `${sizeOf(table, row)} - coalesce((select ${sizeOf(table, "before")} from frondsight.${table} before where before.site_id = ${row}.site_id and ${key}), 0) as grown` : "0 as grown");
+export const grown = (table: Measured, row: string, key: string) => (hosted() ? `${sizeOf(table, row)} - coalesce((select ${sizeOf(table, "before")} from frondsight.${table} before where before.site_id = ${row}.site_id and ${key}), case when ${there(row)} then ${sizeOf(table, row)} end, 0) as grown` : "0 as grown");
 /** So much room every event of a plan has. Whoever sends more in each of them fills the month sooner. */
 export const EVENT_BYTES = 2_000;
 

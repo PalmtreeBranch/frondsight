@@ -33,8 +33,9 @@ export async function together(...calls: Promise<unknown>[]): Promise<string[]> 
   const seen = watch(async statement => {
     // Whoever is refused before it opens a transaction is not waited for.
     while (!began && seen.opened + refused < calls.length) await new Promise(resolve => setTimeout(resolve, 1));
-    began ||= Date.now();
-    await new Promise(resolve => setTimeout(resolve, began + 15 * statement - Date.now()));
+    // Many tests stop the clock, so this goes by another one.
+    began ||= performance.now();
+    await new Promise(resolve => setTimeout(resolve, began + 15 * statement - performance.now()));
   });
   const answers = await Promise.all(calls.map(call => call.then(() => "done", (error: Error) => error.message).finally(() => refused++)));
   seen.stop();

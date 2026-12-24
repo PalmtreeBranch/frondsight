@@ -1096,7 +1096,51 @@ delete from frondsight.signals where kind = 'host';
 `,
   },
   {
-    id: "019_server",
+    id: "019_payments",
+    sql: /* sql */ `
+-- What was called off and taken back again: both moments of each time, the oldest first. The second one is empty when it had ended in between.
+alter table frondsight.subscriptions add column kept timestamptz[];
+-- free: subscriptions in Stripe that began without a payment. Their first one with money is new, whatever Stripe calls it.
+alter table frondsight.stripe_customers add column free text[];
+create index stripe_customers_account on frondsight.stripe_customers (site_id, account_id);
+-- When all of its past is read once more. The rules changed that say which payment is new, so every connection of before does that once, each at another time of the next day.
+alter table frondsight.stripe_connections add column again_at timestamptz default now() + random() * interval '1 day';
+alter table frondsight.payment_connections add column again_at timestamptz default now() + random() * interval '1 day';
+-- The page that buyers come back to can have the number of the checkout in its address. key is a hash of it, visit what the script calls the page view, and customer_id and user_id whom the payment named. named says that it named the account itself as well. Whoever comes second finds both. It is kept for three days.
+create table frondsight.checkouts (
+  site_id text not null references frondsight.sites(id) on delete cascade,
+  key text not null,
+  visit text,
+  customer_id text,
+  user_id text,
+  named boolean not null default false,
+  at timestamptz not null default now(),
+  primary key (site_id, key)
+);
+create index checkouts_at on frondsight.checkouts (at);
+-- A table of the shop's own can say what any provider calls a subscription or a customer now, and not only what Stripe does. Beside one of the others such a subscription counted twice. Those tables are read once more from their start, and then it does not.
+update frondsight.sources s set version = version + 1 where (s.mapping ? 'subscriptions' or jsonb_path_exists(s.mapping, '$.accounts[*].stripe_customer')) and exists (select 1 from frondsight.payment_connections p where p.site_id = s.site_id);
+update frondsight.source_cursors c set cursor_ts = null, cursor_id = '' from frondsight.sources s where s.id = c.source_id and exists (select 1 from frondsight.payment_connections p where p.site_id = s.site_id)
+  and c.stream in (select name #>> '{}' from jsonb_path_query(s.mapping, '$.subscriptions[*].name') name union all select name #>> '{}' from jsonb_path_query(s.mapping, '$.accounts[*] ? (exists (@.stripe_customer)).name') name);
+`,
+  },
+  {
+    id: "020_products",
+    sql: /* sql */ `
+-- One account at a payment provider can sell for several sites. sold: every product that was seen there so far, by its id, with its name. chosen: which of them count at this site, as {"products": [], "not": [], "nameless": true}, or null when all do. A product in neither list came later.
+alter table frondsight.stripe_connections add column chosen jsonb, add column sold jsonb not null default '{}';
+alter table frondsight.payment_connections add column chosen jsonb, add column sold jsonb not null default '{}';
+`,
+  },
+  {
+    id: "021_who_connected",
+    sql: /* sql */ `
+-- Who gave the key of Stripe, as it is kept for every other provider. An account can sell for sites that not everybody may open, so its list of products is for them, and for whoever is in for every site.
+alter table frondsight.stripe_connections add column created_by uuid references frondsight.members(id) on delete set null;
+`,
+  },
+  {
+    id: "022_server",
     sql: /* sql */ `
 -- usual: how many visits ten minutes bring in each of the 168 hours of a week in UTC, worked out once a night. removing: visits or events that somebody takes out of the reports, and how far that is.
 alter table frondsight.sites add column usual real[], add column removing jsonb;

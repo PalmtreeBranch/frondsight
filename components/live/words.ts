@@ -18,7 +18,7 @@ export function doing({ lastEvent: did, last, page }: LivePerson, signup: string
 }
 
 export interface Told { key: string; at: string; text: string; amount?: string; /** What a sound is made for. */ rings?: "signup" | "payment" }
-const DOES: Record<string, string> = { trial_started: "started a trial", subscription_started: "subscribed", subscription_upgraded: "moved to a larger plan", subscription_resumed: "came back" };
+const DOES: Record<string, string> = { trial_started: "started a trial", subscription_started: "subscribed", subscription_upgraded: "moved to a larger plan", subscription_resumed: "came back", subscription_kept: "stays after all" };
 const LEAVES = new Set(["refund", "subscription_downgraded", "subscription_canceled", "subscription_ended"]);
 
 /**

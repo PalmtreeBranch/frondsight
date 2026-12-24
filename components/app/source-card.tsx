@@ -1,5 +1,4 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { deleteSource, syncNow, toggleSource } from "@/app/actions/sources";
 import { Alert } from "@/components/arc/alert/alert";
@@ -18,19 +17,19 @@ import { Notice } from "./notice";
 import { useService, useToast } from "./providers";
 import { SourceBuilder, type Setting } from "./source-builder";
 import { cx, Table, ui } from "./ui";
-import { useRefresh } from "./use-refresh";
+import { useRefresh, useReload } from "./use-refresh";
 
 export interface SourceRow { id: string; name: string; url_env: string; /** Where one is that was connected by its address, without the password. */ address: string | null; mapping: Mapping; doing: Doing; /** The line below the name. */ state: string; /** Its rows are worth watching right now. */ watch: boolean; error: string | null; warnings: string[]; /** How far each line got. */ rows: Record<string, number> }
 
 /** One connected database: how it is doing, what it reads, and the way to change that. */
 export function SourceCard({ siteId, source, locked, plan, ...words }: Setting & { source: SourceRow; /** The workspace is closed for now, so only what stops something can be done. */ locked?: boolean }) {
-  const { hosted } = useService(), { busy, act } = useAct(), toast = useToast(), router = useRouter(), [editing, setEditing] = useState<"lines" | "address">(), [leaving, setLeaving] = useState(false), [forget, setForget] = useState(false), [watched] = useState(hosted && source.watch), actions = useRef<HTMLDivElement>(null);
+  const { hosted } = useService(), { busy, act } = useAct(), toast = useToast(), reload = useReload(), [editing, setEditing] = useState<"lines" | "address">(), [leaving, setLeaving] = useState(false), [forget, setForget] = useState(false), [watched] = useState(hosted && source.watch), actions = useRef<HTMLDivElement>(null);
   const { doing } = source, on = doing !== "paused", reading = doing === "waiting" || doing === "reading", why = doing === "stopped" ? source.warnings[0] : undefined, notes = why ? source.warnings.slice(1) : source.warnings;
   // The first read of a large database takes minutes, so the row counts move while it runs. A service gives everybody a turn after the other, and one that failed there heals without anybody pressing anything.
   useRefresh(reading ? (hosted ? 5_000 : 2_000) : hosted && !locked && on && doing !== "read" ? 10_000 : null);
   const lines = listLines(source.mapping, words.nouns), sold = !!source.mapping.subscriptions?.length;
   const said = (found: { events: number; subscriptions: number; leads: number; accounts?: number }) => { const parts = [found.accounts && several(found.accounts, words.noun, words.nouns), found.subscriptions && several(found.subscriptions, "subscription"), found.events && several(found.events, "event"), found.leads && several(found.leads, "lead")].filter(part => !!part); return { text: listed(parts, "and"), one: parts.length === 1 && /^1 /.test(String(parts[0])) }; };
-  const run = () => act(() => syncNow(siteId, source.id), result => { const { text, one } = said(result); if (result.later) toast("It is read in a moment"); else toast(result.skipped ? "A sync is already running" : "Up to date", result.skipped ? undefined : text ? `${text} ${one ? "is" : "are"} new or changed.` : "Nothing new since the last read."); }, reason => { toast(hosted ? "It cannot be read right now" : "The sync failed", reason); router.refresh(); });
+  const run = () => act(() => syncNow(siteId, source.id), result => { const { text, one } = said(result); if (result.later) toast("It is read in a moment"); else toast(result.skipped ? "A sync is already running" : "Up to date", result.skipped ? undefined : text ? `${text} ${one ? "is" : "are"} new or changed.` : "Nothing new since the last read."); }, reason => { toast(hosted ? "It cannot be read right now" : "The sync failed", reason); void reload(); });
   const turn = () => act(() => toggleSource(siteId, source.id, !on), () => toast(on ? "Paused" : "Reading again"), toast);
   const disconnect = async () => { const result = await deleteSource(siteId, source.id, forget); if (result.ok) { const { text } = said(result); toast("Database disconnected", text ? `Removed ${text}.` : undefined); } return result; };
   return <div className={ui.stack}><div className={ui.group}>

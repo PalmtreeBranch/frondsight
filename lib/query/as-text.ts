@@ -1,6 +1,7 @@
 import type { Site } from "../core/sites.ts";
 import { date, dateTime, duration, money, several } from "../format.ts";
 import { accountName, STATUS } from "../names.ts";
+import { onlyPaid } from "../payments/owner.ts";
 import type { Viewer } from "../share/view.ts";
 import { LINES, wayText } from "../way-text.ts";
 import { creditWords } from "../way-here.ts";
@@ -12,9 +13,9 @@ import { lengthOf, visitOf, type WholeVisit } from "./visits.ts";
 
 /** What is known about a visit besides its steps, by the names that stand on its page. */
 export function visitFacts(site: Site, visit: WholeVisit, now: number): [string, string | null][] {
-  const { tags } = visit, length = lengthOf(visit, now), known = { account: "Signed in", user: "Signed in", visitor: "On other days too, because they agreed to it", day: "On this day only" }[visit.known];
+  const { tags } = visit, length = lengthOf(visit, now), known = visit.known === "account" && onlyPaid(visit.account!.id) ? "By their payment" : { account: "Signed in", user: "Signed in", visitor: "On other days too, because they agreed to it", day: "On this day only" }[visit.known];
   return [["Channel", visit.channel], ["Site", visit.referrer], ["Source", tags.source], ["Medium", tags.medium], ["Campaign", tags.campaign], ["Content", tags.content], ["Term", tags.term], ...Object.entries(visit.clickIds).map(([key, value]): [string, string] => [`Click id ${key}`, value]), ["Host", visit.hostname], ["First page", visit.entry], ["Last page", visit.page],
-    ["Place", visit.place], ["Device", [visit.device, visit.browser, visit.os].filter(Boolean).join(", ") || null], ["Length", length === null ? "Here now" : duration(length)], ["Pages", String(visit.pages)], ["Has paid", visit.paid ? money(visit.paid, site.currency) : null], ["Recognised", visit.user ? `${known} as ${visit.user}` : known]];
+    ["Place", visit.place], ["Device", [visit.device, visit.browser, visit.os].filter(Boolean).join(", ") || null], ["Length", length === null ? "Here now" : duration(length)], ["Pages", String(visit.pages)], ["Has paid", visit.paid ? money(visit.paid, site.currency) : null], ["Recognised", visit.user ? `Signed in as ${visit.user}` : known]];
 }
 
 /** One visit as Markdown. Null when it is not there, or may not be looked at. */

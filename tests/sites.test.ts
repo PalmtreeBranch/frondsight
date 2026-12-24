@@ -50,6 +50,20 @@ describe("all sites on one page", () => {
     expect(together([one, { ...one, currency: "EUR", here: 0 }, { ...one, revenue: { value: 1, before: 0 } }, { ...one, currency: "NOK", revenue: null }])).toEqual({ sites: 4, visitors: 20, before: 16, here: 3, revenue: [{ currency: "SEK", value: 11.5, before: 2 }, { currency: "EUR", value: 10.5, before: 2 }] });
   });
 
+  it("says whose payments are in the sum twice", async () => {
+    const jo = await makeMember(), hint = async (range = "7d") => { delete (globalThis as any).__frondsightKept; return plain(await (await signedIn(jo)).show(Sites, {}, { range })).match(/Together (.*?) Visitors/)![1]; };
+    for (const [id, name, currency] of [["one", "First shop", "EUR"], ["two", "Second shop", "EUR"], ["three", "Third shop", "EUR"], ["usd", "Fourth shop", "USD"]]) { await makeSite(id, { name, currency }); await came(id, 1, 5); await insert("accounts", { site_id: id, id: "acme", props: "{}" }); }
+    const pay = (site: string, key: string, hours: number, revenue = 49, source = "stripe") => insert("events", { site_id: site, account_id: "acme", ts: ago(hours), name: "checkout_paid", source, revenue, currency: site === "usd" ? "USD" : "EUR", dedupe_key: key }), alone = "Somebody who was on two of your sites counts twice.";
+    // Each has payments of its own. Two shops can have an order with the same number, a server says what it likes, and dollars are never added to euros.
+    await pay("one", "stripe:1", 5); await pay("two", "stripe:2", 6); await pay("one", "woocommerce:727", 7, 20, "woocommerce"); await pay("two", "woocommerce:727", 90, 20, "woocommerce"); await pay("one", "order-1", 8, 5, "server"); await pay("two", "order-1", 8, 5, "server"); await pay("usd", "stripe:1", 5);
+    expect(await hint()).toBe(alone);
+    // Both count the same account at Stripe. That was longer ago than the shortest of the periods goes back.
+    await pay("one", "stripe:3", 70); await pay("two", "stripe:3", 70); expect(await hint()).toBe(`${alone} So does a payment that both First shop and Second shop count.`); expect(await hint("24h")).toBe(alone);
+    await pay("three", "stripe:2", 6); expect(await hint()).toBe(`${alone} So does a payment that several of these count: First shop, Second shop and Third shop.`);
+    // Whoever may not open the second shop learns nothing of it, and in their sum nothing is there twice.
+    await sql("update frondsight.workspace_members set role = 'viewer', only_sites = '{one,three}' where member_id = $1", [jo.id]); expect(await hint()).toBe(alone);
+  });
+
   it("shows only what somebody may open, and money only to whoever may see it", async () => {
     off = hostedOn(); const mine = await workspaceIn("active", { name: "Mine" }), other = await workspaceIn("active", { name: "Theirs" }), over = await workspaceIn("ended", { name: "Over" });
     await makeSite("one", { workspace_id: mine, name: "First shop" }); await makeSite("two", { workspace_id: other, name: "Not yours" }); await makeSite("old", { workspace_id: over, name: "Old shop" }); await came("one", 1, 5);

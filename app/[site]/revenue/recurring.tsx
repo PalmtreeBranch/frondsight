@@ -5,6 +5,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { QuerySelect } from "@/components/app/controls";
 import { FlowChart, type FlowPoint } from "@/components/app/flow-chart";
+import { PayerLink } from "@/components/app/payer";
 import { LeaveOutShort } from "@/components/app/leave-out-short";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { LinkButton } from "@/components/app/link-button";
@@ -18,6 +19,7 @@ import { an, count, date, dateTime, money, part, percent, pointLabels } from "@/
 import { carry, withQuery } from "@/lib/href.ts";
 import { accountName } from "@/lib/names.ts";
 import { text, type Query } from "@/lib/page.ts";
+import { payersOf } from "@/lib/payments/payer.ts";
 import { propKeys, silentAccounts } from "@/lib/query/accounts.ts";
 import { isModel, MODELS, type Model } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY } from "@/lib/query/attribution.ts";
@@ -35,11 +37,11 @@ const STEADY = 10;
 /** What customers pay every month, how that changed, and where those customers came from. */
 export async function Recurring({ site, range, query, filters, editable }: { site: Site; range: Range; query: Query; filters: Filters; editable: boolean }) {
   const noun = site.account_noun, nouns = plural(noun), path = `/${site.id}/revenue`, settings = (tab?: string) => carry(`/${site.id}/settings`, query, { tab });
-  if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe or another payment provider with a key, or read the table with your subscriptions from your own database. Then you see what comes in every month, who upgraded, and who left." action={<div className={ui.row}><LinkButton href={settings("stripe")}>Connect payments</LinkButton><LinkButton variant="secondary" href={settings("database")}>Read your database</LinkButton></div>} />;
+  if (!(await hasSubscriptions(site.id))) return <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="No subscriptions yet" description="Connect Stripe or another payment provider with a key, or read the table with your subscriptions from your own database. Then you see what comes in every month, who upgraded, and who left." action={<div className={ui.row}><LinkButton href={settings("payments")}>Connect payments</LinkButton><LinkButton variant="secondary" href={settings("database")}>Read your database</LinkButton></div>} />;
   const [keys, details, links] = await Promise.all([propKeys(site.id), subscriptionKeys(site.id), sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [site.id])]);
   const options = [{ value: "plan", label: "Plan" }, ...details.map(key => ({ value: `sub:${key}`, label: key })), ...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key === "plan" || details.includes(key) ? `${key} of the ${noun}` : key }))];
   const by = (options.find(option => option.value === text(query.split))?.value ?? "plan") as RecurringBy, model: Model = isModel(query.credit) ? query.credit : "first", credited = isSourceBy(by), label = options.find(option => option.value === by)!.label;
-  const [report, silent] = await Promise.all([recurringReport(site, range, { by, model, filters }), silentAccounts(site, filters)]), hidden = notSingly(filters), { totals, previous, left, coming } = report, write = (value: number) => money(Math.round(value), site.currency), change = (value: number) => (Math.round(value) ? `${value > 0 ? "+" : "−"}${write(Math.abs(value))}` : "");
+  const [report, silent, payers] = await Promise.all([recurringReport(site, range, { by, model, filters }), silentAccounts(site, filters), payersOf(site.id)]), hidden = notSingly(filters), { totals, previous, left, coming } = report, write = (value: number) => money(Math.round(value), site.currency), change = (value: number) => (Math.round(value) ? `${value > 0 ? "+" : "−"}${write(Math.abs(value))}` : "");
   const board = (figures: Pick<Figures, "closing" | "payers">) => ({ monthly: Math.round(figures.closing), payers: figures.payers, each: Math.round(average(figures) ?? 0) }), start = { closing: totals.opening, payers: totals.openingPayers };
   const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: board({ closing: point.monthly, payers: point.payers }), previous: {} })), flows: FlowPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), values: point.moves }));
   const running = isRunning(range) ? points.length - 1 : undefined, moved = (Object.keys(KINDS) as Kind[]).filter(kind => totals.moves[kind].payers), lost = lossRate(totals), lostBefore = lossRate(previous), life = lifetime(totals), still = totals.opening ? totals.grown / totals.opening : null;
@@ -51,7 +53,9 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
     ...(steady ? [{ key: "pace", label: "Lost per month", cell: (row: Row) => { const rate = pace(row); return rate === null ? "" : percent(rate, 1); }, value: pace }] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.order)), shown = rows.slice(0, 100), head: Head[] = [{ label }, ...headings(columns, sort, "recurring", path, query, "order")];
-  const who = (row: { accountId: string | null; customer: string | null; props: Record<string, unknown> | null }) => (row.accountId !== null ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>Not linked{row.customer && <span className={ui.cellSub}>{row.customer}</span>}</span>);
+  const who = (row: { accountId: string | null; customer: string | null; props: Record<string, unknown> | null }) => (row.accountId !== null ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.accountId)}`, query)}>{accountName(site, row.accountId, row.props)}</Link> : <span className={ui.muted}>Not linked{row.customer && !payers.who(row.customer) && <span className={ui.cellSub}>{row.customer}</span>}</span>);
+  /** Those of a table of one's own have no provider, so the column is only there when one of them has. */
+  const paid = (rows: { customer: string | null }[]) => { const all = rows.map(row => payers.who(row.customer)); return all.some(Boolean) ? { head: [{ label: "Who pays" }], cell: (i: number) => <td className={ui.nowrap}>{all[i] && <PayerLink payer={all[i]} />}</td> } : { head: [], cell: () => null }; }, next = paid(coming.first), changed = paid(report.changes);
   const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   // Of accounts that nobody knows anything about, a zero would be a guess. And where nobody fits, a row of zeros says less than what is in the way.
   const blank = Object.keys(filters).length > 0 && !shown.length && !totals.payers && !totals.openingPayers && !moved.length;
@@ -84,7 +88,7 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
       </Table>}
       {shown.length > 0 && <PlacesCredit by={by} />}
       {steady && shown.some(row => row.figures.months < STEADY && row.figures.moves.lost.payers >= .05) && <p className={ui.hint}>Lost per month is left empty where only a few {nouns} pay. One of them more or less would change it completely.</p>}
-      {left.unlinked.payers > 0 && <p className={ui.hint}>{count(left.unlinked.payers)} {left.unlinked.payers === 1 ? "customer pays" : "customers pay"} {write(left.unlinked.monthly)} a month without being tied to {an(noun)}, so nobody knows where they came from. <Link className={ui.link} href={settings("stripe")}>Tie them</Link>.</p>}
+      {left.unlinked.payers > 0 && <p className={ui.hint}>{count(left.unlinked.payers)} {left.unlinked.payers === 1 ? "customer pays" : "customers pay"} {write(left.unlinked.monthly)} a month without being tied to {an(noun)}, so nobody knows where they came from. <Link className={ui.link} href={settings("payments")}>Tie them</Link>.</p>}
       {left.free > 0 && <p className={ui.hint}>{count(left.free)} {left.free === 1 ? "subscription costs" : "subscriptions cost"} nothing and {left.free === 1 ? "is" : "are"} not counted.</p>}
       {left.currencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {left.currencies.map(row => `${money(Math.round(row.monthly), row.currency)} a month`).join(", ")}.</p>}
       {report.truncated && <p className={ui.hint}>There are more {nouns} than one report can follow, so the sources are worked out from a part of them.</p>}
@@ -95,14 +99,14 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
         {coming.ends.subscriptions > 0 && <Stat label="Subscriptions that will end" value={count(coming.ends.subscriptions)} note={`${change(-coming.ends.monthly)} a month`} />}
         {coming.late.subscriptions > 0 && <Stat label="Late payments" value={count(coming.late.subscriptions)} note={`${write(coming.late.monthly)} a month at risk`} />}
       </Stats>
-      {hidden ? <p className={ui.card}>{hidden}</p> : <Table label="What comes next" head={[{ label: "When" }, { label: Noun }, { label: "What" }, { label: "Plan" }, { label: "A month", num: true }]}>
-        {coming.first.map((row, i) => <tr key={i}><td className={ui.nowrap}>{row.at ? date(row.at, site.timezone) : "Now"}</td><td className={ui.nowrap}>{who(row)}</td><td className={ui.nowrap}>{COMING[row.what]}</td><td>{row.plan ?? <span className={ui.muted}>No plan</span>}</td><td className={ui.num}>{write(row.monthly)}</td></tr>)}
+      {hidden ? <p className={ui.card}>{hidden}</p> : <Table label="What comes next" head={[{ label: "When" }, { label: Noun }, { label: "What" }, { label: "Plan" }, { label: "A month", num: true }, ...next.head]}>
+        {coming.first.map((row, i) => <tr key={i}><td className={ui.nowrap}>{row.at ? date(row.at, site.timezone) : "Now"}</td><td className={ui.nowrap}>{who(row)}</td><td className={ui.nowrap}>{COMING[row.what]}</td><td>{row.plan ?? <span className={ui.muted}>No plan</span>}</td><td className={ui.num}>{write(row.monthly)}</td>{next.cell(i)}</tr>)}
       </Table>}
     </Section>}
     {hidden && report.changes.length > 0 && <Section title="Latest changes"><p className={ui.card}>{hidden}</p></Section>}
     {!hidden && report.changes.length > 0 && <Section title="Latest changes" hint={report.changed > report.changes.length ? `The last ${report.changes.length} of ${count(report.changed)} in this period.` : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "changes", view: null })} />}>
-      <Table label="Latest changes" head={[{ label: "When" }, { label: Noun }, { label: "What" }, { label: "Plan" }, { label: "Change", num: true }, { label: "A month now", num: true }]}>
-        {report.changes.map((row, i) => <tr key={i}><td className={ui.nowrap}>{dateTime(row.at, site.timezone)}</td><td className={ui.nowrap}>{who(row)}</td><td><span className={ui.nowrap}><i className={cx(ui.kind)} data-kind={row.kind} aria-hidden="true" />{KINDS[row.kind].label}</span></td><td>{row.from && row.to && row.from !== row.to ? `${row.from} → ${row.to}` : row.to ?? row.from ?? <span className={ui.muted}>No plan</span>}</td><td className={ui.num}>{change(row.after - row.before)}</td><td className={ui.num}>{write(row.after)}</td></tr>)}
+      <Table label="Latest changes" head={[{ label: "When" }, { label: Noun }, { label: "What" }, { label: "Plan" }, { label: "Change", num: true }, { label: "A month now", num: true }, ...changed.head]}>
+        {report.changes.map((row, i) => <tr key={i}><td className={ui.nowrap}>{dateTime(row.at, site.timezone)}</td><td className={ui.nowrap}>{who(row)}</td><td><span className={ui.nowrap}><i className={cx(ui.kind)} data-kind={row.kind} aria-hidden="true" />{KINDS[row.kind].label}</span></td><td>{row.from && row.to && row.from !== row.to ? `${row.from} → ${row.to}` : row.to ?? row.from ?? <span className={ui.muted}>No plan</span>}</td><td className={ui.num}>{change(row.after - row.before)}</td><td className={ui.num}>{write(row.after)}</td>{changed.cell(i)}</tr>)}
       </Table>
     </Section>}
   </>;

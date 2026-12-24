@@ -19,6 +19,7 @@ const { checkPassword } = await import("../lib/auth/rules.ts");
 const { cleanId, cleanProps } = await import("../lib/ingest/privacy.ts");
 const { dropOldSalts } = await import("../lib/ingest/identity.ts");
 const { migrations } = await import("../lib/core/migrations.ts");
+const { freshCheckout } = await import("../lib/payments/checkouts.ts");
 afterAll(stop);
 let off = () => {};
 afterEach(() => { off(); off = () => {}; vi.resetModules(); for (const file of ["../lib/billing/plans.ts", "../lib/workspace/caps.ts"]) vi.doUnmock(file); });
@@ -212,7 +213,7 @@ test("every number comes from what enforces it", async () => {
   for (const name of NAMES) compare(before[name], all(name, changed), name);
   compare(saidBefore, said, "facts");
   // Held by the next test, by BACKUP_DAYS (41, and a week more), by the contract (90 days for notes to the operator, two days before the end of a trial), or a matter of the contract itself: 30 days before a change, and a year of damage.
-  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "255 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "twelve months", "two days"]);
+  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "255 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "three days", "twelve months", "two days"]);
 });
 
 test("the numbers that stand in other files are the ones we name", async () => {
@@ -230,6 +231,9 @@ test("the numbers that stand in other files are the ones we name", async () => {
   for (const day of ["2027-01-03", "2027-01-04", "2027-01-05"]) await insert("daily_salts", { day, salt: day });
   await dropOldSalts(Date.parse("2027-01-05T00:01:00Z"));
   expect((await sql("select day::text from frondsight.daily_salts order by day")).map(row => row.day)).toEqual(["2027-01-04", "2027-01-05"]);
+  // The number under which a purchase began is taken for three days, and goes after three.
+  const number = `cs_live_${"a".repeat(20)}`, bought = at("2027-01-02T00:00:00Z"); expect(freshCheckout(number, bought, at("2027-01-04T23:59:00Z"))).toBe(number); expect(freshCheckout(number, bought, at("2027-01-05T00:00:00Z"))).toBeNull();
+  expect(read("lib/chores/tidy.ts")).toContain(`["checkouts", "at < now() - interval '3 days'"]`);
   // One sentence says how a year is priced, for every plan.
   expect(new Set(plans.map(plan => plan.year / plan.month)).size).toBe(1);
   service();
@@ -250,9 +254,10 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   accounts: ["dpa", "Accounts: The id that you give a customer", "site_id id props created_at first_seen_at last_seen_at excluded excluded_by channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path attributed_by trusted_keys made_by campaign_id score score_why country region device browser os hostname is_user"],
   users: ["dpa", "People: The id that you give a person", "site_id id account_id props first_seen_at last_seen_at"],
   leads: ["dpa", "Leads: An id, the kind, the time", "site_id id source at kind kind_key visitor_id session_id user_id account_id path status props channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term landing_path campaign_id told"],
-  subscriptions: ["dpa", "From your payment providers: If you connect Stripe, Polar, Paddle, Dodo Payments, Creem, WooCommerce or Shopify: payments, refunds and subscriptions", "site_id id source account_id customer_id plan status currency monthly started_at trial_ends_at canceled_at ends_at ended_at props lasting line told was_monthly was_currency told_at"],
+  subscriptions: ["dpa", "From your payment providers: If you connect Stripe, Polar, Paddle, Dodo Payments, Creem, WooCommerce or Shopify: payments, refunds and subscriptions", "site_id id source account_id customer_id plan status currency monthly started_at trial_ends_at canceled_at ends_at ended_at props lasting line told was_monthly was_currency told_at kept"],
   subscription_changes: ["dpa", "the first one, a renewal or a change", "site_id subscription_id at monthly was_monthly was_currency plan how"],
-  stripe_customers: ["dpa", "Which customer there is which account of yours", "site_id customer_id account_id made_by"],
+  checkouts: ["dpa", "The number under which a purchase began, as a hash and for three days, so that the payment finds the visit it came from", "site_id key visit customer_id user_id named at"],
+  stripe_customers: ["dpa", "Which customer there is which account of yours", "site_id customer_id account_id made_by free"],
   spend: ["dpa", "Ad spend: Days, channel, campaign and amount", "id site_id first_day last_day channel auto_channel utm_source utm_campaign title campaign_id amount external_id created_at was_currency impressions clicks"],
   notes: ["dpa", "Notes: What somebody of yours writes about a day, with a link if they like", "id site_id day at kind body link key source_id made_by member_id hidden created_at link_id word"],
   seen_hosts: ["dpa", "Which sites have sent you visitors, so that a new one can be told", "site_id host first_day"],
@@ -274,14 +279,14 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   workspace_members: ["privacy", "your workspaces with your role and your sites in each and since when", "workspace_id member_id role only_sites created_at"],
   api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash expires_at made_with created_at last_used_at created_by rights sites"],
   oauth_grants: ["privacy", "which apps you connected", "id client_id member_id site_id workspace_id code_hash code_expires_at code_challenge redirect_uri access_hash access_expires_at refresh_hash refresh_expires_at old_refresh_hash created_at last_used_at turn turned_at used"],
-  payment_connections: ["privacy", "which payment providers you connected", "id site_id provider name key_enc key_end key_until secret_enc settings test connected_at asked_at ok_at error without stage after_id since counts heard_at heard full_at created_by"],
+  payment_connections: ["privacy", "which payment providers you connected", "id site_id provider name key_enc key_end key_until secret_enc settings test connected_at asked_at ok_at error without stage after_id since counts heard_at heard full_at created_by again_at chosen sold"],
   outside_answers: ["dpa", "how often Google showed your site and how often it was clicked", "site_id service question answer at"],
   outside: ["dpa", "of your ad account at Meta, of Google Search Console", "site_id service kind secret_enc settings key_until created_by created_at asked_at ok_at error"],
   site_names: ["privacy", "If you enter a name of your own for a site, such as stats.example.com, we keep the name and that you entered it", "site_id name state error certificate_until good_until checked_at try_at created_by created_at gone_at found absent_at asked_at waits misses seen_at"],
   note_sources: ["privacy", "which sources of notes you added", "id site_id kind settings secret_enc enabled last_at created_by created_at asked_at ok_at error state"],
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
-  sites: ["privacy", "whether you get alerts and summaries", "joined left_out score own_accounts accounts_fixed id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days shield shield_since shield_until usual removing workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
+  sites: ["privacy", "whether you get alerts and summaries", "joined left_out score own_accounts accounts_fixed own_payments shield_since usual removing id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days shield shield_until workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
   mail_links: ["privacy", "The links and digits that we send for signing up, for signing in, for a new password, for a new address or to ask whether it is you", "id kind email member_id token_hash created_at expires_at about browser_hash"],
   member_logins: ["privacy", "the number of a Google account that signs you in and since when it does", "provider subject member_id created_at"],
   invitations: ["privacy", "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you", "id workspace_id email role only_sites token_hash invited_by created_at expires_at opens"],
@@ -414,6 +419,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("f77edd8cb50b861b49f619d238ab4a41a646214da2692ed0c432ef8b98017bc8");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("5819e93488512a482e09a372dd428c5cfb5f7e731383cec2c57ed91d2c2c0862");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

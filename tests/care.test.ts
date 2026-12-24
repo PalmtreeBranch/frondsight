@@ -144,7 +144,7 @@ describe("a message to the admins", () => {
     expect(await read(id, "trial-ending")).toEqual([subject, nothing, [`Add your site. That takes a minute. (https://stats.example.com/new?workspace=${id})`, ...rest], "Choose a plan (plan)"]);
     await makeSite("late", { workspace_id: id, created_at: before(1) }); await makeSite("first", { workspace_id: id, created_at: before(2) }); await makeSite("gone", { workspace_id: id, created_at: before(3) }); await sql("update frondsight.sites set closed_at = now() where id = 'gone'");
     expect(await again(id, "trial-ending")).toEqual([subject, nothing, [
-      "Connect your payments. That takes 5 minutes, and you see everything since your first sale. (https://stats.example.com/first/settings?tab=stripe)", "Bring your history from another tool or from a file. That takes 5 minutes, and the rest happens in the background. (https://stats.example.com/first/import)",
+      "Connect your payments. That takes 5 minutes, and you see everything since your first sale. (https://stats.example.com/first/settings?tab=payments)", "Bring your history from another tool or from a file. That takes 5 minutes, and the rest happens in the background. (https://stats.example.com/first/import)",
       "Put the script on your site. That takes 10 minutes, and you see visits from then on. (https://stats.example.com/first/settings?tab=install)", ...rest], "Choose a plan (plan)"]);
   });
   it("goes out without what cannot be found out", async () => {
@@ -673,6 +673,7 @@ const FILLED: Record<string, (ids: { workspace: string; member: string; site: st
   mail_stops: ({ site }) => ({ site_id: site, kind: "weekly", address_hash: "x" }), push_devices: ({ member, uuid }) => ({ id: uuid, member_id: member, endpoint_hash: uuid, address_enc: "x", name: "x" }), member_logins: ({ member, uuid }) => ({ provider: "google", subject: uuid, member_id: member }),
   mornings: ({ member, site }) => ({ member_id: member, hour: 8, timezone: "Europe/Stockholm", sites: [site], way: "mail", next_at: NOW }),
   changes: ({ workspace, site }) => ({ workspace_id: workspace, site_id: site, by_kind: "key", by_name: "x", what: "x" }), chores: ({ site }) => ({ id: "x", site_id: site }), usage_sites: ({ site }) => ({ site_id: site, day: "2027-03-01", kinds: "{}", names: "{}" }),
+  checkouts: ({ site }) => ({ site_id: site, key: "x", visit: "x", customer_id: "cus_1" }),
   site_icons: ({ site }) => ({ site_id: site, host: "example.com" }),
 };
 /** Nothing of a customer: what ran, what is running, today's salt, apps that people connect, and who had a trial already, as a hash. Rates of exchange, and sign-ins on another machine that wait for some minutes. */

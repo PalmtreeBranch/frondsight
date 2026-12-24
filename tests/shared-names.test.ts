@@ -26,6 +26,13 @@ it("gives every name to one file, or to files that mean the same by it", () => {
   expect(Object.fromEntries(Object.entries(found).filter(([, paths]) => paths.length > 1))).toEqual(TOGETHER);
 });
 
+/** These lead to each other. What one of them works out while it loads must not need another that waits for it, and then it hangs on what somebody opens first. */
+it("can begin with any part of what stores events and payments", async () => {
+  const wrong: string[] = [];
+  for (const path of ["lib/ingest", "lib/money", "lib/payments", "lib/stripe"].flatMap(files).filter(path => !path.endsWith(".d.ts"))) { vi.resetModules(); await import(/* @vite-ignore */ `../${path}`).catch((error: Error) => wrong.push(`${path}: ${error.message}`)); }
+  expect(wrong).toEqual([]);
+});
+
 /** All that stood on `globalThis` before a try, so that one try leaves nothing to the next. */
 let kept: Record<string, unknown>, off = () => {}, polar: FakePolar;
 const names = () => Object.keys(holder).filter(name => name.startsWith("__frondsight"));

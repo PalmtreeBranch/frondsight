@@ -8,7 +8,7 @@ export const EXTRAS: { key: Exclude<keyof Extras, "hosts" | "own">; label: strin
   { key: "outbound", label: "Clicks to other sites", description: "Counted as outbound_link_clicked." },
   { key: "downloads", label: "Downloads", description: "Files such as PDF, ZIP and CSV, as file_downloaded." },
   { key: "forms", label: "Sent forms", description: "That a form was sent, never what was written in it." },
-  { key: "payments", label: "Payment links of Stripe and Polar", description: "Ties a payment to the visit it came from." },
+  { key: "payments", label: "Checkouts of Stripe, Polar and Paddle", description: "Links, buttons and forms that open one take the visit along, so a payment is tied to what led to it." },
   { key: "hash", label: "Addresses with #/", description: "For apps that put the page after a # sign." },
   { key: "local", label: "Visits on localhost", description: "Only while you try it out." },
 ];
@@ -32,11 +32,12 @@ const indent = (text: string, by: string) => text.split("\n").map(line => by + l
  * the site. Each way to sell needs something else, and only the code says which one it is. `docs/selling.md` has the same text.
  */
 export const selling = (indent = "") => `find out how, tell me what you found, and tie each payment to the visit that led to it. The script keeps the name of the visit in window.frondsight?.visit. Do only what fits:
-- Links to buy.stripe.com or buy.polar.sh: add data-payments="true" to the script tag of FrondSight, and nothing else. Such a link on an address of our own also needs the attribute data-frondsight-pay.
-- Stripe's pricing table or buy button: give the element the attribute client-reference-id with the visit as its value, before it is added to the page.
-- A checkout that the server makes: send the visit along when the checkout starts. A plain form takes it in <input type="hidden" name="frondsight_visit">, which the script fills. Pass it on as client_reference_id at Stripe, as frondsight_visit in the metadata at Polar, Dodo Payments and Creem, and in custom_data at Paddle.
-- A window of Paddle over the page: customData: { frondsight_visit: window.frondsight?.visit ?? null }.
-- Whoever is signed in when they pay: put the id of their account into the same metadata as account_id. With Stripe Elements and a PaymentIntent, that is what ties the payment to them.
+- Links to buy.stripe.com or buy.polar.sh and forms that lead there, Stripe's pricing table and buy button, and the buttons of Paddle and Polar that open a window over the page: add data-payments="true" to the script tag of FrondSight, and nothing else. A payment link on an address of our own also needs the attribute data-frondsight-pay, which is data-frondsight-pay="polar" at Polar.
+- Code that opens a payment link: ask for the address first, with window.frondsight?.("pay", link) ?? link.
+- Code that opens a window of Paddle: customData: { frondsight_visit: window.frondsight?.visit ?? null }.
+- A checkout that the server makes: send the visit along when the checkout starts. A plain form takes it in <input type="hidden" name="frondsight_visit">, which the script fills. Put it into the metadata of the checkout as frondsight_visit. At Paddle that is custom_data. With Stripe Elements it goes into the metadata of the PaymentIntent or of the subscription.
+- The page after paying: let its address end in ?session_id={CHECKOUT_SESSION_ID} at Stripe, or in ?checkout_id={CHECKOUT_ID} at Polar. The script on that page passes the number on.
+- Whoever is signed in when they pay: put the id of their account into the same metadata as account_id.
 Leave the field out when there is no visit, and pass on only what matches /^fs_visit_[\\w-]{8,40}$/. A purchase must never fail or wait because of FrondSight. Never write over what a checkout carries already, such as an id of ours in client_reference_id, or datafast_visitor_id from another tool. Never print a key, and never put a name or an email address into the metadata. At the end make a purchase in the sandbox of the payment provider, and show me that the checkout carries the visit.`.replaceAll("\n", `\n${indent}`);
 /** The same for a project where the script is already. */
 export const sellingPrompt = () => `FrondSight, our analytics, counts the visits of this project already. If this project sells something, ${selling()}`;
@@ -210,6 +211,7 @@ export const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key
 4. Where a new ${noun} is created on the server, send analytics.track("${signup}", { accountId, userId }).
 
 5. Find the five to ten moments in this product that show that ${an(noun)} gets value from it, such as finishing setup, the first real use, inviting someone or paying. Send one event for each from the server, after the work has been saved. Use names in snake_case and in the past tense, such as report_exported. Before a serverless function returns, call await analytics.flush().
+   For a payment, add revenue and currency only if no payment provider such as Stripe is connected under Settings, Payments in FrondSight. The same payment from both would count twice. Ask me if you do not know.
 
 6. Find where people can ask for something, such as a contact form, a demo request, a booking calendar or a phone number. Put data-frondsight-lead="Demo request" on each form, link or button, or around an embedded calendar, with a name that says what was asked for. If the form checks its answers in code, call frondsight("lead", "Demo request") in the browser once they are saved, instead of the attribute.
    Put <input type="hidden" name="frondsight_visit"> in each form. On the server, once the request has been saved, call analytics.lead({ id: request.id, kind: "Demo request", visit: body.frondsight_visit }), with the same name as on the page. When it becomes ${an(noun)}, send the same id again with accountId and a status such as "won".

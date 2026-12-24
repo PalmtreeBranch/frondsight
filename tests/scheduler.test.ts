@@ -386,6 +386,13 @@ describe("what a site no longer keeps", () => {
     vi.mocked(evaluateAlerts).mockClear(); expect(await evaluateAlerts(site)).toEqual({ fired: 0, delivered: 0 });
   });
 
+  it("is whoever was only named by a payment, once neither that nor a subscription of theirs is here", async () => {
+    undo.push(hostedOn()); const site = await makeSite("s1", { retention_months: 12 }), named = (id: string, account_id: string | null) => insert("users", { site_id: "s1", id, account_id });
+    for (const [id, account] of [["refunded", null], ["left", "acme"], ["paid", null], ["trial", "beta"]] as const) await named(id, account);
+    await event("checkout_paid", OLD, { user_id: "paid", revenue: 5, source: "polar" }); await insert("subscriptions", { site_id: "s1", id: "po:sub", customer_id: "polar:c1", account_id: "beta", status: "trial", source: "polar", currency: "USD", monthly: 5, started_at: OLD });
+    await dropOldData(site, NOW); expect(await people()).toEqual(["s1 paid", "s1 trial"]);
+  });
+
   it("lets somebody stay who comes back in the same moment", async () => {
     undo.push(hostedOn()); const site = await makeSite("s1", { retention_months: 12 }); await person("back", OLD); await person("gone", OLD);
     const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL }); await client.connect(); await client.query("begin; update frondsight.users set last_seen_at = '2026-12-23' where id = 'back'");

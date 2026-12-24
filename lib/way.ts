@@ -1,6 +1,7 @@
 import { date } from "./format.ts";
 import { ORIGINS, type Origin } from "./labels.ts";
 import { isProvider, PROVIDERS } from "./payments/names.ts";
+import type { Payer } from "./payments/payer.ts";
 
 /** Who told of something. */
 export const sentBy = (source: string): string => (isProvider(source) ? PROVIDERS[source] : ORIGINS[source as Origin] ?? source);
@@ -9,6 +10,7 @@ export const sentBy = (source: string): string => (isProvider(source) ? PROVIDER
 export interface Step {
   id: number; at: string; name: string; title: string; path: string | null; source: string; props: Record<string, string>; user: string | null; amount: number | null; currency: string | null;
   /** The visit in which it happened, also when a server or a payment provider told of it. Null outside of every visit. */ visit: string | null;
+  /** Who paid, the way their provider knows them. */ payer?: Payer;
 }
 /** What stands above the steps of a visit. */
 export interface Head { id: string; since: string; last: string; channel: string; source: string | null; campaign: string | null; country: string | null; place: string; device: string | null; browser: string | null; os: string | null; user: string | null; pages: number }

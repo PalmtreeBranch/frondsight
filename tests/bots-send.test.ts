@@ -280,7 +280,9 @@ describe("a log", () => {
     await listening(port);
     await visit(port, "/a?email=jo@example.com", { "user-agent": `${GPT} "odd\\" ü` }); await visit(port, "/person", { "user-agent": PERSON });
     await visit(port, "/signed", { "user-agent": PERSON, "signature-agent": '"https://chatgpt.com"' });
-    const log = join(dir, "access.log"), found = readFileSync(log, "utf8").trim().split("\n").map(text => JSON.parse(text));
+    // Nginx answers first and writes its line after that.
+    const log = join(dir, "access.log"), lines = () => readFileSync(log, "utf8").trim().split("\n"); await vi.waitFor(() => expect(lines()).toHaveLength(2), 10_000);
+    const found = lines().map(text => JSON.parse(text));
     expect(found).toMatchObject([{ url: "http://example.com/a", method: "GET", ip: "127.0.0.1", status: 404 }, { url: "http://example.com/signed", signatureAgent: '"https://chatgpt.com"' }]);
     expect(await sent(log, "")).toBe(""); expect(await counted()).toEqual(["gptbot failed /a 404 1"]);
   });

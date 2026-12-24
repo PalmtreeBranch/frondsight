@@ -9,6 +9,7 @@ import { Badge } from "@/components/arc/badge/badge";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { AccountActions } from "@/components/app/account-actions";
 import { LinkButton } from "@/components/app/link-button";
+import { PAYER } from "@/components/app/payer";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { HalfYear } from "@/components/app/half-year";
 import { Timeline } from "@/components/app/timeline";
@@ -20,6 +21,7 @@ import { ago, country, count, date, flag, money, several } from "@/lib/format.ts
 import { carry, withQuery } from "@/lib/href.ts";
 import { accountName, shortId, STATUS } from "@/lib/names.ts";
 import { fromAddress, openPage, text, type Search } from "@/lib/page.ts";
+import { payersFor } from "@/lib/payments/payer.ts";
 import { accountDetail } from "@/lib/query/accounts.ts";
 import { accountPath } from "@/lib/query/attribution.ts";
 import { eventTitle } from "@/lib/query/conditions.ts";
@@ -44,27 +46,31 @@ function standing(all: OwnSubscription[], paid: boolean, now: number, day: (at: 
 
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", oldest = text(query.order) === "oldest", user = text(query.user) || null, only = dayIn(text(query.day)), now = Date.now();
-  const [detail, first, path, subscriptions, leads] = await Promise.all([accountDetail(site, id, user), accountWay(site, id, { hidePages: hide, oldest, user, day: only }), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id)]), day = (at: Date) => date(at, site.timezone);
+  const [detail, first, path, subscriptions, leads, payers] = await Promise.all([accountDetail(site, id, user), accountWay(site, id, { hidePages: hide, oldest, user, day: only }), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id), payersFor(site.id, id)]), day = (at: Date) => date(at, site.timezone);
   if (!detail) { const real = await joinedTo(site.id, id); if (real) redirect(`/${site.id}/accounts/${encodeURIComponent(real)}`); notFound(); }
   const rating = await ratingOf(site), [likely, visits, called] = await Promise.all([likelyOf(site, rating, detail.account), accountVisits(site, id, path), titles(site.id)]);
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), narrow = (change: Parameters<typeof withQuery>[2]) => withQuery(`/${site.id}/accounts/${encodeURIComponent(id)}`, query, change), singles = site.single_visits && !account.excluded, goal = aimEvent(site.aim);
-  const mark = standing(subscriptions, !!path.firstPaid, now, day), until = (one: Until | null) => one && `${one.days ? several(one.days, "day") : "The same day"}, ${several(one.visits, "visit")}`, from = placeOf(account), brought: [string, string | null][] = [["Place", from.country && `${flag(from.country)} ${[from.region, country(from.country)].filter(Boolean).join(", ")}`], ["Device", [account.device, account.browser, account.os].filter(Boolean).join(", ") || null], ["Host", account.hostname]];
+  const mark = standing(subscriptions, !!path.firstPaid, now, day), until = (one: Until | null) => (one ? `${one.days ? several(one.days, "day") : "The same day"}, ${several(one.visits, "visit")}` : visits.first ? "The first known visit came later" : "The first visit is not known"), from = placeOf(account), brought: [string, string | null][] = [["Place", from.country && `${flag(from.country)} ${[from.region, country(from.country)].filter(Boolean).join(", ")}`], ["Device", [account.device, account.browser, account.os].filter(Boolean).join(", ") || null], ["Host", account.hostname]];
   type Mark = { at: Date; title: string; detail?: string };
   // A lead that says itself where it came from is a step of its own. The others happened during one of the visits.
   const way: Mark[] = path.steps.map(step => ({ at: step.at, title: step.lead === null ? step.channel : `Lead: ${step.lead}`, detail: [step.lead !== null && step.channel, [step.source, step.medium, step.campaign].filter(Boolean).join(", ") || step.referrer, step.page, step.recorded && "noted at signup"].filter(Boolean).join(", ") }));
   for (const lead of leads) if (!path.steps.some(step => step.lead !== null && step.at.getTime() === lead.at.getTime())) way.push({ at: lead.at, title: `Lead: ${lead.kind}` });
   if (path.born) way.push({ at: path.born, title: "Signed up" });
   if (path.firstPaid) way.push({ at: path.firstPaid, title: "First payment" });
-  way.sort((a, b) => a.at.getTime() - b.at.getTime());
+  // Whoever pays by a link in a mail is on the site a moment later. That visit led to the payment all the same, so it stands before it.
+  const stands = ({ at, detail }: Mark) => (detail === undefined || !path.firstPaid ? at.getTime() : Math.min(at.getTime(), path.firstPaid.getTime()));
+  way.sort((a, b) => stands(a) - stands(b));
+  // One customer at one or two providers has a button for each. Whatever is more than that, or has no page over there, stands in a list.
+  const paged = payers.filter(payer => payer.page), above = paged.length < 3 && new Set(paged.map(payer => payer.provider)).size === paged.length ? paged : [], below = payers.filter(payer => !above.includes(payer));
   return <Page title={accountName(site, id, account.props)} back={{ href: carry(`/${site.id}/accounts`, query), label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }}
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{id}</span><CopyButton value={id} label="Copy id" iconOnly variant="plain" />{mark && <Badge tone={mark.tone}>{mark.text}</Badge>}{account.excluded && <Badge tone="warning">Left out of reports</Badge>}</span>}
-    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{can(member.role, "manage") && <AccountActions ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
+    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{above.map(payer => <LinkButton key={payer.id} variant="secondary" external href={payer.page!}>Open in {payer.provider}</LinkButton>)}{can(member.role, "manage") && <AccountActions ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
     <Stats>
       <Stat label="Last seen" value={ago(account.last_seen_at, now)} /><Stat label="Created" value={account.created_at ? date(account.created_at, site.timezone) : "Unknown"} />
       <Stat label="Active days, 30 days" value={count(account.activeDays)} /><Stat label="Paid" value={money(account.revenue, site.currency)} />
     </Stats>
     <HalfYear days={days} day={only} currency={site.currency} goal={goal && goal !== site.signup_event ? `signup or ${eventTitle(goal, called).toLowerCase()}` : "signup"}>
-      <dl className={ui.facts}>{([["Visits", count(visits.visits)], ["Page views", count(visits.pageviews)], ["First visit", visits.first ? day(visits.first) : "Not known"], ["First visit to signup", path.born && (until(visits.toSignup) ?? "The first visit is not known")], ["First visit to first payment", path.firstPaid && (until(visits.toPayment) ?? "The first visit is not known")]] as const).map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <dl className={ui.facts}>{([["Visits", count(visits.visits)], ["Page views", count(visits.pageviews)], ["First visit", visits.first ? day(visits.first) : "Not known"], ["First visit to signup", path.born && until(visits.toSignup)], ["First visit to first payment", path.firstPaid && until(visits.toPayment)]] as const).map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     </HalfYear>
     {(user || only) && <p className={ui.row} role="status">Only {[user && shortId(user), only && date(`${only}T12:00:00Z`, "UTC")].filter(Boolean).join(" on ")}. {user && <Link className={ui.link} scroll={false} href={narrow({ user: null })}>Show everybody</Link>}{only && <Link className={ui.link} scroll={false} href={narrow({ day: null })}>Show every day</Link>}</p>}
     <div className={ui.split}>
@@ -77,6 +83,9 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         {subscriptions.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Subscriptions"><h2 className={ui.cardTitle}>Subscriptions</h2><ul className={ui.list}>{subscriptions.map(own => <li key={own.id}>
           <span className={ui.itemText}><span>{own.plan ?? "No plan"}</span><span className={ui.cellSub}>{own.status === "ended" ? `${day(own.started)} to ${own.ended ? day(own.ended) : "unknown"}` : [STATUS[own.status], own.status === "trial" ? own.trialEnds && `until ${day(own.trialEnds)}` : own.ends ? `ends ${day(own.ends)}` : `since ${day(own.started)}`].filter(Boolean).join(", ")}</span></span>
           <span className={own.status === "ended" ? ui.muted : undefined}>{own.status === "ended" ? "Ended" : `${money(Math.round(own.monthly), own.currency)} a month`}</span></li>)}</ul></section>}
+        {below.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="At the payment provider"><h2 className={ui.cardTitle}>At the payment provider</h2><ul className={ui.list}>{below.map(payer => <li key={`${payer.provider} ${payer.id}`} style={{ alignItems: "center" }}>
+          <span className={ui.itemText}><span>{payer.provider}</span><span className={ui.cellSub}>{PAYER[payer.what]} <span className={ui.code}>{payer.id}</span></span></span>
+          {payer.page ? <a className={cx(ui.link, ui.nowrap)} href={payer.page} target="_blank" rel="noreferrer" aria-label={`Open: ${payer.what} ${payer.id} at ${payer.provider}`}>Open</a> : <CopyButton value={payer.id} label={`Copy the number of the ${payer.what}`} iconOnly variant="plain" />}</li>)}</ul></section>}
         {funnels.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Funnels"><h2 className={ui.cardTitle}>Funnels</h2><ul className={ui.list} style={{ gap: 14 }}>{funnels.map(funnel => <li key={funnel.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 6 }}>
           <span><Link className={ui.rowLink} href={carry(`/${site.id}/funnels/${funnel.id}`, query)}>{funnel.name}</Link> <span className={ui.muted}>{funnel.reached} of {funnel.steps.length}</span></span>
           <span className={ui.track} aria-hidden="true"><i style={{ width: `${(funnel.reached / funnel.steps.length) * 100}%` }} /></span>

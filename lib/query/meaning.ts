@@ -31,6 +31,7 @@ export const MEANINGS = {
   subscription_downgraded: { label: "Downgraded", hint: "Changed to a subscription that costs less.", event: named("subscription_downgraded") },
   subscription_canceled: { label: "Cancelled", hint: "Said that a subscription should end.", event: named("subscription_canceled") },
   subscription_ended: { label: "Subscription ended", hint: "Had a subscription that is over.", event: named("subscription_ended") },
+  subscription_kept: { label: "Stayed after all", hint: "Took back that a subscription should end.", event: named("subscription_kept") },
 } as const satisfies Record<string, Meaning> & Record<(typeof LIFECYCLE)[number], Meaning>;
 export type Word = keyof typeof MEANINGS;
 export const isWord = (name: string): name is Word => Object.hasOwn(MEANINGS, name);

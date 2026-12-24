@@ -2,7 +2,9 @@ import { isUuid, Params } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
 import type { Site } from "../core/sites.ts";
 import { titles } from "../event-names.ts";
+import { fromProvider } from "../payments/names.ts";
 import { ask, askOne, workOut } from "./ask.ts";
+import { UNKNOWN } from "./attribution-math.ts";
 import { conditionSql, isMoneyWord, parseCondition, stepLabel, type Step } from "./conditions.ts";
 import { median, walk, type FunnelProgress, type FunnelRow, type Gaps } from "./funnel-math.ts";
 import { aboutMoney } from "./meaning.ts";
@@ -60,6 +62,14 @@ const ENTITY_SQL: Record<Entity, string> = {
   account: "e.account_id", user: "e.user_id", visitor: "e.visitor_id",
   mixed: "coalesce('a:' || e.account_id, 'v:' || e.visitor_id)",
 };
+
+/**
+ * The moment at which somebody did something. Whoever pays by a link in a mail is on the site for the first time right after
+ * that, and Sources gives that visit the credit (payments/owner.ts). So here too they paid in it, and not before it.
+ */
+export const doneAt = (e: string) => `coalesce(case when ${fromProvider(e)} then (select (select min(x.ts) from frondsight.events x where x.site_id = ${e}.site_id and x.session_id = v.id)
+  from (select s.id, s.started_at as at from frondsight.sessions s where s.site_id = ${e}.site_id and s.account_id = ${e}.account_id order by s.started_at limit 1) v
+  join frondsight.accounts a on a.site_id = ${e}.site_id and a.id = ${e}.account_id and a.attributed_by = 'visit' where v.at > ${e}.ts and v.at < ${e}.ts + interval '1 day') end, ${e}.ts)`;
 
 export interface FunnelStepResult {
   label: string; count: number; fromPrevious: number; fromStart: number;
@@ -126,7 +136,7 @@ async function follow(site: Site, funnel: FunnelShape, range: Pick<Range, "from"
   const passes = eventSql(params, { site: siteParam, from, to }, filters, "m"), narrow = passes.tests.length > 0, who = narrow ? ", id, site_id, name, source, session_id, account_id, user_id, visitor_id" : "", order = narrow ? ", id" : "", lacks = silentEvent(filters, "m"), first = "inside and mask & 1 = 1";
   const rows = await ask<FunnelRow & { passes?: boolean; lacks?: boolean[] | null }>(site.id, `
     with found as (
-      select ${ENTITY_SQL[funnel.entity]} as entity, (extract(epoch from e.ts) * 1000)::float8 as at, (${mask})::int as mask, (e.ts >= ${from} and e.ts < ${to}) as inside${who.replaceAll(", ", ", e.")}
+      select ${ENTITY_SQL[funnel.entity]} as entity, (extract(epoch from ${doneAt("e")}) * 1000)::float8 as at, (${mask})::int as mask, (e.ts >= ${from} and e.ts < ${to}) as inside${who.replaceAll(", ", ", e.")}
       from frondsight.events e where e.site_id = ${siteParam} and e.ts >= ${early} and e.ts < ${late} and (${tests.join(" or ")}) and ${notExcluded("e")}
     ), marked as (
       select entity, at, mask, inside${who}, lag((mask, inside)) over w as before, lead((mask, inside)) over w as after, (mask, inside) as this from found where entity is not null
@@ -194,7 +204,8 @@ async function splitValues(site: Site, entity: Entity, by: Split, range: Pick<Ra
   const prefix = entity === "mixed" ? "a:" : "";
   if (entity !== "visitor") {
     if (prop || kept) await read(prefix, params => {
-      const field = prop ? `a.props ->> ${params.add(prop)}` : `a.${kept}`;
+      // Whoever has no channel has none of the rest either, and that is not the same as a visit without a campaign.
+      const field = prop ? `a.props ->> ${params.add(prop)}` : `case when a.channel is null then '${UNKNOWN}' else a.${kept} end`;
       return entity === "user" ? `select u.id, ${field} as value from frondsight.users u join frondsight.accounts a on a.site_id = u.site_id and a.id = u.account_id where u.site_id = ${params.add(site.id)}` : `select a.id, ${field} as value from frondsight.accounts a where a.site_id = ${params.add(site.id)}`;
     });
     else await read(prefix, visits(entity === "user" ? "user_id" : "account_id"));
@@ -214,7 +225,7 @@ export async function revenueOf(site: Site, funnel: FunnelShape, range: Pick<Ran
   if (!progress.length) return null;
   const windowMs = funnel.window_hours * 3_600_000, early = funnel.ordering === "any" ? windowMs : 0;
   const paid = await ask<{ account: string | null; visitor: string | null; user: string | null; at: number; amount: number }>(site.id, `
-    select e.account_id as account, e.visitor_id as visitor, e.user_id as user, (extract(epoch from e.ts) * 1000)::float8 as at, ${worth("e")}::float8 as amount from frondsight.events e
+    select e.account_id as account, e.visitor_id as visitor, e.user_id as user, (extract(epoch from ${doneAt("e")}) * 1000)::float8 as at, ${worth("e")}::float8 as amount from frondsight.events e
     where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.revenue <> 0 and e.currency = $4 and ${notExcluded("e")} order by e.ts limit ${MAX_ROWS}`,
     [site.id, new Date(range.from.getTime() - early), new Date(Math.min(range.to.getTime() + windowMs, now.getTime() + 60_000)), site.currency]);
   if (!paid.length) return null;
@@ -261,7 +272,7 @@ export const originsAt = (site: Site, funnel: FunnelShape, range: Range, { progr
 
 /** The visit in which somebody without an account reached a step. The channel is that of their first visit, as it is for an account. */
 export interface StepVisit { id: string; channel: string | null; country: string | null; entry: string | null }
-export interface StuckRow { entity: string; accountId: string | null; since: string; deadline: string; waiting: boolean; /** They went on to the step after it. */ wentOn: boolean; /** They did what a step after it says should not happen. */ out: boolean; lastSeen: string | null; props: Record<string, unknown>; channel: string | null; visit: StepVisit | null }
+export interface StuckRow { entity: string; accountId: string | null; since: string; deadline: string; waiting: boolean; /** They went on to the step after it. */ wentOn: boolean; /** They did what a step after it says should not happen. */ out: boolean; lastSeen: string | null; props: Record<string, unknown>; channel: string | null; /** Whether any visit of theirs is known. */ visited: boolean; visit: StepVisit | null }
 /** `reached` is everybody who came as far as the step, `stopped` those who came no further. */
 export type AtStep = "reached" | "stopped";
 const isAt = (entry: FunnelProgress, step: number, who: AtStep) => (who === "reached" ? entry.reached > step : entry.reached === step + 1);
@@ -276,7 +287,7 @@ export async function peopleAt(site: Site, funnel: FunnelShape, progress: Funnel
   const accountOf = (entity: string): string | null => users?.get(entity) ?? (funnel.entity === "account" || (funnel.entity === "mixed" && entity.startsWith("a:")) ? idOf(entity) : null);
   const ids = all.map(accountOf).filter(Boolean), others = found.filter(({ entity }) => !accountOf(entity)), column = funnel.entity === "user" ? "user_id" : "visitor_id";
   const [accounts, came] = await Promise.all([
-    ids.length ? ask(site.id, "select id, props, channel, last_seen_at from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids]).then(rows => new Map(rows.map(row => [row.id, row]))) : new Map(),
+    ids.length ? ask(site.id, "select id, props, channel, last_seen_at, exists (select 1 from frondsight.sessions s where s.site_id = $1 and s.account_id = a.id) as visited from frondsight.accounts a where site_id = $1 and id = any($2)", [site.id, ids]).then(rows => new Map(rows.map(row => [row.id, row]))) : new Map(),
     others.length ? ask<StepVisit & { who: string }>(site.id, `select o.who, s.id, s.country, s.entry_path as entry, (select f.channel from frondsight.sessions f where f.site_id = $1 and f.${column} = o.who order by f.started_at limit 1) as channel from unnest($2::text[], $3::timestamptz[]) as o(who, at)
       cross join lateral (select * from frondsight.sessions s where s.site_id = $1 and s.${column} = o.who order by s.started_at > o.at, abs(extract(epoch from s.started_at - o.at)) limit 1) s`, [site.id, others.map(({ entity }) => idOf(entity)), others.map(({ times }) => new Date(times[done]))]).then(rows => new Map(rows.map(({ who, ...visit }) => [who, visit]))) : new Map<string, StepVisit>(),
   ]);
@@ -285,7 +296,7 @@ export async function peopleAt(site: Site, funnel: FunnelShape, progress: Funnel
     const windowMs = funnel.window_hours * 3_600_000;
     return {
       entity: idOf(entry.entity), accountId, since: new Date(entry.times[step]).toISOString(), deadline: new Date(entry.entered + windowMs).toISOString(), waiting: entry.reached === step + 1 && step < funnel.steps.length - 1 && isWaiting(entry, windowMs, now), wentOn: entry.reached > step + 1, out: entry.reached === step + 1 && !!entry.out,
-      lastSeen: account?.last_seen_at?.toISOString() ?? null, props: account?.props ?? {}, channel: (accountId ? account?.channel : visit?.channel) ?? null, visit,
+      lastSeen: account?.last_seen_at?.toISOString() ?? null, props: account?.props ?? {}, channel: (accountId ? account?.channel : visit?.channel) ?? null, visited: accountId ? account?.visited ?? false : !!visit, visit,
     };
   });
 }

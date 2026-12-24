@@ -1,6 +1,6 @@
 # Payments and what led to them
 
-**Revenue** begins with what was paid and looks back at the visits before it. It needs your payments, from [Stripe](server.md#stripe), [another provider](payments.md), [your database](database.md) or an [event with an amount](server.md), and it needs to know [which visit a sale belongs to](selling.md).
+**Revenue** begins with what was paid and looks back at the visits before it. It needs your payments, from [your payment provider](payments.md), [your database](database.md) or an [event with an amount](server.md), and it needs to know [which visit a sale belongs to](selling.md).
 
 ## What stands at the top
 
@@ -27,7 +27,7 @@ If most pay on the first day, an ad has to lead straight to your prices. If it t
 
 ## Latest payments
 
-The newest payments, each with its account and the channel that won it. "Not linked" means that the payment names no account, and "Unknown" that no visit of this account was ever seen. Look here after your first test purchase.
+The newest payments, each with its account and the channel that won it. "Not linked" means that the payment does not say who paid, and "No known visit" that no visit of theirs was ever seen. Look here after your first test purchase.
 
 ## What comes in every month
 

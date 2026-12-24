@@ -1,0 +1,25 @@
+/* One row for each provider: its name with the button on one line, what there is to say below it, and what opens below that. */
+.provider { padding: 14px 18px; }
+.provider + .provider { border-top: 1px solid var(--border-subtle); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.head > :last-child:not(:first-child) { flex: none; }
+.names { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.names strong { font-weight: 500; overflow-wrap: anywhere; }
+.text { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 72ch; gap: 6px; margin-top: 4px; color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; text-wrap: pretty; }
+.text > div > div { margin-top: 6px; }
+.text + .text { margin-top: 6px; }
+/* Code in a sentence goes to the next line as a whole. Broken at a hyphen, or after the "?" as Safari does, it reads like two. Only what is wider than a line breaks. */
+.word { display: inline-block; max-width: 100%; }
+.helps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+.helps + .text { margin-top: 12px; }
+.panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; border-top: 1px solid var(--border-subtle); padding: 18px 0 8px; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.inside { margin-top: 14px; }
+.panel ol.steps { gap: 10px; padding-left: 20px; }
+.panel ol.steps > li > :not(a) { margin-top: 8px; }
+.byHand { margin-top: 10px; }
+.reads { margin-top: 10px; }
+/* What an account sells. A long list scrolls in a box of its own, so that the button to save it stays near. */
+.find { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.panel .products { padding-top: 0; overflow-wrap: anywhere; }
+.panel .long { max-height: 360px; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 6px 10px; overflow-y: auto; }

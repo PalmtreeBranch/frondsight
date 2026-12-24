@@ -1,4 +1,6 @@
 import { AGAIN, CLICK_IDS } from "../lib/ingest/names.ts";
+import { lend } from "./lend.ts";
+import { checkouts } from "./pay-more.ts";
 import { shareOf, timeOf, watch } from "./seen.ts";
 import { HANDED, Tell, type More } from "./tell.ts";
 
@@ -118,15 +120,9 @@ export default function second(send: Send, data: Record<string, string | undefin
     return part && counted === false ? `${path}%23${scrub(part[1])}` : path;
   };
   if (hosts.length) {
-    /** A link or a form has the id for one second. Not shorter, because some pages go there a moment later by themselves. A link that is copied afterwards has nothing in it. */
-    const lend = (from: Element | null, name: "href" | "action") => {
-      const before = from && from.getAttribute(name), there = before && tried(() => new URL(before, document.baseURI).href), address = there && lent(there);
-      if (!address || address === there) return;
-      from.setAttribute(name, address);
-      setTimeout(() => { if (from.getAttribute(name) === address) from.setAttribute(name, before); }, 1_000);
-    };
-    const clicked = (event: MouseEvent) => { const target = event.target as Element; if (event.button < 2 && target.closest) lend(target.closest("a[href]"), "href"); };
-    addEventListener("click", clicked, true); addEventListener("auxclick", clicked, true); addEventListener("submit", event => lend(event.target as Element, "action"), true);
+    const bring = (address: string) => { const there = new URL(address, document.baseURI).href, along = lent(there); return along === there ? undefined : along; };
+    const clicked = (event: MouseEvent) => { const target = event.target as Element; if (event.button < 2 && target.closest) lend(target.closest("a[href]"), "href", bring); };
+    addEventListener("click", clicked, true); addEventListener("auxclick", clicked, true); addEventListener("submit", event => lend(event.target as Element, "action", bring), true);
   }
 
   // What the marks of an ad say, for the ad accounts that take a file with them. It leaves the browser only after a yes.
@@ -136,6 +132,8 @@ export default function second(send: Send, data: Record<string, string | undefin
     const bring = ids && !brought && message.vid;
     if (bring) brought = true;
     if (behind && message.vid) { behind = false; message = { ...message, vn: 2 }; }
+    // Somebody may have signed in or out, and the first file knows that a moment later.
+    Promise.resolve().then(paying);
     return bring ? { ...message, ids } : message;
   };
 
@@ -148,7 +146,8 @@ export default function second(send: Send, data: Record<string, string | undefin
   };
 
   const parts = watch("[data-frondsight-seen]", ({ dataset }) => ({ share: shareOf(dataset.frondsightSeenShare), after: timeOf(dataset.frondsightSeenAfter, 1_000, 1_000) }), element => send(element.dataset.frondsightSeen!, details(element)));
-  hooks[Tell.Look] = parts.look; hooks[Tell.View] = parts.anew;
+  const paying = on("payments") ? checkouts(w) : () => {};
+  hooks[Tell.Look] = () => { parts.look(); paying(); }; hooks[Tell.View] = () => { parts.anew(); paying(); };
 
   // The page view was faster than this file, and what it should have brought has to reach the server while the visit goes on. A moment later, because the first file does not ask this one before it is done here.
   if (behind || (late && !brought && kept("id") && CLICK_IDS.some(name => new URLSearchParams(location.search).has(name)))) Promise.resolve().then(() => send("$ping"));

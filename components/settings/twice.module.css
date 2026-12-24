@@ -1,0 +1,6 @@
+/* A warning with what can be done about it in one card. The rest stands below the words of the warning, not below its sign. */
+.found { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 18px; background: var(--surface); }
+.found > :first-child { border: 0; padding: 0; background: none; box-shadow: none; }
+.found > :not(:first-child) { margin-left: 32px; }
+.found details > div { margin-top: 10px; }
+@container screen-main (max-width: 640px) { .found > :not(:first-child) { margin-left: 0; } }

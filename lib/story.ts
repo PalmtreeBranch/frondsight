@@ -91,7 +91,7 @@ function after(from: number, at: When): string {
 }
 
 const TURNS: Record<(typeof LIFECYCLE)[number], string> = {
-  trial_started: "started a trial", subscription_started: "subscribed", subscription_upgraded: "moved to a larger plan", subscription_downgraded: "moved to a smaller plan", subscription_canceled: "cancelled", subscription_resumed: "took the cancellation back", subscription_ended: "had their subscription end",
+  trial_started: "started a trial", subscription_started: "subscribed", subscription_upgraded: "moved to a larger plan", subscription_downgraded: "moved to a smaller plan", subscription_canceled: "cancelled", subscription_resumed: "came back", subscription_ended: "had their subscription end", subscription_kept: "took the cancellation back",
 };
 const isTurn = (name: string): name is keyof typeof TURNS => Object.hasOwn(TURNS, name);
 const PAYMENTS = new Set(["invoice_paid", "checkout_paid", "payment_received", "refund"]);

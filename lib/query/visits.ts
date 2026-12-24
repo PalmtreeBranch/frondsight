@@ -11,7 +11,7 @@ import { isLasting } from "../visitor.ts";
 import { ask, askOne } from "./ask.ts";
 import { eventTitle, type Titles } from "./conditions.ts";
 import { filterSql, LATE, meanwhile, notExcluded, testsOf, type Filters } from "./filters.ts";
-import { happened, mayFollow, namesAll, person, toEvent, toPerson, type LivePerson, type PersonRow } from "./live.ts";
+import { happened, mayFollow, namesAll, payersIn, person, toEvent, toPerson, type LiveEvent, type LivePerson, type PersonRow } from "./live.ts";
 
 export const PER_PAGE = 50;
 /** One question looks at no more visits than this. A filter that hardly anybody matches would go through all of them. */
@@ -61,7 +61,7 @@ export async function listVisits(site: Site, viewer: Viewer, range: { from: Date
   return end ? { visits, next: end.id, until: end.at.toISOString() } : { visits, next: null };
 }
 
-export interface VisitEntry { id: number; at: string; name: string; title: string; path: string | null; source: string; props: Record<string, string>; amount?: number | null; currency?: string | null; /** For how many seconds a page was open, as far as it can be told. */ open: number | null }
+export interface VisitEntry { id: number; at: string; name: string; title: string; path: string | null; source: string; props: Record<string, string>; amount?: number | null; currency?: string | null; payer?: LiveEvent["payer"]; /** For how many seconds a page was open, as far as it can be told. */ open: number | null }
 export interface WholeVisit extends Visit {
   /** What happened, in a few sentences. */ story: string[]; entries: VisitEntry[]; /** There were more events than are shown. */ cut: boolean; /** How many. */ left: number; /** What ad platforms put on the click, where the site keeps that. */ clickIds: Record<string, string>;
   referrer: string | null; tags: { source: string | null; medium: string | null; campaign: string | null; content: string | null; term: string | null }; hostname: string | null;
@@ -79,7 +79,7 @@ export async function visitOf(site: Site, viewer: Viewer, id: string): Promise<W
   const called = await titles(site.id), visit = toVisit(site, viewer, row, called), account = viewer.accounts ? row.account_id : null, user = viewer.accounts ? row.user_id : null, known = account ? "account" : user ? "user" : visit.lasting ? "visitor" : "day";
   const [column, value] = account ? ["account_id", account] : user ? ["user_id", user] : ["visitor_id", row.visitor_id], same = `s.site_id = $1 and s.${column} = $2 and s.id <> $3`;
   const [events, others, later, life, [{ all }]] = await Promise.all([
-    ask<Record<string, any>>(site.id, `select e.* from frondsight.sessions s cross join lateral ${happened(viewer, "e.id, e.ts, e.name, e.source, e.path, e.props, e.revenue, e.currency")} e where s.site_id = $1 and s.id = $2 order by e.ts, e.id limit ${ENTRIES + 1}`, [site.id, id]),
+    ask<Record<string, any> & { source: string }>(site.id, `select e.* from frondsight.sessions s cross join lateral ${happened(viewer, "e.id, e.ts, e.name, e.source, e.path, e.props, e.revenue, e.currency")} e where s.site_id = $1 and s.id = $2 order by e.ts, e.id limit ${ENTRIES + 1}`, [site.id, id]).then(rows => payersIn(site, viewer, rows)),
     ask<PersonRow>(site.id, `select ${person("$4")} from frondsight.sessions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where ${same} order by ${NEWEST} limit ${OTHERS}`, [site.id, value, id, site.account_label_prop ?? ""]),
     askOne<{ visits: number; last: Date | null }>(site.id, `select count(*)::int as visits, max(s.started_at) as last from frondsight.sessions s where ${same} and s.started_at > (select started_at from frondsight.sessions where site_id = $1 and id = $3)`, [site.id, value, id]),
     account ? ask<Record<string, any>>(site.id, `select id, ts, name, source, path, props, revenue, currency, ts < $3::timestamptz as before from frondsight.events where site_id = $1 and account_id = $2 and (ts > $4::timestamptz + interval '${LATE}' or (ts > $4 and session_id is not null) or (ts < $3 and revenue > 0)) and (session_id is null or session_id <> $5)
@@ -92,7 +92,7 @@ export async function visitOf(site: Site, viewer: Viewer, id: string): Promise<W
   return {
     ...visit, ...(chance ? { chance } : {}), known, cut: events.length > ENTRIES, left: Math.max(0, all - ENTRIES), clickIds: viewer.accounts ? Object.fromEntries(Object.entries(row.click_ids ?? {}).map(([key, value]) => [key, String(value)])) : {}, referrer: row.referrer_host, hostname: row.hostname, tags: { source: row.utm_source, medium: row.utm_medium, campaign: row.utm_campaign, content: row.utm_content, term: row.utm_term },
     others: others.map(other => toPerson(site, viewer, other)),
-    entries: shown.map((event, i) => { const { ts, name, source, path, props, amount, currency } = toEvent(site, viewer, { ...event, session_id: id, visitor_id: null, account_id: null, label: null }); return { id: event.id, at: ts, name, title: name === "$pageview" ? path ?? "/" : eventTitle(name, called), path, source, props, ...(viewer.money ? { amount, currency } : {}), open: open[i] === null ? null : Math.round(open[i]!) }; }),
+    entries: shown.map((event, i) => { const { ts, name, source, path, props, amount, currency, payer } = toEvent(site, viewer, { ...event, session_id: id, visitor_id: null, account_id: null, label: null }); return { id: event.id, at: ts, name, title: name === "$pageview" ? path ?? "/" : eventTitle(name, called), path, source, props, ...(viewer.money ? { amount, currency } : {}), ...(payer ? { payer } : {}), open: open[i] === null ? null : Math.round(open[i]!) }; }),
     story: tell({ startedAt: row.started_at, lastAt: row.last_at, channel: row.channel, source: row.utm_source, referrer: row.referrer_host, campaign: row.utm_campaign, device: row.device, account: visit.account?.name ?? null, user, customer: life.some(event => event.before), entries, later: { by: known, visits: later?.visits ?? 0, last: later?.last ?? null, entries: life.filter(event => !event.before).map(told) } }, { site, viewer, place: placeOf(row) }),
   };
 }

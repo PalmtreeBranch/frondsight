@@ -327,6 +327,7 @@ describe("databases and payments of a service, until they are read in the backgr
     service(); const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)), shop = new FakeStripe(), connect = (key: string) => jo.run(() => linkStripe("s1", form({ key }))); jo.finishes = false; await makeSite("s1", { workspace_id: id }); process.env.STRIPE_API_URL = await shop.start(); shop.add("/v1/charges", charge(5_000, "2026-05-01"));
     try {
       expect(await connect("rk_live_working1234567890")).toEqual({ ok: true }); expect(jo.later).toEqual([]); expect(await sql("select asked_at from frondsight.stripe_connections")).toEqual([{ asked_at: null }]); expect(await count("events")).toBe(0);
+      expect(await sql("select m.email from frondsight.stripe_connections c join frondsight.members m on m.id = c.created_by")).toEqual([{ email: "jo@example.com" }]);
       await sql("update frondsight.stripe_connections set asked_at = now()"); expect(await jo.run(() => askStripe("s1"))).toMatchObject(later); expect(await sql("select asked_at from frondsight.stripe_connections")).toEqual([{ asked_at: null }]);
       const said = await Promise.all(Array.from({ length: 25 }, () => connect("rk_live_working1234567890"))); expect(said.filter(result => result.error === "Too many tries. Wait a minute and try again.")).toHaveLength(6);
     } finally { await shop.stop(); delete process.env.STRIPE_API_URL; }

@@ -102,6 +102,11 @@ describe("what Stripe tells", () => {
     // All of it went back, so nothing is left of it.
     expect((await sql("select count(*)::int as n, abs(sum(revenue)) <= .01 as nothing from frondsight.events where revenue is not null"))[0]).toEqual({ n: 3, nothing: true });
   });
+  it("counts a refund by the day of its payment, also when it is told first", async () => {
+    await makeSite("a", { currency: "EUR", convert: true }); const site = (await siteById("a", true))!, rows = async () => (await sql("select revenue::float8 as revenue from frondsight.events where revenue is not null order by ts")).map(row => row.revenue), crowns = (amount: number, day: string) => Math.round((amount / Number(krona(bankDayBefore(day)))) * 100) / 100;
+    await recordStripe(site, event("charge.refunded", charge(60_000, "2026-08-02", { id: "ch_1", customer: "cus_1", payment_intent: "pi_1", amount_refunded: 60_000 }), "2026-08-20", { amount_refunded: 0 })); expect(await rows()).toEqual([-crowns(600, "2026-08-20")]);
+    await recordStripe(site, event("checkout.session.completed", session("2026-08-02", { amount_total: 60_000, customer: "cus_1", payment_intent: "pi_1" }), "2026-08-02")); expect(await rows()).toEqual([crowns(600, "2026-08-02"), -crowns(600, "2026-08-02")]);
+  });
 });
 
 describe("what another provider tells", () => {
@@ -125,6 +130,13 @@ describe("what another provider tells", () => {
     // Refunds count by the day of the payment that they give back, not by their own.
     expect(worth).toEqual([[-75, -euros(75, "2026-08-02")], [-20, -euros(20, "2026-07-02")], ...[euros(50, "2026-06-02"), euros(50, "2026-07-02")].sort((a, b) => a - b).map(amount => [50, amount]), [75, euros(75, "2026-08-02")]]);
     const written = await ids("a"); await story("a"); expect(await everything("a")).toEqual(all); expect(await ids("a")).toEqual(written);
+  });
+  it("counts a refund by the day of its payment, also when it is told first or when that day is put right", async () => {
+    await makeSite("a", { currency: "EUR", convert: true }); const one = (await siteById("a", true))!, rows = async () => (await sql("select name, revenue::float8 as revenue from frondsight.events where revenue is not null order by ts")).map(row => [row.name, row.revenue]), plain = { subscription: null, products: [] };
+    // Whose it is and what it was for stand on the refund already, so nothing but its rate changes with the payment.
+    await save(one, "polar", told({ people: [{ ...who, at: at("2026-08-01") }] }), { whole: false }); await save(one, "polar", told({ refunds: [back("r1", "2026-08-20", 75, "o1")] }), { whole: false }); expect(await rows()).toEqual([["refund", -euros(75, "2026-08-20")]]);
+    await save(one, "polar", told({ payments: [paid("o1", "2026-08-02", 75, plain)] }), { whole: false }); expect(await rows()).toEqual([["checkout_paid", euros(75, "2026-08-02")], ["refund", -euros(75, "2026-08-02")]]);
+    await save(one, "polar", told({ payments: [paid("o1", "2026-07-30", 75, plain)] }), { sure: true }); expect(await rows()).toEqual([["checkout_paid", euros(75, "2026-07-30")], ["refund", -euros(75, "2026-07-30")]]);
   });
 });
 

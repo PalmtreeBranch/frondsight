@@ -6,7 +6,7 @@ Four pages answer this. The **Overview** is the short answer: under the visitors
 
 1. [The script](tracking.md) on your website, which notes where each visit came from.
 2. The account behind the visit. `identify` after sign-in is enough. If accounts are made on your server, [send the visit along](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
-3. The payments, from [Stripe](server.md#stripe) or [another provider](payments.md), [your database](database.md) or an [event with an amount](server.md).
+3. The payments, from [your payment provider](payments.md), [your database](database.md) or an [event with an amount](server.md).
 
 If your signup form already stores campaign tags in your own database, map those columns under `attribution`. Then accounts from before FrondSight have a source too.
 
@@ -109,7 +109,7 @@ How it is counted:
 
 ## Recurring revenue
 
-**Revenue → Recurring revenue** adds up what every subscription is worth a month. It needs a [Stripe key](server.md#stripe), the [table where you keep your subscriptions](database.md#subscriptions), or both. A yearly plan counts for a twelfth of its price. Between the start and the end of a period, every change has a name:
+**Revenue → Recurring revenue** adds up what every subscription is worth a month. It needs one of your [payment providers](payments.md), the [table where you keep your subscriptions](database.md#subscriptions), or both. A yearly plan counts for a twelfth of its price. Between the start and the end of a period, every change has a name:
 
 | | |
 | --- | --- |
@@ -128,6 +128,17 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 - "Lost per month" compares those who left with those who could have, so a short period and a long one give numbers of the same kind. It stays empty where only a few pay.
 - If you make subscriptions for tests or take back mistakes, the page asks whether to leave out those that ended within two weeks. **Settings → Site** has other limits.
 
+## Counted twice?
+
+One payment can reach FrondSight in two ways: from your own server or database, and from Stripe or another provider that is connected. Then both count, and revenue is too high.
+
+FrondSight looks for this once a day, through the last 90 days. Two payments are one when the number of the payment is the same, when the same account paid the same amount within a day, or when the same amounts come at the same moments far more often than chance would have it. **Settings → Payments** then says how many there are, shows the newest side by side, and by how much revenue is too high. Nothing changes by itself. You say what it is:
+
+- **Count only Stripe's from now on.** What your server sends and your database holds still arrives, with everything but its amount. Tick the box to take the amounts off the payments that are here already. A payment that Stripe does not know, such as a bank transfer, is not counted from then on either. The page says how many of those there are.
+- **They are different payments.** Both go on counting, and these are not brought up again.
+
+**Count both again** puts every amount back as it was. It is simpler not to send an amount in the first place: leave `revenue` out of [what your server sends](server.md) as soon as a provider is connected.
+
 ## Read the numbers right
 
 - Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday's visit is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
@@ -135,6 +146,6 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 - A yes takes along the visit in which it is given, and none before it. An ad of the morning gets no credit for the signup of the afternoon when the yes came in between.
 - After a yes, a browser keeps the id for each host by itself. Where the website and the app have hosts of their own, [name both](tracking.md#one-visitor-on-several-domains), or the ad that brought somebody to the one gets no credit for the signup on the other.
 - What was done by people without a recorded visit stands in a row of its own, "No known visit". That is normal for customers from before the script was there. The question mark beside it says what else can be behind it.
-- Payments that name no account count as later payments, and the page says how much that is.
+- Whoever pays is a customer, also without an account in your product: under the number that your payment provider gave them. Payments without any customer count as later payments, and the page says how much that is.
 - Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).
 - Accounts that you leave out of reports, such as demos, are left out here as well.

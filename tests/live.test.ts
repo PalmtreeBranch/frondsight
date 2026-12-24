@@ -122,7 +122,7 @@ describe("what happens", () => {
     await event("payment", 1, { source: "polar", account_id: "org1", revenue: 10.5, currency: "EUR", props: JSON.stringify({ reason: "new" }) });
     const [fresh, again] = (await now()).events!;
     expect(again).toMatchObject({ amount: 490, currency: "SEK", renewal: true, props: { plan: "Pro" }, who: null, visit: null }); expect(fresh).toMatchObject({ amount: 10.5, currency: "EUR", props: {} }); expect(fresh).not.toHaveProperty("renewal");
-    const poor = (await now({}, { ...me, money: false })).events![0]; expect(poor).not.toHaveProperty("amount"); expect(JSON.stringify(poor)).not.toContain("10.5");
+    const poor = (await now({}, { ...me, money: false })).events![0]; expect(poor).not.toHaveProperty("amount"); expect(JSON.stringify({ ...poor, ts: "" })).not.toContain("10.5");
   });
 
   it("shows signups, payments and everything but pages by themselves, however many pages were opened since", async () => {

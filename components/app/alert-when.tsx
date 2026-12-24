@@ -110,7 +110,7 @@ function OnlyFields({ kind, siteId, known, currency, event, list, onChange }: { 
 
 function Untold({ siteId, title, children }: { siteId: string; title: string; children: string }) {
   const { search } = useQuery();
-  return <Alert tone="info" title={title}>{children} <Link className={ui.link} href={carry(`/${siteId}/settings`, search, { tab: "stripe" })}>Bring in payments</Link></Alert>;
+  return <Alert tone="info" title={title}>{children} <Link className={ui.link} href={carry(`/${siteId}/settings`, search, { tab: "payments" })}>Bring in payments</Link></Alert>;
 }
 
 /** The fields of one kind of alert. */

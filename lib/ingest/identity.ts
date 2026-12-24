@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { sql, type Queryable } from "../core/db.ts";
+import { anew, sql, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { bringPaid } from "../payments/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 import { BROUGHT, NO_SOURCE, ORIGIN, visitOrigin } from "./origin.ts";
 import type { Props } from "./privacy.ts";
@@ -49,14 +50,47 @@ export async function visitorIds(siteId: string, ip: string, ua: string, at: num
 const UNIQUE_FROM = 8;
 export const isUnique = (id: string) => id.length >= UNIQUE_FROM;
 
-/** What is known of an id as a user: the account they are in, whether that is only themselves, whether they are in none yet, and whether there is an account under the same id. */
+/**
+ * SQL, for an account a: nobody but payments has named it so far, and none of them put somebody else into it. Checkouts have room
+ * for one id of the shop's own, and nobody says there whether that is an account or a user. So it is the user as soon as somebody
+ * goes by this id who is named alone.
+ */
+export const BARE = `(a.first_seen_at is null and a.created_at is null and a.made_by is null and a.props = '{}'
+  and not exists (select 1 from frondsight.users o where o.site_id = a.site_id and o.account_id = a.id and o.id <> a.id))`;
+/** SQL, for an account a: it is one user. That was said when it was made, or it is told by an id of which only payments have spoken, and which is long enough that it is no chance. */
+export const ONE = `(a.is_user or (length(a.id) >= ${UNIQUE_FROM} and ${BARE}))`;
+
+/** As many people at once wait for each other. Where more come together, it is a table or the past, and that takes its time. */
+const HELD = 200;
+export const lockOf = (siteId: string, userId: string) => `${siteId} is ${userId}`;
+/**
+ * A page, your server and a provider that tells of a payment can speak of the same person in the very same moment, and each of
+ * them looks first who that is. So whoever writes down somebody new, says which account they are in from now on, or takes what
+ * they paid, waits here until the others are done, and only then looks. All of one transaction come at once and in the order
+ * of their ids, or two would wait for each other. False when there was nobody to wait for.
+ */
+export async function holdPeople(db: Queryable, siteId: string, ids: (string | null | undefined)[]): Promise<boolean> {
+  const all = [...new Set(ids.filter((id): id is string => !!id))].sort();
+  if (!all.length || all.length > HELD) return false;
+  await db.query("select pg_advisory_xact_lock(hashtextextended(id, 0)) from unnest($1::text[]) as id", [all.map(id => lockOf(siteId, id))]);
+  return true;
+}
+
+/** What is known of an id as a user: the account they are in, whether that is only themselves, whether they are in none yet, and whether somebody has named an account under the same id. */
 export interface Known { home: string | null; alone: boolean; person: boolean; free: boolean; named: boolean }
-export const KNOWN = `coalesce(u.account_id, case when a.is_user or length(a.id) >= ${UNIQUE_FROM} then a.id end) as home, (a.is_user and coalesce(u.account_id, a.id) = a.id) is true as alone,
-  u.id is not null as person, u.id is not null and u.account_id is null as free, a.id is not null as named`;
+export const KNOWN = `coalesce(u.account_id, case when a.is_user or length(a.id) >= ${UNIQUE_FROM} then a.id end) as home, (${ONE} and coalesce(u.account_id, a.id) = a.id) is true as alone,
+  u.id is not null as person, u.id is not null and u.account_id is null as free, a.id is not null and not ${BARE} as named`;
 export const looking = (id: string) => `left join frondsight.users u on u.site_id = $1 and u.id = ${id} left join frondsight.accounts a on a.site_id = $1 and a.id = ${id}`;
 
 /** The account that a user is by themself, when no other is known. One that was named under the same short id is somebody else's. */
-export const itself = (site: Pick<Site, "own_accounts" | "accounts_fixed">, userId: string, known?: Known) => (site.own_accounts || (known?.named && !site.accounts_fixed) ? null : userId);
+export const itself = (site: Pick<Site, "own_accounts" | "accounts_fixed">, userId: string, known?: Pick<Known, "named">) => (site.own_accounts || (known?.named && !site.accounts_fixed) ? null : userId);
+/**
+ * SQL: the account with this id is nothing but the beginning of a visit, or the number of a customer somewhere: no date, no
+ * property, no user, and nobody has said whose it is. It stands in for whoever paid, until they say who they are.
+ */
+export function standing(id: string) { return `exists (select 1 from frondsight.accounts st where st.site_id = $1 and st.id = ${id} and st.created_at is null and st.props = '{}' and (st.id ~ '^buyer_[0-9a-f]{12}$' or exists (select 1 from frondsight.stripe_customers sc
+  where sc.site_id = $1 and sc.customer_id = st.id and sc.account_id = st.id)) and not exists (select 1 from frondsight.users su where su.site_id = $1 and su.account_id = st.id))`; }
+
 export interface AccountTouch {
   id: string;
   /** When it was active. Left out when something is only being described, such as a plan that changed. */
@@ -66,10 +100,12 @@ export interface AccountTouch {
   trusted: boolean;
   /** Which connected database says so. An account that only ever came from one can leave with it. */
   database?: string;
-  /** True when it is a user by themself, under the same id, and false when your server or your database named it as an account. An account that is there already becomes a user only when a table of people says so. */
+  /** True when it is a user by themself, under the same id, and false when your server or your database named it as an account. An account that is there already becomes a user only when a table of people says so, or when nobody but payments has named it. */
   user?: boolean;
+  /** It stood here when it was looked up. If it is gone, somebody has just brought it into another one, and what is stored with this belongs there as well. */
+  there?: boolean;
 }
-const IS_USER = "case when $9::boolean and $8::uuid is null then a.is_user else coalesce($9::boolean, a.is_user) end";
+const IS_USER = `case when $9::boolean and $8::uuid is null then a.is_user or ${BARE} else coalesce($9::boolean, a.is_user) end`;
 
 /** Most of what arrives says when somebody was there and nothing about them. Then the statements below do without what it takes to put properties together. */
 const says = (props: Props | undefined) => !!props && Object.keys(props).length > 0;
@@ -92,6 +128,7 @@ export async function touchAccount(db: Queryable, siteId: string, touch: Account
        or ${merged} is distinct from a.props or (not a.trusted_keys @> excluded.trusted_keys and cardinality(a.trusted_keys) < 100)` : ""}
        or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute' returning ${grown("accounts", "a", "before.id = a.id")}, a.xmax = 0 as fresh`,
     [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null, touch.database ?? null, touch.user ?? null]);
+  if (touch.there && rows[0]?.fresh) throw anew();
   if (rows.length) tallyRoom(db, rows[0].grown, !touch.trusted);
   return rows[0]?.fresh === true;
 }
@@ -108,23 +145,26 @@ export async function touchUser(db: Queryable, siteId: string, touch: UserTouch)
        first_seen_at = least(u.first_seen_at, excluded.first_seen_at),
        last_seen_at = greatest(u.last_seen_at, excluded.last_seen_at)
      where ${about ? `${merged} is distinct from u.props or ` : ""}(excluded.account_id is not null and excluded.account_id is distinct from u.account_id and ($7::boolean or u.account_id is null))
-       or excluded.first_seen_at < u.first_seen_at or excluded.last_seen_at > u.last_seen_at + interval '1 minute'
+       or u.last_seen_at is null or excluded.first_seen_at < u.first_seen_at or excluded.last_seen_at > u.last_seen_at + interval '1 minute'
      returning ${grown("users", "u", "before.id = u.id")}, u.account_id as account, (select o.account_id is null from frondsight.users o where o.site_id = u.site_id and o.id = u.id) as free`,
     [siteId, touch.id, touch.accountId, touch.props ?? {}, touch.first, touch.last ?? touch.first, touch.trusted]);
   if (rows.length) tallyRoom(db, rows[0].grown, !touch.trusted);
-  if (rows[0]?.free && rows[0].account) await bring(db, siteId, touch.id, rows[0].account);
+  if (rows[0]?.free && rows[0].account) await bring(db, siteId, touch.id, rows[0].account, touch.trusted);
 }
 
 /**
  * What somebody did before anybody had said which account they are in belongs to it as well, in their visits and on your server.
  * So the account is as old as that, and nobody who comes back looks new. A visit from before can hold what somebody else did
- * who signed in after them, and that is not theirs.
+ * who signed in after them, and that is not theirs. What they paid stands under a number until then. And whoever paid in one of
+ * their visits can have been taken for them. That was no more than a guess, so your own word takes such a visit back.
  */
-async function bring(db: Queryable, siteId: string, userId: string, accountId: string) {
-  const visits = (await db.query("update frondsight.sessions set account_id = $3 where site_id = $1 and user_id = $2 and account_id is null returning id", [siteId, userId, accountId])).rows.map(row => row.id as string);
+async function bring(db: Queryable, siteId: string, userId: string, accountId: string, trusted: boolean) {
+  await bringPaid(db, siteId, [userId], accountId, trusted);
+  const open = trusted ? "(account_id is null or (source = 'browser' and account_id <> $3))" : "account_id is null";
+  const visits = (await db.query(`update frondsight.sessions set account_id = $3 where site_id = $1 and user_id = $2 and ${trusted ? "account_id is distinct from $3" : "account_id is null"} returning id`, [siteId, userId, accountId])).rows.map(row => row.id as string);
   const { rows: [{ began, leads }] } = await db.query(
-    `with moved as (update frondsight.events set account_id = $3 where site_id = $1 and id = any(array(select id from frondsight.events where site_id = $1 and user_id = $2 and account_id is null
-         union all select id from frondsight.events where site_id = $1 and session_id = any($4) and user_id is null and account_id is null)) returning name, ts, dedupe_key)
+    `with moved as (update frondsight.events set account_id = $3 where site_id = $1 and id = any(array(select id from frondsight.events where site_id = $1 and user_id = $2 and ${open}
+         union all select id from frondsight.events where site_id = $1 and session_id = any($4) and user_id is null and ${open})) returning name, ts, dedupe_key)
      select min(ts) filter (where name = (select signup_event from frondsight.sites where id = $1)) as began, coalesce(array_agg(substr(dedupe_key, 3)) filter (where ${OF_LEAD}), '{}') as leads from moved`, [siteId, userId, accountId, visits]);
   if (leads.length) await db.query("update frondsight.leads set account_id = $3 where site_id = $1 and id = any($2) and account_id is null", [siteId, leads, accountId]);
   await db.query("update frondsight.accounts a set first_seen_at = least(a.first_seen_at, u.first_seen_at), created_at = least(a.created_at, $4::timestamptz) from frondsight.users u where a.site_id = $1 and a.id = $3 and u.site_id = $1 and u.id = $2", [siteId, userId, accountId, began]);
@@ -135,11 +175,11 @@ const OF_LEAD = "name = 'lead' and starts_with(dedupe_key, 'l:')";
 /** Puts somebody who is in no account into this one. */
 export async function settle(db: Queryable, siteId: string, userId: string, accountId: string) {
   const { rows } = await db.query(`update frondsight.users u set account_id = $3 where u.site_id = $1 and u.id = $2 and u.account_id is null returning ${grown("users", "u", "before.id = u.id")}`, [siteId, userId, accountId]);
-  if (rows.length) { tallyRoom(db, rows[0].grown); await bring(db, siteId, userId, accountId); }
+  if (rows.length) { tallyRoom(db, rows[0].grown); await bring(db, siteId, userId, accountId, true); }
 }
 
 /** How many people one step is about, and how much of what they did it takes at once, so that a visit of one of them hardly waits. */
-const STEP = { people: 200, visits: 1_000, events: 5_000 };
+const STEP = { people: HELD, visits: 1_000, events: 5_000 };
 /**
  * Makes an account of each user from before that was done, where people do not share accounts: with all they did, and with the
  * day they began when their signup is known. `after` is the user up to whom that is done. It gives back where it stands, and
@@ -150,7 +190,9 @@ export async function eachAnAccount(db: Queryable, siteId: string, after: string
     `select u.id, a.id is null or a.is_user or s.accounts_fixed or length(a.id) >= ${UNIQUE_FROM} as theirs from frondsight.sites s join frondsight.users u on u.site_id = s.id left join frondsight.accounts a on a.site_id = u.site_id and a.id = u.id
      where s.id = $1 and not s.own_accounts and u.account_id is null and u.id > $2 order by u.id limit ${STEP.people}`, [siteId, after]);
   if (!rows.length) return null;
-  const erased = await gone(rows.map(row => row.id)), people = rows.filter(row => row.theirs && !erased(row.id)).map(row => row.id as string);
+  const erased = await gone(rows.map(row => row.id)), theirs = rows.filter(row => row.theirs && !erased(row.id)).map(row => row.id as string);
+  // Somebody can get into an account in this very moment.
+  const people = (await holdPeople(db, siteId, theirs)) ? (await db.query("select id from frondsight.users where site_id = $1 and id = any($2) and account_id is null order by id", [siteId, theirs])).rows.map(row => row.id as string) : [];
   if (people.length) {
     const { rows: made } = await db.query(
       `insert into frondsight.accounts as a (site_id, id, is_user, props, trusted_keys, first_seen_at, last_seen_at) select u.site_id, u.id, true, u.props, array(select jsonb_object_keys(u.props)), u.first_seen_at, u.last_seen_at
@@ -160,6 +202,7 @@ export async function eachAnAccount(db: Queryable, siteId: string, after: string
     await db.query("update frondsight.events e set account_id = s.account_id from frondsight.sessions s where s.site_id = $1 and s.id = any($2) and e.site_id = $1 and e.session_id = s.id and e.account_id is null and e.user_id is null", [siteId, visits]);
     const { rowCount } = await db.query(`update frondsight.events set account_id = user_id where site_id = $1 and id = any(array(select id from frondsight.events where site_id = $1 and user_id = any($2) and account_id is null limit ${STEP.events}))`, [siteId, people]);
     if (visits.length === STEP.visits || rowCount === STEP.events) return after;
+    await bringPaid(db, siteId, people);
     await db.query(`update frondsight.leads l set account_id = e.account_id from (select account_id, substr(dedupe_key, 3) as id from frondsight.events where site_id = $1 and account_id = any($2) and ${OF_LEAD}) e where l.site_id = $1 and l.id = e.id and l.account_id is null`, [siteId, people]);
     const { rows: settled } = await db.query(`update frondsight.users u set account_id = u.id where u.site_id = $1 and u.id = any($2) and u.account_id is null returning ${grown("users", "u", "before.id = u.id")}`, [siteId, people]);
     tallyRoom(db, settled.reduce((sum, row) => sum + row.grown, 0));
@@ -181,9 +224,9 @@ export class Touches {
     if (accountId) { const seen = this.accounts.get(accountId); this.accounts.set(accountId, { ...wider(seen), user: seen?.user === false ? false : user ?? seen?.user }); }
     if (userId) { const seen = this.users.get(userId); this.users.set(userId, { ...wider(seen), accountId: accountId ?? seen?.accountId ?? null }); }
   }
-  /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. */
-  async save(db: Queryable, siteId: string, database?: string) {
-    for (const [id, touch] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, ...touch, trusted: true, database });
+  /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. `database` and `there` are those of `touchAccount`. */
+  async save(db: Queryable, siteId: string, { database, there }: { database?: string; there?: (account: string) => boolean } = {}) {
+    for (const [id, touch] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, ...touch, trusted: true, database, there: there?.(id) });
     for (const [id, touch] of [...this.users].sort(byId)) await touchUser(db, siteId, { id, ...touch, trusted: true });
   }
 }

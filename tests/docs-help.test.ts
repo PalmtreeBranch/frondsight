@@ -55,7 +55,7 @@ describe("where somebody is", () => {
     expect(kind("/shop")).toBe("/"); expect(kind("/shop/")).toBe("/"); expect(kind("/shop/accounts")).toBe("/accounts"); expect(kind("/shop/accounts/acme-42")).toBe("/accounts/…"); expect(kind("/shop/events/order_paid")).toBe("/events/…");
     expect(kind("/shop/funnels/new")).toBe("/funnels/new"); expect(kind("/shop/funnels/7f")).toBe("/funnels/…"); expect(kind("/shop/funnels/7f/edit")).toBe("/funnels/…/edit");
     expect(kind("/workspace/new")).toBe("/workspace/new"); expect(kind("/workspace/7f?tab=people")).toBe("/workspace/…?tab=people"); expect(kind("/workspace/7f?tab=plan&paid=1")).toBe("/workspace/…"); expect(kind("/sites")).toBe("/sites"); expect(kind("/account")).toBe("/account"); expect(kind("/new?workspace=7f")).toBe("/new");
-    expect(kind("/shop/settings?tab=stripe")).toBe("/settings?tab=stripe"); expect(kind("/shop/sources?view=spend&country=SE")).toBe("/sources?view=spend"); expect(pageAt("/shop/settings", "tab=stripe")).toMatchObject({ name: "Settings, Payments", at: "selling" });
+    expect(kind("/shop/settings?tab=payments")).toBe("/settings?tab=payments"); expect(kind("/shop/sources?view=spend&country=SE")).toBe("/sources?view=spend"); expect(pageAt("/shop/settings", "tab=payments")).toMatchObject({ name: "Settings, Payments", at: "payments" });
     expect(kind("/shop/nothing/of/this")).toBeUndefined(); expect(kind("/")).toBeUndefined();
   });
   it("holds nothing of what stands in the address", () => {

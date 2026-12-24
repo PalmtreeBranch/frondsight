@@ -109,7 +109,7 @@ Green is better and red is worse. A bounce rate that falls is green.
 
 **Revenue differs from Stripe.** Payments count with their tax and on the day they came in, and refunds are taken off on the day they were made. Stripe's own reports often take off fees as well. Accounts that you leave out of reports are not in the sum. Neither are payments in another currency, unless you [have them converted](payments.md#several-currencies). **Revenue** lists those below its table.
 
-**Revenue is too high.** The same payment may arrive in two ways, for example from Stripe and from an event that your server sends with an amount. Leave the amount out of the event.
+**Revenue is too high.** The same payment may arrive in two ways, for example from Stripe and from an event that your server sends with an amount. **Settings → Payments** says how many there are and by how much, and [counts each of them once](attribution.md#counted-twice).
 
 **A sale has no source.** Then nobody knows which visit it came from. The customer is from before the script was there, or [the visit does not get into the checkout](selling.md).
 

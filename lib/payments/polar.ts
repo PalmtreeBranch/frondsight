@@ -6,8 +6,9 @@
 import { standardId, standardKey } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
 import { fromMinor, monthsBetween } from "../stripe/amounts.ts";
-import { ask, because, jsonOf, lineFor, PaymentProblem, type Question } from "./ask.ts";
+import { ask, because, jsonOf, lineFor, notThere, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
+import { polarAt } from "./marks.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Bill, type Dispute, type Link, type Page, type PaymentProvider, type Refund, type Told, type Why } from "./types.ts";
 
@@ -17,7 +18,6 @@ const RIGHTS = ["orders:read", "subscriptions:read", "refunds:read"], DISPUTES =
 const PAID = new Set<unknown>(["paid", "refunded", "partially_refunded"]);
 const STATUS = new Map<unknown, Status>([["trialing", "trial"], ["active", "active"], ["past_due", "late"], ["paused", "paused"], ["trial_ended", "paused"], ["canceled", "ended"], ["unpaid", "ended"]]);
 const WHY = new Set<unknown>(["customer_service", "low_quality", "missing_features", "switched_service", "too_complex", "too_expensive", "unused", "other"] satisfies Why[]);
-const page = (test: boolean) => (test ? "https://sandbox.polar.sh" : "https://polar.sh");
 
 // ---- What the objects say ----
 
@@ -46,7 +46,7 @@ function readOrder(told: Told, object: any, test: boolean) {
   const minor = Math.max(0, must(minorOf(object.total_amount), "It has no amount.") + (minorOf(object.applied_balance_amount) ?? 0));
   const whose = whoseOf(object.customer_id, [object.metadata, thing(object.subscription).metadata], thing(object.customer).external_id);
   if (subscription) told.bills.push(...bills(object, subscription, currency));
-  if (!minor) { told.people.push({ ...whose, at }); return; }
+  if (!minor) { told.people.push({ ...whose, at, checkout: idOf(object.checkout_id) }); return; }
   // One that moved here from another provider goes on with a renewal, unless it was still on trial when it moved.
   const moved = Boolean(thing(object.metadata).provider_subscription_id) && !thing(object.subscription).trial_start, reason = object.billing_reason === "subscription_create" ? "new" : object.billing_reason === "subscription_update" ? "change" : "renewal";
   told.payments.push({ ...whose, id, at, amount: fromMinor(minor, currency), currency, reason: subscription ? reason : null, ...(moved ? { goesOn: true } : {}), subscription, products: nameOf(object), checkout: idOf(object.checkout_id), test });
@@ -76,7 +76,7 @@ function readSubscription(told: Told, object: any, test: boolean, last?: any) {
     startedAt, trialEndsAt, canceledAt: timeOf(object.canceled_at), endsAt: timeOf(object.ends_at), endedAt: timeOf(object.ended_at), pausedAt: timeOf(object.paused_at) ?? (object.status === "trial_ended" ? trialEndsAt : null),
     // Beside the reason stands a comment that the customer typed. Nobody looks at that one here.
     why: WHY.has(object.customer_cancellation_reason) ? object.customer_cancellation_reason : object.status === "unpaid" ? "payment_failed" : null,
-    lasting: lasting ? [lasting] : [], before: moved ? { id: idOf(moved), at: timeOf(object.created_at) ?? startedAt } : null, test,
+    lasting: lasting ? [lasting] : [], before: moved ? { id: idOf(moved), at: timeOf(object.created_at) ?? startedAt } : null, checkout: idOf(object.checkout_id), test,
   });
 }
 
@@ -108,17 +108,17 @@ type Params = [name: string, value: string][];
 const iso = (at: number) => new Date(at).toISOString(), statuses: Params = [...PAID].map(status => ["status", String(status)]);
 const isLast = (said: any, page: number) => said.items.length < LIMIT || (minorOf(thing(said.pagination).max_page) ?? Infinity) <= page;
 
-/** `gone` is set in `place` when the version is unknown, so that every question after this one goes without it. */
+/** A list, or one thing out of it, such as "orders/<id>". `gone` is set in `place` when the version is unknown, so that every question after this one goes without it. */
 async function get(link: Pick<Link, "key" | "test">, path: string, params: Params, question: Question, place: { gone?: string } = {}): Promise<any> {
-  const address = `https://${link.test ? "sandbox-api" : "api"}.polar.sh/v1/${path}/?${new URLSearchParams(params)}`;
+  const [list, one] = path.split("/"), address = `https://${link.test ? "sandbox-api" : "api"}.polar.sh/v1/${path}${one ? "" : `/?${new URLSearchParams(params)}`}`;
   const call = () => ask({ name: "Polar", line: lineFor("polar", link.key), perMinute: 300, hosts: ["api.polar.sh", "sandbox-api.polar.sh"], headers: { authorization: `Bearer ${link.key}`, ...(place.gone === VERSION ? {} : { "polar-version": VERSION }) } }, address, question);
   let answer = await call();
   if (answer.status === 404 && place.gone !== VERSION && !answer.headers.get("polar-version")) { place.gone = VERSION; answer = await call(); }
   if (answer.status === 401) throw new PaymentProblem("key", "Polar does not know this token any more. It has expired, or was deleted over there. Make a new one with No expiration and paste it here.");
-  if (answer.status === 403) throw new PaymentProblem("rights", `The token may not read ${path}. Open it in Polar under Settings, Access Tokens, tick ${path}:read and save. The same token goes on.`);
-  if (!answer.ok) throw new PaymentProblem("strange", `Polar answered with ${answer.status}.`);
+  if (answer.status === 403) throw new PaymentProblem("rights", `The token may not read ${list}. Open it in Polar under Settings, Access Tokens, tick ${list}:read and save. The same token goes on.`);
+  if (!answer.ok) throw new PaymentProblem("strange", `Polar answered with ${answer.status}.`, null, answer.status);
   const said = jsonOf("Polar", answer);
-  if (!Array.isArray(said.items)) throw new PaymentProblem("strange", "Polar answered without the list it was asked for.");
+  if (!one && !Array.isArray(said.items)) throw new PaymentProblem("strange", "Polar answered without the list it was asked for.");
   return said;
 }
 
@@ -182,15 +182,23 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   return { told, place: JSON.stringify(done ? begin(now, place) : place), done, past, at };
 }
 
+/** The orders since then. When there are more than fit in one answer, the older ones wait for the next round. */
+async function newest(link: Link, place: string | null, { since, signal }: { since: Date; signal?: AbortSignal }) {
+  const told = nothing(), { items } = await get(link, "orders", [...statuses, ["created_after", since.toISOString()], ["sorting", "-created_at"], ["page", "1"], ["limit", String(LIMIT)]], { signal }, { gone: keptPlace<Place>(place)?.gone });
+  for (const item of items.reverse()) reading(told, "payment", item, () => readOrder(told, item, link.test));
+  return { told };
+}
+
 export const polar: PaymentProvider = {
-  id: "polar", name: "Polar", rights: RIGHTS,
+  id: "polar", name: "Polar", rights: RIGHTS, names: true,
   fields: [{ name: "key", label: "Access token", example: "polar_oat_…", secret: true }],
   steps: (test = false) => [
-    `Open ${page(test).slice(8)} and look at the name of the organization on the page. It has to be the one that sells on this site.`, "Go to Settings, Access Tokens, and press Create token.", "Set Expiration to No expiration. Otherwise the connection ends after 30 days.",
+    `Open ${polarAt(test).slice(8)} and look at the name of the organization on the page. It has to be the one that sells on this site.`, "Go to Settings, Access Tokens, and press Create token.", "Set Expiration to No expiration. Otherwise the connection ends after 30 days.",
     `Tick ${RIGHTS.join(", ")} and ${DISPUTES}, and nothing that ends in write.`, "Press Create Token, copy it and paste it here. Polar shows it once.",
   ],
+  quick: ["Check that the right organization stands on top.", "Under Expiration choose No expiration, or it ends after 30 days.", "Create it, copy it, and paste it here."],
   // Polar made this page for a program of its own. It is the page of the steps with the name and the rights filled in.
-  keyPage: (test = false) => `${page(test)}/to/dashboard/cli/token?name=FrondSight&scopes=${[...RIGHTS, DISPUTES].join(",")}`,
+  keyPage: (test = false) => `${polarAt(test)}/to/dashboard/cli/token?name=FrondSight&scopes=${[...RIGHTS, DISPUTES].join(",")}`,
   wrong: given => (/^polar_oat_[A-Za-z0-9_-]{20,200}$/.test(given.key?.trim() ?? "") ? null : "A token of Polar begins with polar_oat_. Copy all of it."),
   async check(given, { signal } = {}) {
     const key = given.key.trim(), question = { signal, soon: true };
@@ -220,11 +228,11 @@ export const polar: PaymentProvider = {
     if (what === "dispute") reading(told, "dispute", data, () => readDispute(told, data, test));
     if (what === "subscription") reading(told, "subscription", data, () => readSubscription(told, data, test));
   }),
-  list,
+  list, newest,
   hook: {
     events: ["order.paid", "order.refunded", "refund.created", "refund.updated", "subscription.created", "subscription.updated", "subscription.migrated", "dispute.updated"],
-    words: (address, test = false) => [`Open ${page(test).slice(8)}, go to Settings, Webhooks, and press Add Endpoint.`, `Paste this address: ${address}`, "Leave Format on Raw, and tick the events that stand here.", "Press Create, then Copy Secret, and paste the secret here. Polar shows it once."],
+    words: (address, test = false) => [`Open ${polarAt(test).slice(8)}, go to Settings, Webhooks, and press Add Endpoint.`, `Paste this address: ${address}`, "Leave Format on Raw, and tick the events that stand here.", "Press Create, then Copy Secret, and paste the secret here. Polar shows it once."],
   },
-  linkTo: (customer, { test }) => `${page(test)}/to/dashboard/customers/${encodeURIComponent(customer)}`,
+  knows: (link, { id }, { signal } = {}) => get(link, `orders/${id}`, [], { signal, soon: true }).then(() => true, notThere),
   visitIn: object => { const { data, metadata, subscription } = thing(object); return visitFrom(thing(data).metadata, metadata, thing(subscription).metadata); },
 };

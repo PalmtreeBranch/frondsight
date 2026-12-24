@@ -18,8 +18,8 @@ export type Reason = "new" | "renewal" | "change" | "manual";
 export interface Whose {
   /** The provider's own number of the customer. With `customerOf` it stands for them until an account is known. */
   customer: string | null;
-  /** The account that the shop named at the checkout. */
-  account: string | null;
+  /** The account that the shop named at the checkout. `vague` when that is the reference of a checkout, which has no name: it can be the id of the user as well. */
+  account: string | null; vague?: boolean;
   /** The signed in person that the shop named at the checkout. */
   user: string | null;
   /** The shop's own id of the customer, kept beside the customer over there. Nobody says whether it is an account or a user. */
@@ -62,6 +62,8 @@ export interface Payment extends Whose {
   back?: string[];
   /** The shop's own account at another company took the money, such as "stripe". Whoever is connected there as well has the same payment twice. */
   through?: string;
+  /** The same for a shop, which knows more about an order than Stripe does. So the order counts, and what Stripe tells of it makes way. `ids` are its numbers over there, as far as the shop knows them, and `held` is when the card was checked, where the money was taken later. */
+  stripe?: { ids: string[]; held?: Date };
   test: boolean;
 }
 
@@ -132,6 +134,8 @@ export interface Subscribed extends Whose {
   before: { id: string | null; at: Date } | null;
   /** The payment that it began with, for a provider that does not write the subscription on that one. */
   began?: string | null;
+  /** The number of the checkout that it began with, as `Payment` has it. */
+  checkout?: string | null;
   /** Nobody will say that the trial is over, so its end has to be believed. */
   byDates?: boolean;
   test: boolean;
@@ -147,7 +151,7 @@ export interface Bill {
 }
 
 /** Somebody who bought something for nothing, such as a trial. It is no payment, but it says which visit won this customer. */
-export interface Person extends Whose { at: Date }
+export interface Person extends Whose { at: Date; /** As `Payment` has it. */ checkout?: string | null }
 
 /** What was sent and could not be understood. `why` is always one of our own sentences. */
 export interface Unread { what: "payment" | "refund" | "dispute" | "subscription" | "message"; id: string | null; why: string }
@@ -222,6 +226,8 @@ export interface PaymentProvider {
   fields: readonly Field[];
   /** Where the key is made, step by step, in the words of the pages over there. */
   steps(test?: boolean): string[];
+  /** The fewer steps that are left when `keyPage` opens with everything filled in. */
+  quick?: readonly string[];
   /** The page over there on which the key is made. Null when it depends on the shop. */
   keyPage(test?: boolean): string | null;
   /** What the key has to be allowed, in the provider's words. */
@@ -236,6 +242,16 @@ export interface PaymentProvider {
   read(message: Message, link: Link): Told;
   /** Everything since a moment, page by page. `place` is what the last page gave, or null at the beginning. */
   list(link: Link, place: string | null, options?: Asking): Promise<Page>;
+  /** The newest payments, with one question, for somebody who is looking right now. The next round reads them once more with all that belongs to them, so this moves no place. Where it is missing, a whole round takes no more than that. */
+  newest?(link: Link, place: string | null, options: { since: Date; signal?: AbortSignal }): Promise<Pick<Page, "told" | "stored">>;
+  /** False where nobody tells of subscriptions, so that no zero is said about them. */
+  subscriptions?: false;
+  /** Every payment and every subscription says which product it was for, in lists and in messages alike. So a person can choose which of them count at a site. */
+  names?: true;
+  /** Whether this account has a payment that is here already, by its number over there and the time at which it was paid. For a new key, because no provider says whose it is in the same words every time. */
+  knows(link: Link, payment: { id: string; at: Date }, options?: { signal?: AbortSignal }): Promise<boolean>;
+  /** Every shop counts its orders from one, so the payments of two shops cannot stand side by side in one site. */
+  mixes?: boolean;
   hook: {
     /** What has to be ticked over there. */
     events: readonly string[];
@@ -252,8 +268,6 @@ export interface PaymentProvider {
     queue?: boolean;
     drop?(link: Link, id: string): Promise<void>;
   };
-  /** The page of a customer at the provider. Null when there is none that can be named. */
-  linkTo(customer: string, link: Pick<Link, "settings" | "test">): string | null;
   /** Our key of the visit, and the visitor of DataFast, out of what a checkout, an order or a message holds. */
   visitIn(object: unknown): { visit: string | null; datafast: string | null };
 }

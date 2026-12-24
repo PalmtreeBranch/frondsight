@@ -115,12 +115,15 @@ const EVENT_BY = {
 export const isEventBy = (by: unknown): by is string => typeof by === "string" && (Object.hasOwn(EVENT_BY, by) || /^(prop|account):.{1,64}$/.test(by));
 
 /** What there is to split this event by, the most telling first. */
+/** An id has another value in almost every event, so a split by it says little. Payments of every provider carry such ones. */
+const isId = (key: string) => /(^|_)id$|^(customer|payment|invoice|charge|guess)$/i.test(key);
 export function splitsOf({ props, accountProps, origins, noun }: { props: string[]; accountProps: string[]; origins: Origin[]; noun: string }): { value: string; label: string }[] {
   const general = (["channel", ...(origins.includes("browser") ? ["page", "country", "device"] : []), ...(origins.length > 1 ? ["origin"] : [])] as (keyof typeof EVENT_BY)[]).map(value => ({ value, label: EVENT_BY[value].label }));
-  return [...props.map(key => ({ value: `prop:${key}`, label: key })), ...general, ...accountProps.map(key => ({ value: `account:${key}`, label: `${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${key}` }))];
+  const own = (ids: boolean) => props.filter(key => isId(key) === ids).map(key => ({ value: `prop:${key}`, label: key }));
+  return [...own(false), ...general, ...accountProps.map(key => ({ value: `account:${key}`, label: `${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${key}` })), ...own(true)];
 }
 export const splitName = (by: string) => by.includes(":") ? by.slice(by.indexOf(":") + 1) : EVENT_BY[by as keyof typeof EVENT_BY].label;
-export const splitLabel = (by: string, value: string | null) => value === null ? (by.includes(":") ? `No ${splitName(by)}` : valueLabel(by, "(none)")) : by === "origin" ? ORIGINS[value as Origin] ?? value : value === "" ? "Empty" : valueLabel(by, value);
+export const splitLabel = (by: string, value: string | null) => value === null ? (by.includes(":") ? `No ${splitName(by)}` : valueLabel(by, by === "channel" ? "(unknown)" : "(none)")) : by === "origin" ? ORIGINS[value as Origin] ?? value : value === "" ? "Empty" : valueLabel(by, value);
 
 export interface EventValue { value: string | null; count: number; people: number }
 export interface Numbers { /** How many of the events had a number here. */ count: number; sum: number; mean: number; middle: number; low: number; high: number }

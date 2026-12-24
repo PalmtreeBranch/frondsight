@@ -167,6 +167,8 @@ export async function one<T = Row>(text: string, values: unknown[] = []): Promis
 }
 
 const RETRY = new Set(["40P01", "40001"]);
+/** For a transaction that finds something changed which it had looked up before. It begins anew, as after a deadlock. */
+export const anew = () => Object.assign(new Error("Something changed in this very moment."), { code: "40001" });
 /** When two transactions wait for each other, Postgres stops one of them. That one is simply run again. */
 async function again<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
