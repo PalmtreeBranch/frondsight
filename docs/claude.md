@@ -51,7 +51,7 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue): new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
 | `get_bots`, `get_bot_pages` | [Which assistants and search engines read your pages](bots.md), what they looked for in vain, and which pages they have never seen. |
 | `list_notes` | [What happened on which day](notes.md): what you wrote down, releases, commits, mentions and new sites, and what was unusual about a day. |
-| `list_events`, `get_event` | Event names, and one event over time and by property. |
+| `list_events`, `get_event` | [Every event](events.md) with the name you gave it and the share of your visitors who did it, and one event over time, with all its properties. |
 | `list_segments` | [Filters that somebody gave a name](filters.md#segments), which every report with filters takes. |
 | `list_funnels`, `suggest_funnels`, `run_funnel`, `explain_funnel` | [Funnels](funnels.md), saved or not, and what goes together with finishing one. |
 | `get_stuck_accounts` | Who stopped where. |

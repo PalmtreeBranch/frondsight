@@ -67,6 +67,7 @@ Use one of these, or all of them together. They meet in the account id.
 | [What people type at Google](docs/search-console.md) | Search terms from Google Search Console, the place you stand on, and an estimate of what each term earned. |
 | [A page for people without an account](docs/sharing.md) | A link to the overview of a site: read only, with or without amounts of money, with a password if you want one. Also small figures for your own website, such as how many people are there now. |
 | [Single visits](docs/visits.md) | Who came, from where, what they opened and did, one visit at a time under made-up names. |
+| [Events](docs/events.md) | One chart for all of them, what share of your visitors did each, and names and colours of your own. |
 | [Filters](docs/filters.md) | Every report for one channel, one country, people who saw a page or did something, or one plan, with the same meaning everywhere. |
 | [Who is likely to pay](docs/score.md) | Five steps for accounts that never paid, learned from what your customers did before they paid, with the signs for and against. |
 | [What another tool counted before](docs/history.md) | From DataFast, Plausible, Google Analytics, Umami or a table of your own, as sums by day, so your charts do not begin at zero. |
