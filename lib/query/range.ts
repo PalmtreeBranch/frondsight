@@ -61,10 +61,14 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR, HALF_HOUR = 30 * MIN
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** A moment with its zone. In an address a plus sign that nobody encoded arrives as a space. */
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[ +-]\d{2}:?\d{2})$/;
-/** Where a day or a moment begins, or with `over` where that day is over. */
+/** Nothing was counted before. A year with a digit too few is a slip of the hand, and no database knows the days that far back. */
+export const EARLIEST = "1970-01-01";
+/** Where a day or a moment begins, or with `over` where that day is over. What lies before all counting or in the next century is moved to its edge. */
 function momentOf(text: string | null | undefined, timeZone: string, over = false): Date | null {
   const day = DATE.exec(text || ""), at = day ? localMidnight(+day[1], +day[2], +day[3] + (over ? 1 : 0), timeZone) : MOMENT.test(text || "") ? new Date(text!.replace(" ", "+")) : null;
-  return at && Number.isFinite(at.getTime()) ? at : null;
+  if (!at || !Number.isFinite(at.getTime())) return null;
+  const [first, last] = [1970, 2100].map(year => localMidnight(year, 1, 1, timeZone));
+  return at < first ? first : at > last ? last : at;
 }
 
 /** What an address or a question says about time. `from` and `to` are days, and `to` counts as a whole one, or moments such as 2026-12-01T09:00:00+01:00, where it is the first that does not count. */
@@ -78,7 +82,9 @@ const MONTHS: Partial<Record<RangeKey, number>> = { month: 1, "3m": 3, "6m": 6, 
 /** `since` is when the first thing happened. Only "All time" has to know, and `periodOf` looks it up. */
 export function resolveRange(input: RangeInput, timeZone: string, now = new Date(), since: Date | null = null): Range {
   const today = localDate(now, timeZone), day = (back: number) => localMidnight(today.year, today.month, today.day - back, timeZone), month = (back: number) => localMidnight(today.year, today.month - back, 1, timeZone);
-  const from = momentOf(input.from, timeZone), end = momentOf(input.to, timeZone, true);
+  const from = momentOf(input.from, timeZone), asked = momentOf(input.to, timeZone, true);
+  // Whoever names an end that lies years ahead means until today. Held against as long a time before it, that would be the last century.
+  const end = asked && from && from < now && asked > localMidnight(today.year + 1, today.month, today.day, timeZone) ? day(-1) : asked;
   if (from && end && from < end) {
     const to = end > now && from < now ? now : end, [first, last] = [isoDate(from, timeZone), isoDate(new Date(end.getTime() - 1), timeZone)];
     if (sinceMidnight(from, timeZone) || sinceMidnight(end, timeZone)) return finish({ key: "custom", from, to, until: end, label: `${first}, ${clockOf(from, timeZone)} to ${first === isoDate(end, timeZone) ? "" : `${isoDate(end, timeZone)}, `}${clockOf(end, timeZone)}`, months: 0 }, input, timeZone);

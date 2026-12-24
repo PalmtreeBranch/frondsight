@@ -273,6 +273,21 @@ describe("ranges", () => {
     expect(resolveRange({ from: "2025-01-01", to: "2025-12-31" }, "UTC", new Date("2026-12-22T09:00:00Z")).label).toBe("2025");
     expect(resolveRange({ from: "2025-02-01", to: "2026-01-31" }, "UTC", new Date("2026-12-22T09:00:00Z")).label).toBe("2025-02-01 to 2026-01-31");
   });
+  it("takes a year that nobody can have meant for the first one that counts, and an end that lies years ahead for today", () => {
+    const now = new Date("2026-12-23T09:00:00Z"), at = (from: string, to: string) => resolveRange({ from, to }, zone, now), days = (range: ReturnType<typeof at>) => [range.from, range.to, range.previousFrom, range.previousTo].map(local);
+    // A digit too few, and what a program writes for "everything". Every day of it has a point of its own in the chart, up to now.
+    for (const from of ["0202-01-01", "0001-01-01", "1900-01-01", "0202-01-01T00:00Z"]) {
+      const range = at(from, "2026-12-23"), slots = slotsOf(range, zone);
+      expect([local(range.from), range.label, slots[0].at, slots.at(-1)!.at], from).toEqual(["1970-01-01 00:00", "1970-01-01 to 2026-12-23", "1970-01-01T00:00", "2026-12-01T00:00"]);
+    }
+    // "From this day on" is held against the stretch right before, and not against the last century.
+    for (const to of ["9999-12-31", "2099-12-31", "2027-12-24", "9999-12-31T23:59Z"]) expect([at("2026-12-01", to).label, ...days(at("2026-12-01", to))], to).toEqual(["2026-12-01 to 2026-12-23", "2026-12-01 00:00", "2026-12-23 10:00", "2026-11-08 00:00", "2026-11-30 10:00"]);
+    // The year that goes on, and the one from the first of October, keep their end.
+    expect([at("2026-01-01", "2026-12-31").label, at("2026-10-01", "2027-09-30").label]).toEqual(["2026", "2026-10-01 to 2027-09-30"]);
+    // Nothing has happened yet in a year to come. Nobody can ask for more of them than a chart has room for.
+    for (const [from, to] of [["2030-01-01", "9999-12-31"], ["2030-01-01T00:00Z", "9999-12-31T23:59Z"]]) for (const end of days(at(from, to))) expect(end, `${from} ${to}`).toMatch(/^(19|20|21)\d\d-/);
+    expect(slotsOf(at("2030-01-01", "9999-12-31"), zone).length).toBeLessThan(1_000); expect(at("9998-01-01", "9999-12-31").key).toBe("30d");
+  });
 });
 
 /** The slow, obvious definition: try every way to pick events in order. */

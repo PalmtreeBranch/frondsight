@@ -9,7 +9,7 @@ import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
 import { humanEvent } from "@/lib/query/conditions.ts";
-import { headingOf, isoDate, RANGE_OPTIONS, resolveRange, STARS, VERSUS, type Heading, type RangeAddress, type RangeKey } from "@/lib/query/range.ts";
+import { EARLIEST, headingOf, isoDate, RANGE_OPTIONS, resolveRange, STARS, VERSUS, type Heading, type RangeAddress, type RangeKey } from "@/lib/query/range.ts";
 import { withTime, type Added } from "@/lib/href.ts";
 import { Panel, pop } from "./panel";
 import styles from "./period.module.css";
@@ -111,8 +111,8 @@ export function RangePicker({ page, timezone, now, added, closer = true }: { /**
         <hr className={ui.divider} />
         <form className={ui.form} onSubmit={event => { event.preventDefault(); setOpen(false); set({ range: "custom", from: dates.from, to: dates.to }); }}>
           <div className={ui.dates}>
-            <label>From<input type="date" required max={dates.to || today} value={dates.from} onChange={event => setDates({ ...dates, from: event.target.value })} /></label>
-            <label>To<input type="date" required min={dates.from} max={today} value={dates.to} onChange={event => setDates({ ...dates, to: event.target.value })} /></label>
+            <label>From<input type="date" required min={EARLIEST} max={dates.to || today} value={dates.from} onChange={event => setDates({ ...dates, from: event.target.value })} /></label>
+            <label>To<input type="date" required min={dates.from || EARLIEST} max={today} value={dates.to} onChange={event => setDates({ ...dates, to: event.target.value })} /></label>
           </div>
           <Button type="submit" variant="secondary" size="sm">Show these dates</Button>
         </form>
