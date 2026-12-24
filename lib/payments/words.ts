@@ -4,7 +4,7 @@ import type { Others } from "./held.ts";
 import { PROVIDERS, type Provider } from "./names.ts";
 import type { Choice } from "./sold.ts";
 import type { Found, Sums } from "./twice.ts";
-import type { Without } from "./without.ts";
+import type { Part, Without } from "./without.ts";
 
 const and = new Intl.ListFormat("en");
 /** "Stripe and Polar" */
@@ -70,17 +70,23 @@ const PLACE: Record<Provider, (noun: string) => string> = {
   woocommerce: () => "Write the visit into a field of the order called `_frondsight_visit`.",
   shopify: () => "Write the visit into an attribute of the cart called `frondsight_visit`.",
 };
-/** Why nobody knows what led to some purchases, and what to do about it. One entry for each reason, and `line` is there to be copied. Code stands between backticks. */
-export function withoutWords(provider: Provider, { purchases, alone, links, marks, tied, since }: Without, noun: string, timezone: string): { text: string; line?: string }[] {
-  const when = since ? `since the first visit on ${date(since, timezone)}` : "of the last 30 days", rest = alone - links - marks;
+/** The end of the address of a page after paying, where the provider writes the number of the checkout into it. */
+const BACK: Partial<Record<Provider, string>> = { stripe: "`?session_id={CHECKOUT_SESSION_ID}`", polar: "`?checkout_id={CHECKOUT_ID}`" };
+/** Why nobody knows what led to some purchases, and what to do about it. One entry for each reason, and `line` is there to be copied. Code stands between backticks. What cannot be known is not said as if it were. */
+export function withoutWords(provider: Provider, { purchases, links, marks, rest, lost, since }: Without, noun: string, timezone: string): { text: string; line?: string }[] {
+  const when = since ? `since the first visit on ${date(since, timezone)}` : "of the last 30 days", all: { text: string; line?: string }[] = [];
   // Of how many, and since when, is only said once.
-  const some = (n: number, before = 0) => (before ? `${count(n)} of the ${count(purchases)}` : `${n < purchases ? `${count(n)} of ${count(purchases)} purchases` : n === 1 ? "The one purchase" : `All ${count(n)} purchases`} ${when}`);
-  return [
-    ...(links ? [{ text: `${some(links)} came through ${links === 1 ? "a payment link and carries" : "payment links and carry"} no visit. ${tied
-      ? "Clicks on your site do carry it, so these links were opened somewhere else, such as in a mail. Let Stripe send buyers back to your site after paying, with `?session_id={CHECKOUT_SESSION_ID}` at the end of the address." : "Add `data-payments` to the tag."}` }] : []),
-    ...(marks ? [{ text: `${some(marks, links)} ${marks === 1 ? "carries" : "carry"} DataFast's mark and not ours. Add this line beside it. The visit is what \`frondsight.visit\` says on your page.`, line: provider === "woocommerce" ? "_frondsight_visit: visit," : "frondsight_visit: visit," }] : []),
-    ...(rest > 0 ? [{ text: `${rest === purchases && rest > 1 ? `None of the ${count(rest)} purchases ${when} carries a visit.` : `${some(rest, links + marks)} ${rest === 1 ? "carries" : "carry"} no visit${links ? " either" : ""}.`} ${PLACE[provider](noun)}` }] : []),
-  ];
+  const some = (n: number) => (all.length ? `${count(n)} of the ${count(purchases)}` : `${n < purchases ? `${count(n)} of ${count(purchases)} purchases` : n === 1 ? "The one purchase" : `All ${count(n)} purchases`} ${when}`);
+  // Somebody has put it right since then, and only what came later still asks for something.
+  const old = [links, marks, rest].reduce((sum, part) => sum + (part.before ?? 0), 0), late = (part: Part) => part.count - (part.before ?? 0), [linked, marked, others] = [late(links), late(marks), late(rest)];
+  if (linked) all.push({ text: `${some(linked)} came through ${linked === 1 ? "a payment link and carries" : "payment links and carry"} no visit. ${links.before === null ? "Add `data-payments` to the tag, so that clicks on your site carry it."
+    : `Clicks on your site do carry it, so ${linked === 1 ? "this one was" : "these were"} opened somewhere else, such as in a mail, or in a browser that blocks the script. Let every payment link send buyers back to your site after paying, with ${BACK.stripe} at the end of the address.`}` });
+  if (marked) all.push({ text: `${some(marked)} ${marked === 1 ? "carries" : "carry"} DataFast's mark and not ours. Add this line beside it. The visit is what \`frondsight.visit\` says on your page.`, line: provider === "woocommerce" ? "_frondsight_visit: visit," : "frondsight_visit: visit," });
+  if (others) all.push({ text: rest.before !== null ? `${some(others)} ${others === 1 ? "carries" : "carry"} no visit, and others do. ${others === 1 ? "It" : "They"} can come from another checkout of yours, ${provider === "polar" ? "from a link in a mail, " : ""}or from a browser that blocks the script.${provider === "polar" ? ` Let Polar send buyers back to your site after paying, with ${BACK.polar} at the end of the address.` : ""}`
+    : `${others === purchases && others > 1 ? `None of the ${count(others)} purchases ${when} carries a visit.` : `${some(others)} ${others === 1 ? "carries" : "carry"} no visit${linked ? " either" : ""}.`} ${PLACE[provider](noun)}` });
+  if (lost) all.push({ text: `${some(lost)} ${lost === 1 ? "names a visit that is not here. It belongs to another site, is left out on this one, or was" : "name visits that are not here. They belong to another site, are left out on this one, or were"} stopped by a blocker.` });
+  if (old) all.push({ text: all.length ? `Another ${old === 1 ? "one" : count(old)} came before the first purchases that carry a visit.` : `${some(old)} ${old === 1 ? "carries no visit. It" : "carry no visit. They"} came before the first purchases that do.` });
+  return all;
 }
 
 /** Payments that count twice, in two sentences. */

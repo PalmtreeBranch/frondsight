@@ -6,6 +6,7 @@ import { forgetCheckout, freshCheckout } from "../payments/checkouts.ts";
 import { visitFrom, whoseOf } from "../payments/common.ts";
 import { claimPayments, DATABASE, HEARSAY, Owners, takeAlong } from "../payments/owner.ts";
 import type { Whose } from "../payments/types.ts";
+import type { Via } from "../payments/without.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 
 export const idOf = (value: any): string | null => { const id = typeof value === "string" ? value : value?.id; return typeof id === "string" && /^[A-Za-z0-9_]{1,120}$/.test(id) ? id : null; };
@@ -13,11 +14,10 @@ export const idOf = (value: any): string | null => { const id = typeof value ===
 /** All that a shop can have written on this, and on what it was made from. Checkout and links for paying keep one id for it, and that is the account as well, or the visit. */
 const writtenOn = (object: any): unknown[] => [object?.metadata, object?.subscription_details?.metadata, object?.parent?.subscription_details?.metadata, object?.lines?.data?.[0]?.metadata, { account_id: object?.client_reference_id }];
 
-/** How a purchase came about, as far as it says why nobody knows what led to it: through a payment link, or out of code that writes the mark of DataFast and not ours. Settings tell from it what is missing. */
-export function viaOf(object: any): "link" | "datafast" | null {
-  if (idOf(object?.payment_link)) return "link";
+/** How a purchase came about, see `Via`. */
+export function viaOf(object: any): Via | null {
   const { visit, datafast } = visitFrom(...writtenOn(object));
-  return datafast && !visit ? "datafast" : null;
+  return idOf(object?.payment_link) ? (visit ? "click" : "link") : visit ? "visit" : datafast ? "datafast" : null;
 }
 
 /** Everything of one account goes to another, because they turned out to be the same customer. `user` is for one that is new here, as in `touchAccount`: without it nobody would know the user with number 12 again. */

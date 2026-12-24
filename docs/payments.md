@@ -117,9 +117,12 @@ Whoever buys twice without an account is one customer when both payments name th
 
 The row of a provider says how many purchases nobody knows the visit of, and what to do about it. It looks at the last 30 days, and at nothing from before your first visit. Renewals are left out, because nobody comes by for one.
 
-- **They came through a payment link.** Add `data-payments` to the script tag. If it stands there already, the link was opened somewhere else, and [the page after paying](#the-page-after-paying-says-it) helps.
+- **They came through a payment link.** Add `data-payments` to the script tag. If it stands there already, the link was opened somewhere else, such as in a mail, or in a browser that blocks the script. For the first of these, [the page after paying](#the-page-after-paying-says-it) helps.
 - **They carry DataFast's mark and not ours.** The row has the line to add beside it.
 - **They carry nothing.** The checkout is made by your server or by code, so [it has to take the visit in](#the-checkout-carries-it).
+- **They name a visit that is not here.** It belongs to another of your sites, you [leave it out](tracking.md#leave-your-own-visits-out), or a blocker stopped it.
+
+Once a purchase carries a visit, the ones from before it stand apart. So the row says what is left to do, and not what you have put right already.
 
 ## See who paid
 
