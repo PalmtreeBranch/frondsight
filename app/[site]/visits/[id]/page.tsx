@@ -1,45 +1,45 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CopyText } from "@/components/app/copy-text";
+import { StepLine } from "@/components/app/timeline";
 import { Face } from "@/components/app/face";
 import { ChanceOf } from "@/components/app/likely";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Page, ui } from "@/components/app/ui";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
-import { clock, date, dateTime, duration, flag, money, several } from "@/lib/format.ts";
+import { count, date, dateTime, flag, several } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
-import { ORIGINS, type Origin } from "@/lib/labels.ts";
+import { can } from "@/lib/auth/roles.ts";
+import { shortId } from "@/lib/names.ts";
+import { visitFacts } from "@/lib/query/as-text.ts";
 import { openPage, type Search } from "@/lib/page.ts";
-import { lengthOf, visitOf } from "@/lib/query/visits.ts";
+import { visitOf } from "@/lib/query/visits.ts";
 import { memberView } from "@/lib/share/view.ts";
-import { openFor } from "@/lib/story.ts";
 
 export const metadata: Metadata = { title: "Visit" };
-const KNOWN = { account: "Signed in", user: "Signed in", visitor: "On other days too, because they agreed to it", day: "On this day only" };
 
 export default async function VisitPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), visit = await visitOf(site, memberView(member.role, member.all), (await params).id);
   if (!visit) notFound();
-  const now = Date.now(), length = lengthOf(visit, now), { tags } = visit, name = visit.account?.name ?? visit.name;
-  const facts: [string, string | null][] = [["Channel", visit.channel], ["Site", visit.referrer], ["Source", tags.source], ["Medium", tags.medium], ["Campaign", tags.campaign], ["Content", tags.content], ["Term", tags.term], ["Host", visit.hostname], ["First page", visit.entry], ["Last page", visit.page],
-    ["Place", visit.place && `${visit.country ? `${flag(visit.country)} ` : ""}${visit.place}`], ["Device", [visit.device, visit.browser, visit.os].filter(Boolean).join(", ") || null], ["Length", length === null ? "Here now" : duration(length)], ["Pages", String(visit.pages)], ["Has paid", visit.paid ? money(visit.paid, site.currency) : null], ["Recognised", KNOWN[visit.known]]];
+  const name = visit.account?.name ?? visit.name, facts = visitFacts(site, visit, Date.now()), id = visit.user, funnels = can(member.role, "manage");
+  const theirs = carry(`/${site.id}/visits`, query, { user: id, range: "all", from: null, to: null }, "time");
   let day = "";
   return <Page back={{ href: carry(`/${site.id}/visits`, query), label: "Visits" }} title={<span className={ui.row} style={{ gap: 12 }}><Face look={visit.look} size={36} />{name}</span>}
     lead={<>{dateTime(visit.since, site.timezone)}{visit.account ? <>, <Link className={ui.link} href={carry(`/${site.id}/accounts/${encodeURIComponent(visit.account.id)}`, query)}>open the {site.account_noun}</Link></> : ". The name is made up."}</>}>
-    <section className={cx(ui.card, ui.stack)} aria-label="What happened"><div className={cx(ui.row, ui.between)}><h2 className={ui.cardTitle}>What happened</h2><CopyButton value={visit.story.join(" ")} label="Copy the text" iconOnly variant="plain" /></div><p style={{ maxWidth: "75ch" }}>{visit.story.join(" ")}</p></section>
+    <section className={cx(ui.card, ui.stack)} aria-label="What happened"><div className={cx(ui.row, ui.between)}><h2 className={ui.cardTitle}>What happened</h2><CopyButton value={visit.story.join(" ")} label="Copy these sentences" iconOnly variant="plain" /></div><p style={{ maxWidth: "75ch" }}>{visit.story.join(" ")}</p></section>
     <div className={ui.split}>
-      <section className={cx(ui.card, ui.stack)} aria-label="Step by step"><h2 className={ui.cardTitle}>Step by step</h2>
+      <section className={cx(ui.card, ui.stack)} aria-label="Step by step"><div className={cx(ui.row, ui.between)}><h2 className={ui.cardTitle}>Step by step</h2><CopyText from={`/api/app/${site.id}/timeline?visit=${visit.id}`} /></div>
         {visit.entries.length ? <ul className={ui.timeline}>{visit.entries.flatMap(entry => { const on = date(entry.at, site.timezone), head = on !== day; day = on;
-          return [head && <li key={`d${on}`} className={ui.day}>{on}</li>, <li key={entry.id} className={ui.event}><time dateTime={entry.at}>{clock(entry.at, site.timezone)}</time>
-            <div><strong className={ui.breakAll}>{entry.title}</strong>{entry.amount != null && entry.currency && <> {money(entry.amount, entry.currency)}</>}{Object.keys(entry.props).length > 0 && <p className={ui.props}>{Object.entries(entry.props).map(([key, value]) => <span key={key}>{key} <b>{value}</b></span>)}</p>}</div>
-            <span className={cx(ui.muted, ui.small)}>{entry.name === "$pageview" ? entry.open !== null && openFor(entry.open) : ORIGINS[entry.source as Origin] ?? entry.source}</span></li>]; })}</ul> : <p className={ui.hint}>Nothing is stored about this visit any more but where it came from.</p>}
-        {visit.cut && <p className={ui.hint}>Only the first {visit.entries.length} are shown.</p>}
+          return [head && <li key={`d${on}`} className={ui.day}>{on}</li>, <StepLine key={entry.id} siteId={site.id} timezone={site.timezone} singles funnels={funnels} day={on} open={entry.open} step={{ ...entry, amount: entry.amount ?? null, currency: entry.currency ?? null }} />]; })}</ul> : <p className={ui.hint}>Nothing is stored about this visit any more but where it came from.</p>}
+        {visit.cut && <p className={ui.hint}>The first {count(visit.entries.length)} are shown. There are {count(visit.left)} more.</p>}
       </section>
       <div className={cx(ui.stack, ui.aside)}>
-        <section className={cx(ui.card, ui.stack)} aria-label="Facts"><h2 className={ui.cardTitle}>Facts</h2><dl className={ui.facts}>{facts.filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{key}</dt><dd className={ui.breakAll}>{value}</dd></div>)}</dl></section>
+        <section className={cx(ui.card, ui.stack)} aria-label="Facts"><h2 className={ui.cardTitle}>Facts</h2><dl className={ui.facts}>{facts.filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{key}</dt><dd className={ui.breakAll}>{key === "Place" && visit.country && `${flag(visit.country)} `}{key === "Recognised" && id ? <>Signed in as <Link className={ui.link} href={visit.account && visit.account.id !== id ? carry(`/${site.id}/accounts/${encodeURIComponent(visit.account.id)}`, query, { user: id }) : theirs}>{shortId(id)}</Link></> : value}</dd></div>)}
+          <div style={{ alignItems: "center" }}><dt>Id of the visit</dt><dd className={ui.row} style={{ gap: 4, flexWrap: "nowrap" }}><span className={ui.code}>{visit.id.slice(0, 8)}</span><CopyButton value={visit.id} label="Copy the id of the visit" iconOnly variant="plain" /></dd></div></dl></section>
         {visit.chance && <section className={cx(ui.card, ui.stack)} aria-label="Likely to pay"><h2 className={ui.cardTitle}>Likely to pay</h2><ChanceOf chance={visit.chance} currency={site.currency} />
           <ul className={ui.list}>{visit.chance.signs.map(sign => <li key={sign}>{sign}</li>)}</ul>{!visit.chance.score && <p className={ui.hint}>It goes by the channel and the number of pages, and says nothing about the person.</p>}</section>}
-        {visit.others.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Other visits"><h2 className={ui.cardTitle}>{visit.known === "account" ? `Other visits of ${name}` : visit.known === "day" ? "Same browser and network, same day" : "Other visits of this visitor"}</h2>{visit.known === "day" && <p className={ui.hint}>They can be of several people.</p>}
+        {visit.others.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Other visits"><h2 className={ui.cardTitle}>{visit.known === "account" ? `Other visits of ${name}` : visit.known === "user" && id ? `Other visits of ${shortId(id)}` : visit.known === "day" ? "Same browser and network, same day" : "Other visits of this visitor"}</h2>{visit.known === "day" && <p className={ui.hint}>They can be of several people.</p>}
           <ul className={ui.list}>{visit.others.map(other => <li key={other.id}><span className={ui.itemText}><Link className={ui.rowLink} href={carry(`/${site.id}/visits/${other.id}`, query)}>{dateTime(other.since, site.timezone)}</Link><span className={ui.cellSub}>{[other.source ?? other.channel, other.device].filter(Boolean).join(", ")}</span></span><span className={ui.muted}>{several(other.pages, "page")}</span></li>)}</ul></section>}
         {visit.place && <PlacesCredit />}
       </div>

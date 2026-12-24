@@ -1,0 +1,27 @@
+.visit { padding: 18px 0 8px; }
+.visit p { color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.day + .visit { padding-top: 4px; }
+.day { padding-bottom: 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: 500; }
+.step { grid-template-columns: 48px minmax(0, 1fr) auto auto; }
+.step > :last-child { align-self: center; margin: -6px -6px -6px -4px; }
+.menu { display: grid; list-style: none; margin: 0; padding: 0; }
+.menu a { display: block; margin: 0 -8px; border-radius: 6px; padding: 8px; color: var(--foreground); font-size: var(--text-sm); text-decoration: none; }
+.menu a:hover, .menu a:focus-visible { background: var(--surface-muted); }
+
+.half { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 16px 40px; align-items: center; }
+.months { display: grid; grid-template-columns: repeat(26, minmax(0, 1fr)); height: 18px; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
+.days { display: grid; grid-auto-flow: column; grid-template-columns: repeat(26, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); gap: 2px; }
+.days button { position: relative; appearance: none; width: 100%; margin: 0; border: 0; border-radius: 3px; padding: 0; aspect-ratio: 1; background: var(--surface-muted); cursor: pointer; }
+.days button[data-step="1"], .key [data-step="1"] { background: color-mix(in oklab, var(--link-accent) 28%, var(--surface-muted)); }
+.days button[data-step="2"], .key [data-step="2"] { background: color-mix(in oklab, var(--link-accent) 50%, var(--surface-muted)); }
+.days button[data-step="3"], .key [data-step="3"] { background: color-mix(in oklab, var(--link-accent) 74%, var(--surface-muted)); }
+.days button[data-step="4"], .key [data-step="4"] { background: var(--link-accent); }
+.days button:hover, .days button:focus-visible, .days button[aria-pressed="true"] { z-index: 1; outline: 2px solid var(--foreground); outline-offset: 1px; }
+.days [data-paid], .key [data-paid] { box-shadow: inset 0 0 0 2px var(--foreground); }
+.days [data-goal]::after, .key [data-goal]::after { position: absolute; inset: 0; width: 40%; height: 40%; margin: auto; border-radius: 50%; background: var(--foreground); content: ""; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; color: var(--text-secondary); font-size: var(--text-xs); }
+.key span { display: inline-flex; align-items: center; gap: 4px; }
+.key i { position: relative; width: 11px; height: 11px; border-radius: 3px; background: var(--surface-muted); }
+.said { min-height: 20px; margin-top: 8px; color: var(--text-secondary); font-size: var(--text-xs); }
+
+@container screen-main (max-width: 860px) { .half { grid-template-columns: minmax(0, 1fr); } }
