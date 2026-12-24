@@ -368,7 +368,7 @@ describe("Certificates", () => {
   });
   it("a workspace that is suspended gets none, takes nothing of what is there for all, and hears no promise", async () => {
     const site = await customer("a"); await addName(site, jo, "stats.acme.com"); await look(site.id, "stats.acme.com"); lead("stats.acme.com"); await look(site.id, "stats.acme.com"); await sql("update frondsight.workspaces set suspended_at = now()"); forgetAllowed(); await tend(site.id, "stats.acme.com", 3_000);
-    expect(caddy.asked).toEqual([]); expect(await nameOf(site.id, "stats.acme.com")).toMatchObject({ asked_at: null, misses: 0 }); expect(await view(site)).toMatchObject({ stage: "certificate", stuck: true, says: "stats.acme.com gets no certificate as long as your workspace is suspended." });
+    expect(caddy.asked).toEqual([]); expect(await nameOf(site.id, "stats.acme.com")).toMatchObject({ asked_at: null, misses: 0 }); expect(await view(site)).toMatchObject({ stage: "certificate", stuck: true, asleep: true, says: "stats.acme.com gets no certificate as long as your workspace is suspended." });
     await sql("update frondsight.workspaces set suspended_at = null"); forgetAllowed(); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!.stage).toBe("ready");
   });
   it("one that is lost is not asked for while the rules of the domain forbid it", async () => {
