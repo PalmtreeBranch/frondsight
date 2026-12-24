@@ -17,11 +17,12 @@ import { ThroughSite } from "./through";
 
 /** The script comes from below the domain of the site without any of this. */
 const isHome = (site: Site, origin: string) => isPublic(origin) && isNear(new URL(origin).hostname, site.hostnames);
+const already = (origin: string) => `The script comes from ${new URL(origin).hostname} already, which is below the domain of this site.`;
 
 /** On an install of one's own that takes no names: whether anything is missing at all, and what to do about it. */
 function Nearby({ site, origin }: { site: Site; origin: string }) {
   const host = new URL(origin).hostname, name = proposal(site.hostnames) || "stats.example.com";
-  if (isHome(site, origin)) return <Section title="With one DNS record"><p>The script comes from {host} already, which is below the domain of this site. There is nothing left to do.</p></Section>;
+  if (isHome(site, origin)) return <Section title="With one DNS record"><p>{already(origin)} There is nothing left to do.</p></Section>;
   if (!isPublic(origin)) return <Section title="With one DNS record"><p>FrondSight answers at {origin}, which only this computer or network can reach. Once it is online, this page says what it takes.</p></Section>;
   return <Section title="With one DNS record" hint={`The script comes from ${host}. For this site that is another domain. A name below its own, such as ${name}, can lead to this server as well.`}>
     <div className={`${ui.card} ${ui.stack}`}>
@@ -33,11 +34,11 @@ function Nearby({ site, origin }: { site: Site; origin: string }) {
 
 /** Two ways for the script to come from the site's own address, and what that changes. */
 export async function DomainSettings({ site, member, origin }: { site: Site; member: Insider; origin: string }) {
-  const editable = can(member.role, "share");
+  const editable = can(member.role, "share"), home = isHome(site, origin);
   return <>
     <p className={ui.lead}>Some browsers and blockers stop whatever comes from another domain. Let the script come from yours, and more visits are counted. <a className={ui.link} href="/docs/own-domain">How it works</a></p>
-    {target() ? <OwnNames siteId={site.id} first={await namesShown(site)} proposal={proposal(site.hostnames)} most={hosted() ? PER_SITE.names : null} editable={editable} ask={editable ? undefined : <>Only an editor or an admin can change this. <AskAdmin workspace={site.workspace_id} /></>} /> : !hosted() && <Nearby site={site} origin={origin} />}
-    {editable && <Section title="Through your own site" hint={isHome(site, origin) ? "You need this only when something stops the script all the same." : `${target() || !hosted() ? "When you cannot make a DNS record, your own server" : "Your own server"} can pass the script and the visits on.`}>
+    {target() ? <OwnNames siteId={site.id} first={await namesShown(site)} hint={home ? `${already(origin)} You need a name of its own only when something stops the script all the same.` : undefined} proposal={proposal(site.hostnames)} most={hosted() ? PER_SITE.names : null} editable={editable} ask={editable ? undefined : <>Only an editor or an admin can change this. <AskAdmin workspace={site.workspace_id} /></>} /> : !hosted() && <Nearby site={site} origin={origin} />}
+    {editable && <Section title="Through your own site" hint={home ? "You need this only when something stops the script all the same." : `${target() || !hosted() ? "When you cannot make a DNS record, your own server" : "Your own server"} can pass the script and the visits on.`}>
       <ThroughSite siteId={site.id} target={`${origin}/p/${pathKey(site.id)}`} address={site.hostnames[0] ? `https://${domainToUnicode(site.hostnames[0])}` : ""} report={supportEmail() ? `mailto:${supportEmail()}` : `${REPOSITORY}/issues`} last={passed(site.id)} now={Date.now()} /></Section>}
     <Section title="What this changes, and what it does not"><ul className={ui.bullets} style={{ paddingTop: 0 }}>
       <li>What a blocker takes is the visit, and with it the source of a sale. What your server and your payment provider tell us cannot be blocked, with or without this.</li>

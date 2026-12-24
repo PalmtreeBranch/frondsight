@@ -70,14 +70,14 @@ function OneName({ siteId, shown, editable, onBack }: { siteId: string; shown: N
 }
 
 /** Names of the site's own for the script: entered, followed until they work, and taken away. */
-export function OwnNames({ siteId, first, proposal, most, editable, ask }: { siteId: string; /** What was true when the page was made. */ first: NamesShown; /** The name that most people take. */ proposal: string; /** For one site, or null when nobody counts. */ most: number | null; editable: boolean; /** Whom to ask, for somebody who can only look. */ ask?: ReactNode }) {
+export function OwnNames({ siteId, first, hint, proposal, most, editable, ask }: { siteId: string; /** What was true when the page was made. */ first: NamesShown; /** In place of what a name is good for, where the site has little use for one. */ hint?: string; /** The name that most people take. */ proposal: string; /** For one site, or null when nobody counts. */ most: number | null; editable: boolean; /** Whom to ask, for somebody who can only look. */ ask?: ReactNode }) {
   const [latest, setLatest] = useState(first), shown = latest.at > first.at ? latest : first, { names } = shown, open = names.filter(name => name.stage !== "removed");
   const { data, failed, signedOut } = usePolling<NamesShown>(`/api/app/${siteId}/names`, names.every(settled) ? null : 10_000);
   if (data && data.at > latest.at) setLatest(data);
   const [text, setText] = useState(proposal), [more, setMore] = useState(false), [added, setAdded] = useState<string | null>(null), { busy, error, act } = useAct(), full = most !== null && names.length >= most, form = editable && !full && (!open.length || more);
   // Whoever added a name goes on with its record, also with the keyboard.
   useEffect(() => { if (!added) return; const title = document.getElementById(idOf(added)); if (title) { title.focus(); setAdded(null); } }, [added, names]);
-  return <Section title="With one DNS record" hint="A name below your own domain leads to FrondSight, and your site loads the script from there. It takes two minutes, nothing has to run, and it works with every site builder: Webflow, Framer, Wix, Squarespace and Shopify too.">
+  return <Section title="With one DNS record" hint={hint ?? "A name below your own domain leads to FrondSight, and your site loads the script from there. It takes two minutes, nothing has to run, and it works with every site builder: Webflow, Framer, Wix, Squarespace and Shopify too."}>
     {names.length > 0 && <ul className={styles.names}>{names.map(name => <OneName key={name.name} siteId={siteId} shown={name} editable={editable} onBack={setAdded} />)}</ul>}
     {editable && open.length > 0 && !more && !full && <div><Button size="sm" variant="secondary" onClick={() => { setText(""); setMore(true); }}>Add another name</Button></div>}
     {form && <form className={`${ui.card} ${ui.form}`} onSubmit={event => { event.preventDefault(); act(() => addOwnName(siteId, text), ({ name }) => { setMore(false); setText(""); setAdded(name); }); }}>
