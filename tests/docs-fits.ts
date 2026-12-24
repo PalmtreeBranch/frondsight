@@ -35,3 +35,10 @@ function wrong(value: any, field: Field, here: string, seen: Set<string>): strin
 }
 /** The path of every field that has a sentence. */
 export const paths = (fields: Fields, path: string): string[] => Object.entries(fields).flatMap(([name, field]) => [`${path}.${name}`, ...(field.of ? paths(field.of, `${path}.${name}`) : [])]);
+
+/** For the examples of changes about notes: the one that is changed or deleted is there, and the one that is added is not. */
+export async function noteFor(name: string, site: string, sql: (text: string, values?: unknown[]) => Promise<unknown>): Promise<void> {
+  if (!name.endsWith("_note")) return;
+  await sql("delete from frondsight.notes where id = 12 or (site_id = $1 and body = 'Version 2.4')", [site]);
+  if (name !== "add_note") await sql("insert into frondsight.notes (id, site_id, at, kind, body, link, made_by) overriding system value values (12, $1, now(), 'release', 'Version 2.4', 'https://example.com/changes', 'key')", [site]);
+}

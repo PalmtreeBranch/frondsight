@@ -531,7 +531,7 @@ export const ANSWERS: Record<string, Answered> = {
     answer: {
       ...GAP, period: group("The days that were asked for, both included.", { from: day("The first."), to: day("The last.") }), unusual: sometimes(maybe(text("In which way the day was unlike others. Only for a single day, and null when it was not."))),
       notes: list("The newest first.", {
-        day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("`note`, `release`, `commit`, `mention` or `source`, which is the first visit from another site."), text: text("What it says."),
+        id: number("The note, for `change_note` and `delete_note`."), day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("`note`, `release`, `commit`, `mention` or `source`, which is the first visit from another site."), text: text("What it says."),
         link: sometimes(text("Where it leads.")), where: sometimes(maybe(text("The place that the link leads to, such as `Bluesky`."))), from: sometimes(text("What found it, such as `github`.")), found_by: sometimes(text("The word that it was found by.")),
       }),
       more: sometimes(yes("True when there are older ones. Ask for an earlier period, or raise `limit`.")),

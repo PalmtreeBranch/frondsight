@@ -178,7 +178,7 @@ frondsight("identify", { accountId: "<the ${noun} id from our database>", userId
 import { createFrondSight } from "./frondsight.mjs";
 export const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key: process.env.FRONDSIGHT_WRITE_KEY });
 
-   FRONDSIGHT_URL is ${origin}. I create the write key in FrondSight under Settings, Tracking. Without a key the calls must do nothing.
+   FRONDSIGHT_URL is ${origin}. I make the key in FrondSight under Settings, API and assistants, with the set Server. Without a key the calls must do nothing.
 
 4. Where a new ${noun} is created on the server, send analytics.track("${signup}", { accountId, userId }).
 

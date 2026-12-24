@@ -1,7 +1,7 @@
 /** What the reference says about the addresses that take data: each example is sent to the real one, and so is every field that it names. */
 import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { odd, paths } from "./docs-fits.ts";
+import { noteFor, odd, paths } from "./docs-fits.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { createKey } from "../lib/auth/keys.ts";
@@ -55,11 +55,11 @@ describe("the address", () => {
 
 it("makes every change as the reference says, and nothing at all with dry", async () => {
   const make = async (name: string, body: object) => { const answer = await change(new Request(`https://analytics.example.com/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return { status: answer.status, answer: await answer.json() }; };
-  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (key === "id" || key === "open" ? "" : one)));
+  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (["id", "open", "day", "at"].includes(key) ? "" : one)));
   for (const { name } of changes) {
     const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>();
     // What is deleted has to be there, and no two segments have the same name.
-    const before = name.startsWith("delete_") ? name.replace("delete_", "save_") : name === "save_segment" ? "delete_segment" : null, ready = async () => { if (before) await make(before, CHANGES[before].send); };
+    const before = name.endsWith("_note") ? null : name.startsWith("delete_") ? name.replace("delete_", "save_") : name === "save_segment" ? "delete_segment" : null, ready = async () => { await noteFor(name, "s1", sql); if (before) await make(before, CHANGES[before].send); };
     await ready(); const first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
     await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true); expect(paths(fields, name).filter(path => !seen.has(path)), "a sentence without a field").toEqual([]);
   }

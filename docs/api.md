@@ -6,18 +6,34 @@ In FrondSight, [each report and each address](#reports-and-addresses) has a page
 
 ## Get a key
 
-A key opens one site. There are two kinds:
+Everybody makes keys for themselves, under **Settings → API and assistants**. Give it a name, tick what it may do and which sites it opens, and say when it ends, if it should. These sets are ready:
 
-| Begins with | What it does |
+| Set | What it can do |
 | --- | --- |
-| `fs_read_` | Asks for reports and changes nothing. An admin makes one under **Settings → Claude**. |
-| `fs_write_` | Sends data and [changes alerts](alerts.md#from-a-program), and reads no figures. An admin makes one under **Settings → Tracking**. |
+| Read | Asks for reports: sums, single visits, customers and money. |
+| Server | Sends events, leads, costs, notes and visits of bots, and erases a person. |
+| Plugin | Sends events and visits of bots, and nothing else. For a plugin or a service of somebody else. |
+| Costs only, Notes only, Bots only | Sends that one thing. |
+| Everything | All that a key can do. |
 
-For [visits of bots](bots.md) and [ad costs](ads.md), FrondSight makes a sending key that does nothing else. An editor can make those as well.
+**Choose yourself** ticks each right by itself. "Change settings" is for [alerts](alerts.md#from-a-program) and [segments](filters.md#segments).
 
-A key is shown once, so copy it to where your server keeps its secrets. Never put one into a page, or into an app that others install: whoever looks inside could use it. The script on your pages works without a key.
+The key is shown once, so copy it into the settings of your program. It never belongs in a page, an app or a repository. A key that only reads one site begins with `fs_read_`, one that does more there with `fs_write_`, and one that opens several sites with `fs_token_`. Older keys go on as they did.
 
-The same places say when each key was last used. Revoke one there and it opens nothing from then on.
+A key does no more than [whoever made it](people.md#change-or-remove-somebody) may do at that moment. So make it with the account of somebody who stays.
+
+**Change** gives it other rights, sites or another end, and the secret stays. **Renew** gives it a new secret. The old one can go on for a day or a week, so that nothing stands still in between. **Revoke** ends it at once, together with the keys that were made with it. The list says when each was last used and how often.
+
+### Several sites
+
+A key that opens several sites wants to know which one you mean. Add `site` with its id or its domain to any address:
+
+```bash
+curl "https://analytics.example.com/api/v1/reports/get_overview?site=example.com" \
+  -H "Authorization: Bearer $FRONDSIGHT_READ_KEY"
+```
+
+Without it the answer is 400, and `known` lists the sites that the key opens.
 
 ## Ask for a report
 
@@ -65,6 +81,7 @@ A filter that is not there, that a report cannot follow, or that is written with
 
 ## Read an answer
 
+- A key that may only read sums gets reports without customers, money and single visits. `leftOut` names the fields that are missing and the right that they need.
 - Amounts are whole units of the `currency` in the answer, so 49 is 49 euros and not 49 cents.
 - Shares go from 0 to 1. Where a name ends in `Percent`, they go to 100.
 - Moments are written in UTC, such as `2026-12-01T09:30:00.000Z`. The days and hours of a series are those of your site, in its time zone, and have no `Z`.
@@ -105,14 +122,15 @@ Give everything an `id` of your own when it has one. What comes again under the 
 
 ## When something goes wrong
 
-An answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right.
+An answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right. `code` says the same in one word where a program can do something about it: `no_key`, `no_right`, `which_site` or `unknown_site`.
 
 | Status | What it means |
 | --- | --- |
 | 400 | A setting or a field is wrong, or there is nothing under the id you asked for. When you sent a list and nothing of it could be stored, `errors` has a line for each entry that was wrong. |
-| 401 | The key is missing, revoked, of the other kind, or only for something else. Or whoever made it [may not do this any more](people.md#change-or-remove-somebody). |
+| 401 | There is no key, or it opens nothing: it was revoked, it has ended, or whoever made it is gone. |
 | 402 | A service answers this when a plan has ended or a month is full. |
-| 404 | There is no report of that name. The answer lists all reports with their settings. |
+| 403 | The key is good, but not for this. `error` says which right it needs. Or whoever made it [may not do this any more](people.md#change-or-remove-somebody). |
+| 404 | There is no report of that name, or the key opens no such site. The answer lists what there is. |
 | 413 | The body is too large. Send it in parts. |
 | 429 | Too many requests. Wait for the seconds in the header `retry-after`. |
 | 500 | Something broke in FrondSight. Try the same again later. Only this answer can come without `error`. |

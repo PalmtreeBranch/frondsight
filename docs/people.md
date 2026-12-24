@@ -13,8 +13,8 @@ Who may open which site, and what they may do there. Somebody who only wants to 
 | Connect databases, payments, ad accounts, Search Console, a custom domain and the numbers of another tool | | Yes | Yes |
 | Choose where messages go, make links and widgets | | Yes | Yes |
 | Add a site | | Whoever is in for all sites | Yes |
-| Make keys | | For bots and ad costs | Yes |
-| End keys | | | Yes |
+| Make keys, for what they may do themselves | Yes | Yes | Yes |
+| Change and end the keys of others | | | Yes |
 | Download everything about a site, on a service | | | Yes |
 | Erase a lead, an account, a person or a visitor | | | Yes |
 | Delete a site, or numbers that came from a database or another tool | | | Yes |

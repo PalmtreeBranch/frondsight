@@ -1,6 +1,6 @@
 # Send events from your server
 
-Create a write key under **Settings → Tracking**. It can send events, erase accounts and [change alerts](alerts.md#from-a-program), so keep it on the server. It does what [whoever made it](people.md#change-or-remove-somebody) may do at that moment, so make it with the account of somebody who stays.
+Make a key with the set **Server** under **Settings → API and assistants**. It can send events and erase people, so keep it on the server. It does what [whoever made it](people.md#change-or-remove-somebody) may do at that moment, so make it with the account of somebody who stays.
 
 ## JavaScript
 
@@ -49,7 +49,8 @@ Up to 100 events and 1 MB per call. The answer counts what was accepted and what
 | --- | --- | --- |
 | 200 | At least one event was stored, or was there already. `errors` lists the others by their `index`, each with what was wrong. | Correct those. The rest is stored. |
 | 400, 413 | Nothing was stored. `error` or `errors` says why. | Correct it. The same once more gets the same answer. |
-| 401 | The write key is missing, it was deleted, or whoever made it may no longer do this. | An admin takes a new one from **Settings → Tracking**. |
+| 401 | The key is missing, it was revoked or it has ended. | Make a new one under **Settings → API and assistants**. |
+| 403 | The key was not made for this, or whoever made it may no longer do it. | Tick the right that `error` names, or let somebody who may take the key over. |
 | 402 | [On a service](#on-a-service), the workspace has no plan any more, or its month is full. `error` says which. | An admin of the workspace can choose a plan, or a larger one. Sending again changes nothing until then, or until a new month begins. |
 | 429, 503 | Too much came at once. | Send the same again after the seconds in `retry-after`. With an `id`, nothing is stored twice. |
 
@@ -198,4 +199,4 @@ The answer is `{"ok":true,"found":true,"eventsDeleted":12}`, for a visitor with 
 
 ## Read the numbers
 
-The reports can be read over HTTP too, with a read key. [How](claude.md#the-same-reports-over-http).
+The reports can be read over HTTP too, with a key that may read. [How](claude.md#the-same-reports-over-http).

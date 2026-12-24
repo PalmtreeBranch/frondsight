@@ -3,7 +3,9 @@
  * sentences from `answers.ts` and `sending.ts`, and the answers from the made-up site, so nothing here can fall behind.
  */
 import { changes } from "../reports/changes.ts";
+import { RIGHTS } from "../auth/roles.ts";
 import { reports, type Report } from "../reports/registry.ts";
+import { wants } from "../reports/rights.ts";
 import type { Change } from "../reports/types.ts";
 import { ANSWERS, PARTS, type Field, type Fields } from "./answers.ts";
 import { askedWith } from "./asking.ts";
@@ -78,6 +80,9 @@ function settings({ name: of, input }: Pick<Report, "name" | "input">, answer: F
 
 const block = (language: string, lines: string) => `\`\`\`${language}\n${lines}\n\`\`\``;
 
+/** What a key has to be allowed for a report. */
+const wantsOf = (name: string): string => `**Key.** One that may do this: ${wants(name).map(right => RIGHTS[right].label.toLowerCase()).join(" and ")}. [Where to make one](../api.md#get-a-key).`;
+
 function pageOf(report: Report): ReferenceSheet {
   const { name, title } = report, { about, part, more, answer, list } = ANSWERS[name], { ask, answer: example } = EXAMPLES[name], { curl, js } = askedWith(name, ask);
   const text = `# ${title}: ${code(name)}
@@ -92,6 +97,8 @@ ${block("bash", curl)}
 
 ${block("js", js)}
 ${name === "run_funnel" ? `\nSteps of your own go along as a list, written as JSON:\n\n${block("bash", askedWith(name, { steps: '[{"page":"/pricing"},{"event":"signup_completed"}]', counts: "mixed" }).curl)}\n` : ""}
+${wantsOf(name)}
+
 [The API](../api.md) says where the key comes from, what an error means and how often you may ask.
 
 ## Settings
@@ -118,7 +125,7 @@ ${block("js", `const url = "${address}";\nconst response = await fetch(url, {\n 
 
 /** The page of a change that a program can make. */
 function pageFor(change: Change): ReferenceSheet {
-  const { name, title, description, input } = change, { about, more, send, answer, given: example } = CHANGES[name];
+  const { name, title, description, input, right } = change, { about, more, send, answer, given: example } = CHANGES[name];
   const text = `# ${title}: ${code(name)}
 
 ${marked(description, [...namesIn(answer), ...Object.keys(input.properties)])}
@@ -129,7 +136,7 @@ ${more}
 
 ${sending(`${ADDRESS}/api/v1/changes/${name}`, send)}
 
-**Key.** A write key, which begins with \`fs_write_\`. [Where to make one](../api.md#get-a-key).
+**Key.** One that may do this: ${RIGHTS[right].label.toLowerCase()}. [Where to make one](../api.md#get-a-key).
 
 **Limits.** One change and 64 kB in one request. Changes, notes and costs share 60 requests a minute.
 

@@ -2,11 +2,12 @@
  * What a program can change over HTTP: an example, and a sentence for every field of the answer. The fields that go in come from
  * the list of changes itself. The pages of the API and its description for programs are made from this, and a test sends each example.
  */
-import { free, group, maybe, sometimes, text, yes, type Fields } from "./answers.ts";
+import { day, free, group, maybe, moment, number, sometimes, text, yes, type Fields } from "./answers.ts";
 
 export interface Changing { /** For the list of all addresses. */ about: string; /** What else to read, as Markdown. */ more: string; send: Record<string, unknown>; answer: Fields; given: Record<string, unknown> }
 
 const DRY = sometimes(yes("True when it was only tried, with `dry`.")), GUIDE = "[Alerts and summaries](../alerts.md#from-a-program)", ID = "6f22e18d-5ecb-4574-b065-12a7159ee084", SEGMENTS = "[Segments](../filters.md#segments)", NORDICS = { country: ["SE", "NO", "DK", "FI"] };
+const NOTES = "[Notes](../notes.md)", NOTE: Fields = { id: number("Its id."), day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("What it is, such as `release`."), text: text("What it says."), link: sometimes(text("Where it leads.")) }, GIVEN = { link: "https://example.com/changes", id: 12, day: "2026-12-24", at: "2026-12-24T09:30:00.000Z", kind: "release" };
 export const CHANGES: Record<string, Changing> = {
   save_alert: {
     about: "Adds an alert or changes one, so that a script can run again.", more: `${GUIDE} has the other changes.`,
@@ -37,5 +38,17 @@ export const CHANGES: Record<string, Changing> = {
   delete_segment: {
     about: "Deletes a segment, for everybody who can open the site.", more: `${SEGMENTS} says what one is for.`, send: { segment: "Nordics" },
     answer: { deleted: group("Which one it was, or would be with `dry`.", { id: text("Its id."), name: text("Its name.") }) }, given: { deleted: { id: ID, name: "Nordics" } },
+  },
+  add_note: {
+    about: "Writes on the chart what happened on a day.", more: `${NOTES} says how they look. To send many at once, there is [an address of its own](notes.md).`, send: { text: "Version 2.4", kind: "release", link: "https://example.com/changes", key: "v2.4" },
+    answer: { note: sometimes(maybe(group("The note. Null when somebody deleted the one with this key.", NOTE))), added: sometimes(yes("False when it was there already.")), dry: DRY, would: sometimes(text("With `dry`: `add`.")) }, given: { note: { ...GIVEN, text: "Version 2.4" }, added: true },
+  },
+  change_note: {
+    about: "Changes the words, the day, the link or the kind of a note.", more: `${NOTES} says how they look. [list_notes](list_notes.md) gives the ids.`, send: { id: 12, text: "Version 2.4, with the new checkout" },
+    answer: { note: group("The note as it is now, or as it was with `dry`.", NOTE), dry: DRY, would: sometimes(text("With `dry`: `change`.")) }, given: { note: { ...GIVEN, text: "Version 2.4, with the new checkout" } },
+  },
+  delete_note: {
+    about: "Takes a note off every chart.", more: `${NOTES} says how they look. [list_notes](list_notes.md) gives the ids.`, send: { id: 12 },
+    answer: { deleted: group("The note that went, or would go with `dry`.", NOTE), hidden: sometimes(yes("True when an assistant did it. Somebody can bring it back on the page of all notes.")), dry: DRY }, given: { deleted: { ...GIVEN, text: "Version 2.4" } },
   },
 };

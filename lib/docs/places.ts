@@ -1,18 +1,18 @@
 /** The places of the app that a guide names, such as `**Settings → Tracking**`, as the part of an address below a site. */
 const PLACES: Record<string, Record<string, string>> = {
-  Settings: Object.fromEntries(Object.entries({ Site: "site", Tracking: "install", "Custom domain": "domain", Database: "database", Payments: "stripe", Exclusions: "exclusions", Bots: "bots", Sharing: "sharing", Claude: "claude", Notifications: "notifications", Team: "team", Server: "server" }).map(([label, tab]) => [label, `settings?tab=${tab}`])),
+  Settings: Object.fromEntries(Object.entries({ Site: "site", Tracking: "install", "Custom domain": "domain", Database: "database", Payments: "stripe", Exclusions: "exclusions", Bots: "bots", Sharing: "sharing", "API and assistants": "api", Notifications: "notifications", Team: "team", Server: "server" }).map(([label, tab]) => [label, `settings?tab=${tab}`])),
   Sources: { "Search terms": "sources?view=search", "Campaign links": "sources?view=links", "Ad spend": "sources?view=spend", "Channel rules": "sources?view=rules" },
   Leads: { "Set up": "leads?view=setup" }, Revenue: { "Recurring revenue": "revenue?view=recurring" },
 };
 /** What somebody who can only read finds in the settings. */
-const FOR_VIEWERS = ["Tracking", "Custom domain", "Claude", "Team"];
+const FOR_VIEWERS = ["Tracking", "Custom domain", "API and assistants", "Team"];
 /** What is not in the settings of a service: its people stand on the page of the workspace, and its server is not theirs. */
 const OWN_INSTALL = ["Team", "Server"];
 /** Tabs of a site and of a workspace that only an admin has. */
 const FOR_ADMINS = ["Server", "Data"];
 
 /** The tabs of a workspace, which only a service has. */
-const OF_WORKSPACE: Record<string, string> = { Plan: "plan", People: "people", Data: "data" };
+const OF_WORKSPACE: Record<string, string> = { Plan: "plan", People: "people", "Keys and apps": "keys", Data: "data" };
 
 const partsOf = (said: string) => said.split(/\s*(?:→|>|,)\s*/);
 /** Where it is, for whoever reads: `edits` for somebody who may change a site, and `runs` for an admin. Nothing when the words name no such place, or one that this reader does not have. */

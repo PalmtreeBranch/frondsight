@@ -1783,8 +1783,8 @@
     "answer": {
       "period": { "from": "2026-11-25", "to": "2026-12-24" },
       "notes": [
-        { "day": "2026-12-15", "kind": "note", "text": "New prices" },
-        { "day": "2026-12-04", "kind": "release", "text": "Version 2.4" }
+        { "id": 2, "day": "2026-12-15", "kind": "note", "text": "New prices" },
+        { "id": 1, "day": "2026-12-04", "kind": "release", "text": "Version 2.4" }
       ]
     }
   },
