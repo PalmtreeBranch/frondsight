@@ -1,6 +1,6 @@
 import type { Insider } from "../auth/rights.ts";
 import { one } from "../core/db.ts";
-import { Busy } from "../core/gate.ts";
+import { Busy, Gate } from "../core/gate.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { clientIp } from "../ingest/client.ts";
 import { addressGroup, limits } from "../ingest/ratelimit.ts";
@@ -29,3 +29,21 @@ export async function openDemo(headers: Headers, free = false): Promise<Site | u
   if (site && !free && !limits.pages.allow(site.workspace_id)) throw new Busy();
   return site;
 }
+
+/**
+ * One process makes the pages of everybody, and each takes a tenth of a second or more of it. So those for guests are made one
+ * after the other, with a rest in between that is as long as the page before took. A rush at the demo then has half of the
+ * process at most, and the reports of a customer the other half. Whoever stands in line for too long is told to come back.
+ */
+const holder = globalThis as unknown as { __frondsightGuests?: Gate };
+const line = () => (holder.__frondsightGuests ??= new Gate({ each: 1, all: 1, line: 100, patience: 15_000 })), LONGEST = 20_000, REST = 1_000;
+/** Waits for a place, and keeps it until the page is made. `made` ends then, and also when whoever asked has gone. */
+export const inGuestLine = (made: AbortSignal | null): Promise<void> => new Promise((begin, refuse) => {
+  line().run(DEMO, () => new Promise<void>(done => {
+    const from = performance.now();
+    begin();
+    if (!made || made.aborted) return done();
+    const timer = setTimeout(done, LONGEST);
+    made.addEventListener("abort", () => { clearTimeout(timer); setTimeout(done, Math.min(REST, performance.now() - from)); }, { once: true });
+  }), made).catch(refuse);
+});

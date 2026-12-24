@@ -9,7 +9,7 @@ import { one } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { whileWaited } from "../lib/core/waits.ts";
 import { atWork, cutAt, dropDemo, isStale, letIn, makeDemo, type Ahead } from "../lib/demo/day.ts";
-import { forGuests } from "../lib/demo/guest.ts";
+import { inGuestLine, forGuests } from "../lib/demo/guest.ts";
 import { DEMO, demoOpen, isOpenDemo } from "../lib/demo/open.ts";
 import { demo, madeUp } from "../scripts/demo.ts";
 
@@ -159,6 +159,14 @@ describe("the open demo of a service", () => {
     const stranger = await signedIn(); stranger.headers.set("x-path", "/demo"); const other = await stranger.show(layout, { site: DEMO }); expect(other).toMatch(/Start a free trial|Create an account/); expect(other).toContain("Made-up numbers of a made-up company");
     // It never becomes the site that somebody left last.
     await browser.show(await page(""), { site: DEMO }); expect((await one<{ last: string | null }>("select prefs ->> 'last' as last from frondsight.members where email = 'kim@example.com'"))!.last).toBeNull();
+  });
+
+  it("makes the pages of guests one after the other, with a rest in between, so that customers do not wait for them", async () => {
+    const pages = Array.from({ length: 3 }, () => new AbortController()), done: number[] = [], begun = pages.map((page, i) => inGuestLine(page.signal).then(() => { done.push(i); })), wait = (ms: number) => new Promise(over => setTimeout(over, ms));
+    await wait(120); expect(done).toEqual([0]);
+    pages[0].abort(); await wait(40); expect(done).toEqual([0]); await wait(200); expect(done).toEqual([0, 1]);
+    // Whoever goes away while they wait takes no place, and what cannot tell when it is made keeps nobody waiting.
+    pages[2].abort(new Error("gone")); await expect(begun[2]).rejects.toThrow("gone"); pages[1].abort(); await inGuestLine(null); await inGuestLine(null); expect(done).toEqual([0, 1]);
   });
 
   it("turns away an address that asks without end", async () => {

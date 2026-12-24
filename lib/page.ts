@@ -11,7 +11,7 @@ import { Busy } from "./core/gate.ts";
 import type { Site } from "./core/sites.ts";
 import { making, pagesWait } from "./core/waits.ts";
 import { sameNow } from "./demo/crowd.ts";
-import { forGuests, GUEST, openDemo } from "./demo/guest.ts";
+import { forGuests, GUEST, inGuestLine, openDemo } from "./demo/guest.ts";
 import { isOpenDemo } from "./demo/open.ts";
 import { withTime, type Added } from "./href.ts";
 import { limits } from "./ingest/ratelimit.ts";
@@ -72,6 +72,7 @@ export async function openPage(params: Promise<{ site: string }>, searchParams?:
   const [{ site: id }, query, head] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), headers()]), address = head.get("x-path") ?? "";
   if (isOpenDemo(id)) {
     const site = (forGuests(address) && (await openDemo(head))) || notFound(), own = { ...query };
+    await inGuestLine(cacheSignal());
     return { address, member: GUEST, site, query: own, range: { ...(await periodOf(site, timeOf(own), sameNow())), added: {} }, view: {} };
   }
   const member = await requireMember(), render = cacheSignal();
