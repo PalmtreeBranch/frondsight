@@ -12,7 +12,7 @@ import { boardOf, METRICS } from "../query/board.ts";
 import { eventTitle } from "../query/conditions.ts";
 import { askedOf, besides, namedIn, readFilters, sessionWhere, testsOf, type FilterName, type Filters } from "../query/filters.ts";
 import { liveNow, liveToday, type LivePlace, type LiveToday } from "../query/live.ts";
-import { listRows, outcomes, ratedOf, type ListRow, type Outcome, type Outcomes } from "../query/outcomes.ts";
+import { listRows, outcomes, ratedOf, sinceText, type ListRow, type Outcome, type Outcomes } from "../query/outcomes.ts";
 import { PAYING } from "../query/meaning.ts";
 import { before, isoDate, type Range } from "../query/range.ts";
 import { webOverview, type BreakdownKey } from "../query/web.ts";
@@ -110,7 +110,7 @@ async function rowsOf({ site, viewer }: Asked, range: Range, key: BreakdownKey, 
 
 export type SharedOverview = { any: false } | { any: true; few: true } | {
   any: true; few?: undefined; /** The amounts are left out, because the page is narrowed. */ unpaid: boolean; /** Whether visits were ever recorded, and not only what a server told. */ seen: boolean;
-  metrics: { key: string; label: string; unit: "count" | "number" | "percent" | "seconds" | "money"; lowerIsBetter?: boolean; hint?: string }[]; results: Result[]; aim: string | null;
+  metrics: { key: string; label: string; unit: "count" | "number" | "percent" | "seconds" | "money"; lowerIsBetter?: boolean; hint?: string }[]; results: Result[]; /** The day of the first visit, when the period began sooner. Rates count from there. */ since?: string; aim: string | null;
   board: ReturnType<typeof boardOf>; /** The first list of each card. */ lists: ListRow[][];
 };
 /**
@@ -128,7 +128,7 @@ export const sharedOverview = (it: Asked, range: Range, cards: Card[], filters: 
   // The numbers of what is left out must not travel along unseen.
   const only = (values: Record<string, number>) => Object.fromEntries(Object.entries(values).filter(([key]) => shown.has(key)));
   return {
-    any, unpaid, seen, metrics: seen ? METRICS : results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint })), results: seen ? results : [], aim: mainResult(results, site.aim),
+    any, unpaid, seen, metrics: seen ? METRICS : results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint })), results: seen ? results : [], since: sinceText(part, web.totals.visitors, site.timezone), aim: mainResult(results, site.aim),
     board: { totals: only(board.totals), previousTotals: only(board.previousTotals), points: board.points.map(point => ({ ...point, values: only(point.values), previous: only(point.previous) })) }, lists,
   };
 });

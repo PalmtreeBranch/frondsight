@@ -64,6 +64,9 @@ export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "fi
   return { since, totals, points: [...none.slice(points.length), ...points] };
 }
 
+/** The day from which on rates count, for a box that has one. Nothing where they count the whole period, or where nobody came. */
+export const sinceText = (part: Rated | null | undefined, visitors: number, timeZone: string) => (part?.since && visitors > 0 ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone }).format(part.since) : undefined);
+
 interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model; payers?: boolean }
 /** `whole` fills in the lists of pages and events, which are empty until then. */
 async function bring(site: Site, range: Range, options: Asked): Promise<{ made: Outcomes; whole: () => Promise<void> }> {

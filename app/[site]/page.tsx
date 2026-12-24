@@ -25,7 +25,7 @@ import { accountTotals, allSilent, productTotals, silentAccounts } from "@/lib/q
 import { filterLabel } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import { boardOf, METRICS } from "@/lib/query/board.ts";
-import { broughtBy, choiceRows, outcomes, ratedOf } from "@/lib/query/outcomes.ts";
+import { broughtBy, choiceRows, outcomes, ratedOf, sinceText } from "@/lib/query/outcomes.ts";
 import { recurringTotals } from "@/lib/query/recurring.ts";
 import { webOverview } from "@/lib/query/web.ts";
 import { daysText } from "@/lib/history/plan.ts";
@@ -68,7 +68,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const lists = seen ? open.map(key => later(page, choiceRows(site, range, key, { filters, limit: 11, results: results.length > 0, goal, brought: brought?.lists, viewer }))) : [];
   const [web, [came, part], [past, pastPart], product, earlier, recurring, names, counted, noted] = await figures;
   const board = {
-    ...boardOf(range, web, came, past, { came: part, past: pastPart }), since: part?.since && web.totals.visitors > 0 ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: site.timezone }).format(part.since) : undefined, period: chartPeriod(range, site.timezone), currency: site.currency,
+    ...boardOf(range, web, came, past, { came: part, past: pastPart }), since: sinceText(part, web.totals.visitors, site.timezone), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
     notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: noted, today: isoDate(new Date(), site.timezone) },
   }, shared = { siteId: site.id, results, aim, currency: site.currency, added: range.added };
