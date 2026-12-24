@@ -8,7 +8,7 @@ export const EXTRAS: { key: Exclude<keyof Extras, "hosts" | "own">; label: strin
   { key: "outbound", label: "Clicks to other sites", description: "Counted as outbound_link_clicked." },
   { key: "downloads", label: "Downloads", description: "Files such as PDF, ZIP and CSV, as file_downloaded." },
   { key: "forms", label: "Sent forms", description: "That a form was sent, never what was written in it." },
-  { key: "payments", label: "Payment links of Stripe and Polar", description: "Ties a payment to the visit it came from." },
+  { key: "payments", label: "Checkouts of Stripe, Polar and Paddle", description: "Links, buttons and forms that open one take the visit along, so a payment is tied to what led to it." },
   { key: "hash", label: "Addresses with #/", description: "For apps that put the page after a # sign." },
   { key: "local", label: "Visits on localhost", description: "Only while you try it out." },
 ];

@@ -30,7 +30,7 @@ The file is [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) by 
 
 **From Stripe and other payment providers:** amounts, currencies, plan names, dates, and the ids of the customer, the payment and your account. Of the number of a checkout that a buyer comes back from, a hash is kept for three days, to find the visit behind the payment.
 
-**To your payment provider:** a payment link or a checkout can carry a random key of the visit in which it was opened. It says nothing to them.
+**To your payment provider:** a payment link, a button or a checkout can carry a random key of the visit in which it was opened. It says nothing to them. Where somebody is signed in, it can be your own id of their account instead.
 
 **From your database:** the columns you pick, and no others.
 

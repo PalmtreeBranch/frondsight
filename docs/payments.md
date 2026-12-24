@@ -1,15 +1,16 @@
-# Payments from other providers
+# Payment providers
 
-[Stripe](server.md#stripe) has a page of its own. Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify are connected in the same place: **Settings → Payments**, under *Other payment providers*. Several can be connected at the same time, and next to Stripe.
+Stripe, Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify are connected in one place: **Settings → Payments**. Each has a row there that says how it is doing, and several can be connected at the same time. What only Stripe has, such as the permissions of its key, stands [in the guide for your server](server.md#stripe). Whatever anybody else takes, such as an app store or a bank, can come [from your server](server.md) or [from your database](database.md).
 
-These six are new. They were tried against made-up servers, and not yet against real accounts. Compare the totals with your provider after the first read, and tell us when they differ.
+All but Stripe are marked as a test version. They were tried against made-up servers, and not yet with a real account. Compare the totals with your provider after the first read, and tell us when they differ.
 
 ## Connect one
 
-Choose the provider. The steps to make a key stand there, with a button to the right page where there is one.
+Press **Connect** beside your provider. The steps to make a key stand there, with a button to the right page where there is one.
 
 | Provider | What you paste | What the key may do |
 | --- | --- | --- |
+| Stripe | Restricted key | Read, and nothing else |
 | Polar | Access token | Read orders, subscriptions, refunds and disputes |
 | Paddle | API key | Read transactions, subscriptions and adjustments |
 | Dodo Payments | API key | Read-only reporting |
@@ -17,41 +18,70 @@ Choose the provider. The steps to make a key stand there, with a button to the r
 | WooCommerce | Address of the shop, consumer key and consumer secret | Read |
 | Shopify | Address of the shop, client ID and client secret | Read orders and customers |
 
-Everything since your first day is read in the background. After that, each provider is asked every 30 minutes what is new, every five minutes while an [alert](alerts.md) waits for payments, and every minute while somebody looks at [Live](live.md). On an install of your own, `PAYMENTS_EVERY_MINUTES` in `.env` changes the 30 minutes for all of them, Stripe too. On a hosted service Paddle stays at 30 minutes, because it counts the questions of all customers together. With its webhook a payment is there at once.
-
-A key can end by itself. The settings say so two weeks ahead, and the site's alerts go out once when a key ends soon or no longer works. An [assistant](claude.md) can ask how each provider is doing with `get_payment_connections`, and never sees a key.
+Everything since your first day is read in the background, and the row says how far it has come. After that, each provider is asked every 30 minutes what is new, every five minutes while an [alert](alerts.md) waits for payments, and every minute while somebody looks at [Live](live.md). On an install of your own, `PAYMENTS_EVERY_MINUTES` in `.env` changes the 30 minutes for all of them. On a hosted service Paddle stays at 30 minutes, because it counts the questions of all customers together. With a [webhook](#know-at-once-when-somebody-pays) a payment is there at once.
 
 A key for a sandbox works too, on a site that has no real payments from that provider yet. Its payments leave again when you disconnect it or paste a real key.
 
+## Look after a connection
+
+**Manage** opens what can be done with a provider that is connected:
+
+- **Ask now** looks for what is new.
+- **Read everything again** goes through all of it since your first day, for when a total does not look right. Nothing counts twice, and payments that you chose to ignore stay out. It works once an hour.
+- **Use another key** is for a key that ends or that was replaced.
+- **What it read** lists how many payments, refunds and subscriptions are here.
+
+A key can end by itself. The row says so two weeks ahead, and the site's alerts go out once when a key ends soon or no longer works. An [assistant](claude.md) can ask how each provider is doing with `get_payment_connections`, and never sees a key.
+
 When you paste a key of another account, nothing changes before you have answered one question: do the payments that are here stay, because you moved, or do they go? Subscriptions of the former account leave either way. A shop of WooCommerce counts its orders from one, so there the old ones have to go.
+
+One account can be connected to several of your sites. Then each of them counts all of its payments, and the row says so.
 
 ## Know at once when somebody pays
 
-Creem and Shopify are asked for this by themselves when your FrondSight can be reached from the internet. For the others, open *To know at once when somebody pays* below the provider. It shows the address, the events to tick and where the secret goes. WooCommerce is the other way round: the secret stands in FrondSight, and you paste it into the shop.
+Creem and Shopify are asked for this by themselves when your FrondSight can be reached from the internet. For the others, open **Set up a webhook** in the row of the provider. It shows the address, the events to tick and where the secret goes. WooCommerce is the other way round: the secret stands in FrondSight, and you paste it into the shop.
 
 Messages without the right signature are turned away. A message that comes twice counts once, and what was missed comes with the next read.
 
 ## How a payment finds its visit
 
-A payment counts as revenue in any case. To know which visit led to it, the checkout has to carry one of these:
+A payment counts as revenue in any case. To say which ad, search or link led to it, FrondSight has to know the visit behind it. There are four ways, and one of them is enough.
 
-- Your own id of the customer, as `account_id`, or as `user_id` where every person pays for themselves. Where people share an account, send both, and the person belongs to that account from then on. When they signed up on your site, their visits are known already.
-- The visit, as `frondsight_visit`. It stands in `frondsight.visit` in the browser.
+### The script takes it along
 
-If your own database keeps the id that a customer has at the provider, that does it as well. [Connect it](database.md#subscriptions) and choose that column. All earlier payments then find their customer too.
+Add `data-payments="true"` to the [script tag](tracking.md#tie-a-signup-or-a-payment-to-its-visit). From then on these carry the visit by themselves: payment links of Stripe and Polar, forms that lead to one, Stripe's buy button and pricing table, and the buttons of Polar and Paddle that open a window over your page. A payment page on a domain of your own needs one attribute, and a button that opens it by script one line. [Both stand here](tracking.md#tie-a-signup-or-a-payment-to-its-visit).
 
-| Provider | Where they go |
+### The page after paying says it
+
+Buyers come back to a page of yours after they have paid, and its address can hold the number of their checkout. The script passes the number on, and the payment with this number belongs to that visit. It needs nothing in the checkout itself.
+
+| Provider | Where to send buyers |
 | --- | --- |
-| Polar | `metadata` of the checkout. With `data-payments` on the script tag, links to `buy.polar.sh` carry the visit by themselves. |
+| Stripe | `https://example.com/thanks?session_id={CHECKOUT_SESSION_ID}`, for a payment link under *After the payment*, and as `success_url` when your server makes the checkout |
+| Polar | `https://example.com/thanks?checkout_id={CHECKOUT_ID}`, as the success URL |
+| Paddle | Nothing to do. Where Paddle leads to a page of yours to pay on, the number is in its address already, as `_ptxn`. |
+
+Write the last part as it stands here. The provider puts the number in its place. Any other number in an address stays on your page.
+
+This also helps with a payment link in a mail, which leads past your website. Put [campaign tags](attribution.md#channels) on the link, such as `?utm_source=newsletter&utm_medium=email`. Stripe adds them to the page after paying, so the payment stands under Email.
+
+### The checkout carries it
+
+A checkout that your server makes, or that you open by code, takes the visit under the name `frondsight_visit`. In the browser it stands in `frondsight.visit`.
+
+| Provider | Where it goes |
+| --- | --- |
+| Stripe | `metadata` of the checkout, the subscription or the payment, or `client_reference_id` |
+| Polar | `metadata` of the checkout |
 | Paddle | `customData` of the checkout, or `custom_data` when your server makes it |
 | Dodo Payments | `metadata` of the payment, the subscription or the checkout |
 | Creem | `metadata` of the checkout |
-| WooCommerce | Only the visit, in a field of the order called `_frondsight_visit` |
-| Shopify | Only the visit, in an attribute of the cart called `frondsight_visit` |
+| WooCommerce | A field of the order called `_frondsight_visit` |
+| Shopify | An attribute of the cart called `frondsight_visit` |
 
 ```js
 // In the browser: send the visit along when a checkout starts.
-await fetch("/api/checkout", { method: "POST", body: JSON.stringify({ plan, visit: frondsight.visit }) });
+await fetch("/api/checkout", { method: "POST", body: JSON.stringify({ plan, visit: window.frondsight?.visit }) });
 ```
 
 A form that your server takes in needs no code. Give it `<input type="hidden" name="frondsight_visit">`, and the script fills in the visit when the form is sent.
@@ -61,11 +91,27 @@ A form that your server takes in needs no code. Give it `<input type="hidden" na
 await polar.checkouts.create({ products: [plan], metadata: { account_id: org.id, frondsight_visit: visit } });
 ```
 
-Without a visit, leave its line out.
+Without a visit, leave its line out. A purchase never has to wait for it.
+
+### The checkout says whose it is
+
+When people have an account in your product, put your own id of it into the same place as `account_id`, or as `user_id` where every person pays for themselves. Where people share an account, send both, and the person belongs to that account from then on. When they signed up on your site, their visits are known already. WooCommerce and Shopify have no place for it.
+
+If your own database keeps the id that a customer has at the provider, that does it as well. [Connect it](database.md#subscriptions) and choose that column. All earlier payments then find their customer too.
 
 Whoever buys twice without an account is one customer when both payments name the same visit, or two visits of somebody who [agreed to be recognised](tracking.md#returning-visitors). Once one of the payments or your database names the account, all of it goes over to that.
 
-The settings say how many payments have no known visit.
+## Purchases without a visit
+
+The row of a provider says how many purchases nobody knows the visit of, and what to do about it. It looks at the last 30 days, and at nothing from before your first visit. Renewals are left out, because nobody comes by for one.
+
+- **They came through a payment link.** Add `data-payments` to the script tag. If it stands there already, the link was opened somewhere else, and [the page after paying](#the-page-after-paying-says-it) helps.
+- **They carry DataFast's mark and not ours.** The row has the line to add beside it.
+- **They carry nothing.** The checkout is made by your server or by code, so [it has to take the visit in](#the-checkout-carries-it).
+
+## See who paid
+
+FrondSight knows ids and no names. So the page of an account, a single visit, Live and Revenue lead to the customer at your provider with one click, and so does a message about a payment. Dodo Payments, Creem and guests of a shop have no page that can be linked to. There the number stands instead, to look for it over there.
 
 ## What counts
 

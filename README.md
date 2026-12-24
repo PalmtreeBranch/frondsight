@@ -38,7 +38,7 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 ![The same revenue per channel, under six ways to give credit](docs/revenue.png)
 
-**Recurring revenue.** What subscriptions bring in a month, and why it changed: new, back, upgraded, downgraded, lost. By plan, by campaign, or by anything you know about the account. It comes from Stripe, from the table where you keep the customers you invoice yourself, or from both. [How it is counted](docs/attribution.md#recurring-revenue).
+**Recurring revenue.** What subscriptions bring in a month, and why it changed: new, back, upgraded, downgraded, lost. By plan, by campaign, or by anything you know about the account. It comes from your payment provider, from the table where you keep the customers you invoice yourself, or from both. [How it is counted](docs/attribution.md#recurring-revenue).
 
 **Funnels** made from the events you already have, with live numbers while you change them. Each one shows who stopped at a step, what they did instead, and what those who finished had done early on. [Funnels](docs/funnels.md).
 
@@ -62,6 +62,7 @@ Use one of these, or all of them together. They meet in the account id.
 | [Your own Postgres](docs/database.md) | Pick the tables on a screen: customers, subscriptions, leads, and what people do. It only reads, and the past comes along, so funnels are full on day one. |
 | [Events from your server](docs/server.md) | A small JavaScript client, or plain HTTP. |
 | [Stripe](docs/server.md#stripe) | Paste a key that can only read. Every payment, refund and subscription since your first day comes in. |
+| [Polar, Paddle, Dodo Payments, Creem, WooCommerce, Shopify](docs/payments.md) | The same, with a key from there. New, and not yet tried against real accounts. |
 | [What happened on which day](docs/notes.md) | Notes on the charts: your own, releases from GitHub and GitLab, feeds, and posts on Hacker News, Bluesky and X. |
 | [What ads cost](docs/ads.md) | Costs of Google Ads, Microsoft Advertising and Meta by themselves, those of others from a file or a program of yours. |
 | [What people type at Google](docs/search-console.md) | Search terms from Google Search Console, the place you stand on, and an estimate of what each term earned. |
@@ -69,7 +70,6 @@ Use one of these, or all of them together. They meet in the account id.
 | [Single visits](docs/visits.md) | Who came, from where, what they opened and did, one visit at a time under made-up names. |
 | [Who is likely to pay](docs/score.md) | Five steps for accounts that never paid, learned from what your customers did before they paid, with the signs for and against. |
 | [What another tool counted before](docs/history.md) | From DataFast, Plausible, Google Analytics, Umami or a table of your own, as sums by day, so your charts do not begin at zero. |
-| [Polar, Paddle, Dodo Payments, Creem, WooCommerce, Shopify](docs/payments.md) | The same, with a key from there. New, and not yet tried against real accounts. |
 
 ## Good to know
 
