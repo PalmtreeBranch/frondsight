@@ -1,5 +1,5 @@
 import { an } from "./format.ts";
-import { OWN_NAME, QUEUE, QUEUE_HASH, snippet } from "./snippet.ts";
+import { fetching, OWN_NAME, QUEUE, QUEUE_HASH, snippet } from "./snippet.ts";
 
 /** What the script can count by itself. Each one is an attribute, so it can be switched on without touching other code. */
 export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean; /** The domains between which the id of a visitor who agreed goes along. */ hosts?: string[]; /** The script comes from a name of the site's own. */ own?: boolean }
@@ -23,6 +23,7 @@ const written = (pairs: [string, string][], gap = " ") => pairs.map(([name, valu
 const inJsx = (extras: Extras) => written(attributes(extras)).replace(OWN_NAME[0], "crossOrigin");
 
 export interface Guide { key: string; label: string; file: string; language: string; where: string; note?: string; code: (origin: string, siteId: string, extras: Extras) => string }
+const how = (extras: Extras) => fetching(extras.hosts?.length);
 const html = (origin: string, siteId: string, extras: Extras) => snippet(origin, siteId, written(attributes(extras)));
 const indent = (text: string, by: string) => text.split("\n").map(line => by + line).join("\n");
 
@@ -50,7 +51,7 @@ export const GUIDES: Guide[] = [
     <html lang="en">
       <head>
         <script dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />
-        <script defer src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />
+        <script ${how(extras)} src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />
       </head>
       <body>{children}</body>
     </html>
@@ -65,14 +66,14 @@ export const GUIDES: Guide[] = [
     head: {
       script: [
         { innerHTML: ${JSON.stringify(QUEUE)} },
-        { src: "${origin}/f.js", defer: true, "data-site": "${siteId}"${attributes(extras).map(([name, value]) => `, "${name}": "${value}"`).join("")} },
+        { src: "${origin}/f.js", ${how(extras)}: true, "data-site": "${siteId}"${attributes(extras).map(([name, value]) => `, "${name}": "${value}"`).join("")} },
       ],
     },
   },
 });`,
   },
   { key: "svelte", label: "SvelteKit", file: "src/app.html", language: "html", where: "In the head, above %sveltekit.head%.", code: html },
-  { key: "astro", label: "Astro", file: "src/layouts/Layout.astro", language: "html", where: "In the head of your layout.", note: "is:inline keeps Astro from bundling the scripts.", code: (origin, siteId, extras) => html(origin, siteId, extras).replace("<script>", "<script is:inline>").replace("<script defer", "<script is:inline defer") },
+  { key: "astro", label: "Astro", file: "src/layouts/Layout.astro", language: "html", where: "In the head of your layout.", note: "is:inline keeps Astro from bundling the scripts.", code: (origin, siteId, extras) => html(origin, siteId, extras).replace("<script>", "<script is:inline>").replace(/<script (?=async|defer)/, "<script is:inline ") },
   {
     key: "router", label: "React Router or Remix", file: "app/root.tsx", language: "tsx", where: "In the head of app/root.tsx, above <Meta />. Page changes inside the app are counted too.",
     code: (origin, siteId, extras) => `export function Layout({ children }: { children: React.ReactNode }) {
@@ -80,7 +81,7 @@ export const GUIDES: Guide[] = [
     <html lang="en">
       <head>
         <script dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />
-        <script defer src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />
+        <script ${how(extras)} src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />
         <Meta />
         <Links />
       </head>
@@ -103,7 +104,7 @@ import type { GatsbySSR } from "gatsby";
 export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) => {
   setHeadComponents([
     <script key="frondsight-queue" dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />,
-    <script key="frondsight" defer src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />,
+    <script key="frondsight" ${how(extras)} src="${origin}/f.js" data-site="${siteId}"${inJsx(extras)} />,
   ]);
 };`,
   },
@@ -112,7 +113,7 @@ export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) =
     code: (origin, siteId, extras) => `export default defineConfig({
   head: [
     ["script", {}, ${JSON.stringify(QUEUE)}],
-    ["script", { defer: "", src: "${origin}/f.js", "data-site": "${siteId}"${attributes(extras).map(([name, value]) => `, "${name}": "${value}"`).join("")} }],
+    ["script", { ${how(extras)}: "", src: "${origin}/f.js", "data-site": "${siteId}"${attributes(extras).map(([name, value]) => `, "${name}": "${value}"`).join("")} }],
   ],
 });`,
   },

@@ -29,7 +29,7 @@ Most forms add your domain to the name by themselves, so write `stats` and not `
 The new tag differs from the old one in two places:
 
 ```html
-<script defer src="https://stats.example.com/f.js" data-site="your-site-id" crossorigin="anonymous"></script>
+<script async src="https://stats.example.com/f.js" data-site="your-site-id" crossorigin="anonymous"></script>
 ```
 
 With `crossorigin="anonymous"` the browser keeps the cookies of your site at home.
@@ -84,7 +84,7 @@ It also has the tag that goes with it:
 
 ```html
 <script>window.frondsight = window.frondsight || function () { (frondsight.q = frondsight.q || []).push(arguments) }</script>
-<script defer src="/stats/f.js" data-site="your-site-id" data-api="/stats/e"></script>
+<script async src="/stats/f.js" data-site="your-site-id" data-api="/stats/e"></script>
 ```
 
 Then press **Test**. FrondSight loads the script from your site and sends a visit there that is not counted. The answer says whether it arrived, and if not, what is missing.

@@ -4,10 +4,10 @@ Put the script in the head of every page. **Settings → Tracking** has it with 
 
 ```html
 <script>window.frondsight = window.frondsight || function () { (frondsight.q = frondsight.q || []).push(arguments) }</script>
-<script defer src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
+<script async src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 ```
 
-The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is about 3 kB, sets no cookies and stores nothing on the device.
+The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is about 3 kB, sets no cookies and stores nothing on the device. Nothing on your page waits for it, also when FrondSight does not answer.
 
 ## Say who is signed in
 
@@ -161,7 +161,7 @@ List them under **Settings → Tracking → One visitor across these domains**. 
 
 When somebody who agreed clicks a link to another of these domains, or sends a form there, the script adds their id to the address, behind a `#`. On the next page it is taken out again before anything is counted. It holds for two minutes, and only for somebody who comes from one of these domains. A link that is copied and sent on joins nobody.
 
-- Put the script in the head of these pages, above the scripts of your app. Then the id is gone before the app reads its address. A tag manager brings the script later. For that, an app with addresses such as `/#/orders` needs `data-hash="true"` on its tag, and looks at its address once more.
+- This tag says `defer` where the others say `async`, because the id has to be gone before an app reads its address. So put it in the head, above the scripts of your app. They wait for it then, also when FrondSight takes long to answer. A tag manager brings the script later. For that, an app with addresses such as `/#/orders` needs `data-hash="true"` on its tag, and looks at its address once more.
 - A site that sends no referrer cannot join them. The same goes for a link with `rel="noreferrer"`.
 - Link to the other domain itself. Where a link leads to a page of `www` that your server sends on to `app`, the script sees only the first address, and nothing goes along.
 - Where your own code opens the other domain, ask for the address: `location.href = frondsight("link", url) || url`. Without a yes, or for any other address, it gives back the same one.
@@ -236,7 +236,7 @@ A site that comes from DataFast can keep its code and its marks. Put one more li
 <script defer src="https://analytics.example.com/f-moved.js"></script>
 ```
 
-If the script comes from [a name of your own](own-domain.md#with-one-dns-record), take this file from there too, and give the line `crossorigin="anonymous"` as well.
+It says `defer`, because it has to be there before their script. If the script comes from [a name of your own](own-domain.md#with-one-dns-record), take this file from there too, and give the line `crossorigin="anonymous"` as well.
 
 | What stands in your pages | What counts here |
 | --- | --- |
@@ -294,7 +294,7 @@ FrondSight, our analytics, is in this project, but no visit arrives. Find out wh
 These two lines have to be in the head of every page, once each and word for word. If the second has more attributes that begin with data-, they stay.
 
 <script>window.frondsight = window.frondsight || function () { (frondsight.q = frondsight.q || []).push(arguments) }</script>
-<script defer src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
+<script async src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 
 Look at the pages as the published site sends them, not only at the code. Check in this order:
 

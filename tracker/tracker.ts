@@ -15,8 +15,11 @@ type Api = ((command: string, ...args: any[]) => any) & { q?: IArguments[]; load
 /** Set by scripts/build-tracker.mjs. True in the file for sites that pass the script on by themselves: it holds both, because they pass on only one. */
 declare const WHOLE: boolean;
 
-(() => {
-  const w = window as any, old = w.frondsight || {}, script = document.currentScript as HTMLScriptElement | null;
+/** Where the settings stand: the tag on the page. */
+export type Tag = { src: string; dataset: Record<string, string | undefined> };
+
+export const count = (script: Tag | null) => {
+  const w = window as any, old = w.frondsight || {};
   if (!script || old.loaded) return;
   const data = script.dataset, beside = (file: string) => new URL(file, script.src).href, nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const tried = <T>(what: () => T): T | undefined => { try { return what(); } catch { /* there is none then */ } };
@@ -232,4 +235,4 @@ declare const WHOLE: boolean;
   if (handed || local || own || !data.site || /"(hosts|clickI|debug)|"all"|seen|down|forms/.test(asks)) load();
   // The first page view waits only where the second file has to look at the address before, and never longer than a second.
   if (!WHOLE && (handed || /"debug|"all".*}#./.test(asks))) { asking!.then(start); setTimeout(start, 1_000); } else start();
-})();
+};

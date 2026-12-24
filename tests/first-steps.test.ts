@@ -1,7 +1,7 @@
 /** From the address of a website to the first visit: what a new site guesses, what goes along on the way there, and what is said when nothing arrives. */
 import { form, signedIn, type Browser } from "./signed-in.ts";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,7 +25,9 @@ import { currencyAt } from "../lib/money/guess.ts";
 import { COUNTRIES, homeMoney } from "../lib/money/home.ts";
 import { ZONES } from "../lib/places/zones.ts";
 import { additions, POLICIES } from "../lib/policy.ts";
+import { LEAD_TAGS } from "../lib/lead-tags.ts";
 import { QUEUE, QUEUE_HASH } from "../lib/snippet.ts";
+import { PATH_GUIDES, pathTag } from "../lib/through/guides.ts";
 
 let off = () => {};
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn({ SIGNUP: "on", ...over }); };
@@ -154,6 +156,18 @@ describe("a content security policy", () => {
   });
 });
 
+describe("a site while FrondSight does not answer", () => {
+  it("goes on, because no script waits for ours, except where it has to run before an app reads its address", () => {
+    const ADDRESS = "https://analytics.example.com", how = (code: string) => code.match(/\b(?:async|defer)\b/g) ?? [], HOSTS = { hosts: ["example.com", "example.org"] };
+    // A tag manager brings the script by itself, and nothing ever waits for that.
+    for (const { key, code } of GUIDES) { const plain = how(code(ADDRESS, "s1", {})); if (key === "gtm" && !plain.length) continue; expect([...new Set(plain)], key).toEqual(["async"]); expect([...new Set(how(code(ADDRESS, "s1", { leads: true, own: true })))], key).toEqual(["async"]); expect([...new Set(how(code(ADDRESS, "s1", HOSTS)))], key).toEqual(["defer"]); }
+    for (const guide of PATH_GUIDES) expect(how(pathTag(guide, "s1")), guide.key).toEqual(["async"]); for (const { key, code } of LEAD_TAGS) expect(how(code("Demo", ADDRESS, "s1", true)), key).not.toContain("defer");
+    expect(how(assistantPrompt({ origin: ADDRESS, siteId: "s1", noun: "account", signup: "signup", extras: {} }).split("\n").find(line => line.includes("/f.js"))!)).toEqual(["async"]);
+    const tags = readdirSync(new URL("../docs/", import.meta.url)).filter(name => name.endsWith(".md")).flatMap(name => [...readFileSync(new URL(`../docs/${name}`, import.meta.url), "utf8").matchAll(/<script\b[^>]*\/f(?:-moved)?\.js"[^>]*>/g)].map(([tag]) => tag)); expect(tags.length).toBeGreaterThan(6);
+    for (const tag of tags) expect(how(tag), tag).toEqual([/data-hosts|f-moved/.test(tag) ? "defer" : "async"]);
+  });
+});
+
 describe("while nothing arrives", () => {
   const ADDRESS = "https://stats.example.com";
   it("says what keeps visits away, in the order of the documentation", async () => {
@@ -168,7 +182,7 @@ describe("while nothing arrives", () => {
   });
   it("has a text for an assistant that goes through the same", () => {
     const prompt = troublePrompt({ tag: "https://stats.shop.example", siteId: "s1", own: true, domains: ["shop.example", "shop.example.org"] });
-    expect(prompt).toContain(`<script>${QUEUE}</script>\n<script defer src="https://stats.shop.example/f.js" data-site="s1" crossorigin="anonymous"></script>`); expect(prompt).toContain("Visits count only on shop.example, shop.example.org and below."); expect(prompt).not.toMatch(/self-hosted|undefined|null/);
+    expect(prompt).toContain(`<script>${QUEUE}</script>\n<script async src="https://stats.shop.example/f.js" data-site="s1" crossorigin="anonymous"></script>`); expect(prompt).toContain("Visits count only on shop.example, shop.example.org and below."); expect(prompt).not.toMatch(/self-hosted|undefined|null/);
     expect(troublePrompt({ tag: ADDRESS, siteId: "s1", domains: [] })).toContain("Is the site on localhost?"); expect(readFileSync("docs/tracking.md", "utf8")).toContain(troublePrompt({ tag: "https://analytics.example.com", siteId: "your-site-id", domains: ["example.com"] }));
   });
   it("knows how often the exclusions left something out, and not what", async () => {
