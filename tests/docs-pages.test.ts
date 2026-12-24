@@ -3,8 +3,9 @@ import { Blocks } from "@/components/public/docs/blocks";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, makeMember, makeSite, reset, stop } from "./helpers.ts";
+import Settings from "../app/[site]/settings/page.tsx";
 import PublicLayout from "../app/(public)/layout.tsx";
 import DocsLayout from "../app/(public)/docs/layout.tsx";
 import DocsHome from "../app/(public)/docs/page.tsx";
@@ -12,6 +13,8 @@ import Chapter, { generateMetadata } from "../app/(public)/docs/[...path]/page.t
 import News from "../app/(public)/news/page.tsx";
 import Version, { generateMetadata as versionMetadata } from "../app/(public)/news/[version]/page.tsx";
 import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
+import { can, ROLES, type Role } from "../lib/auth/roles.ts";
+import { pool } from "../lib/core/db.ts";
 import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
 import { html as elsewhere } from "../lib/docs/html.ts";
 import { newer, releases, releasesIn } from "../lib/docs/news.ts";
@@ -114,6 +117,18 @@ describe("a place that a guide names", () => {
     expect(placeOf("Settings → Server", { hosted: false, edits: true, runs: false })).toBeUndefined(); expect(placeOf("Settings → Sharing", { hosted: false, edits: true, runs: false })).toBe("settings?tab=sharing");
     for (const said of ["Settings", "Install", "constructor → name", "Settings → constructor", ""]) expect(placeOf(said, { hosted: false, edits: true, runs: true }), said).toBeUndefined();
   });
+  it("is in the settings of exactly those who are led there", async () => {
+    const tabs = [...read("app/[site]/settings/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)];
+    for (const hosted of [true, false]) {
+      off = hosted ? hostedOn() : () => {}; await reset(); const { workspace } = await makeMember(); await makeSite("one1", { workspace_id: workspace });
+      for (const role of Object.keys(ROLES) as Role[]) {
+        const html: string = await (await signedIn(await makeMember(`${role}@example.com`, role, workspace))).show(Settings, { site: "one1" }), shown = attributes(html.slice(html.indexOf('aria-label="Section"')).split("</button></div>")[0], "data-value");
+        const led = tabs.filter(([, , label]) => placeOf(`Settings → ${label}`, { hosted, edits: can(role, "manage"), runs: can(role, "plan") })).map(([, tab]) => tab);
+        expect(shown.length, role).toBeGreaterThan(2); expect(led.sort(), `${role}, ${hosted ? "a service" : "an own install"}`).toEqual(shown.sort());
+      }
+      off(); off = () => {};
+    }
+  });
   it("can be one of a service, and is one for whoever has it", () => {
     const here = { hosted: true, member: true, workspace: "7f", runs: true }, tabs = [...read("app/workspace/[id]/page.tsx").match(/const TABS = .*/)![0].matchAll(/value: "([a-z]+)", label: "([^"]+)"/g)]; expect(tabs).toHaveLength(3);
     for (const [, tab, label] of tabs) { expect(pageOf(`Workspace → ${label}`, here)).toBe(`/workspace/7f?tab=${tab}`); for (const less of [{ ...here, workspace: undefined }, { ...here, hosted: false }]) expect(pageOf(`Workspace → ${label}`, less)).toBeUndefined(); }
@@ -181,7 +196,8 @@ describe("the pages", () => {
       expect(article, path).toMatchObject({ "@type": "TechArticle", headline: one.title, description: one.description, url: address(path) });
       expect(way.itemListElement.map((entry: any) => entry.item), path).toEqual(["", ...(one.above ? [one.above] : []), path].map(address)); expect(way.itemListElement.map((entry: any) => entry.position), path).toEqual(way.itemListElement.map((_: unknown, i: number) => i + 1));
     }
-    off(); off = () => {}; await reset(); expect(known(await open("/docs/attribution", await signedIn(await makeMember())))).toEqual([]);
+    // An install of one's own is nobody's business, also when it has an address that everybody can open.
+    for (const PUBLIC_URL of [undefined, "https://stats.example.com"]) { off(); off = hostedOn({ HOSTED: undefined, PUBLIC_URL }); await reset(); expect(known(await open("/docs/attribution", await signedIn(await makeMember())))).toEqual([]); }
   }, 60_000);
   it("may be listed once strangers can sign up", async () => {
     await reset(); await makeMember(); const said = (browser: Browser) => browser.run(() => generateMetadata({ params: Promise.resolve({ path: ["attribution"] }) })), stranger = await signedIn(), member = await signedIn(await makeMember("viewer@example.com", "viewer"));
@@ -248,10 +264,18 @@ describe("the examples", () => {
     // The sign-in leads back to the address that somebody opened. Nothing else says that there is such a site.
     const back = `/login?next=${encodeURIComponent("/docs/tracking?site=one1")}`; html = await open("/docs/tracking?site=one1", stranger); expect(tag(html)).toBe("your-site-id"); expect(html).toContain(back); expect(html.replaceAll(back, "")).not.toMatch(/one1|One </);
   });
+  it("stand also while nobody can say which sites somebody has", async () => {
+    off = hostedOn(); await reset(); const member = await makeMember(), browser = await signedIn(member); await makeSite("one1", { workspace_id: member.workspace });
+    const ask = pool().query.bind(pool()) as any, asked = vi.spyOn(pool(), "query").mockImplementation(((text: string, ...rest: unknown[]) => (text.includes("frondsight.sites s") ? Promise.reject(new Error("the database is gone")) : ask(text, ...rest))) as any);
+    try { const html = await open("/docs/tracking", browser); expect(html).toContain("your-site-id"); expect(html).not.toContain("one1"); expect(html).toContain("Open FrondSight"); expect(asked.mock.calls.some(([text]) => String(text).includes("frondsight.sites s"))).toBe(true); } finally { asked.mockRestore(); }
+  });
   it("lead to a tab of the app only for whoever has it", async () => {
     off = hostedOn(); await reset(); const admin = await makeMember(), viewer = await makeMember("viewer@example.com", "viewer", admin.workspace); await makeSite("one1", { workspace_id: admin.workspace });
-    const tabs = async (who: typeof admin) => [...new Set([...(await open("/docs/settings", await signedIn(who))).matchAll(/href="\/(?:one1\/settings|workspace\/[\w-]+)\?tab=(\w+)"/g)].map(([, tab]) => tab))].sort();
+    const tabs = async (who: typeof admin, site = "") => [...new Set([...(await open(`/docs/settings${site}`, await signedIn(who))).matchAll(/href="\/(?:one1\/settings|workspace\/[\w-]+)\?tab=(\w+)"/g)].map(([, tab]) => tab))].sort();
     expect(await tabs(viewer)).toEqual(["people", "plan"]); expect(await tabs(admin)).toEqual(["data", "people", "plan"]);
+    // Whoever has sites in two workspaces has to say first which one they mean.
+    const { workspace } = await makeMember("ann@example.com"); await makeMember(admin.email, "admin", workspace); await makeSite("two2", { workspace_id: workspace });
+    expect(await tabs(admin)).toEqual([]); expect(await tabs(admin, "?site=two2")).toEqual(["data", "people", "plan"]);
   });
   it("lead to other files of the repository at GitHub, and to what the install hands out itself here", () => {
     expect(leads("server.md#answers", "tracking")).toBe("/docs/server#answers"); expect(leads("../tracking.md#events", "install/next")).toBe("/docs/tracking#events"); expect(leads("../sdk/frondsight.mjs", "server")).toBe("/sdk/frondsight.mjs");
