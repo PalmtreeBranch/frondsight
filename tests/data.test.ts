@@ -24,7 +24,7 @@ const people = async (state: "active" | "ended" = "active") => {
   const member = async (email: string, role: "admin" | "viewer", workspace: string) => { const made = await makeMember(email, role, workspace); await setPassword(made.id, "right horse battery"); return signedIn((await sql("select * from frondsight.members where id = $1", [made.id]))[0] as never); };
   return { id, ann: await member("ann@example.com", "admin", id), vic: await member("vic@example.com", "viewer", id), eve: await member("eve@example.com", "admin", await workspaceIn("active")), nobody: await signedIn() };
 };
-const no = (error: string) => ({ ok: false, error }), ONLY = no("Only an admin can do this."), GONE = no("This workspace no longer exists."), NO_SITE = no("This site no longer exists.");
+const no = (error: string) => ({ ok: false, error }), ONLY = no("Only an admin can do this. Ask ann@example.com."), GONE = no("This workspace no longer exists."), NO_SITE = no("This site no longer exists.");
 const file = (table: string, more = "") => `/api/app/s1/download?table=${table}${more}`, said = async (answer: Response) => [answer.status, answer.headers.get("content-type")?.startsWith("application/json") ? (await answer.json()).error : await answer.text()];
 
 /** The words on the Data tab, as this one sees them. */
@@ -67,7 +67,7 @@ for (const state of ["active", "ended"] as const) it(`hands out files to admins,
   expect(await ann.run(() => askDownload("s2", "links"))).toEqual({ ok: true });
   expect(await ann.run(() => askDownload("s2", "everything", "2027-01-01", ""))).toEqual({ ok: true }); const all = await ann.ask(GET, "/api/app/s2/download?table=everything&from=2027-01-01&to=2027-01-31", { site: "s2" });
   expect([all.status, all.headers.get("content-type"), all.headers.get("content-disposition")]).toEqual([200, "application/zip", 'attachment; filename="blog-2027-01-01-to-2027-01-31.zip"']); expect(Buffer.from(await all.bytes()).toString("latin1", 0, 2)).toBe("PK");
-  expect(await said(await vic.ask(GET, file("events"), { site: "s1" }))).toEqual([403, "Only an admin can do this."]); expect(await said(await nobody.ask(GET, file("events"), { site: "s1" }))).toEqual([401, "Sign in again."]);
+  expect(await said(await vic.ask(GET, file("events"), { site: "s1" }))).toEqual([403, ONLY.error]); expect(await said(await nobody.ask(GET, file("events"), { site: "s1" }))).toEqual([401, "Sign in again."]);
   const unknown = await said(await eve.ask(GET, "/api/app/nope/download?table=events", { site: "nope" })); expect(await said(await eve.ask(GET, file("events"), { site: "s1" }))).toEqual(unknown); expect(unknown).toEqual([404, "This site no longer exists."]);
   for (const [table, more, error] of [["secrets", "", "There is no such file."], ["", "", "There is no such file."], ["events", "&from=yesterday", "Write the days like 2027-03-31."], ["events", "&from=2027-01-02&to=2027-01-01", "The last day is before the first one. Choose them the other way round."]]) {
     expect(await said(await ann.ask(GET, file(table, more), { site: "s1" }))).toEqual([400, error]);

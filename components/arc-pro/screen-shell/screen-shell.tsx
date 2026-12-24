@@ -64,6 +64,8 @@ export interface ScreenShellWorkspace {
   onSelect?: (id: string) => void;
   /** Items below the workspace list, such as "Workspace settings" or "Invite people". */
   actions?: ScreenShellMenuItem[];
+  /** FrondSight: what the switcher opens in place of that list. It has its own keys and says where the focus goes. */
+  panel?: (close: (restoreFocus: boolean) => void) => ReactNode;
 }
 
 interface SidebarBranch {
@@ -455,24 +457,25 @@ export function ScreenShellMenuButton({ className }: { className?: string }) {
 
 type MenuState = { kind: "workspace" | "account"; top: number; left: number; bottom?: number; width: number } | null;
 
-function MenuList({ state, label, onClose, children }: { state: NonNullable<MenuState>; label: string; onClose: (restoreFocus: boolean) => void; children: ReactNode }) {
+function MenuList({ state, label, own, onClose, children }: { state: NonNullable<MenuState>; label: string; /** FrondSight: no menu, but a panel of ours. */ own?: boolean; onClose: (restoreFocus: boolean) => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const up = state.bottom !== undefined;
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus({ preventScroll: true });
-  }, []);
+    if (!own) ref.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus({ preventScroll: true });
+  }, [own]);
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
     const index = items.indexOf(document.activeElement as HTMLElement);
     if (event.key === "Escape") { event.preventDefault(); onClose(true); return; }
+    if (own) return;
     if (event.key === "Tab") { onClose(false); return; }
     const next = event.key === "ArrowDown" ? items[(index + 1) % items.length]
       : event.key === "ArrowUp" ? items[(index - 1 + items.length) % items.length]
       : event.key === "Home" ? items[0] : event.key === "End" ? items.at(-1) : undefined;
     if (next) { event.preventDefault(); next.focus({ preventScroll: true }); }
   };
-  return <motion.div ref={ref} role="menu" aria-label={label} className={styles.menu} onKeyDown={onKeyDown}
+  return <motion.div ref={ref} role={own ? "dialog" : "menu"} data-ss-menu="" aria-label={label} className={styles.menu} onKeyDown={onKeyDown}
     style={{ left: state.left, width: state.width, maxHeight: `calc(100% - ${state.bottom ?? state.top}px - 8px)`, ...(up ? { bottom: state.bottom } : { top: state.top }), transformOrigin: up ? "50% 100%" : "50% 0%" }}
     initial={reduce ? { opacity: 0 } : { opacity: 0, y: up ? 5 : -5, scale: .97 }}
     animate={{ opacity: 1, y: 0, scale: 1, transition: reduce ? instant : { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.enter] } }}
@@ -677,7 +680,7 @@ export function ScreenShell({
     const rect = trigger.getBoundingClientRect();
     menuTriggerRef.current = trigger;
     const items = kind === "account" ? account?.menu : workspace.actions;
-    const preferred = items?.some(item => item.checked !== undefined) ? 288 : 256;
+    const preferred = items?.some(item => item.checked !== undefined) || (kind === "workspace" && workspace.panel) ? 288 : 256;
     const menuWidth = Math.min(box.width - 16, Math.max(preferred, rect.width));
     const narrowTrigger = rect.width < 120;
     const left = Math.min(box.width - menuWidth - 8, narrowTrigger ? rect.right - box.left + 8 : rect.left - box.left);
@@ -692,7 +695,7 @@ export function ScreenShell({
     if (!menu) return;
     const onDown = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (rootRef.current?.querySelector("[role=menu]")?.contains(target) || menuTriggerRef.current?.contains(target)) return;
+      if (rootRef.current?.querySelector("[data-ss-menu]")?.contains(target) || menuTriggerRef.current?.contains(target)) return;
       setMenu(null);
     };
     document.addEventListener("pointerdown", onDown);
@@ -814,7 +817,7 @@ export function ScreenShell({
           {/* Workspace */}
           <div className={styles.top}>
             {/* One button in both states, so the name fades with the width instead of swapping out. In the rail it expands the sidebar. */}
-            {showWorkspace && <button type="button" className={styles.workspace} aria-label={collapsed ? "Expand sidebar" : undefined} aria-haspopup={collapsed ? undefined : "menu"}
+            {showWorkspace && <button type="button" className={styles.workspace} aria-label={collapsed ? "Expand sidebar" : undefined} aria-haspopup={collapsed ? undefined : workspace.panel ? "dialog" : "menu"}
               aria-expanded={collapsed ? undefined : menu?.kind === "workspace"} data-open={menu?.kind === "workspace" ? "" : undefined}
               onClick={event => collapsed ? setCollapsed(false) : openMenu("workspace", event.currentTarget)}
               onPointerEnter={event => showTip("Expand sidebar", event.currentTarget)} onPointerLeave={hideTip}>
@@ -946,7 +949,8 @@ export function ScreenShell({
       {tip && collapsed && <span key={tip.label} className={styles.tip} style={{ top: tip.top, left: RAIL_WIDTH + 6 }} role="tooltip">{tip.label}{tip.shortcut && <kbd className={styles.tipKey}>{tip.shortcut}</kbd>}</span>}
 
       <AnimatePresence>
-        {menu?.kind === "workspace" && <MenuList key="workspace" state={menu} label="Workspace" onClose={closeMenu}>
+        {menu?.kind === "workspace" && workspace.panel && <MenuList key="workspace" state={menu} label={currentWorkspace.name} own onClose={closeMenu}>{workspace.panel(closeMenu)}</MenuList>}
+        {menu?.kind === "workspace" && !workspace.panel && <MenuList key="workspace" state={menu} label="Workspace" onClose={closeMenu}>
           {options.length > 0 && <div className={styles.menuGroup} role="group" aria-label="Switch workspace">
             {options.map(option => <button key={option.id} type="button" role="menuitemradio" aria-checked={option.id === workspaceId} className={styles.menuItem} data-tall=""
               onClick={() => { setWorkspaceId(option.id); workspace.onSelect?.(option.id); closeMenu(!compact); if (compact) closeSidebar(); }}>

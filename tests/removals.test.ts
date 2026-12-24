@@ -4,7 +4,9 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { hostedOn, inDays, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { operate } from "../scripts/operator.ts";
 import { HOLDS, moment, PARTS } from "../scripts/removals.ts";
+import { siteForKey } from "../lib/auth/keys.ts";
 import { setPassword } from "../lib/auth/password.ts";
+import { sha256 } from "../lib/core/secret.ts";
 import { endSubscription } from "../lib/billing/billing.ts";
 import { eraseAccount, eraseUser, eraseVisitor } from "../lib/ingest/erase.ts";
 import { removeLead } from "../lib/ingest/leads.ts";
@@ -182,6 +184,27 @@ describe("a restore to an earlier moment", () => {
     const said = await applyHere(file); expect(said).toContain("  1 person removed from a workspace"); expect(said).toContain(`Gamma has no admin any more, because all of them came since then. Once one of them has signed up again: admin ${GAMMA} <email> --yes`); expect(said).toContain("sam@example.com came to Gamma since then, and has to be invited again.");
   });
 
+  it("lets a key go on in the name that it has by now, and do no more than it did there", async () => {
+    const token = (n: number) => `fs_write_${"x".repeat(20)}${n}`, opens = async (n: number, right: "send" | "erase" = "send") => (await siteForKey(new Headers({ authorization: `Bearer ${token(n)}` }), "write", right))?.id ?? null;
+    /** Lee made five keys, a link, an address for messages and a source of notes, and may change things. */
+    const leesOwn = async () => {
+      await sql("update frondsight.workspace_members set role = 'editor' where member_id = $1", [LEE]);
+      for (const n of [1, 2, 3, 4, 5]) await insert("api_keys", { id: id(90 + n), site_id: "shop", name: `Key ${n}`, kind: "write", prefix: "fs_write", hash: sha256(token(n)), rights: ["send", "erase"], created_by: LEE, created_at: before });
+      await sql("update frondsight.shares set created_by = $1", [LEE]); await sql("update frondsight.hooks set created_by = $1", [LEE]); await sql("update frondsight.note_sources set created_by = $1", [LEE]);
+    };
+    await makeMoment(); await leesOwn(); await goesOn(); expect(await opens(1)).toBe("shop"); expect(await opens(1, "erase")).toBeNull();
+    // Jo removes them and keeps the first key, Sam came since then and has the others: as an admin, as an editor, as a viewer, and as somebody who sees another site.
+    await sql("delete from frondsight.workspace_members where workspace_id = $1 and member_id = $2", [ACME, LEE]);
+    for (const [n, person, role, only_sites] of [[2, SAM, "admin", null], [3, DAN, "editor", null], [4, id(20), "viewer", null], [5, id(21), "editor", ["blog"]]] as [number, string, string, string[] | null][]) { await insert("members", { id: person, email: `new-${n}@example.com`, password_hash: "x" }); await insert("workspace_members", { workspace_id: ACME, member_id: person, role, only_sites }); await sql("update frondsight.api_keys set created_by = $1 where id = $2", [person, id(90 + n)]); }
+    await sql("update frondsight.api_keys set created_by = $1, rights = '{send}' where id = $2", [JO, id(91)]); await sql("update frondsight.shares set created_by = $1", [JO]); await sql("update frondsight.hooks set created_by = $1", [JO]); await sql("update frondsight.note_sources set created_by = $1", [SAM]); await sql("update frondsight.workspaces set owner_id = $1 where id = $2", [SAM, ACME]);
+    const now = async () => { const all: Record<string, (string | null)[]> = {}; for (const n of [1, 2, 3, 4, 5]) all[n] = [await opens(n), await opens(n, "erase")]; return all; }, newest = await now(), file = await exported(); expect(newest).toEqual({ 1: ["shop", null], 2: ["shop", "shop"], 3: ["shop", null], 4: [null, null], 5: [null, null] });
+    await reset(); await makeMoment(); await leesOwn(); const said = await applyHere(file);
+    expect(await now()).toEqual(newest); expect(said).toContain("  2 API keys deleted"); expect(said).toContain("  3 API keys as they are now");
+    expect(await sql("select id, created_by, rights from frondsight.api_keys where id = any($1) order by id", [[91, 92, 93, 94, 95].map(id)])).toEqual([{ id: id(91), created_by: JO, rights: ["send"] }, { id: id(92), created_by: null, rights: ["send", "erase"] }, { id: id(93), created_by: null, rights: ["send"] }]);
+    expect(await sql("select distinct created_by from frondsight.shares union all select distinct created_by from frondsight.hooks union all select distinct created_by from frondsight.note_sources")).toEqual([{ created_by: JO }, { created_by: JO }, { created_by: null }]);
+    expect(said).toContain(`new-2@example.com came to Acme since then, and has to be invited again. It was theirs by then, so once they are an admin there: owner ${ACME} new-2@example.com --yes`); expect(said).toContain("new-3@example.com came to Acme since then, and has to be invited again.");
+  });
+
   it("is refused when the file begins later than the restored moment ends", async () => {
     await makeMoment(); await liveOn(); const file = await exported();
     await reset(); await makeMoment(); await sql("update frondsight.leases set until = $1", [inDays(-4)]); const restored = await everything();
@@ -220,7 +243,7 @@ describe("the file", () => {
   it("knows of every table whether something in it can be taken away", async () => {
     // What a restore brings back here may stay, because nobody loses or gets anything by it. Whoever adds a table adds it to PARTS or HOLDS in scripts/removals.ts, or here.
     const STAYS = {
-      "as it was at the restored moment, like the rest of the site": "alert_rules campaigns channel_rules crawls event_names funnels imported imports links notes seen_hosts segments skipped spend subscription_changes",
+      "as it was at the restored moment, like the rest of the site": "alert_rules campaigns channel_rules crawls event_names funnels imported imports links notes seen_hosts segments site_icons skipped spend subscription_changes",
       "how far some work got, or what it does next": "alert_queue chores crawl_ids leases migrations operator_notes outside_answers signals source_cursors usage usage_sites",
       "is over after minutes or days, and goes by itself": "daily_salts oauth_devices", "says only what happened": "agreements changes trials", "belongs to nobody": "oauth_clients rates",
     }, known = [...Object.values(PARTS), ...HOLDS].map(({ table }) => table);

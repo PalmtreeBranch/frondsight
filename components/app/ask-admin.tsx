@@ -1,8 +1,18 @@
-import { adminsOf } from "@/lib/workspace/workspaces.ts";
+import { ownerOf } from "@/lib/auth/rights.ts";
+import { onlyFor, type Right } from "@/lib/auth/roles.ts";
+import { LinkButton } from "./link-button";
 import { Mailto } from "./mailto";
+import { Page, ui } from "./ui";
 
-/** Whom somebody can ask who may not do it themselves. A sentence of its own. */
-export async function AskAdmin({ workspace }: { workspace: string }) {
-  const admins = await adminsOf(workspace);
-  return admins.length ? <>Ask {new Intl.ListFormat("en-GB", { type: "disjunction" }).formatToParts(admins.map(admin => admin.email)).map((part, i) => (part.type === "element" ? <Mailto key={i} address={part.value} /> : part.value))}.</> : null;
+/**
+ * Whom somebody can ask who may not do it themselves: the owner alone, because whoever is in for one site need not learn who
+ * else works there. With a right it says first who can do it, and `gone` is for what is removed for good.
+ */
+export async function AskAdmin({ workspace, right, gone }: { workspace: string; right?: Right; gone?: boolean }) {
+  const owner = await ownerOf(workspace), first = gone ? "An admin has to do this." : right ? onlyFor(right) : "";
+  return <>{first}{owner && <>{first && " "}Ask <Mailto address={owner.email} />.</>}</>;
 }
+/** In place of a page that is not for everybody. It is never empty, and it leads on. */
+export const NotAllowed = ({ site, right, title }: { site: { id: string; workspace_id: string }; right: Right; title: string }) => <Page narrow title={title}>
+  <div className={ui.stack}><p><AskAdmin workspace={site.workspace_id} right={right} /></p><div><LinkButton href={`/${site.id}`} variant="secondary">Go to the overview</LinkButton></div></div>
+</Page>;

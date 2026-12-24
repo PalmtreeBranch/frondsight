@@ -37,7 +37,7 @@ interface Draft { table: string | null; accounts: Line<AccountStream>[]; subscri
 interface Answer { /** The address and mapping it is about. */ of: string; mapping: Mapping; check: SourceCheck; grants: string; login: string }
 interface Words { noun: string; nouns: string; timezone: string }
 /** What every form for a database has to know. On a service `ip` is where it calls from, and `plan` the page on which one is chosen. */
-export interface Setting extends Words { siteId: string; variables: string[]; ip?: string; plan?: string }
+export interface Setting extends Words { siteId: string; variables: string[]; ip?: string; plan?: string; /** What has been read stays, because they may not delete. */ keeps?: boolean }
 
 // One that is only off because the subscriptions tell it is wanted as soon as they do not.
 const first = <T,>(item: Suggested<T>): Line<T> => ({ ...item, on: item.on || item.note === "told", first: item.on });
@@ -199,7 +199,7 @@ function Rights({ answer: { check, grants, login }, variable }: { answer: Answer
 }
 
 /** What saving means for the rows that have been read before. */
-function Changes({ before, after, moved, noun, forget, onForget }: { before: Mapping; after: Mapping; moved: boolean; noun: string; forget: boolean; onForget: (forget: boolean) => void }) {
+function Changes({ before, after, moved, noun, keeps, forget, onForget }: { keeps?: boolean; before: Mapping; after: Mapping; moved: boolean; noun: string; forget: boolean; onForget: (forget: boolean) => void }) {
   const { gone, again, other, props, stale } = compare(before, after), all = new Map([...linesOf(before), ...linesOf(after)].map(line => [line.stream.name, line])), kindOf = (name: string) => all.get(name)!.kind, pays = (name: string) => kindOf(name) === "subscriptions";
   // "The leads in demo_requests" are many, and "project created" is one.
   const say = (names: string[], one: string, many: string) => names.length > 0 && `${capital(listed(names.map(name => nameOf(all.get(name)!)), "and"))} ${names.length > 1 || /^(subscriptions|leads)$/.test(kindOf(names[0])) ? many : one}`;
@@ -208,7 +208,8 @@ function Changes({ before, after, moved, noun, forget, onForget }: { before: Map
     props.length > 0 && `${capital(listed(props, "and"))} ${props.length === 1 ? "is" : "are"} removed from every ${noun}.`].filter(line => line !== false);
   const kinds = new Set(gone.map(kindOf)), brought = [kinds.has("events") && "events", kinds.has("leads") && "leads"].filter(Boolean).join(" and "), told = stale.length > 0;
   return <Alert tone="info" title={lines.length ? "What saving does" : "Nothing changes for rows that were read before"}>{lines.length > 0 && <div className={ui.stack}><ul className={ui.list}>{lines.map(line => <li key={line}>{line}</li>)}</ul>
-    {(brought || told) && <Checkbox label={told ? "Also remove what they brought" : `Also remove the ${brought} they brought`} description={told ? `${brought ? `Their ${brought}, and what` : "What"} they said about each ${noun}: ${listed(stale, "and")}. Leave this off to keep it as it was last read.` : "Leave this off to keep them in your reports."} checked={forget} onCheckedChange={on => onForget(on === true)} />}</div>}</Alert>;
+    {(brought || told) && keeps && <p>What they brought stays. An admin can remove it.</p>}
+    {(brought || told) && !keeps && <Checkbox label={told ? "Also remove what they brought" : `Also remove the ${brought} they brought`} description={told ? `${brought ? `Their ${brought}, and what` : "What"} they said about each ${noun}: ${listed(stale, "and")}. Leave this off to keep it as it was last read.` : "Leave this off to keep them in your reports."} checked={forget} onCheckedChange={on => onForget(on === true)} />}</div>}</Alert>;
 }
 
 /** Said once a wait has become a long one. */
@@ -222,7 +223,7 @@ function Patience({ busy, children }: { busy: boolean; children: string }) {
  * Picks what to read from a database. The tables are looked up, what seems useful is ticked, and one real row of each line
  * shows what would be stored. Nothing is copied before that.
  */
-export function SourceBuilder({ siteId, source, variables, ip, plan, elsewhere, onDone, ...words }: Setting & { source?: SourceInfo; /** Begins with another address, and not with the tables. */ elsewhere?: boolean; onDone?: (saved?: boolean) => void }) {
+export function SourceBuilder({ siteId, source, variables, ip, plan, keeps, elsewhere, onDone, ...words }: Setting & { source?: SourceInfo; /** Begins with another address, and not with the tables. */ elsewhere?: boolean; onDone?: (saved?: boolean) => void }) {
   const { hosted } = useService(), stored = source?.address ?? null, /** The button that opened this is gone. */ opened = !source && !!onDone;
   // Which database is meant: the name of a setting, and on a service the address itself. Empty there means the one that is stored.
   const [env, setEnv] = useState(hosted ? "" : source?.url_env || variables[0] || "SOURCE_DATABASE_URL"), [asking, setAsking] = useState(hosted && (elsewhere || !stored)), [named, setName] = useState(source?.name), name = named ?? (hosted ? titleOf(env) : nameFor(env)), [found, setFound] = useState<Found>(), [draft, setDraft] = useState<Draft>();
@@ -292,7 +293,7 @@ export function SourceBuilder({ siteId, source, variables, ip, plan, elsewhere, 
         <Kinds {...words} found={found} draft={draft} words={answer?.check.words ?? []} onChange={change => setDraft({ ...draft, ...change })} /></>}
     {answer && written && <div ref={seen} className={ui.seen}><Preview {...words} answer={answer} tables={found?.tables ?? []} stale={!fresh} /></div>}
     {hosted && written && answer?.check.ok && <Beginning past={answer.check.past} from={startOf(answer.mapping)} plan={plan} busy={busy} stale={!fresh} onStart={begin} />}
-    {before && ready && <Changes before={before} after={answer.mapping} moved={!!source && (hosted ? !!env && !sameDatabase(placeText(env), stored ?? "") : env !== source.url_env)} noun={words.noun} forget={forget} onForget={setForget} />}
+    {before && ready && <Changes before={before} after={answer.mapping} moved={!!source && (hosted ? !!env && !sameDatabase(placeText(env), stored ?? "") : env !== source.url_env)} noun={words.noun} keeps={keeps} forget={forget} onForget={setForget} />}
     {fresh && (making ? <ReaderSteps check={answer.check} grants={answer.grants} user={user} onChange={next => { setUser(next); setError(undefined); }} input={secret} />
       : hosted && answer.check.mighty ? <Alert tone="warning" title={`${answer.check.user} can change your data now`}>It could only read when you connected this database. Take that right away from it again, or change the address above to that of a user who can only read.</Alert>
       : <Rights answer={answer} variable={env} />)}

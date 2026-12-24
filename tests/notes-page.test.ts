@@ -55,10 +55,10 @@ describe("somebody writes a note", () => {
     // Turned round, or nonsense, is no reason to fail.
     expect((await ask(ann, `from=${days(0)}&to=${days(5)}`)).body.notes).toHaveLength(1); for (const odd of ["from=2026-02-31&to=x", "from=1900-01-01&to=2999-01-01", "", "from=&to="]) expect((await ask(ann, odd)).status, odd).toBe(200);
   });
-  it("shows buttons only to admins", async () => {
+  it("shows buttons only to whoever may press them", async () => {
     await seen(Date.now() - 3 * DAY);
     await ann.run(() => saveNote("s1", null, note("New prices"))); const mine = await page(ann), theirs = await page(vic);
-    expect(mine).toContain("Add a note"); expect(mine).toContain("Choose where notes come from"); expect(theirs).not.toContain("Add a note"); expect(theirs).not.toContain("Choose where"); expect(theirs).toContain("Nothing is connected. An admin can do that.");
+    expect(mine).toContain("Add a note"); expect(mine).toContain("Choose where notes come from"); expect(theirs).not.toContain("Add a note"); expect(theirs).not.toContain("Choose where"); expect(theirs).toContain("Nothing is connected. An editor or an admin can do that.");
     expect(String(await ann.show(Overview, { site: "s1" }))).toContain("Add a note"); expect(String(await vic.show(Overview, { site: "s1" }))).not.toContain("Add a note");
   });
   it("changes, hides, shows and deletes it", async () => {

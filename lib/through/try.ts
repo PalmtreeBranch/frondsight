@@ -54,12 +54,13 @@ function wrongVisit(status: number, asked: string, { blind, refused }: Way): Omi
   return { tone: "danger", title: `Something else takes the visits (${status})`, text: `The answer from ${asked} is not ours. Put the text before whatever answers there now.` };
 }
 
-export async function tryPath(site: Pick<Site, "id" | "hostnames">, way: Way, address: string, limit = 8_000): Promise<Tried> {
+/** `outside` is for somebody who may not look around in the own network of an install: whoever may change a site also says which domains it has. */
+export async function tryPath(site: Pick<Site, "id" | "hostnames">, way: Way, address: string, limit = 8_000, outside?: true): Promise<Tried> {
   const origin = siteAddress(address, site.hostnames), steps: Tried["steps"] = [];
   const ask = async (method: "GET" | "POST", url: string, body?: string) => {
     const from = Date.now(), step = { asked: `${method} ${url}`, said: "no answer" }; steps.push(step);
     // The cookie is made up. It says whether real ones would leave the site.
-    const answer = await callOut(url, { method, body, timeout: limit, most: 200_000, follow: method === "GET" ? 3 : 0, headers: { "user-agent": TRIAL_BROWSER, accept: "*/*", ...(body ? { "content-type": "text/plain;charset=UTF-8", origin: new URL(url).origin, "sec-fetch-site": "same-origin", cookie: "frondsight_trial=1" } : {}) } });
+    const answer = await callOut(url, { method, body, guard: outside, timeout: limit, most: 200_000, follow: method === "GET" ? 3 : 0, headers: { "user-agent": TRIAL_BROWSER, accept: "*/*", ...(body ? { "content-type": "text/plain;charset=UTF-8", origin: new URL(url).origin, "sec-fetch-site": "same-origin", cookie: "frondsight_trial=1" } : {}) } });
     step.said = `${answer.status} after ${count(Date.now() - from)} ms`; return answer;
   };
   try {
@@ -69,6 +70,6 @@ export async function tryPath(site: Pick<Site, "id" | "hostnames">, way: Way, ad
   } catch (error) {
     if (!(error instanceof OutsideProblem)) throw error;
     if (error.why === "elsewhere") { steps.at(-1)!.said = "leads on"; return { tone: "danger", steps, title: "Your site leads on to another address", text: `${error.message.replace(" Give that one instead.", "")} ${LEAVE}` }; }
-    const host = new URL(origin).hostname; return { tone: "danger", steps, ...(error.why === "silent" ? { title: "Your site did not answer in time", text: BUSY } : error.why === "unknown" ? { title: `There is no site at ${host}`, text: "Check the address for typing mistakes." } : error.why === "certificate" ? { title: `The certificate of ${host} is not valid`, text: "Browsers load nothing from there either." } : { title: "Your site could not be asked", text: error.message }) };
+    const host = new URL(origin).hostname; return { tone: "danger", steps, ...(error.why === "silent" ? { title: "Your site did not answer in time", text: BUSY } : error.why === "unknown" ? { title: `There is no site at ${host}`, text: "Check the address for typing mistakes." } : error.why === "certificate" ? { title: `The certificate of ${host} is not valid`, text: "Browsers load nothing from there either." } : { title: "Your site could not be asked", text: outside && error.why === "private" ? "This address leads into your own network, so only an admin can test it." : error.message }) };
   }
 }

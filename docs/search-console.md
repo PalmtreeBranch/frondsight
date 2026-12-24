@@ -8,9 +8,9 @@ This was tried with a made-up Google only, not with a real account yet.
 
 ## Connect
 
-Open **Sources, Search terms** as an admin.
+Open **Sources, Search terms** as an editor or an admin.
 
-**By signing in.** Choose **Connect Search Console**, pick the Google account that has your property, and agree. The property that fits the domains of your site is taken. If none fits, choose one from the list. The connection stands on the account of whoever made it, so it ends when that person leaves the workspace.
+**By signing in.** Choose **Connect Search Console**, pick the Google account that has your property, and agree. The property that fits the domains of your site is taken. If none fits, choose one from the list. The connection stands on the account of whoever made it, so it ends when that person can no longer open the site.
 
 **With a key.** This works on every install, and does not depend on a person:
 
@@ -18,6 +18,8 @@ Open **Sources, Search terms** as an admin.
 2. Under **IAM and admin, Service accounts**, make an account. It needs no role.
 3. Open it, then **Keys, Add key, Create new key, JSON**, and paste the whole file into FrondSight.
 4. FrondSight shows the address of the account. In Search Console, open your property, then **Settings, Users and permissions, Add user**. Paste the address and choose **Restricted**. When Google does not find the address yet, wait a few hours.
+
+**Only what belongs to the site is shown.** An account at Google can often read other websites too, and a property can hold more than one. FrondSight shows the terms of the domains that your site had when it was connected. The terms of a domain that is added later are left out, and the page says so, until whoever connected it presses **Take it in**.
 
 ## What each term earned
 

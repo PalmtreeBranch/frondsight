@@ -45,7 +45,7 @@ export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; host
   useEffect(() => () => { if (at.current >= 0) goOn(document.querySelector("main")); }, []);
   if (!hosts.length) return null;
   return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0].name} are not counted` : "Visits on some domains are not counted"}>
-    {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? (hosts.length === 1 ? "If it is yours, let it in." : "Let in the ones that are yours.") : "An admin can let them in."}
+    {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? (hosts.length === 1 ? "If it is yours, let it in." : "Let in the ones that are yours.") : "An editor or an admin can let them in."}
     <div ref={box}>{hosts.length === 1 ? <><p>Turned away in the last seven days: {several(hosts[0].hits, "time")}.</p>{editable && <div style={{ marginTop: 10 }}>{letIn(hosts[0].name, 0)}</div>}</> : <>
       <p>Turned away in the last seven days:</p>
       <ul className={ui.list} style={{ marginTop: 10 }}>{most.map(({ name, hits }, line) => <li key={name} style={{ alignItems: "center" }}><span>{name}, {several(hits, "time")}</span>{editable && letIn(name, line)}</li>)}{more > 0 && <li><span>And {several(more, "other")}</span></li>}</ul></>}</div>

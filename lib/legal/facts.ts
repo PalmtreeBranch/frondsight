@@ -54,7 +54,7 @@ export function facts() {
     slowed: withPlans("While a month is over your plan, some of what the script sends is left out when very much comes from one IP address, such as a large office."),
     gaps: withPlans("Your reports name the days on which events were left out because a month was full or over your plan."),
     room: `A workspace has room for ${many(PER_WORKSPACE.sites, "site")} and ${PER_WORKSPACE.people} people.`,
-    people: "Everybody in a workspace sees all of its sites.",
+    people: "Everybody in a workspace sees all of its sites, or only those that you choose for them.",
 
     // Keeping, leaving and deleting.
     history: `Visits and events are kept for ${many(HISTORY_MONTHS, "month")}, or for a shorter time that you choose. Older ones are not taken in. Payments, subscriptions, leads and accounts stay until you delete them.`,

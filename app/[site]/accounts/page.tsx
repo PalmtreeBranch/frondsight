@@ -1,4 +1,5 @@
 import { LikelyStep } from "@/components/app/likely";
+import { can } from "@/lib/auth/roles.ts";
 import { ratingOf } from "@/lib/insights/shown.ts";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -41,6 +42,6 @@ export default async function Accounts({ params, searchParams }: { params: Promi
       </tr>)}
     </Table> : <EmptyState title={`No ${nouns} match`} description={q ? "Try a shorter search, or another status." : "Try another status."} />}
     <Pager page={page} perPage={50} total={total} />
-    {rating ? <p className={ui.hint}><strong>Likely to pay.</strong> {rating.text}</p> : member.role === "admin" && rows.some(row => row.revenue > 0) && <p className={ui.hint}>FrondSight can tell which {nouns} are likely to pay, by what others did before they paid. <Link className={ui.link} href={`/${site.id}/settings`}>Switch it on in Settings</Link>.</p>}
+    {rating ? <p className={ui.hint}><strong>Likely to pay.</strong> {rating.text}</p> : can(member.role, "manage") && rows.some(row => row.revenue > 0) && <p className={ui.hint}>FrondSight can tell which {nouns} are likely to pay, by what others did before they paid. <Link className={ui.link} href={`/${site.id}/settings`}>Switch it on in Settings</Link>.</p>}
   </Page>;
 }

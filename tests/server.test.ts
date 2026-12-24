@@ -44,7 +44,7 @@ describe("the address people use", () => {
   });
   it("is never left through a crafted sign-in link", () => {
     expect(ownPath("/demo/funnels?range=90d")).toBe("/demo/funnels?range=90d");
-    for (const bad of ["https://evil.example", "//evil.example/x", "/\\evil.example", "/\t/evil.example", "javascript:alert(1)", "demo", "", undefined, null, `/${"a".repeat(5_000)}`]) expect(ownPath(bad), String(bad).slice(0, 40)).toBeUndefined();
+    for (const bad of ["https://evil.example", "//evil.example/x", "/\\evil.example", "/\t/evil.example", "/demo/..//evil.example", "/.//evil.example", "/%2e/\\evil.example", "javascript:alert(1)", "demo", "", undefined, null, `/${"a".repeat(5_000)}`]) expect(ownPath(bad), String(bad).slice(0, 40)).toBeUndefined();
     expect(signInPath("/demo?range=7d&x=1")).toBe("/login?next=%2Fdemo%3Frange%3D7d%26x%3D1");
     expect(signInPath("//evil.example")).toBe("/login");
     expect(signInPath("/")).toBe("/login");

@@ -1,4 +1,4 @@
-import { callOut, OutsideProblem } from "../../core/outside.ts";
+import { callOut, INSIDE, OutsideProblem } from "../../core/outside.ts";
 import { linkOf } from "../links.ts";
 import { decode, instant, isMerge, line, plain } from "../texts.ts";
 import type { Found } from "../types.ts";
@@ -80,12 +80,12 @@ export class NoFeed extends Error {
   constructor(page: { html: string; address: string }) { super("There is no feed at this address. It has to be RSS, Atom or JSON Feed."); this.page = page; }
 }
 
-/** Reads a feed that somebody named. Every step that it leads on to is looked at like the first one. What went wrong is thrown as a sentence. */
-export async function fetchFeed(address: string, { own = false, version = {}, signal }: { own?: boolean; version?: Version; signal?: AbortSignal } = {}): Promise<Fetched> {
+/** Reads a feed that somebody named. Every step that it leads on to is looked at like the first one. What went wrong is thrown as a sentence. `outside` is for one that may not lead into the own network of an install. */
+export async function fetchFeed(address: string, { own = false, outside, version = {}, signal }: { own?: boolean; outside?: true; version?: Version; signal?: AbortSignal } = {}): Promise<Fetched> {
   const answer = await callOut(address, {
-    most: SIZE, timeout: TIME, follow: 3, signal,
+    most: SIZE, timeout: TIME, follow: 3, signal, guard: outside,
     headers: { accept: "application/atom+xml, application/rss+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, application/json;q=0.8, */*;q=0.1", ...(version.etag ? { "if-none-match": version.etag } : {}), ...(version.modified ? { "if-modified-since": version.modified } : {}) },
-  }).catch(error => { throw error instanceof OutsideProblem && error.why === "large" ? new Error("This feed is larger than 2 MB. Many have a smaller one for their newest entries.") : error; });
+  }).catch(error => { const why = error instanceof OutsideProblem && error.why; throw why === "large" ? new Error("This feed is larger than 2 MB. Many have a smaller one for their newest entries.") : why === "private" && outside ? new Error(INSIDE) : error; });
   if (answer.status === 304) return "same";
   if ([404, 410].includes(answer.status)) throw new Error("There is nothing at this address any more.");
   if ([401, 403].includes(answer.status)) throw new Error(`This address does not let everybody read it (${answer.status}).`);

@@ -12,7 +12,7 @@ const ServiceContext = createContext<Service>({ hosted: false, support: null });
 export const useService = () => useContext(ServiceContext);
 
 const ToastContext = createContext<(title: string, description?: string) => void>(() => {});
-/** Confirms something that finished. Problems are shown next to what caused them instead. */
+/** Confirms something that finished. Problems are shown next to what caused them instead. What takes longer to read stays longer. */
 export const useToast = () => useContext(ToastContext);
 
 export function Providers({ service, children }: { service: Service; children: ReactNode }) {
@@ -22,7 +22,7 @@ export function Providers({ service, children }: { service: Service; children: R
   useLayoutEffect(() => { if (!document.documentElement.dataset.theme) setTheme(); }, []);
   return <ArcProvider link={Link}>
     <ServiceContext.Provider value={service}><ToastContext.Provider value={show}>{children}</ToastContext.Provider></ServiceContext.Provider>
-    <div className={ui.toaster}>{toast && <Toast title={toast.title} description={toast.description} open={toast.open} onOpenChange={open => setToast(current => current && { ...current, open })} />}</div>
+    <div className={ui.toaster}>{toast && <Toast title={toast.title} description={toast.description} open={toast.open} duration={Math.max(4_500, 60 * `${toast.title} ${toast.description ?? ""}`.length)} onOpenChange={open => setToast(current => current && { ...current, open })} />}</div>
   </ArcProvider>;
 }
 

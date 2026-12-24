@@ -9,7 +9,7 @@ import { idOf, run } from "./run.ts";
 /** For an admin, also while the reports are closed, because this is where they open again. The id that counts is the one of the row. After an error the page is often older than the plan, so it is drawn again. */
 const about = <T extends object>(workspaceId: string, work: (id: string, email: string) => Promise<T | void>) => run(async () => {
   onlyHosted();
-  const { member, workspace } = await openWorkspace(idOf(workspaceId) ?? "", "admin", { locked: "fine" });
+  const { member, workspace } = await openWorkspace(idOf(workspaceId) ?? "", "plan", { locked: "fine" });
   try { return await work(workspace.id, member.email); } catch (error) { refresh(); throw error; }
 });
 

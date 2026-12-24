@@ -95,7 +95,7 @@ it("finds out about sites that are younger than the setting whether people share
   try {
     await client.query("create schema frondsight");
     for (const { id, sql } of migrations) {
-      if (id === "017_arrivals") {
+      if (id === "018_arrivals") {
         await client.query("insert into frondsight.workspaces (id, name) values ('00000000-0000-4000-8000-000000000001', 'Acme'); insert into frondsight.sites (id, workspace_id, name) select x, '00000000-0000-4000-8000-000000000001', x from unnest('{alike,bought,companies,nobody,users}'::text[]) x");
         // A server said who is in which company. A user has an account of the same name. A payment and a purchase without a name made the accounts that two users are in.
         await client.query("insert into frondsight.accounts (site_id, id) values ('companies', 'acme'), ('alike', '1'), ('bought', 'cus_a'), ('bought', 'ctm_a'), ('bought', 'buyer_a'); insert into frondsight.stripe_customers (site_id, customer_id, account_id) values ('bought', 'cus_a', 'cus_a'), ('bought', 'ctm_a', 'ctm_a')");

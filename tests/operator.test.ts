@@ -39,18 +39,19 @@ const program = (args: string[], env: Record<string, string | undefined> = {}, i
   return { status, stdout, stderr };
 };
 
-const EVERY: string[][] = [["workspaces"], ["workspace", NOBODY], ["gift", NOBODY, "growth"], ["trial", NOBODY, "7"], ["lift", NOBODY], ["suspend", NOBODY, "spam"], ["resume", NOBODY], ["close", NOBODY], ["reopen", NOBODY], ["reopen-site", "s1"], ["admin", NOBODY, "jo@example.com"], ["link", "jo@example.com"], ["mail", "jo@example.com"], ["announce", "news.txt"], ["billing", "setup"], ["billing", "check"], ["removals", "export", "2026-12-20"], ["removals", "apply", "file.json"]];
+const EVERY: string[][] = [["workspaces"], ["workspace", NOBODY], ["gift", NOBODY, "growth"], ["trial", NOBODY, "7"], ["lift", NOBODY], ["suspend", NOBODY, "spam"], ["resume", NOBODY], ["close", NOBODY], ["reopen", NOBODY], ["reopen-site", "s1"], ["admin", NOBODY, "jo@example.com"], ["owner", NOBODY, "jo@example.com"], ["link", "jo@example.com"], ["mail", "jo@example.com"], ["announce", "news.txt"], ["billing", "setup"], ["billing", "check"], ["removals", "export", "2026-12-20"], ["removals", "apply", "file.json"]];
 
 describe("an install of one's own", () => {
   const OWN = `Usage:
   migrate            Create or update the tables. The app also does this when it starts.
   demo               Add a site called Demo with six months of made-up data. Running it again replaces that site.
   password <email>   Set a new password for someone who is locked out.
+  owner <email>      Hand this install over to somebody, when its owner is gone.
 `;
-  it("refuses every command of the operator, and nothing is asked or changed", async () => {
+  it("refuses every other command of the operator, and nothing is asked or changed", async () => {
     hostedOn({ HOSTED: undefined });
     const site = await makeSite();
-    for (const args of EVERY) { await expect(operate(args), args.join(" ")).rejects.toThrow(/^"[a-z-]+" belongs to FrondSight as a service with many customers, where HOSTED is on\./); }
+    for (const args of EVERY.filter(([name]) => name !== "owner")) { await expect(operate(args), args.join(" ")).rejects.toThrow(/^"[a-z-]+" belongs to FrondSight as a service with many customers, where HOSTED is on\./); }
     expect(new Set(EVERY.map(([name]) => name))).toEqual(new Set([...HELP.matchAll(/^ {2}([a-z-]+) /gm)].map(match => match[1])));
     expect((await sql("select id, closed_at from frondsight.sites"))).toEqual([{ id: site.id, closed_at: null }]);
     // Also without any database.
@@ -66,6 +67,17 @@ describe("an install of one's own", () => {
     expect(program(["password", "Jo@Example.com"]).stdout).toMatch(/^New password for jo@example\.com: \S{12,}\n$/);
     expect(program(["password", "kim@example.com"])).toEqual({ status: 1, stdout: "", stderr: "Nobody signs in as kim@example.com.\n" });
   });
+  it("can be handed over on the server, without the id of a workspace and without a mail", async () => {
+    hostedOn({ HOSTED: undefined }); const ann = await makeMember("ann@example.com"), kim = await makeMember("kim@example.com", "admin"), eve = await makeMember("eve@example.com", "editor"), { workspace } = ann, owns = async () => (await row(workspace)).owner_id;
+    await sql("update frondsight.workspace_members set only_sites = '{gone}' where member_id = $1", [eve.id]);
+    expect(program(["owner", "Kim@Example.com"])).toEqual({ status: 0, stdout: "kim@example.com owns this install now. Before that it was ann@example.com, who stays an admin.\nNobody was told by mail. Tell the other admins yourself: ann@example.com.\n", stderr: "" }); expect(await owns()).toBe(kim.id);
+    expect(await run("owner", workspace, "kim@example.com")).toEqual(["kim@example.com owns this install already."]); expect(await refused("owner", "sam@example.com")).toBe("Nobody signs in as sam@example.com. An admin has to add them first."); expect(await refused("owner")).toBe("Write it like this: owner <email>"); expect(await refused("owner", "kim")).toBe("Write a complete email address.");
+    // Whoever is left alone with nobody who could make them an admin gets both at once, when it is said twice.
+    expect(await refused("owner", "eve@example.com")).toBe("eve@example.com is no admin here, and the owner is one. As an admin they read and change everything. If that is right: owner eve@example.com --yes"); expect(await owns()).toBe(kim.id);
+    expect(await run("owner", "eve@example.com", "--yes")).toEqual(["eve@example.com owns this install now. Before that it was kim@example.com, who stays an admin.", "Nobody was told by mail. Tell the other admins yourself: ann@example.com, kim@example.com."]);
+    expect(await sql("select role, only_sites from frondsight.workspace_members where member_id = $1", [eve.id])).toEqual([{ role: "admin", only_sites: null }]); expect(writeToAdmins).not.toHaveBeenCalled();
+    await sql("delete from frondsight.members where id = any($1)", [[ann.id, kim.id]]); await sql("update frondsight.workspaces set owner_id = null"); await sql("update frondsight.workspace_members set role = 'viewer'"); expect(await run("owner", "eve@example.com", "--yes")).toEqual(["eve@example.com owns this install now.", "Nobody was told by mail."]);
+  });
 });
 
 describe("the commands of the operator", () => {
@@ -79,14 +91,14 @@ describe("the commands of the operator", () => {
   });
   it("say how they are written when words are missing or too many", async () => {
     const id = await workspaceIn("trial");
-    for (const args of [["workspace"], ["workspace", id, "x"], ["gift", id], ["gift", id, "growth", "3", "x"], ["trial", id], ["trial", id, "7", "days"], ["lift"], ["suspend", id], ["resume"], ["close"], ["reopen"], ["reopen-site"], ["admin", id], ["link"], ["mail"], ["announce"], ["billing"], ["removals"], ["removals", "export"], ["announce", "a.txt", "--now"]]) expect(await refused(...args), args.join(" ")).toMatch(new RegExp(`^Write it like this: ${args[0]} `));
+    for (const args of [["workspace"], ["workspace", id, "x"], ["gift", id], ["gift", id, "growth", "3", "x"], ["trial", id], ["trial", id, "7", "days"], ["lift"], ["suspend", id], ["resume"], ["close"], ["reopen"], ["reopen-site"], ["admin", id], ["owner", id], ["owner", "jo@example.com"], ["link"], ["mail"], ["announce"], ["billing"], ["removals"], ["removals", "export"], ["announce", "a.txt", "--now"]]) expect(await refused(...args), args.join(" ")).toMatch(new RegExp(`^Write it like this: ${args[0]} `));
     for (const args of [["billing", "start"], ["removals", "show", "x"]]) expect(await refused(...args)).toMatch(/^Write it like this: /);
     expect(await operate(["nonsense"])).toBe(false); expect(await operate(["toString"])).toBe(false);
   });
   it("want the id of a workspace that is there", async () => {
     const closed = await workspaceIn("closed", { name: "Beta" });
     await insert("removed", { kind: "workspace", id: "11111111-1111-4111-8111-111111111111", at: new Date("2026-03-04T12:00:00Z") });
-    for (const [name, ...rest] of [["workspace"], ["gift", "growth"], ["trial", "7"], ["lift"], ["suspend", "spam"], ["resume"], ["close"], ["reopen"], ["admin", "jo@example.com"]]) {
+    for (const [name, ...rest] of [["workspace"], ["gift", "growth"], ["trial", "7"], ["lift"], ["suspend", "spam"], ["resume"], ["close"], ["reopen"], ["admin", "jo@example.com"], ["owner", "jo@example.com"]]) {
       expect(await refused(name, "acme", ...rest), name).toBe("\"acme\" is not the id of a workspace. Look it up with: workspaces acme");
       expect(await refused(name, NOBODY, ...rest), name).toBe("There is no workspace with this id.");
       expect(await refused(name, "11111111-1111-4111-8111-111111111111", ...rest), name).toBe("This workspace was deleted on 4 Mar 2026.");
@@ -146,7 +158,7 @@ describe("workspace", () => {
     expect(await run("workspace", id)).toEqual([
       "Acme", id, "", `Growth, 500,000 events a month. It renews on ${day(20)}.`, `Made on ${day(-400)}. Trial until ${day(-26)}.`,
       `250,000 of 500,000 events in ${month} (50%), 3.0 MB. 12 were refused.`, `Agreement with Acme AB, Sweden, SE1. Accepted by jo@example.com on ${day(0)}.`, "Stripe: cus_acme, sub_acme, active. Asked 2 h ago.",
-      "", "People", `  jo@example.com   admin   since ${day(0)}`, `  kim@example.com  viewer  since ${day(0)}`,
+      "", "People", `  jo@example.com   owner   since ${day(0)}`, `  kim@example.com  viewer  since ${day(0)}`,
       "", "Invited", `  sam@example.com  viewer  until ${day(3)}  by jo@example.com`,
       "", "Sites", "  shop  Shop      last event 5 min ago", `  old   Old shop  closed since ${day(-1)}, deleted from ${day(6)} on`,
       "", "What they read", "  shop  Database Orders  error: The database did not answer in time.", "  shop  Database People  read 1 min ago", "  shop  Database Unused  switched off", "  shop  Stripe           not read yet",
@@ -274,6 +286,21 @@ describe("close, reopen and reopen-site", () => {
     await sql("update frondsight.workspaces set delete_after = now() where id = $1", [id]);
     expect(await refused("reopen", id)).toMatch(/^There is no closed workspace with this id that can still be opened\./);
     expect(await refused("reopen-site", "nowhere")).toMatch(/^There is no closed site with this id/);
+  });
+});
+
+describe("owner", () => {
+  it("hands a workspace over to another of its admins, and tells them all", async () => {
+    const id = await workspaceIn("active", { name: "Acme" }), jo = await makeMember("jo@example.com", "admin", id), kim = await makeMember("kim@example.com", "admin", id); await makeMember("eve@example.com", "editor", id); await makeMember("sam@example.com"); await sql("update frondsight.workspaces set owner_id = $2 where id = $1", [id, jo.id]);
+    expect(await run("owner", id, "Kim@Example.com")).toEqual(["kim@example.com owns Acme now. Before that it was jo@example.com, who stays an admin.", "A mail went to its admins: jo@example.com, kim@example.com."]); expect((await row(id)).owner_id).toBe(kim.id);
+    expect(writeToAdmins).toHaveBeenCalledExactlyOnceWith(id, "owner", { to: "kim@example.com", was: "jo@example.com" }); expect(await run("workspace", id)).toContain(`  kim@example.com  owner   since ${day(0)}`);
+    // Whoever is no admin becomes one first, and that asks once more about a stranger.
+    for (const email of ["eve@example.com", "sam@example.com"]) for (const more of [[], ["--yes"]]) expect(await refused("owner", id, email, ...more)).toBe(`${email} is no admin of Acme. First: admin ${id} ${email}`);
+    expect(await refused("owner", id, "lena@example.com")).toBe("Nobody signs in as lena@example.com. They have to sign up first, or an admin of the workspace invites them."); expect(await run("owner", id, "kim@example.com")).toEqual(["kim@example.com owns Acme already."]); expect((await row(id)).owner_id).toBe(kim.id); expect(writeToAdmins).toHaveBeenCalledTimes(1);
+  });
+  it("writes down who owns one where nobody was written down before", async () => {
+    const id = await workspaceIn("trial", { name: "Acme" }), jo = await makeMember("jo@example.com", "admin", id); expect((await row(id)).owner_id).toBeNull(); expect(await run("owner", id, "jo@example.com")).toEqual(["jo@example.com owns Acme already."]); expect((await row(id)).owner_id).toBe(jo.id);
+    const none = await workspaceIn("trial", { name: "Beta" }); await makeMember("kim@example.com", "viewer", none); await run("admin", none, "kim@example.com"); expect(await run("owner", none, "kim@example.com")).toEqual(["kim@example.com owns Beta already."]);
   });
 });
 

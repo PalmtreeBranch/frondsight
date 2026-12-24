@@ -15,7 +15,7 @@ vi.mock("next/headers", () => ({
   headers: async () => browser().headers,
   cookies: async () => { const { cookies } = browser(); return { get: (name: string) => (cookies.has(name) ? { name, value: cookies.get(name)! } : undefined), set: (name: string, value: string) => { cookies.set(name, value); }, delete: (name: string) => { cookies.delete(name); } }; },
 }));
-vi.mock("next/cache", async real => ({ ...(await real<object>()), refresh: () => {} }));
+vi.mock("next/cache", async real => ({ ...(await real<object>()), refresh: () => { const here = asking.getStore(); if (here) here.drawn++; } }));
 vi.mock("next/server", async real => ({ ...(await real<object>()), after: (work: Later) => { browser().later.push(work); } }));
 // `redirect` and `notFound` are the real ones. These need a page that is open in a browser.
 vi.mock("next/navigation", async real => ({ ...(await real<object>()), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} }) }));
@@ -26,6 +26,8 @@ type Later = Promise<unknown> | (() => unknown);
 export class Browser {
   readonly cookies = new Map<string, string>();
   readonly headers = new Headers({ host: "localhost:3000", "user-agent": "Mozilla/5.0", "x-forwarded-for": "192.0.2.1" });
+  /** How often an action had the page behind it drawn anew. */
+  drawn = 0;
   /** What `after()` was given and has not run yet. */
   later: Later[] = [];
   /** False leaves it there, for a test that wants to look at it or has no time for it: sorting visits by new rules waits 12 seconds. */

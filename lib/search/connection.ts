@@ -1,10 +1,11 @@
+import { REACHES, stillMay } from "../auth/rights.ts";
 import { one, Params, sql, tx, type Queryable } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { forgetKept, kept } from "../core/kept.ts";
 import { decrypt, encrypt, randomToken, safeEqual, sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { agreeAddress, inTurn, isSearchProblem, listProperties, readServiceKey, SearchProblem, SEARCH_SAID, takeBack, tokenByCode, tokenByKey, tokenByRefresh, type Access, type Client, type SearchWhy, type ServiceKey } from "./google.ts";
-import { chooseProperty, fits, nameOfProperty, propertyOf, type Property } from "./property.ts";
+import { chooseProperty, covers, fits, nameOfProperty, readOf, type Property } from "./property.ts";
 
 /**
  * The connection of a site with Google Search Console. A person signs in at Google, or somebody pastes the key of a service
@@ -13,10 +14,10 @@ import { chooseProperty, fits, nameOfProperty, propertyOf, type Property } from 
  */
 const SERVICE = "google_search";
 
-/** What the person who connected decides. Everybody in the workspace sees the terms. These two let them out of it. */
+/** What the person who connected decides. Everybody who sees the site sees the terms. These two let them out of it. */
 export interface Doors { /** Also over the API and for assistants. */ api: boolean; /** Also on pages that are shared with a link. */ shared: boolean }
 interface Wait { until: string; times: number; why: SearchWhy }
-interface Settings { /** Exactly as Google writes it. */ property?: string; doors?: Partial<Doors>; why?: SearchWhy; link?: string; wait?: Wait }
+interface Settings { /** Exactly as Google writes it. */ property?: string; /** The domains that the site had when whoever connected it last had a say. See readOf. */ hosts?: string[]; doors?: Partial<Doors>; why?: SearchWhy; link?: string; wait?: Wait }
 export interface Connection { site_id: string; kind: "person" | "key"; secret_enc: string; settings: Settings; key_until: Date | null; created_by: string | null; created_at: Date; asked_at: Date | null; ok_at: Date | null; error: string | null }
 export const connectionOf = (siteId: string) => one<Connection>("select * from frondsight.outside where site_id = $1 and service = $2", [siteId, SERVICE]);
 
@@ -79,18 +80,25 @@ export async function finishSignIn(given: URLSearchParams, who: Who, may: (siteI
     if (!code || code.length > 2_000) throw new SearchProblem("stale");
     const granted = await inTurn(site.id, () => tokenByCode(client, code, begun.verifier));
     // What Google gave comes first. It is good once, and the list of properties can still be read later.
-    await save(site.id, { kind: "person", secret: granted.refresh, ends: granted.ends, member: who.member });
+    await save(site, { kind: "person", secret: granted.refresh, ends: granted.ends, member: who.member });
     await settle(site, granted);
     return { siteId: site.id, why: null };
-  } catch (error) { if (!isSearchProblem(error)) throw error; return { siteId: site.id, why: error.why }; }
+  } catch (error) {
+    if (isSearchProblem(error)) return { siteId: site.id, why: error.why };
+    // Somebody took the site from them while Google was asked, see stillMay.
+    if (!(await may(site.id))) return { siteId: null, why: "stale" };
+    throw error;
+  }
 }
 
 // Keeping it
 
 const person = (member: string) => `${SERVICE}:${member}`;
 /** Puts a connection in place of the one from before. The yes of somebody else whose last one that was is taken back. */
-async function save(siteId: string, { kind, secret, ends, member }: { kind: "person" | "key"; secret: string; ends: string | null; member: string }) {
+async function save({ id: siteId, hostnames }: Site, { kind, secret, ends, member }: { kind: "person" | "key"; secret: string; ends: string | null; member: string }) {
   await tx(async db => {
+    // Google was asked in between, and that can take its time.
+    await stillMay(db, siteId, member, "share");
     await db.query("select 1 from frondsight.sites where id = $1 for no key update", [siteId]);
     const old = (await db.query("select kind, created_by, settings from frondsight.outside where site_id = $1 and service = $2", [siteId, SERVICE])).rows[0] as Pick<Connection, "kind" | "created_by" | "settings"> | undefined;
     await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [person(member)]);
@@ -98,9 +106,9 @@ async function save(siteId: string, { kind, secret, ends, member }: { kind: "per
     else await db.query("delete from frondsight.outside where site_id = $1 and service = $2", [siteId, SERVICE]);
     // Their yes from before was to be taken back. That would end this one as well.
     if (kind === "person") await db.query("delete from frondsight.chores where site_id is null and id like $1 and state ->> 'member' = $2", [`${REVOKE}%`, member]);
-    // Who may see the terms was decided by the one whose account it is.
-    const same = old?.created_by === member ? { ...(old.settings.property ? { property: old.settings.property } : {}), ...(old.settings.doors ? { doors: old.settings.doors } : {}) } : {};
-    await db.query("insert into frondsight.outside (site_id, service, kind, secret_enc, settings, key_until, created_by) values ($1, $2, $3, $4, $5, $6, $7)", [siteId, SERVICE, kind, encrypt(secret), same, ends, member]);
+    // Who may see the terms, and those of which domains, was decided by the one whose account it is. A permission that ran out changes nothing about that, so a domain that waits for them goes on waiting.
+    const { property, doors, hosts = hostnames }: Settings = old?.created_by === member ? old.settings : {};
+    await db.query("insert into frondsight.outside (site_id, service, kind, secret_enc, settings, key_until, created_by) values ($1, $2, $3, $4, $5, $6, $7)", [siteId, SERVICE, kind, encrypt(secret), { property, doors, hosts }, ends, member]);
   });
   forgetKept(siteId);
 }
@@ -132,15 +140,16 @@ export function closedFor(connection: Connection, now = new Date()): SearchProbl
   return wait && new Date(wait.until) > now ? new SearchProblem(wait.why, wait.why === why && connection.error ? connection.error : undefined, link ?? null) : null;
 }
 
-/** The connection of a site and its property, ready to be asked. Throws a `SearchProblem` that says what is missing. */
-export async function openSearch(site: Site): Promise<{ connection: Connection; property: Property }> {
+/** The connection of a site and its property, ready to be asked. `later` are domains whose terms are not in it, see readOf. Throws a `SearchProblem` that says what is missing. */
+export async function openSearch(site: Site): Promise<{ connection: Connection; property: Property; later: string[] }> {
   const connection = await connectionOf(site.id);
   if (!connection) throw new SearchProblem("none");
   const closed = closedFor(connection);
   // After a connection has ended nothing of it is shown any more, not even what was kept.
   if (closed && forGood(closed.why)) throw closed;
   if (!connection.settings.property) throw closed ?? new SearchProblem("choose");
-  return { connection, property: propertyOf(connection.settings.property, site.hostnames) };
+  const { later, ...property } = readOf(connection.settings.property, site.hostnames, connection.settings.hosts);
+  return { connection, property, later };
 }
 
 /** The right for one call. A new one is asked for when the last has run out, or was refused. Only this process remembers it. */
@@ -174,13 +183,13 @@ async function settle(site: Site, access?: Access, signal?: AbortSignal): Promis
   const connection = await connectionOf(site.id);
   if (!connection) throw new SearchProblem("none");
   try {
-    const urls = await (access ? inTurn(site.id, () => listProperties(access, signal)) : withAccess(connection, access => listProperties(access, signal), signal)), old = connection.settings.property;
-    await setSettings(connection, { property: old && urls.includes(old) ? old : chooseProperty(urls, site.hostnames)?.siteUrl ?? null });
+    const urls = await (access ? inTurn(site.id, () => listProperties(access, signal)) : withAccess(connection, access => listProperties(access, signal), signal)), { property: old, hosts = site.hostnames } = connection.settings;
+    await setSettings(connection, { property: old && urls.includes(old) ? old : chooseProperty(urls, hosts)?.siteUrl ?? null, ...(connection.settings.hosts ? {} : { hosts }) });
     await note(connection, null);
     return urls;
   } catch (error) { if (isSearchProblem(error)) await note(connection, error); throw error; }
 }
-async function setSettings(connection: Pick<Connection, "site_id" | "secret_enc">, change: { property?: string | null; doors?: Doors }) {
+async function setSettings(connection: Pick<Connection, "site_id" | "secret_enc">, change: { property?: string | null; hosts?: string[]; doors?: Doors }) {
   await tx(async db => {
     const { rowCount } = await db.query("update frondsight.outside set settings = jsonb_strip_nulls(settings || $4::jsonb) where site_id = $1 and service = $2 and secret_enc = $3 and settings is distinct from jsonb_strip_nulls(settings || $4::jsonb)", [connection.site_id, SERVICE, connection.secret_enc, change]);
     // An answer about another property would stand under this one.
@@ -191,11 +200,12 @@ async function setSettings(connection: Pick<Connection, "site_id" | "secret_enc"
 export interface Choice { siteUrl: string; name: string; /** It has to do with one of the site's hostnames. */ fits: boolean; chosen: boolean }
 /**
  * The properties that can be chosen, asked for anew. The whole list is only for the member who connected. It can name sites of
- * other people that the same Google account looks after, so everybody else sees those that belong to this site.
+ * other people that the same Google account looks after, so everybody else sees those that cover a domain of this site, by the
+ * domains that it had then. Otherwise a domain more would bring one more of them.
  */
 export async function searchProperties(site: Site, member: string): Promise<Choice[]> {
-  const urls = await settle(site), connection = await connectionOf(site.id), own = connection?.created_by === member;
-  return urls.map(siteUrl => ({ siteUrl, name: nameOfProperty(siteUrl), fits: fits(siteUrl, site.hostnames), chosen: connection?.settings.property === siteUrl })).filter(choice => own || choice.fits || choice.chosen)
+  const urls = await settle(site), connection = await connectionOf(site.id), own = connection?.created_by === member, agreed = connection?.settings.hosts ?? site.hostnames;
+  return urls.map(siteUrl => ({ siteUrl, name: nameOfProperty(siteUrl), fits: own ? fits(siteUrl, site.hostnames) : covers(siteUrl, agreed), chosen: connection?.settings.property === siteUrl })).filter(choice => own || choice.fits || choice.chosen)
     .sort((a, b) => Number(b.fits) - Number(a.fits) || (a.name < b.name ? -1 : 1));
 }
 /** Takes one of the list. What is not in it for this member is refused, whatever a form says. */
@@ -203,7 +213,16 @@ export async function setProperty(site: Site, member: string, siteUrl: string): 
   const choices = await searchProperties(site, member), connection = await connectionOf(site.id);
   if (!connection) throw new SearchProblem("none");
   if (!choices.some(choice => choice.siteUrl === siteUrl)) throw new SearchProblem("denied");
-  await setSettings(connection, { property: siteUrl });
+  // Whoever connected it agrees to what stands on the page from then on. A domain that waits for them goes on waiting, because this is about something else.
+  const agreed = connection.settings.hosts ?? site.hostnames, { hosts } = readOf(siteUrl, site.hostnames, agreed);
+  await setSettings(connection, { property: siteUrl, ...(connection.created_by === member ? { hosts: [...new Set([...agreed, ...hosts])] } : {}) });
+}
+/** Lets the terms of domains in that the site got later. `hosts` are the ones that whoever connected it saw: another can have come while they looked. */
+export async function takeIn(site: Site, member: string, hosts: readonly string[]): Promise<void> {
+  const connection = await connectionOf(site.id);
+  if (!connection) throw new SearchProblem("none");
+  if (connection.created_by !== member) throw new Error("Only whoever connected Search Console can do this, because it shows what their account can read.");
+  await setSettings(connection, { hosts: [...new Set([...(connection.settings.hosts ?? site.hostnames), ...site.hostnames.filter(host => hosts.includes(host))])] });
 }
 
 /** Keeps a pasted key and looks what it can read. A new account can read nothing until somebody adds its address, so none is no mistake yet. Throws a sentence when the key itself is wrong. */
@@ -211,7 +230,7 @@ export async function connectSearchKey(site: Site, member: string, text: string)
   const key = readServiceKey(text);
   // A key that Google does not know is not kept.
   const access = await inTurn(site.id, () => tokenByKey(key));
-  await save(site.id, { kind: "key", secret: JSON.stringify(key), ends: null, member });
+  await save(site, { kind: "key", secret: JSON.stringify(key), ends: null, member });
   await settle(site, access);
 }
 
@@ -219,20 +238,21 @@ export async function connectSearchKey(site: Site, member: string, text: string)
 
 export interface SearchState {
   /** Whether signing in is offered here. Without it, only a key. */ signIn: boolean; /** The address that has to stand in the client at Google, for whoever sets it up. */ returnAddress: string | null;
-  connected: boolean; kind: "person" | "key" | null; by: { id: string; email: string } | null;
+  connected: boolean; kind: "person" | "key" | null; /** Null when they are gone. A key stays without them. */ by: { id: string; email: string } | null;
   /** The address to add in Search Console, when a key is used. */ address: string | null;
-  property: { siteUrl: string; name: string } | null; doors: Doors;
+  property: { siteUrl: string; name: string } | null; /** The part of it that is shown, when that is not all. */ part: string[] | null; /** Domains of the site whose terms are left out until whoever connected it lets them in. */ later: string[]; doors: Doors;
   /** What is wrong and what helps. */ problem: { why: SearchWhy; text: string; link: string | null } | null;
   /** When a yes that was given for a time ends. */ until: Date | null; okAt: Date | null;
 }
 export async function searchState(siteId: string): Promise<SearchState> {
-  const row = await one<Connection & { email: string | null }>("select o.*, m.email from frondsight.outside o left join frondsight.members m on m.id = o.created_by where o.site_id = $1 and o.service = $2", [siteId, SERVICE]);
-  const none: SearchState = { signIn: searchClient() !== null, returnAddress: returnAddress(), connected: false, kind: null, by: null, address: null, property: null, doors: { api: false, shared: false }, problem: null, until: null, okAt: null };
+  const row = await one<Connection & { hostnames: string[]; email: string | null }>(`select o.*, s.hostnames, (select m.email from frondsight.members m join frondsight.workspace_members p on p.member_id = m.id where m.id = o.created_by and p.workspace_id = s.workspace_id and ${REACHES}) as email
+    from frondsight.outside o join frondsight.sites s on s.id = o.site_id where o.site_id = $1 and o.service = $2`, [siteId, SERVICE]);
+  const none: SearchState = { signIn: searchClient() !== null, returnAddress: returnAddress(), connected: false, kind: null, by: null, address: null, property: null, part: null, later: [], doors: { api: false, shared: false }, problem: null, until: null, okAt: null };
   if (!row) return none;
-  const { property, doors, link } = row.settings, closed = closedFor(row), why = closed?.why ?? (row.error ? row.settings.why : undefined) ?? (property ? undefined : "choose");
+  const { property, hosts, doors, link } = row.settings, read = property ? readOf(property, row.hostnames, hosts) : null, closed = closedFor(row), why = closed?.why ?? (row.error ? row.settings.why : undefined) ?? (property ? undefined : "choose");
   let address: string | null = null;
   if (row.kind === "key") try { address = (JSON.parse(decrypt(row.secret_enc) ?? "null") as ServiceKey | null)?.client_email ?? null; } catch { /* a page without the address is better than none */ }
-  return { ...none, connected: true, kind: row.kind, by: row.created_by && row.email ? { id: row.created_by, email: row.email } : null, address, property: property ? { siteUrl: property, name: nameOfProperty(property) } : null, doors: { ...none.doors, ...doors },
+  return { ...none, connected: true, kind: row.kind, by: row.created_by && row.email ? { id: row.created_by, email: row.email } : null, address, property: property ? { siteUrl: property, name: nameOfProperty(property) } : null, part: read?.narrowed ? read.hosts : null, later: read?.later ?? [], doors: { ...none.doors, ...doors },
     problem: why ? { why, text: closed?.message ?? row.error ?? SEARCH_SAID[why], link: link ?? null } : null, until: row.key_until, okAt: row.ok_at };
 }
 
@@ -259,15 +279,18 @@ export async function mayShow(siteId: string, where: "app" | "api" | "shared" | 
 
 /** Chores of the install whose name begins like this hold the yes of a person that Google still has to be told about. */
 export const REVOKE = "revoke:";
+/** The sites of a workspace whose terms come with the Google account of a person, and who that is. */
+export const connectedBy = (workspaceId: string) => sql<{ site: string; by: string }>("select o.site_id as site, o.created_by as by from frondsight.outside o join frondsight.sites s on s.id = o.site_id where s.workspace_id = $1 and s.closed_at is null and o.service = $2 and o.kind = 'person' and o.created_by is not null order by s.created_at, s.id", [workspaceId, SERVICE]);
 /**
  * Ends connections in the transaction that ends what they belong to: when a site, a workspace or an account is deleted, or
  * somebody leaves a workspace. It comes before that, because everything goes with a site. When it was the last connection of a
  * person, what Google has to be told goes into a chore, encrypted as it is, because Google cannot be called from in here.
- * A key belongs to nobody who leaves, so it stays until its site goes. Gives back how many people get their yes back.
+ * A key belongs to nobody who leaves, so it stays until its site goes. `of` are the sites that a member loses, without it all of
+ * theirs. Gives back how many connections ended.
  */
-export async function endSearch(db: Queryable, which: { sites: readonly string[] } | { member: string; workspace?: string }): Promise<number> {
+export async function endSearch(db: Queryable, which: { sites: readonly string[] } | { member: string; of?: readonly string[] }): Promise<number> {
   const params = new Params(), service = params.add(SERVICE), mine = "sites" in which ? `o.site_id = any(${params.add([...which.sites])}::text[])`
-    : `o.kind = 'person' and o.created_by = ${params.add(which.member)}::uuid${which.workspace === undefined ? "" : ` and o.site_id in (select s.id from frondsight.sites s where s.workspace_id = ${params.add(which.workspace)}::uuid)`}`;
+    : `o.kind = 'person' and o.created_by = ${params.add(which.member)}::uuid${which.of === undefined ? "" : ` and o.site_id = any(${params.add([...which.of])}::text[])`}`;
   // Two who end the last two connections of one person at the same moment would each see the other's still there.
   const people = (await db.query(`select distinct o.created_by::text as member from frondsight.outside o where o.service = ${service} and o.kind = 'person' and o.created_by is not null and ${mine} order by 1`, params.values)).rows;
   for (const { member } of people) await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [person(member)]);
@@ -299,15 +322,16 @@ export async function revokePending({ member, signal }: { member?: string; signa
     }
   }
 }
-/** Where a person sees and ends what they have agreed to. */
-export const PERMISSIONS = "https://myaccount.google.com/permissions";
-/** Takes the connection of a site away, with every answer that was kept. Gives back what to tell. */
-export async function disconnectSearch(siteId: string): Promise<string> {
+/** Where a person sees and ends what they have agreed to. It is read in a message, so it stands there short. */
+const PERMISSIONS = "myaccount.google.com/permissions";
+/** Takes the connection of a site away, with every answer that was kept. Gives back what to tell `member`: whether the account behind it is used elsewhere is for whoever it belongs to, because that can be in a workspace that nobody else here knows of. */
+export async function disconnectSearch(siteId: string, member?: string): Promise<string> {
   const connection = await connectionOf(siteId);
   if (!connection) return "Search Console was not connected.";
   const revoked = await tx(db => endSearch(db, { sites: [siteId] }));
   forgetKept(siteId);
-  if (connection.kind === "key") return "Disconnected. The key and the terms are deleted here. Delete the key in Google Cloud as well, and take its address out of Search Console, under Settings, Users and permissions.";
-  return revoked ? "Disconnected. The terms are deleted, and Google is told in a moment that the permission has ended."
-    : `Disconnected. The terms of this site are deleted. The permission at Google stays, because another site uses it. Whoever gave it can take it back at ${PERMISSIONS}, and then it ends for all of them.`;
+  if (connection.kind === "key") return "The key and the terms are deleted here. Delete the key in Google Cloud as well, and take its address out of Search Console, under Settings, Users and permissions.";
+  if (connection.created_by !== member) return "The terms of this site are deleted. The permission at Google ends as well, unless whoever gave it uses it for another site.";
+  return revoked ? "The terms are deleted, and Google is told in a moment that the permission has ended."
+    : `The terms of this site are deleted. The permission at Google stays, because another site uses it. You can take it back at ${PERMISSIONS}, and then it ends for all of them.`;
 }

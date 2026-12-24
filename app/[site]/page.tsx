@@ -7,6 +7,7 @@ import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
+import { can } from "@/lib/auth/roles.ts";
 import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money } from "@/lib/format.ts";
@@ -42,8 +43,8 @@ const LISTS = ["channel", "page", "country", "device", "event"] as const;
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query, range } = await openPage(params, searchParams), filters = readFilters(query), nouns = plural(site.account_noun);
-  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any, hosts: site.joined };
-  if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
+  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), editable = can(member.role, "manage"), setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any, hosts: site.joined };
+  if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{editable ? <SetupList {...setup} /> : <p className={ui.hint}>Somebody is still setting this up.</p>}</Page>;
 
   const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = mainResult(results, site.aim), held = range.versus !== "none", narrowed = Object.keys(filters).length > 0, seen = any.visit || any.past, sorting = any.visit && sortingText(site);
   const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? outcomes(site, range, { by: seen ? LISTS : [], filters, goal }) : null;
@@ -55,10 +56,10 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const board = {
     ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
-    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: admin, marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
+    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
   }, card = { siteId: site.id, results, aim, currency: site.currency };
-  return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
-    {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
+  return <Page title="Overview" actions={<>{can(member.role, "share") && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterMenu siteId={site.id} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
+    {editable && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     <FilterChips />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {seen && !narrowed && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}

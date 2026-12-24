@@ -30,6 +30,35 @@ beforeEach(() => many(true));
 afterEach(async () => { many(false); delete holder.__frondsightOutside; delete process.env.CALL_INSTEAD; await Promise.all(servers.splice(0).map(server => new Promise<void>(done => { server.closeAllConnections(); server.close(() => done()); }))); });
 afterAll(() => { delete process.env.HOSTED; });
 
+describe("an address out of a page that somebody else wrote", () => {
+  it("goes through the guard on an install of one's own as well, wherever it leads", async () => {
+    many(false);
+    const port = await secure((request, response) => { if (request.url !== "/") response.writeHead(302, { location: request.url === "/in" ? "https://inside.example.com/" : "http://feed.example.com/" }); response.end("here"); });
+    const seen = world({ "hooks.example.com": ["8.8.8.8"], "inside.example.com": ["10.0.0.7"] }, { "8.8.8.8": port }), ask = (address: string) => callOut(address, { guard: true, follow: 3 });
+    expect((await ask("https://hooks.example.com/")).text()).toBe("here");
+    for (const [address, why] of [["https://127.0.0.1/", "private"], ["https://inside.example.com/", "private"], ["https://hooks.example.com/in", "private"], ["https://hooks.example.com/plain", "address"], ["http://hooks.example.com/", "address"], ["https://hooks.example.com:8443/", "address"]]) expect((await problem(ask(address))).why, address).toBe(why);
+    expect(new Set(seen.opened)).toEqual(new Set(["8.8.8.8 443"]));
+  });
+  it("can be read as far as somebody needs it", async () => {
+    let over = 0;
+    const serve: RequestListener = (request, response) => {
+      response.on("close", () => over++);
+      if (request.url === "/endless") { const more = () => { while (!response.destroyed && response.write("x".repeat(10_000))); if (!response.destroyed) response.once("drain", more); }; return more(); }
+      if (request.url === "/packed") { response.setHeader("content-encoding", "gzip"); return void response.end(gzipSync("y".repeat(5_000_000))); }
+      response.end("0123456789");
+    };
+    const own = await usual(serve), port = await secure(serve);
+    for (const on of [false, true]) {
+      many(on); if (on) world({ "hooks.example.com": ["8.8.8.8"] }, { "8.8.8.8": port }); else delete holder.__frondsightOutside; over = 0;
+      const ask = async (path: string, most: number) => { const answer = await callOut(on ? `https://hooks.example.com${path}` : `http://127.0.0.1:${own}${path}`, { most, cut: true, timeout: 3_000 }); expect(answer.ok).toBe(true); return answer.text(); };
+      expect(await ask("/", 4)).toBe("0123"); expect(await ask("/", 10)).toBe("0123456789"); expect(await ask("/", 11)).toBe("0123456789");
+      expect(await ask("/endless", 25_000)).toBe("x".repeat(25_000)); expect(await ask("/packed", 25_000)).toBe("y".repeat(25_000));
+      // Nothing goes on being sent to nobody.
+      await expect.poll(() => over).toBe(5);
+    }
+  });
+});
+
 describe("an address that a customer typed", () => {
   it("is called over an encrypted line, at the very address that was checked", async () => {
     let turn = 0;

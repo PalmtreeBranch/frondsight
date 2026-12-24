@@ -46,7 +46,9 @@ export async function setUp(_: Result | null, form: FormData): Promise<Result> {
       await db.query("select pg_advisory_xact_lock(7823, 1)");
       if ((await db.query("select 1 from frondsight.members limit 1")).rows.length) throw new Error("This install already has an admin. Sign in instead.");
       const [member] = (await db.query("insert into frondsight.members (email, password_hash) values ($1, $2) returning id, session_epoch", [email, hash])).rows;
-      await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [await homeWorkspace(db), member.id]);
+      const home = await homeWorkspace(db);
+      await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [home, member.id]);
+      await db.query("update frondsight.workspaces set owner_id = $2 where id = $1", [home, member.id]);
       return member;
     });
     await startSession(member);
@@ -75,7 +77,7 @@ export async function welcome(_: Result | null, form: FormData): Promise<Result>
   const result = await run(async () => {
     onlyHosted();
     const made = await signUp({ token: form.get("token"), password: form.get("password"), invitation: form.get("invitation"), company: form.get("company"), country: form.get("country"), accepts: form.get("accepts") === "on", headers: await headers() });
-    await startSession(made.member); to = await wayIn(made.member.id, made.workspace);
+    await startSession(made.member); to = await wayIn(made.member.id, made.workspace, made.opens);
   });
   if (result.ok) redirect(to);
   return result;
@@ -87,7 +89,7 @@ export async function reset(_: Result | null, form: FormData): Promise<Result> {
 }
 export async function joinWorkspace(_: Result | null, form: FormData): Promise<Result> {
   let to = "/";
-  const result = await run(async () => { onlyHosted(); const joined = await join({ token: form.get("token"), password: form.get("password"), headers: await headers() }); await startSession(joined.member); to = await wayIn(joined.member.id, joined.workspace); });
+  const result = await run(async () => { onlyHosted(); const joined = await join({ token: form.get("token"), password: form.get("password"), headers: await headers() }); await startSession(joined.member); to = await wayIn(joined.member.id, joined.workspace, joined.opens); });
   if (result.ok) redirect(to);
   return result;
 }

@@ -6,13 +6,13 @@ import { changePassword } from "../app/actions/account.ts";
 import { setUp } from "../app/actions/auth.ts";
 import { nameCampaign, importSpend, saveChannelRules, saveLink } from "../app/actions/growth.ts";
 import { askStripe, linkStripe } from "../app/actions/payments.ts";
-import { addMember, removeMember, resetPassword, setRole } from "../app/actions/people.ts";
+import { addMember, changeMember, removeMember as removeNow, resetPassword } from "../app/actions/people.ts";
 import { saveRule } from "../app/actions/alerts.ts";
 import { createKey as makeKey, createSite, deleteSite, saveFunnel, saveSite } from "../app/actions/site.ts";
 import { lookAtSource, saveSource, syncNow, testSource } from "../app/actions/sources.ts";
 import { onlyHosted, onlySelfHosted, openSite, openWorkspace, siteFor, sitesFor, workspaceFor, workspacesFor } from "../lib/auth/access.ts";
 import { createKey, siteForKey } from "../lib/auth/keys.ts";
-import type { Right } from "../lib/auth/roles.ts";
+import type { Right, Role } from "../lib/auth/roles.ts";
 import { currentMember } from "../lib/auth/session.ts";
 import { tx } from "../lib/core/db.ts";
 import { listSites, siteById, sitesOf } from "../lib/core/sites.ts";
@@ -39,6 +39,8 @@ const service = (over: Record<string, string | undefined> = {}) => { off = hoste
 const refused = (error: string) => ({ ok: false, error });
 const count = async (table: string) => (await sql(`select count(*) as n from frondsight.${table}`))[0].n as number;
 const NOBODY = "00000000-0000-4000-8000-000000000000";
+/** For every site and with nothing that goes on, because sites and keys have their tests in roles.test.ts. */
+const setRole = (workspace: string, id: string, role: Role) => changeMember(workspace, id, { role, sites: null }, []), removeMember = (workspace: string, id: string) => removeNow(workspace, id, []);
 
 describe("an install of one's own", () => {
   let ann: Browser;
@@ -53,7 +55,7 @@ describe("an install of one's own", () => {
   it("makes its first member an admin there, also after the demo", async () => {
     await demo(); expect(await start()).toBe("/");
     expect(await count("workspaces")).toBe(1); expect(await people()).toEqual([{ email: "ann@example.com", role: "admin" }]);
-    const me = await ann.run(currentMember); expect(Object.keys(me).sort()).toEqual(["email", "id", "session_epoch"]);
+    const me = await ann.run(currentMember); expect(Object.keys(me).sort()).toEqual(["email", "id", "last", "session_epoch"]);
     expect((await sitesFor(me.id)).map(site => [site.id, site.role])).toEqual([["demo", "admin"]]);
   });
   it("lets only one of two become its first admin, whatever else begins at the same time", async () => {
@@ -64,19 +66,19 @@ describe("an install of one's own", () => {
   it("keeps its people and sites together", async () => {
     await start();
     expect(await ann.run(() => createSite(null, form({ name: "Shop", currency: "SEK" })))).toMatch(/^\/shop-/);
-    const added = await ann.run(() => addMember(form({ email: "Vic@Example.com", role: "viewer" })));
+    const added = await ann.run(() => addMember({ email: "Vic@Example.com", role: "viewer", sites: null }));
     expect(added).toMatchObject({ ok: true, email: "vic@example.com" }); expect(await people()).toEqual([{ email: "ann@example.com", role: "admin" }, { email: "vic@example.com", role: "viewer" }]);
     const [{ session_epoch, password_hash }] = await sql("select session_epoch, password_hash from frondsight.members where email = 'vic@example.com'");
-    expect(await ann.run(() => addMember(form({ email: "vic@example.com", role: "admin" })))).toEqual(refused("This person already has access."));
+    expect(await ann.run(() => addMember({ email: "vic@example.com", role: "admin", sites: null }))).toEqual(refused("This person already has access."));
     expect(await sql("select session_epoch, password_hash from frondsight.members where email = 'vic@example.com'")).toEqual([{ session_epoch, password_hash }]);
     const [{ id }] = await sql("select id from frondsight.members where email = 'vic@example.com'");
-    const home = await homeWorkspace(); expect(await ann.run(() => setRole(home, id, "admin"))).toEqual({ ok: true }); expect((await people())[1].role).toBe("admin");
+    const home = await homeWorkspace(); expect(await ann.run(() => setRole(home, id, "admin"))).toMatchObject({ ok: true, role: "admin" }); expect((await people())[1].role).toBe("admin");
     expect((await sitesFor(id)).map(site => site.role)).toEqual(["admin"]);
-    expect(await ann.run(() => removeMember(home, id))).toEqual({ ok: true }); expect([await count("members"), await count("workspace_members")]).toEqual([1, 1]);
+    expect(await ann.run(() => removeMember(home, id))).toEqual({ ok: true, withdrawn: [], ended: [] }); expect([await count("members"), await count("workspace_members")]).toEqual([1, 1]);
   });
   it("gives a place to somebody whom version 0.2 added without one", async () => {
     await start(); await sql("insert into frondsight.members (email, password_hash, role) values ('old@example.com', 'x', 'admin')");
-    expect(await ann.run(() => addMember(form({ email: "old@example.com", role: "viewer" })))).toMatchObject({ ok: true }); expect(await people()).toContainEqual({ email: "old@example.com", role: "viewer" });
+    expect(await ann.run(() => addMember({ email: "old@example.com", role: "viewer", sites: null }))).toMatchObject({ ok: true }); expect(await people()).toContainEqual({ email: "old@example.com", role: "viewer" });
   });
   it("asks for the password before it changes it", async () => {
     await start(); const change = (current: string) => ann.run(() => changePassword(form({ current, next: "another long password" }))), phone = await signedIn(); for (const [name, value] of ann.cookies) phone.cookies.set(name, value);
@@ -163,28 +165,30 @@ describe("the way in", () => {
 
   it("says the same to a stranger as about something that never was", async () => {
     const jo = await makeMember("jo@example.com", "admin", await workspaceIn("active")), sam = await makeMember("sam@example.com", "admin", await workspaceIn("active")), [owner, stranger] = [await signedIn(jo), await signedIn(sam)]; await makeSite("s1", { workspace_id: jo.workspace });
-    for (const id of ["s1", ...JUNK]) for (const options of [undefined, { locked: "fine" }] as const) for (const role of [undefined, "admin"] as const) await expect(site(stranger, id, role, options)).rejects.toThrow(noSite);
-    for (const id of [jo.workspace, ...JUNK]) for (const options of [undefined, { locked: "fine" }] as const) for (const role of [undefined, "admin"] as const) await expect(workspace(stranger, id, role, options)).rejects.toThrow(noWorkspace);
+    for (const id of ["s1", ...JUNK]) for (const options of [undefined, { locked: "fine" }] as const) for (const right of [undefined, "plan"] as const) await expect(site(stranger, id, right, options)).rejects.toThrow(noSite);
+    for (const id of [jo.workspace, ...JUNK]) for (const options of [undefined, { locked: "fine" }] as const) for (const right of [undefined, "plan"] as const) await expect(workspace(stranger, id, right, options)).rejects.toThrow(noWorkspace);
     expect([await siteFor(sam.id, "s1"), await workspaceFor(sam.id, jo.workspace), await sitesFor(sam.id), (await workspacesFor(sam.id)).map(row => row.id)]).toEqual([undefined, undefined, [], [sam.workspace]]);
-    expect((await site(owner, "s1", "admin")).site.id).toBe("s1"); expect((await workspace(owner, jo.workspace, "admin")).workspace.id).toBe(jo.workspace);
+    expect((await site(owner, "s1", "plan")).site.id).toBe("s1"); expect((await workspace(owner, jo.workspace, "plan")).workspace.id).toBe(jo.workspace);
   });
   it("goes by the role in the workspace at hand, as it is right now", async () => {
     const [one, two] = [await workspaceIn("active", { name: "One" }), await workspaceIn("active", { name: "Two" })], jo = await makeMember("jo@example.com", "admin", one), me = await signedIn(jo); await makeMember("jo@example.com", "viewer", two);
     await makeSite("s1", { workspace_id: one }); await makeSite("s2", { workspace_id: two });
     expect((await sitesFor(jo.id)).map(site => [site.id, site.workspace, site.role])).toEqual([["s1", "One", "admin"], ["s2", "Two", "viewer"]]); expect((await workspacesFor(jo.id)).map(row => [row.name, row.role, row.sites])).toEqual([["One", "admin", 1], ["Two", "viewer", 1]]);
-    expect([(await site(me, "s1", "admin")).member.role, (await site(me, "s2")).member.role, (await workspace(me, two)).member.role]).toEqual(["admin", "viewer", "viewer"]);
-    await expect(site(me, "s2", "admin")).rejects.toThrow("Only an admin can do this."); await expect(workspace(me, two, "admin")).rejects.toThrow("Only an admin can do this.");
-    await sql("update frondsight.workspace_members set role = 'viewer' where workspace_id = $1", [one]); await expect(site(me, "s1", "admin")).rejects.toThrow("Only an admin can do this.");
+    expect([(await site(me, "s1", "plan")).member.role, (await site(me, "s2")).member.role, (await workspace(me, two)).member.role]).toEqual(["admin", "viewer", "viewer"]);
+    await expect(site(me, "s2", "plan")).rejects.toThrow("Only an admin can do this."); await expect(workspace(me, two, "plan")).rejects.toThrow("Only an admin can do this.");
+    await sql("update frondsight.workspace_members set role = 'viewer' where workspace_id = $1", [one]); await expect(site(me, "s1", "plan")).rejects.toThrow("Only an admin can do this.");
     await sql("delete from frondsight.workspace_members where workspace_id = $1", [one]); await expect(site(me, "s1")).rejects.toThrow(noSite); expect((await site(me, "s2")).site.id).toBe("s2");
     // Being an admin somewhere is no right of its own, so nothing about it stands in the session.
     await sql("update frondsight.workspace_members set role = 'admin'"); expect(await me.run(currentMember)).not.toHaveProperty("role");
   });
   it("asks for a right as well, and says who has it", async () => {
     const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "viewer", id)); await makeSite("s1", { workspace_id: id });
-    const may = async (role: string, ...rights: Right[]) => { await sql("update frondsight.workspace_members set role = $1", [role]); const said: string[] = []; for (const right of rights) said.push(await site(jo, "s1", right).then(found => found.member.role, error => (error as Error).message)); return said; };
-    const some = "Only an editor or an admin can do this.", one = "Only an admin can do this.";
+    const may = async (role: string, ...rights: Right[]) => { await sql("update frondsight.workspace_members set role = $1 where member_id = (select id from frondsight.members where email = 'jo@example.com')", [role]); const said: string[] = []; for (const right of rights) said.push(await site(jo, "s1", right).then(found => found.member.role, error => (error as Error).message)); return said; };
+    // Whoever cannot do it reads whom to ask: the owner, and nobody else who is an admin too. Without any admin there is nobody to name.
+    const some = "Only an editor or an admin can do this. Ask owner@example.com.", one = "Only an admin can do this. Ask owner@example.com.";
+    await expect(site(jo, "s1", "manage")).rejects.toThrow(/^Only an editor or an admin can do this\.$/); await makeMember("first@example.com", "admin", id); const owner = await makeMember("owner@example.com", "admin", id); await sql("update frondsight.workspaces set owner_id = $2 where id = $1", [id, owner.id]);
     expect(await may("viewer", "read", "money", "manage", "share", "erase", "plan")).toEqual(["viewer", "viewer", some, some, one, one]);
-    expect(await may("editor", "manage", "share", "erase", "people")).toEqual(["editor", "editor", one, one]); await expect(site(jo, "s1", "admin")).rejects.toThrow(one); await expect(workspace(jo, id, "plan")).rejects.toThrow(one);
+    expect(await may("editor", "manage", "share", "erase", "people")).toEqual(["editor", "editor", one, one]); await expect(workspace(jo, id, "plan")).rejects.toThrow(one);
     expect(await may("admin", "manage", "erase", "plan")).toEqual(["admin", "admin", "admin"]);
   });
   it("is shut while a workspace is locked, except for what still has to be possible, and for good once it is closed", async () => {
@@ -193,7 +197,7 @@ describe("the way in", () => {
       const id = await workspaceIn(state as "ended"); await makeMember("jo@example.com", "viewer", id); await makeSite(state, { workspace_id: id });
       await expect(site(jo, state)).rejects.toThrow(text); await expect(workspace(jo, id)).rejects.toThrow(text); expect((await site(jo, state, undefined, { locked: "fine" })).site.id).toBe(state); expect((await workspace(jo, id, undefined, { locked: "fine" })).workspace.id).toBe(id);
       // Whoever may not do it at all reads that first.
-      await expect(site(jo, state, "admin")).rejects.toThrow("Only an admin can do this.");
+      await expect(site(jo, state, "plan")).rejects.toThrow("Only an admin can do this.");
     }
     for (const state of ["open", "trial", "active", "past_due"] as const) { const id = await workspaceIn(state); await makeMember("jo@example.com", "viewer", id); await makeSite(state, { workspace_id: id }); expect((await site(jo, state)).site.id).toBe(state); }
     const closed = await workspaceIn("active"); await makeMember("jo@example.com", "admin", closed); await makeSite("closed", { workspace_id: closed }); await site(jo, "closed"); await sql("update frondsight.workspaces set closed_at = now() where id = $1", [closed]);
@@ -206,7 +210,7 @@ describe("the way in", () => {
   });
   it("is open for the whole team on an install of one's own, whatever stands in the columns of a service", async () => {
     off(); off = () => {}; const jo = await signedIn(await makeMember("jo@example.com", "viewer")); await makeSite(); await sql("update frondsight.workspaces set suspended_at = now(), trial_ends_at = now() - interval '90 days'");
-    expect((await site(jo, "s1")).member.role).toBe("viewer"); await expect(site(jo, "s1", "admin")).rejects.toThrow("Only an admin can do this."); await expect(site(jo, "s2")).rejects.toThrow(noSite);
+    expect((await site(jo, "s1")).member.role).toBe("viewer"); await expect(site(jo, "s1", "plan")).rejects.toThrow("Only an admin can do this."); await expect(site(jo, "s2")).rejects.toThrow(noSite);
   });
   it("tells the two kinds of install apart", () => {
     expect(() => onlyHosted()).not.toThrow(); expect(() => onlySelfHosted()).toThrow("This install does not offer that."); off(); off = () => {}; expect(() => onlyHosted()).toThrow("This install does not offer that."); expect(() => onlySelfHosted()).not.toThrow();
@@ -223,37 +227,39 @@ describe("the people of a workspace", () => {
     const [one, other] = [await workspaceIn("active"), await workspaceIn("active")], { ann, bo, as } = await two(one); await makeMember("bo@example.com", "admin", other); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] });
     for (const [id, workspace_id] of [["s1", one], ["s2", one], ["s3", other]]) { await makeSite(id, { workspace_id, alert_emails: ["bo@example.com", "ann@example.com"] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id, site_id: id === "s1" ? null : id }); }
     const key = new Headers({ authorization: `Bearer ${((await as.bo.run(() => makeKey("s1", "Server", "read"))) as { key: string }).key}` }); await invite(one, bo.id, "x@example.com"); await invite(one, ann.id, "y@example.com"); await invite(other, bo.id, "z@example.com");
-    expect(await as.ann.run(() => removeMember(one, bo.id))).toEqual({ ok: true, withdrawn: ["x@example.com"] });
+    expect(await as.ann.run(() => removeMember(one, bo.id))).toEqual({ ok: true, withdrawn: ["x@example.com"], ended: [{ id: expect.any(String), name: "Key “Server”" }] });
     expect([await people(one), await people(other)]).toEqual([["ann@example.com admin"], ["bo@example.com admin"]]); expect(await as.bo.run(() => openSite("s1")).catch(error => error.message)).toBe("This site no longer exists."); expect((await as.bo.run(() => openSite("s3"))).site.id).toBe("s3");
     expect((await Promise.all(["s1", "s2", "s3"].map(id => siteById(id)))).map(site => site!.alert_emails)).toEqual([["ann@example.com"], ["ann@example.com"], ["bo@example.com", "ann@example.com"]]);
     expect(await sql("select workspace_id from frondsight.oauth_grants")).toEqual([{ workspace_id: other }]); expect((await sql("select email from frondsight.invitations order by email")).map(row => row.email)).toEqual(["y@example.com", "z@example.com"]);
-    // A key belongs to the site. Whose it was is still known, because they still have an account.
-    expect((await siteForKey(key, "read"))?.id).toBe("s1"); expect(await sql("select created_by from frondsight.api_keys")).toEqual([{ created_by: bo.id }]);
+    // Whoever goes still knows the key, so it ends unless somebody says that it goes on.
+    expect(await siteForKey(key, "read")).toBeUndefined(); expect(await count("api_keys")).toBe(0);
   });
   it("lose the invitations they sent when they are no longer an admin, and keep their apps", async () => {
     const id = await workspaceIn("active"), { ann, bo, as } = await two(id); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id: id }); await invite(id, bo.id, "x@example.com"); await invite(id, ann.id, "y@example.com");
-    expect(await as.ann.run(() => setRole(id, bo.id, "admin"))).toEqual({ ok: true }); expect(await count("invitations")).toBe(2);
-    expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toEqual({ ok: true, withdrawn: ["x@example.com"] }); expect(await people(id)).toEqual(["ann@example.com admin", "bo@example.com viewer"]); expect([await count("invitations"), await count("oauth_grants")]).toEqual([1, 1]);
-    expect(await as.bo.run(() => setRole(id, ann.id, "viewer"))).toEqual(refused("Only an admin can do this.")); expect(await as.ann.run(() => setRole(id, bo.id, "owner" as never))).toEqual({ ok: true }); expect((await people(id))[1]).toBe("bo@example.com viewer");
+    expect(await as.ann.run(() => setRole(id, bo.id, "admin"))).toMatchObject({ ok: true, withdrawn: [] }); expect(await count("invitations")).toBe(2);
+    expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toEqual({ ok: true, role: "viewer", withdrawn: ["x@example.com"], ended: [] }); expect(await people(id)).toEqual(["ann@example.com admin", "bo@example.com viewer"]); expect([await count("invitations"), await count("oauth_grants")]).toEqual([1, 1]);
+    expect(await as.bo.run(() => setRole(id, ann.id, "viewer"))).toEqual(refused("Only an admin can do this. Ask ann@example.com.")); expect(await as.ann.run(() => setRole(id, bo.id, "owner" as never))).toMatchObject({ ok: true, role: "viewer" }); expect((await people(id))[1]).toBe("bo@example.com viewer");
   });
   it("cannot change their own place, however they write their id", async () => {
-    const id = await workspaceIn("active"), { ann, as } = await two(id);
-    for (const own of [ann.id, ann.id.toUpperCase()]) { expect(await as.ann.run(() => removeMember(id, own))).toEqual(refused("You cannot remove yourself.")); expect(await as.ann.run(() => setRole(id, own, "viewer"))).toEqual(refused("Another admin has to change your role.")); }
+    const id = await workspaceIn("active"), { ann, bo, as } = await two(id), [{ name }] = await sql("select name from frondsight.workspaces where id = $1", [id]);
+    for (const own of [ann.id, ann.id.toUpperCase()]) { expect(await as.ann.run(() => removeMember(id, own))).toEqual(refused("You cannot remove yourself.")); expect(await as.bo.run(() => setRole(id, own === ann.id ? bo.id : bo.id.toUpperCase(), "viewer"))).toEqual(refused("Another admin has to change your role.")); expect(await as.ann.run(() => setRole(id, own, "viewer"))).toEqual(refused(`You own ${name}, and nobody can change the role of its owner. Make another admin the owner first.`)); }
     off(); off = () => {}; await reset(); const home = await homeWorkspace(), at = await two(home), mine = at.ann.id.toUpperCase();
-    expect([await at.as.ann.run(() => removeMember(home, mine)), await at.as.ann.run(() => setRole(home, mine, "viewer")), await at.as.ann.run(() => resetPassword(mine))]).toEqual([refused("You cannot remove yourself."), refused("Another admin has to change your role."), refused("Change your own password below.")]);
+    expect([await at.as.ann.run(() => removeMember(home, mine)), await at.as.ann.run(() => setRole(home, mine, "viewer")), await at.as.ann.run(() => resetPassword(mine))]).toEqual([refused("You cannot remove yourself."), refused("You own this install, and nobody can change the role of its owner. Make another admin the owner first."), refused("Change your own password below.")]);
   });
   it("always keep an admin, also when two act against each other at the same moment", async () => {
     for (let round = 0; round < 6; round++) {
       const id = await workspaceIn("active"), { ann, bo, as } = await two(id), act = round % 2 ? (workspace: string, member: string) => removeMember(workspace, member) : (workspace: string, member: string) => setRole(workspace, member, "viewer");
       const said = await Promise.all([as.ann.run(() => act(id, bo.id)), as.bo.run(() => act(id, ann.id))]);
-      expect(said.filter(result => result.ok)).toHaveLength(1); expect(said.find(result => !result.ok).error).toMatch(/^(Only an admin can do this|This workspace no longer exists)\.$/); expect((await people(id)).filter(person => person.endsWith(" admin"))).toHaveLength(1);
+      expect(said.filter(result => result.ok)).toHaveLength(1); expect(said.find(result => !result.ok).error).toMatch(/^(Only an admin can do this\. Ask ann@example\.com|This workspace no longer exists|ann@example\.com owns .+ and is the only one who can hand it over\. If they are gone, write to support@example\.com)\.$/); expect((await people(id)).filter(person => person.endsWith(" admin"))).toHaveLength(1);
     }
   });
   it("can still be changed while the workspace is locked", async () => {
-    const id = await workspaceIn("suspended"), { bo, as } = await two(id); expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toEqual({ ok: true }); expect(await as.ann.run(() => removeMember(id, bo.id))).toEqual({ ok: true }); expect(await people(id)).toEqual(["ann@example.com admin"]);
+    const id = await workspaceIn("suspended"), { bo, as } = await two(id); expect(await as.ann.run(() => setRole(id, bo.id, "viewer"))).toMatchObject({ ok: true, role: "viewer" }); expect(await as.ann.run(() => removeMember(id, bo.id))).toMatchObject({ ok: true }); expect(await people(id)).toEqual(["ann@example.com admin"]);
   });
   it("get a new password from an admin on an install of one's own, which ends what they had open", async () => {
     off(); off = () => {}; const { ann, bo, as } = await two(await homeWorkspace()); await insert("oauth_clients", { id: "app", name: "Claude", redirect_uris: [] }); await insert("oauth_grants", { client_id: "app", member_id: bo.id, workspace_id: ann.workspace });
+    // With a new password for the owner any admin could sign in as them, and hand everything over to themselves.
+    expect(await as.bo.run(() => resetPassword(ann.id))).toEqual(refused("ann@example.com owns this install, so only they can change their password. If they are locked out, set a new one on the server: node scripts/frondsight.ts password ann@example.com"));
     const told = await as.ann.run(() => resetPassword(bo.id)); expect(told).toMatchObject({ ok: true, email: "bo@example.com", password: expect.stringMatching(/^\S{16}$/) }); expect(await as.bo.run(currentMember)).toBeUndefined(); expect(await count("oauth_grants")).toBe(0);
     for (const gone of [NOBODY, "x", ""]) expect(await as.ann.run(() => resetPassword(gone))).toEqual(refused("This person no longer has access."));
   });
@@ -266,9 +272,9 @@ describe("the sites of a service", () => {
   it("get an id that says nothing, two years of history, and the workspace that was meant", async () => {
     const [one, two] = [await workspaceIn("active"), await workspaceIn("active")], jo = await signedIn(await makeMember("jo@example.com", "admin", one)); await makeMember("jo@example.com", "viewer", two);
     const first = await add(jo); expect(first).toMatch(/^\/[a-z2-9]{12}$/); expect(first).not.toMatch(/acme|shop/); expect(await siteById(first.slice(1))).toMatchObject({ workspace_id: one, retention_months: 24, privacy_guard: true, currency: "SEK" });
-    expect(await add(jo, { workspace: two })).toEqual(refused("Only an admin can do this.")); await sql("update frondsight.workspace_members set role = 'admin'");
+    expect(await add(jo, { workspace: two })).toEqual(refused("Only an editor or an admin can do this.")); await sql("update frondsight.workspace_members set role = 'admin'");
     expect(await add(jo)).toEqual(refused("Choose the workspace that the site belongs to.")); expect((await siteById((await add(jo, { workspace: two })).slice(1)))!.workspace_id).toBe(two);
-    await sql("update frondsight.workspace_members set role = 'viewer'"); expect(await add(jo)).toEqual(refused("Only an admin can do this.")); expect(await add(await signedIn(await makeMember("al@example.com", "admin", null)))).toEqual(refused("Only an admin can do this.")); expect(await count("sites")).toBe(2);
+    await sql("update frondsight.workspace_members set role = 'viewer'"); expect(await add(jo)).toEqual(refused("Only an editor or an admin who is in for every site can add one.")); expect(await add(await signedIn(await makeMember("al@example.com", "admin", null)))).toEqual(refused("Only an editor or an admin who is in for every site can add one.")); expect(await count("sites")).toBe(2);
   });
   it("wait for the plan", async () => {
     const jo = await signedIn(await makeMember("jo@example.com", "admin", await workspaceIn("ended"))); expect(await add(jo)).toEqual(refused(expect.stringMatching(/^The trial of this workspace has ended\./) as never));
@@ -287,7 +293,9 @@ describe("the sites of a service", () => {
   it("are deleted at once on an install of one's own, which decides itself how long it keeps what", async () => {
     off(); off = () => {}; const jo = await signedIn(await makeMember()), id = (await add(jo)).slice(1); expect(id).toMatch(/^acme-shop-[a-z0-9]{4}$/); expect(await siteById(id)).toMatchObject({ retention_months: null });
     expect(await jo.run(() => saveSite(id, form({ name: "Shop", currency: "SEK", retention_months: "60" })))).toEqual({ ok: true }); expect(await siteById(id)).toMatchObject({ retention_months: 60, privacy_guard: false });
-    expect(await jo.run(() => deleteSite(id, "Shop"))).toBe("/"); expect(await count("sites")).toBe(0);
+    // It leaves the lists of people as well. Whoever was in for this one alone keeps it in theirs, because an empty list must never come to mean every site.
+    await makeSite("s2"); for (const [email, only] of [["pat@example.com", [id]], ["sam@example.com", [id, "s2"]]] as const) await makeMember(email, "viewer", undefined, [...only]); const lists = async () => (await sql("select p.only_sites from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.only_sites is not null order by m.email")).map(row => row.only_sites);
+    expect(await jo.run(() => deleteSite(id, "Shop"))).toBe("/"); expect(await count("sites")).toBe(1); expect(await lists()).toEqual([[id], ["s2"]]);
   });
   it("say when something is full, whatever is added", async () => {
     const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)), spend = "Day,Campaign,Campaign ID,Amount\n2026-12-01,New,1200000001,5", steps = [{ event: "a" }, { event: "b" }]; jo.finishes = false; await makeSite("s1", { workspace_id: id });

@@ -173,7 +173,7 @@ export async function fill(billing: FakeBilling, open: () => Promise<FakeStripe>
   countUsage(ids.over, now, { events: 180_000, browser: 170_000, bytes: 45e6, browserBytes: 42e6 }); countUsage(ids.full, now, { events: 620_000, browser: 290_000, bytes: 155e6, browserBytes: 72e6 });
   for (const day of lately) { countUsage(ids.full, day, { refused: 4_321, slowed: 210 }); countUsage(ids.stopped, day, { refused: 1_234 }); }
   await written(true);
-  await invite((await sql("select id from frondsight.members where email = 'admin@active.example.com'"))[0].id, ids.active, { email: "invited@example.com", role: "viewer" });
+  await invite((await sql("select id from frondsight.members where email = 'admin@active.example.com'"))[0].id, ids.active, { email: "invited@example.com", role: "viewer", sites: null });
   await closeWorkspace(ids.closed, "admin@closed.example.com"); await change("closed", "closed_at = closed_at - interval '1 day', delete_after = delete_after - interval '1 day'");
 }
 

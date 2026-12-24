@@ -1,6 +1,6 @@
 "use server";
 import { refresh } from "next/cache";
-import { openSite } from "@/lib/auth/access.ts";
+import { openSite, staysOutside } from "@/lib/auth/access.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { tend } from "@/lib/domain/certificate.ts";
 import { addName, nameOf, removeName, wake } from "@/lib/domain/names.ts";
@@ -16,7 +16,7 @@ const notTooOften = (site: Site) => { if (!limits.connect.allow(limitKey(site)))
 export async function addOwnName(siteId: string, text: string) {
   return run(async () => {
     const { site, member } = await openSite(siteId, "share"); notTooOften(site);
-    const name = await addName(site, member.id, word(text, 1_001));
+    const name = await addName(site, member.id, word(text, 1_001), member.all);
     await tend(site.id, name, 5_000); refresh();
     return { name };
   });
@@ -38,8 +38,8 @@ export async function removeOwnName(siteId: string, name: string) {
 /** Goes the way of a visit through the site itself: asks it for the script, and sends a visit there that is counted nowhere. */
 export async function testPath(siteId: string, key: string, address: string) {
   return run(async () => {
-    const { site } = await openSite(siteId, "share"), guide = PATH_GUIDES.find(item => item.key === key); notTooOften(site);
+    const { site, member } = await openSite(siteId, "share"), guide = PATH_GUIDES.find(item => item.key === key); notTooOften(site);
     if (!guide) throw new Error("Choose what answers at your domain first.");
-    return { tried: await tryPath(site, guide, word(address, 2_000)) };
+    return { tried: await tryPath(site, guide, word(address, 2_000), undefined, staysOutside(member)) };
   });
 }

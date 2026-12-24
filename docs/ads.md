@@ -30,6 +30,8 @@ The key is shown only once. If you lose the script, make a new one, and delete t
 
 Meta gives costs to a token that you make yourself, in an app of your own. That needs no review by Meta, because the app reads nothing but your account. The page lists the steps. The token is stored encrypted, and it can only read.
 
+A token can often see more than one ad account. Whoever connected it chooses which of them are read, or an editor or an admin who is in for all sites. Others see only those that are read.
+
 FrondSight reads in the night after each day, and the last 28 days again, with what each campaign cost, how often it was shown, and how often it was clicked. When the campaigns add up to less than the whole account, the rest stands as a cost without a campaign, and the page says how much it is.
 
 Not every business has system users at Meta. If yours has none, bring in a file.

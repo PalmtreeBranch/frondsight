@@ -1055,13 +1055,36 @@ create index site_names_asked on frondsight.site_names (asked_at) where asked_at
 `,
   },
   {
-    id: "017_arrivals",
+    id: "017_roles",
+    sql: /* sql */ `
+-- Where an invitation leads to: a path of ours that begins with a site it opens.
+alter table frondsight.invitations add column opens text;
+-- The picture of a site, from its own domain. In a table of its own, so that no question for a site carries it. host: where it was asked for. Without a body there was none.
+create table frondsight.site_icons (
+  site_id text primary key references frondsight.sites(id) on delete cascade,
+  host text not null, type text, body bytea, asked_at timestamptz not null default now(), check ((type is null) = (body is null))
+);
+-- Keys do no more than whoever made them may do now. Those of people who left or were lowered before that go on as they did, so nobody is written down as their maker.
+update frondsight.api_keys k set created_by = null where created_by is not null and site_id is not null and not exists (
+  select 1 from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id where s.id = k.site_id and p.member_id = k.created_by and (p.role = 'admin' or k.kind = 'read')
+);
+-- A workspace that was made since there are owners has none yet, and one belongs to somebody who is no admin there any more.
+update frondsight.workspaces w set owner_id = (select p.member_id from frondsight.workspace_members p where p.workspace_id = w.id and p.role = 'admin' order by p.created_at, p.member_id limit 1)
+  where not exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.member_id = w.owner_id and p.role = 'admin');
+-- What somebody's Google account shows at a site goes by the domains that the site has today. One that is added from now on waits for whoever connected it.
+update frondsight.outside o set settings = o.settings || jsonb_build_object('hosts', to_jsonb(s.hostnames)) from frondsight.sites s where s.id = o.site_id and o.service = 'google_search';
+-- What somebody made is asked for by its sites. It comes last, because no key can be noted as used until all of this is through.
+create index api_keys_site on frondsight.api_keys (site_id) where site_id is not null;
+`,
+  },
+  {
+    id: "018_arrivals",
     sql: /* sql */ `
 -- ended: somebody signed out in this visit, so what comes next from the same browser is another one.
 alter table frondsight.sessions add column ended boolean not null default false;
 -- is_user: this account is one user, under the same id. People do not share accounts here, or nobody has said which one they are in.
 alter table frondsight.accounts add column is_user boolean not null default false;
--- accounts_fixed: an admin has said whether several people share an account here, so nothing that arrives changes own_accounts.
+-- accounts_fixed: somebody has said in the settings whether several people share an account here, so nothing that arrives changes own_accounts.
 alter table frondsight.sites add column accounts_fixed boolean not null default false;
 -- An account that has only the number of its customer at Stripe was made by a payment, and says nothing about whether people share accounts.
 update frondsight.sites s set own_accounts = false where own_accounts and not exists (select 1 from frondsight.accounts a where a.site_id = s.id and not starts_with(a.id, 'cus_'));

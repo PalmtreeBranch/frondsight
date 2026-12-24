@@ -1,4 +1,6 @@
+import { AskAdmin } from "@/components/app/ask-admin";
 import { LikelyStep } from "@/components/app/likely";
+import { can } from "@/lib/auth/roles.ts";
 import { likelyOf, ratingOf } from "@/lib/insights/shown.ts";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -37,7 +39,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   way.sort((a, b) => a.at.getTime() - b.at.getTime());
   return <Page title={accountName(site, id, account.props)} back={{ href: `/${site.id}/accounts`, label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }}
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{id}</span><CopyButton value={id} label="Copy id" iconOnly variant="plain" />{account.excluded && <Badge tone="warning">Left out of reports</Badge>}</span>}
-    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{member.role === "admin" && <AccountActions siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
+    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{can(member.role, "manage") && <AccountActions ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
     <Stats>
       <Stat label="Last seen" value={ago(account.last_seen_at, now)} /><Stat label="Created" value={account.created_at ? date(account.created_at, site.timezone) : "Unknown"} />
       <Stat label="Active days, 30 days" value={count(account.activeDays)} /><Stat label="Revenue" value={money(account.revenue, site.currency)} />

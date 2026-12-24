@@ -8,6 +8,7 @@ import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { EventAlert } from "@/components/app/event/alert";
 import { LinkButton } from "@/components/app/link-button";
 import { cx, Download, Page, Section, Table, ui } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, decimal, money, percent, pointLabels } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
@@ -40,7 +41,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{name}</span><CopyButton value={name} label="Copy name" iconOnly variant="plain" /><span>{origins.length > 0 && `Sent from ${origins.map(origin => PLACE[origin]).join(" and ")}. `}Last seen {ago(report.last, now).toLowerCase()}.</span></span>}
     actions={<><RangePicker {...rangeProps(range, site.timezone)} />
       <LinkButton variant="secondary" href={withQuery(`/${site.id}/journeys`, period, { unit: who === "account" ? "account" : null, show: "events", start: name })}>See what follows</LinkButton>
-      {member.role === "admin" && <LinkButton variant="secondary" href={withQuery(`/${site.id}/funnels/new`, period, { start: name })}>Make a funnel</LinkButton>}
+      {can(member.role, "manage") && <LinkButton variant="secondary" href={withQuery(`/${site.id}/funnels/new`, period, { start: name })}>Make a funnel</LinkButton>}
       <EventAlert site={site} role={member.role} name={name} /></>}>
     <MetricBoard label={human} metrics={metrics} totals={values(totals)} previousTotals={values(previous)} currency={site.currency} period={chartPeriod(range, site.timezone)}
       points={report.points.map((point, i) => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: values(point), previous: report.previousPoints[i] ? values(report.previousPoints[i]) : {} }))} />

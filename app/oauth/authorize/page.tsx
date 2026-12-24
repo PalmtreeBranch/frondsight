@@ -15,6 +15,8 @@ async function choicesOf(memberId: string) {
   const [places, sites] = await Promise.all([workspacesFor(memberId), sitesFor(memberId)]), several = places.length > 1;
   return { several, choices: places.flatMap(place => {
     const own = sites.filter(site => site.workspace_id === place.id).map(site => ({ reach: { site: site.id }, label: several ? `${site.name}, in ${place.name}` : site.name }));
+    // Whoever is in for some sites lets nobody in to more than these. With one or none of them there is no "all" to choose.
+    if (!place.all) return own.length > 1 ? [{ reach: { workspace: place.id }, label: several ? `All of your sites in ${place.name}` : "All of your sites" }, ...own] : own;
     return several || own.length !== 1 ? [{ reach: { workspace: place.id }, label: several ? `Every site in ${place.name}, also new ones` : "Every site, also new ones" }, ...own] : own;
   }) };
 }

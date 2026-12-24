@@ -2,6 +2,7 @@
 import { refresh } from "next/cache";
 import { onlyHosted, openSite, openWorkspace } from "@/lib/auth/access.ts";
 import { confirmPassword } from "@/lib/auth/password.ts";
+import type { Right } from "@/lib/auth/roles.ts";
 import { eraseAccount, eraseUser, eraseVisitor, visitorNamed } from "@/lib/ingest/erase.ts";
 import { cleanId } from "@/lib/ingest/privacy.ts";
 import { closeSite, closeWorkspace } from "@/lib/workspace/close.ts";
@@ -14,19 +15,19 @@ import { run, word } from "./run.ts";
  * must always be possible, and an install of one's own has none of it.
  */
 
-const atSite = (id: string) => { onlyHosted(); return openSite(id, "admin", { locked: "fine" }); };
-const at = (id: string) => { onlyHosted(); return openWorkspace(id, "admin", { locked: "fine" }); };
+const atSite = (id: string, right: Right) => { onlyHosted(); return openSite(id, right, { locked: "fine" }); };
+const at = (id: string) => { onlyHosted(); return openWorkspace(id, "plan", { locked: "fine" }); };
 const confirm = (typed: unknown, name: string) => { if (word(typed, 100) !== name) throw new Error(`Write "${name}" to confirm.`); };
 
 /** Asked before the browser goes for a file, so that a refusal can be read on the page. */
 export const askDownload = async (siteId: string, table: string, from?: string, to?: string) => run(async () => {
-  const { site } = await atSite(siteId);
+  const { site } = await atSite(siteId, "export");
   mayDownload(site, word(table, 40), { from: word(from, 10), to: word(to, 10) });
 });
 
 /** One customer with everybody in it, or one person, by the id that the customer's own app gave them. Or a visitor, by the id in their browser. */
 export const erasePerson = async (siteId: string, kind: "account" | "user" | "visitor", id: string) => run(async () => {
-  const { site } = await atSite(siteId), given = cleanId(word(id, 200), false).id;
+  const { site } = await atSite(siteId, "erase"), given = cleanId(word(id, 200), false).id;
   if (!given) throw new Error("Write the id, the way your app sends it.");
   if (kind === "visitor") {
     const named = visitorNamed(given); if ("error" in named) throw new Error(named.error);
@@ -41,7 +42,7 @@ export const erasePerson = async (siteId: string, kind: "account" | "user" | "vi
 
 /** The page of the workspace is still there afterwards. The one of the settings is not, so `deleteSite` leads away from it. */
 export const removeSite = async (siteId: string, typed: string) => run(async () => {
-  const { member, site } = await atSite(siteId); confirm(typed, site.name);
+  const { member, site } = await atSite(siteId, "delete"); confirm(typed, site.name);
   await closeSite(site.id, member.email); refresh();
 });
 export const deleteWorkspace = async (id: string, typed: string, password: string) => run(async () => {

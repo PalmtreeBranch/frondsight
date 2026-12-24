@@ -88,4 +88,4 @@ export function LiveView({ siteId, siteName, timezone, noun, signup, credit, wal
   </>);
 }
 
-const NotSingly = () => <section className={cx(ui.card, ui.stack)} aria-label="Who is here"><h2 className={ui.cardTitle}>Single visits are not shown</h2><p className={ui.hint}>This site is set to show sums only. An admin can change that in its settings.</p></section>;
+const NotSingly = () => <section className={cx(ui.card, ui.stack)} aria-label="Who is here"><h2 className={ui.cardTitle}>Single visits are not shown</h2><p className={ui.hint}>This site is set to show sums only. An editor or an admin can change that in its settings.</p></section>;

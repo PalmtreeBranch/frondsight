@@ -1,5 +1,7 @@
 "use server";
+import { can } from "@/lib/auth/roles.ts";
 import { forgetKept } from "@/lib/core/kept.ts";
+import { ICON } from "@/lib/chores/icons.ts";
 import { runSoon } from "@/lib/chores/soon.ts";
 import { forgetScores } from "@/lib/insights/score.ts";
 import { forgetLearned, SCORES } from "@/lib/insights/shown.ts";
@@ -7,7 +9,7 @@ import { domainToASCII, domainToUnicode } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
-import { openSite, openWorkspace, workspacesFor } from "@/lib/auth/access.ts";
+import { ADDS, mayAddSite, openSite, openWorkspace, outOfLists, refusedText, workspacesFor } from "@/lib/auth/access.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
@@ -44,8 +46,8 @@ function currency(value: unknown): string {
 /** Where a new site goes: into the workspace that was chosen, or into the only one where somebody may add a site. */
 async function placeFor(memberId: string, chosen: unknown): Promise<string> {
   if (chosen) return String(chosen);
-  const [first, second] = (await workspacesFor(memberId)).filter(place => place.role === "admin");
-  if (!first) throw new Error("Only an admin can do this.");
+  const [first, second] = (await workspacesFor(memberId)).filter(mayAddSite);
+  if (!first) throw new Error(ADDS);
   if (second) throw new Error("Choose the workspace that the site belongs to.");
   return first.id;
 }
@@ -53,7 +55,7 @@ async function placeFor(memberId: string, chosen: unknown): Promise<string> {
 export async function createSite(_: unknown, form: FormData) {
   let id = "";
   const result = await run(async () => {
-    const member = await requireMember(), { workspace } = await openWorkspace(await placeFor(member.id, form.get("workspace")), "admin");
+    const member = await requireMember(), { workspace } = await openWorkspace(await placeFor(member.id, form.get("workspace")), "manage");
     const name = word(form.get("name"), 60);
     if (!name) throw new Error("Give the site a name.");
     // The id stands on every page of the website, so with many customers it says nothing about them.
@@ -63,6 +65,7 @@ export async function createSite(_: unknown, form: FormData) {
       await roomFor("sites", workspace.id, db);
       await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months) values ($1, $2, $3, $4, $5, $6, $7, $8)", values);
     });
+    await runSoon(ICON, id);
   });
   if (result.ok) redirect(`/${id}`);
   return result;
@@ -70,7 +73,7 @@ export async function createSite(_: unknown, form: FormData) {
 
 /** Switches on or off that accounts are rated by how likely they are to pay. Off, nothing that was worked out stays. */
 export const rateAccounts = async (siteId: string, on: boolean) => run(async () => {
-  const { site } = await openSite(siteId, "admin");
+  const { site } = await openSite(siteId, "manage");
   await sql("update frondsight.sites set score = $2 where id = $1", [site.id, on === true]); forgetSite(site.id);
   if (on === true) await runSoon(SCORES, site.id); else { await forgetScores(site.id); await forgetLearned(site.id); }
   refresh();
@@ -78,7 +81,7 @@ export const rateAccounts = async (siteId: string, on: boolean) => run(async () 
 
 /** Whether visits may be looked at one by one, on the pages and by assistants. */
 export const showVisits = async (siteId: string, on: boolean) => run(async () => {
-  const { site } = await openSite(siteId, "admin");
+  const { site } = await openSite(siteId, "manage");
   await sql("update frondsight.sites set single_visits = $2 where id = $1", [site.id, on === true]); forgetSite(site.id); forgetKept(site.id); refresh();
 });
 
@@ -88,16 +91,18 @@ const shared = (value: unknown, siteId: string, db: Queryable) => (["auto", "sha
 const shortDays = (value: unknown) => { const days = Math.trunc(Number(value)); return days >= 1 && days <= 90 ? days : 0; };
 
 export const saveSite = async (id: string, form: FormData) => run(async () => {
-  const { site } = await openSite(id, "admin");
+  const { member, site } = await openSite(id, "manage"), plans = can(member.role, "plan");
   const link = word(form.get("account_link_template"), 300);
   if (link && (!/^https?:\/\//.test(link) || !link.includes("{id}"))) throw new Error("The account link must start with https:// and contain {id}.");
   const name = word(form.get("name"), 60);
   if (!name) throw new Error("Give the site a name.");
-  const months = Math.trunc(Number(form.get("retention_months"))), kept = months >= 1 && months <= 120 ? months : null;
+  const months = Math.trunc(Number(form.get("retention_months"))), wanted = months >= 1 && months <= 120 ? months : null, kept = plans ? wanted : site.retention_months;
+  // How long data is kept and the guard for personal data belong to whoever looks after the plan. A form without them changes neither.
+  if (!plans && form.has("retention_months") && wanted !== kept) throw new Error(await refusedText(site.workspace_id, "plan"));
   // A site from before the install had many customers keeps what it has.
   if (hosted() && (kept ?? Infinity) > HISTORY_MONTHS && kept !== site.retention_months) throw new Error(`Visits and events are kept for at most ${HISTORY_MONTHS} months.`);
   const unit = currency(form.get("currency")), convert = form.get("convert") === "on";
-  const values = [site.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), unit, word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, hosted() || form.get("privacy_guard") === "on", kept, shortDays(form.get("short_days")), readAim(form.get("aim")), convert];
+  const values = [site.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), unit, word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, hosted() || (plans ? form.get("privacy_guard") === "on" : site.privacy_guard), kept, shortDays(form.get("short_days")), readAim(form.get("aim")), convert];
   const counts = await tx(async db => {
     const { rows: [was] } = await db.query("select currency, convert from frondsight.sites where id = $1 for update", [site.id]);
     await db.query("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12, aim = $13, convert = $14 where id = $1", values);
@@ -106,6 +111,7 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
     await moneyChanged(db, site.id, was.currency, unit); return true;
   });
   forgetSite(site.id);
+  if ((values[2] as string[])[0] !== site.hostnames[0]) await runSoon(ICON, site.id);
   // A small site is right at once. The rest of a large one follows in the background.
   if (counts) { if (convert) await runSoon("rates", null); await countAgain(site.id, { forMs: 3_000 }); await runSoon("money", site.id); forgetKept(site.id); }
   refresh();
@@ -113,35 +119,35 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
 
 /** Subscriptions that ended within so many days are a mistake or a test, and not a customer who left. */
 export const leaveOutShort = async (id: string, days: number) => run(async () => {
-  const { site } = await openSite(id, "admin");
+  const { site } = await openSite(id, "manage");
   await sql("update frondsight.sites set short_days = $2 where id = $1", [site.id, shortDays(days)]);
   forgetSite(site.id); refresh();
 });
 
 /** The domains between which the id of a visitor who agreed goes along. Visits on all of them are let in. */
 export const joinHosts = async (siteId: string, value: string) => run(async () => {
-  const { site } = await openSite(siteId, "admin"), { joined, added } = joinDomains(site.hostnames, hostnames(value));
+  const { site } = await openSite(siteId, "manage"), { joined, added } = joinDomains(site.hostnames, hostnames(value));
   await sql("update frondsight.sites set joined = $2, hostnames = hostnames || array(select x from unnest($3::text[]) x where x <> all (hostnames)) where id = $1", [site.id, joined, added]);
   forgetSite(site.id); refresh(); return { joined: joined.map(domainToUnicode), added: added.map(domainToUnicode) };
 });
 
 /** Lets a domain in that already sends visits. Everything on its subdomains counts too. */
 export const acceptHost = async (id: string, host: string) => run(async () => {
-  const { site } = await openSite(id, "admin"), [name] = hostnames(host);
+  const { site } = await openSite(id, "manage"), [name] = hostnames(host);
   if (!name) throw new Error("Choose a domain.");
   const [now] = await sql<{ in: boolean }>("update frondsight.sites set hostnames = case when cardinality(hostnames) between 1 and 19 and $2 <> all (hostnames) then array_append(hostnames, $2) else hostnames end where id = $1 returning hostnames = '{}' or $2 = any (hostnames) as in", [site.id, name]);
   if (now && !now.in) throw new Error("A site can have 20 domains at most. Take one off the list first, under Settings, Site.");
   forgetSite(site.id); refresh();
 });
-export const hideSetup = async (id: string, hidden: boolean) => run(async () => { const { site } = await openSite(id, "admin"); await sql("update frondsight.sites set setup_hidden = $2 where id = $1", [site.id, hidden === true]); forgetSite(site.id); refresh(); });
+export const hideSetup = async (id: string, hidden: boolean) => run(async () => { const { site } = await openSite(id, "manage"); await sql("update frondsight.sites set setup_hidden = $2 where id = $1", [site.id, hidden === true]); forgetSite(site.id); refresh(); });
 
 export async function deleteSite(id: string, typed: string) {
   const result = await run(async () => {
-    const { member, site } = await openSite(id, "admin", { locked: "fine" });
+    const { member, site } = await openSite(id, "delete", { locked: "fine" });
     if (word(typed, 100) !== site.name) throw new Error(`Write "${site.name}" to confirm.`);
     // A service keeps it for some days, in case it was a mistake.
     if (hosted()) return closeSite(site.id, member.email);
-    await tx(async db => { await endSearch(db, { sites: [site.id] }); await db.query("delete from frondsight.sites where id = $1", [site.id]); }); forgetSite(site.id);
+    await tx(async db => { await outOfLists(db, [site.id]); await endSearch(db, { sites: [site.id] }); await db.query("delete from frondsight.sites where id = $1", [site.id]); }); forgetSite(site.id);
   });
   if (result.ok) redirect("/");
   return result;
@@ -152,7 +158,7 @@ export async function deleteSite(id: string, typed: string) {
 export async function saveFunnel(siteId: string, id: string | null, input: unknown) {
   let saved = id;
   const result = await run(async () => {
-    const { site } = await openSite(siteId, "admin"), f = parseFunnel(input), values = [site.id, f.name, f.entity, f.ordering, f.window_hours, JSON.stringify(f.steps)];
+    const { site } = await openSite(siteId, "manage"), f = parseFunnel(input), values = [site.id, f.name, f.entity, f.ordering, f.window_hours, JSON.stringify(f.steps)];
     const [row] = id
       ? await sql("update frondsight.funnels set name = $2, entity = $3, ordering = $4, window_hours = $5, steps = $6 where site_id = $1 and id = $7 returning id", [...values, idOf(id)])
       : await tx(async db => {
@@ -166,7 +172,7 @@ export async function saveFunnel(siteId: string, id: string | null, input: unkno
   return result;
 }
 export async function deleteFunnel(siteId: string, id: string) {
-  const result = await run(async () => { const { site } = await openSite(siteId, "admin"); await sql("delete from frondsight.funnels where site_id = $1 and id = $2", [site.id, idOf(id)]); });
+  const result = await run(async () => { const { site } = await openSite(siteId, "manage"); await sql("delete from frondsight.funnels where site_id = $1 and id = $2", [site.id, idOf(id)]); });
   if (result.ok) redirect(`/${siteId}/funnels`);
   return result;
 }
@@ -174,12 +180,12 @@ export async function deleteFunnel(siteId: string, id: string) {
 /* Accounts */
 
 export const setExcluded = async (siteId: string, accountId: string, excluded: boolean) => run(async () => {
-  const { site } = await openSite(siteId, "admin");
+  const { site } = await openSite(siteId, "manage");
   await sql("update frondsight.accounts set excluded = $3, excluded_by = 'manual' where site_id = $1 and id = $2", [site.id, String(accountId), excluded === true]);
   refresh();
 });
 export async function eraseAccount(siteId: string, accountId: string) {
-  const result = await run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }); await erase(site.id, String(accountId)); });
+  const result = await run(async () => { const { site } = await openSite(siteId, "erase", { locked: "fine" }); await erase(site.id, String(accountId)); });
   if (result.ok) redirect(`/${siteId}/accounts`);
   return result;
 }
@@ -187,9 +193,9 @@ export async function eraseAccount(siteId: string, accountId: string) {
 /* Keys */
 
 export const createKey = async (siteId: string, name: string, kind: KeyKind) => run(async () => {
-  const { member, site } = await openSite(siteId, "admin");
+  const { member, site } = await openSite(siteId, "keys");
   if (kind !== "read" && kind !== "write") throw new Error("Choose what the key may do.");
   const key = await tx(async db => { await roomFor("keys", site.id, db); return newKey(site.id, word(name, 60), kind, member.id, db); }); refresh();
   return { key };
 });
-export const deleteKey = async (siteId: string, id: string) => run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }); await sql("delete from frondsight.api_keys where site_id = $1 and id = $2", [site.id, idOf(id)]); refresh(); });
+export const deleteKey = async (siteId: string, id: string) => run(async () => { const { site } = await openSite(siteId, "keys", { locked: "fine" }); await sql("delete from frondsight.api_keys where site_id = $1 and id = $2", [site.id, idOf(id)]); refresh(); });

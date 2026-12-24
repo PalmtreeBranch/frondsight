@@ -134,7 +134,7 @@ describe("Meta in the background", () => {
     await connect(); expect(await run()).toBe(1); expect(await stored()).toEqual([610.2, 90.05, 12]); expect(await countMetaCosts("s1")).toBe(3);
     const { next, okAt } = await metaState("s1"); expect(okAt).not.toBeNull(); expect(await wait()).toBeCloseTo((next!.getTime() - Date.now()) / 60_000, -1); expect((await choreRow(META_CHORE, "s1"))!.state).toEqual({});
     // Somebody else's chore wakes it too early. Meta is not asked for that.
-    const asked = meta.asked.length; await due(); await run(); expect(meta.asked).toHaveLength(asked); expect(await wait()).toBeGreaterThan(30);
+    const asked = meta.asked.length; await due(); await run(); expect(meta.asked).toHaveLength(asked); expect(await wait()).toBeCloseTo((next!.getTime() - Date.now()) / 60_000, -1);
     await readMetaSoon("s1"); await run(); expect(meta.asked.length).toBeGreaterThan(asked); expect(told()).toEqual([]);
     await disconnectMeta(site, { amounts: true }); expect(await run()).toBe(0); expect(await sql("select 1 from frondsight.chores")).toEqual([]); expect(await countMetaCosts("s1")).toBe(0);
   });
@@ -157,7 +157,7 @@ describe("Meta in the background", () => {
     undo.push(hostedOn({ SMTP_URL: box.url })); const id = await workspaceIn("ended", { ended_at: new Date(Date.now() - 20 * DAY) }); site = await makeSite("h1", { workspace_id: id, currency: "SEK" }); await connect(); const asked = meta.asked.length; await run(); expect(meta.asked).toHaveLength(asked); expect(await wait()).toBeCloseTo(60, 0);
   });
   it("knows what to say", () => {
-    const now = new Date("2026-12-23T12:00:00Z"), state = { label: "", connected: true, accounts: [{ id: "1", name: "Acme", currency: "SEK", zone: "UTC", chosen: true, last: null }], problem: null, reading: false, since: new Date("2026-12-01T00:00:00Z"), okAt: new Date("2026-12-22T04:00:00Z"), next: null, until: null, rest: null, doubled: [] }, say = (over: object) => metaTrouble({ ...state, ...over }, now, "UTC");
+    const now = new Date("2026-12-23T12:00:00Z"), state = { label: "", connected: true, chooses: true, accounts: [{ id: "1", name: "Acme", currency: "SEK", zone: "UTC", chosen: true, last: null }], problem: null, reading: false, since: new Date("2026-12-01T00:00:00Z"), okAt: new Date("2026-12-22T04:00:00Z"), next: null, until: null, rest: null, doubled: [] }, say = (over: object) => metaTrouble({ ...state, ...over }, now, "UTC");
     expect(say({})).toBeNull(); expect(say({ problem: { why: "choose", text: "Choose." }, okAt: null })).toBeNull(); expect(say({ problem: { why: "later", text: "Later." } })).toBeNull();
     expect(say({ problem: { why: "later", text: "Later." }, okAt: new Date("2026-12-20T12:00:00Z") })).toMatchObject({ key: "meta:late:2026-12-20", subject: "Costs of Meta have stopped", text: "The last costs of Meta came on 20 Dec 2026. Later." });
     expect(say({ problem: { why: "later", text: "Later." }, okAt: null })).toMatchObject({ key: "meta:late:2026-12-01", subject: "Costs of Meta do not come", text: "No costs have come since Meta was connected on 1 Dec 2026. Later." });

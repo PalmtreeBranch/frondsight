@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { from, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox, type Letter, type Mailbox } from "./mailbox.ts";
 import { everything, together, whileItWaits, wherever } from "./races.ts";
-import { accountPage, deleteAccount, stopMessages } from "../lib/accounts/account.ts";
+import { accountPage, deleteAccount as deleteNow } from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress, confirmPage } from "../lib/accounts/address.ts";
 import { COUNTRIES } from "../lib/accounts/countries.ts";
 import { accept, invite } from "../lib/accounts/invitations.ts";
@@ -13,6 +13,7 @@ import { DEAD, resetLink } from "../lib/accounts/links.ts";
 import { changedMail, mailFailed } from "../lib/accounts/mails.ts";
 import { askForPassword, newPassword, resetPage } from "../lib/accounts/password.ts";
 import { askToSignUp, beginsWith, newWorkspace, newWorkspacePage, signUp, welcomePage } from "../lib/accounts/signup.ts";
+import { mailsTo } from "../lib/alerts/mine.ts";
 import { workspacesFor } from "../lib/auth/rights.ts";
 import { pool } from "../lib/core/db.ts";
 import { hashPassword, sha256, verifyPassword } from "../lib/core/secret.ts";
@@ -26,6 +27,7 @@ let box: Mailbox, off = () => {};
 const waiting: (() => Promise<void>)[] = [];
 /** What Next does with the work of `after`: it runs once the answer is out. */
 const later = (work: () => Promise<void>) => { waiting.push(work); }, answered = async () => { for (const work of waiting.splice(0)) await work(); };
+const deleteAccount = (id: string, password: string) => deleteNow(id, password, later);
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn({ SMTP_URL: box.url, ...over }); };
 let hashed = "";
 beforeAll(async () => { box = await openMailbox(); hashed = await hashPassword(PASSWORD); });
@@ -368,8 +370,9 @@ describe("the account page", () => {
     await connection(jo, "s1", "Never finished"); await connection(jo, "s1", "Run out");
     await sql("update frondsight.oauth_grants set turn = 0 where client_id = 'Never finished'"); await sql("update frondsight.oauth_grants set refresh_expires_at = now() where client_id = 'Run out'");
     const page = await accountPage(jo.id);
-    expect(page).toMatchObject({ email: "jo@example.com", workspaces: [{ id: jo.workspace, role: "admin", only_admin: true }, { id: other, name: "Second", role: "admin", only_admin: false }], invitations: [], messages: [{ site_id: "s1", site: "Shop", workspace: "Acme" }], alone: null });
+    expect(page).toMatchObject({ email: "jo@example.com", workspaces: [{ id: jo.workspace, role: "admin", only_admin: true }, { id: other, name: "Second", role: "admin", only_admin: false }], invitations: [], alone: null });
     expect(page.apps.map(app => [app.name, app.site, app.workspace]).sort()).toEqual([["All of it", null, "Second"], ["Mine", "Shop", "Acme"]]);
+    expect(await mailsTo({ id: jo.id, email: "jo@example.com" })).toMatchObject([{ id: "s1", name: "Shop", workspace: "Acme" }]);
   });
   it("tells somebody who is in no workspace any more when the account goes", async () => {
     const jo = await member("jo@example.com", "viewer", null);
@@ -379,18 +382,6 @@ describe("the account page", () => {
     // A workspace that somebody deleted is none, also as long as the operator could still bring it back.
     const sam = await member("sam@example.com", "admin", await workspaceIn("closed"));
     expect([(await accountPage(sam.id)).alone, (await newWorkspacePage(sam.id)).alone]).toEqual([{ until: null }, true]);
-  });
-  it("takes somebody off the messages of a site they are in, and of no other", async () => {
-    const jo = await member(), other = await workspaceIn("active");
-    await makeSite("s1", { workspace_id: jo.workspace, alert_emails: ["jo@example.com", "sam@example.com"] }); await makeSite("s2", { workspace_id: other, alert_emails: ["jo@example.com"] });
-    for (const site of ["s1", "s1", "s2", "nowhere", undefined, { a: 1 }]) await stopMessages(jo.id, site);
-    expect([(await siteById("s1"))!.alert_emails, (await siteById("s2"))!.alert_emails]).toEqual([["sam@example.com"], ["jo@example.com"]]);
-  });
-  it("stops the messages to the address that counts, also when it becomes another one at that moment", async () => {
-    const jo = await member(); await makeSite("s1", { workspace_id: jo.workspace, alert_emails: ["boss@example.com", "jo@example.com"] });
-    // Another tab has just confirmed the new address, and holds what it changes.
-    expect(await whileItWaits(() => stopMessages(jo.id, "s1"), `frondsight.members m, frondsight.sites s where m.id = '${jo.id}' and s.id = 's1'`, `update frondsight.members set email = 'new@example.com' where id = '${jo.id}'; update frondsight.sites set alert_emails = array_replace(alert_emails, 'jo@example.com', 'new@example.com')`)).toBe("done");
-    expect((await sql("select alert_emails from frondsight.sites"))[0].alert_emails).toEqual(["boss@example.com"]);
   });
 });
 
@@ -420,8 +411,8 @@ describe("deleting an account", () => {
     expect(await sql("select kind, id from frondsight.removed")).toEqual([{ kind: "member", id }]);
     expect([left.mail_links, left.invitations, left.oauth_grants]).toEqual([[], [], []]);
     expect((await siteById("s1"))!.alert_emails).toEqual(["sam@example.com"]);
-    // Servers go on sending with the key.
-    expect(await sql("select id, created_by from frondsight.api_keys")).toEqual([{ id: key.id, created_by: null }]);
+    // Whoever goes knows the key, so it ends. The admins read which one it was.
+    expect([await sql("select id from frondsight.api_keys"), key.id]).toEqual([[], expect.any(String)]);
     expect((await workspacesFor(sam.id)).map(place => place.id)).toEqual([workspace]);
     await expect(accountPage(id)).rejects.toThrow("Sign in again.");
   });
@@ -504,12 +495,13 @@ describe("what can go wrong around it", () => {
     // Each of them has several statements that could have been the last one.
     expect(breaks.every(n => n > 5)).toBe(true);
     expect([await count("members"), (await siteById("s1"))!.alert_emails]).toEqual([1, []]);
-  });
+    // Whoever goes hands over what they made in each workspace. That is some fifty statements, and every try hashes the password again.
+  }, 120_000);
   it("writes to the very address that it looks up, without the signs in it that nobody sees", async () => {
     const workspace = await workspaceIn("active"), boss = await member("boss@example.com", "admin", workspace), jo = await member();
     // The database leaves the zero byte out and finds Jo. The mail server might not read on after it, and the link for Jo's account would be with somebody else.
     for (const email of ["jo@example.co\0m", "\u202aJo\u200b@exam\u00adple.com\u202c "]) {
-      expect([askToSignUp({ email, headers }, later), askForPassword({ email, headers }, later), (await invite(boss.id, workspace, { email, role: "viewer" })).email]).toEqual(["jo@example.com", "jo@example.com", "jo@example.com"]);
+      expect([askToSignUp({ email, headers }, later), askForPassword({ email, headers }, later), (await invite(boss.id, workspace, { email, role: "viewer", sites: null })).email]).toEqual(["jo@example.com", "jo@example.com", "jo@example.com"]);
       await expect(askForAddress(jo.id, { email, password: PASSWORD }, later)).rejects.toThrow("This is your address already.");
     }
     expect(await askForAddress(jo.id, { email: "next@example.co\0m", password: PASSWORD }, later)).toBe("next@example.com");
@@ -534,7 +526,7 @@ describe("what can go wrong around it", () => {
     const before = await everything(), given = { token, password: PASSWORD, ...COMPANY, headers };
     for (const refused of [
       () => askToSignUp({ email: "new@example.com", headers }, later), () => signUp(given), () => newWorkspacePage(jo.id), () => newWorkspace(jo.id, { ...COMPANY, headers }), () => askForPassword({ email: "jo@example.com", headers }, later), () => newPassword({ ...given, token: reset }),
-      () => askForAddress(jo.id, { email: "next@example.com", password: PASSWORD }, later), () => confirmAddress(jo.id, { token, headers }, later), () => accountPage(jo.id), () => stopMessages(jo.id, "s1"), () => deleteAccount(jo.id, PASSWORD),
+      () => askForAddress(jo.id, { email: "next@example.com", password: PASSWORD }, later), () => confirmAddress(jo.id, { token, headers }, later), () => accountPage(jo.id), () => deleteAccount(jo.id, PASSWORD),
     ]) await expect((async () => refused())()).rejects.toThrow(NOT_OFFERED);
     expect([await welcomePage(token), await resetPage(reset), await confirmPage(token, jo.id), await resetLink("jo@example.com")]).toEqual([undefined, undefined, undefined, undefined]);
     expect([await everything(), waiting]).toEqual([before, []]);

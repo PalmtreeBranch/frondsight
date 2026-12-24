@@ -30,7 +30,7 @@ export interface Note {
   /** The date it belongs to, in the time zone of the site. */ day: string; /** The moment, or null when it is about the whole day. */ at: string | null;
   text: string; link: string | null; /** Where the link leads, such as "Bluesky", or a host. */ service: string | null;
   /** What to write where there is little room: the text, or else what it is. */ title: string;
-  by: MadeBy; /** The address of whoever wrote it, as long as they are in the workspace. Members see it, nobody else. */ author: string | null;
+  by: MadeBy; /** The address of whoever wrote it, as long as they are in the workspace. Members who are in for every site see it, nobody else. */ author: string | null;
   source: SourceKind | null; word: string | null; hidden: boolean;
   /** The saved campaign link that the post holds. */ linkId: string | null;
   created: string;

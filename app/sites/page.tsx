@@ -1,12 +1,15 @@
 import { domainToUnicode } from "node:url";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { mySites, ORDERED } from "@/components/account/my-sites.ts";
+import { MySites } from "@/components/account/sites";
 import { QueryTabs } from "@/components/app/controls";
 import { Frame } from "@/components/app/frame";
-import { SiteTile } from "@/components/app/mark";
+import { SiteTile } from "@/components/app/site-tile";
 import { cx, Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { sitesFor, type SiteEntry } from "@/lib/auth/rights.ts";
 import { requireMember } from "@/lib/auth/session.ts";
+import { hosted } from "@/lib/core/env.ts";
 import { count, money } from "@/lib/format.ts";
 import { text, type Search } from "@/lib/page.ts";
 import { CARD_RANGES, figuresOfAll, type CardRange, type SiteFigures } from "@/lib/query/sites.ts";
@@ -31,6 +34,9 @@ export default async function Sites({ searchParams }: { searchParams: Search }) 
   return <Frame member={member}>
     <Page title="All sites" lead={WORDS[key].lead} actions={<QueryTabs name="range" label="Period" options={CARD_RANGES.map(value => ({ value, label: WORDS[value].tab }))} value={key} fallback="7d" />}>
       {places.length === 1 ? cards(places[0]) : places.map(place => <Section key={place} title={sites.find(site => site.workspace_id === place)!.workspace}>{cards(place)}</Section>)}
+      {sites.length > 1 && (hosted() ? <p className={ui.hint}><Link className={ui.link} href="/account#sites">Change the order of your sites</Link></p>
+        // There is no page for an account here, so the list itself stands below.
+        : <Section id="order" title="The order of your sites" hint={ORDERED}><MySites sites={mySites(sites, false)} /></Section>)}
     </Page>
   </Frame>;
 }
@@ -38,7 +44,7 @@ export default async function Sites({ searchParams }: { searchParams: Search }) 
 function Card({ site, range, figures, closed }: { site: SiteEntry; range: CardRange; figures?: SiteFigures; closed: boolean }) {
   const host = site.hostnames[0] && domainToUnicode(site.hostnames[0]), most = Math.max(1, ...(figures?.bars.map(bar => bar.visitors) ?? [])), versus = { versus: "before" as const }, { before } = WORDS[range];
   return <article className={cx(ui.card, ui.siteCard)}>
-    <div className={ui.row}><SiteTile name={site.name} /><div className={cx(ui.itemText, ui.grow)}><Link className={ui.rowLink} href={closed ? `/${site.id}/settings` : `/${site.id}?range=${range}`}>{site.name}</Link>{host && <span className={ui.hint}>{host}</span>}</div>
+    <div className={ui.row}><SiteTile id={site.id} name={site.name} icon={site.icon} /><div className={cx(ui.itemText, ui.grow)}><Link className={ui.rowLink} href={closed ? `/${site.id}/settings` : `/${site.id}?range=${range}`}>{site.name}</Link>{host && <span className={ui.hint}>{host}</span>}</div>
       {!!figures?.here && <span className={ui.hint}>{count(figures.here)} here now</span>}</div>
     {closed ? <p className={ui.hint}>Its reports are closed at the moment. The settings are still open.</p> : !figures ? <p className={ui.hint}>These figures take a moment. Open this page again, or go to the site.</p>
       : !figures.started ? <p className={ui.hint}>Nothing has arrived here yet.</p> : <>

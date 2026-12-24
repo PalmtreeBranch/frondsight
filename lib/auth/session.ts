@@ -7,7 +7,7 @@ import { hmac, safeEqual } from "../core/secret.ts";
 import { signInPath } from "./rules.ts";
 
 /** Somebody who can sign in. What they may do depends on the workspace, see rights.ts. */
-export interface Member { id: string; email: string; session_epoch: number }
+export interface Member { id: string; email: string; session_epoch: number; /** The site that they had open last. */ last?: string | null }
 
 const COOKIE = "frondsight_session";
 
@@ -29,7 +29,7 @@ export async function currentMember(): Promise<Member | undefined> {
   let payload: { m: string; e: number; x: number };
   try { payload = JSON.parse(Buffer.from(body, "base64url").toString()); } catch { return undefined; }
   if (!(payload.x > Date.now())) return undefined;
-  const member = await one<Member>("select id, email, session_epoch from frondsight.members where id = $1", [payload.m]);
+  const member = await one<Member>("select id, email, session_epoch, prefs->>'last' as last from frondsight.members where id = $1", [payload.m]);
   // Changing a password raises the epoch, which signs every other device out.
   return member && member.session_epoch === payload.e ? member : undefined;
 }

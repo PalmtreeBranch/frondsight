@@ -335,10 +335,10 @@ describe("sources on a hosted install", () => {
   beforeEach(() => { undo = hostedOn(); });
   afterEach(() => undo());
   it("are five in a trial and fifty with a plan, for all sites together", async () => {
-    const trial = await workspaceIn("trial"), [a, b] = [await makeSite("t1", { workspace_id: trial }), await makeSite("t2", { workspace_id: trial })];
+    const trial = await workspaceIn("trial"), [a, b] = [await makeSite("t1", { workspace_id: trial }), await makeSite("t2", { workspace_id: trial })]; await makeMember(person.name, "admin", trial);
     for (const one of [a, a, a, b, b]) await addSource(one, "github", {}, person);
     await expect(addSource(b, "github", {}, person)).rejects.toThrow("During the trial a workspace has room for 5 sources of notes. Choose a plan to add more.");
-    const paid = await workspaceIn("active"), sites = await Promise.all(["p1", "p2", "p3"].map(id => makeSite(id, { workspace_id: paid })));
+    const paid = await workspaceIn("active"), sites = await Promise.all(["p1", "p2", "p3"].map(id => makeSite(id, { workspace_id: paid }))); await makeMember(person.name, "admin", paid);
     await sql("insert into frondsight.note_sources (site_id, kind) select 'p' || 1 + n % 3, 'github' from generate_series(0, 49) n");
     await expect(addSource(sites[0], "github", {}, person)).rejects.toThrow("A workspace has room for 50 sources of notes. Remove one that you no longer need.");
   });
