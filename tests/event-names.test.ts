@@ -175,8 +175,10 @@ describe("the pages", () => {
   it("name every company that sends a payment, and leave its ids out of what it came with", async () => {
     for (const [i, source] of ["stripe", "polar", "paddle"].entries()) await put("checkout_paid", (i + 1) * HOUR, { source, account_id: "a", revenue: 10, currency: "EUR", props: JSON.stringify({ product: "Handbook", payment: `pay_${i}`, customer: `cus_${i}`, via: "link" }) });
     const page = await one(ed, "checkout_paid"), cards = [...page.matchAll(/<h3>([^<]*)<\/h3>/g)].map(match => match[1]); expect(page).toContain("Sent from Stripe, Polar and Paddle."); expect(cards).toContain("product"); for (const id of ["payment", "customer", "via"]) expect(cards).not.toContain(id);
-    // Whoever checks what arrives still sees them with each payment, and a property of somebody's own keeps its card whatever it is called.
+    // Whoever checks what arrives still sees them with each payment, and an event that no such company sends keeps its cards whatever they are called.
     expect(page).toContain("cus_1"); await put("order", HOUR, { props: JSON.stringify({ customer: "north" }) }); expect(await one(ed, "order")).toContain("<h3>customer</h3>");
+    // The shop's own server tells of the same payments too.
+    await put("checkout_paid", HOUR, { account_id: "a", props: JSON.stringify({ product: "Handbook", customer: "cus_0" }) }); expect(await one(ed, "checkout_paid")).not.toContain("<h3>customer</h3>");
     expect(await list(ed)).toContain(", Stripe, Polar and Paddle");
   });
   it("lead a viewer from a new funnel back to all of them", async () => {

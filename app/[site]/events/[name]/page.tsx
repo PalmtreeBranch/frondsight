@@ -50,7 +50,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   if (!report) notFound();
   const { totals, previous, origins } = report, nouns = plural(site.account_noun), path = `/${site.id}/events/${encodeURIComponent(name)}`, human = eventTitle(name, names), now = Date.now(), people = who === "account" ? nouns : "visitors";
   // The ids that a payment company gives are another one each time, and how its visit was found is a note of our own: neither is worth a list.
-  const paid = origins.length > 0 && origins.every(isProvider), telling = <P extends { key: string }>(list: P[]) => list.filter(({ key }) => !paid || !HIDDEN.has(key)), props = telling(known);
+  const paid = origins.some(isProvider), telling = <P extends { key: string }>(list: P[]) => list.filter(({ key }) => !paid || !HIDDEN.has(key)), props = telling(known);
   // A property that only events of long ago had is not among the known ones, and yet stands in the list of this period.
   const asked = text(query.by), splits = splitsOf({ props: [...new Set([...props.map(prop => prop.key), ...(isEventBy(asked) && asked.startsWith("prop:") ? [asked.slice(5)] : [])])], accountProps: who === "account" ? theirs : [], origins, noun: site.account_noun }), usual = (splits.find(split => !split.value.startsWith("prop:")) ?? splits[0]).value, by = splits.find(split => split.value === asked)?.value ?? usual, whole = text(query.values) === "all";
   const silent = await silentEvents(site, range, filters, name), money$ = (value: number) => money(value, site.currency);
