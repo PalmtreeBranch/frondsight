@@ -97,6 +97,9 @@ describe("the row of a payment provider", () => {
     const failed = { error: "Stripe does not know this key any more.", counts: '{"failed": 1}' }, { tab } = await siteIn("active"); await link(failed); const { words } = await tab("payments", "stripe");
     expect(words).toMatch(/Stripe Failing Close.*Last tried 4 min ago, and tried again by itself, with the key that ends in 7890\..*Stripe could not be read.*does not know this key any more\..*Ask now.*Use another key/); expect(words).not.toContain("Waiting");
     await sql("update frondsight.stripe_connections set asked_at = null"); expect((await tab("payments")).words).toMatch(/Stripe Failing Manage.*It is tried again in a moment, with the key.*does not know this key any more\./);
+    // Whoever asked for it sees at once that it failed again, and is not left waiting for something that comes in half an hour.
+    await sql("update frondsight.stripe_connections set asked_at = now()"); await other({ asked_at: ago(0), error: "Polar does not know this token any more.", counts: '{"failed": 2}' });
+    const again = (await tab("payments")).words; for (const name of ["Stripe", "Polar"]) expect(again).toMatch(new RegExp(`${name} Failing (?:(?!Failing).)*Last tried just now, and tried again by itself, with the key`)); expect(again).not.toContain("in a moment");
     off(); await reset(); const own = await siteIn(); await link(failed); expect((await own.tab("payments", "stripe")).words).toMatch(/does not know this key any more\..*one on your own computer does not work/);
   });
 
