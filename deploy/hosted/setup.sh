@@ -145,11 +145,16 @@ is_name() {
 }
 is_host() {
   local LC_ALL=C
-  ANSWER=${ANSWER#http*://}
+  ANSWER=${ANSWER#http*://} ANSWER=${ANSWER#smtp*://}
   # Some pages show the bucket right behind the address.
   case "$ANSWER" in */*) AFTER=${ANSWER#*/} AFTER=${AFTER%%/*} ANSWER=${ANSWER%%/*} ;; esac
   ANSWER=${ANSWER,,}
-  [[ "$ANSWER" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?$ ]] || { tell "This does not look like the address of a server. One looks like s3.eu-1.example.com."; return 1; }
+  [[ "$ANSWER" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?$ ]] || { tell "This does not look like the address of a server. One looks like ${1:-s3.eu-1.example.com}."; return 1; }
+}
+# Many companies show the port right behind the name of their mail server. Then the next question has it already.
+is_mailer() {
+  is_host smtp.example.com || return 1
+  if [[ "$ANSWER" == *:* ]]; then SMTP[port]=${ANSWER##*:} SMTP[begin]=$(begin_of "${ANSWER##*:}") ANSWER=${ANSWER%:*}; fi
 }
 is_word() { [[ ! "$ANSWER" =~ [[:space:]/\"\'] ]] || { tell "This is one word, without spaces, slashes and quotes."; return 1; }; }
 is_key() { [[ ! "$ANSWER" =~ [[:space:]] ]] || { tell "There is a space in it, and no key has one. Was more copied than the key?"; return 1; }; }
@@ -314,7 +319,7 @@ mail_questions() {
   tell "" "Links that confirm an address, new passwords, alerts and summaries go by mail. A company has to send them for you, and is called the sender here. Its page shows what is asked now where it speaks of SMTP."
   apart; WHOLE=${SMTP[password]:-}
   SMTP[port]=${SMTP[port]:-587} SMTP[begin]=${SMTP[begin]:-smtp}
-  question "The mail server of the sender, such as smtp.example.com." "${SMTP[host]:-}" is_host || return 1; smtp host
+  question "The mail server of the sender, such as smtp.example.com." "${SMTP[host]:-}" is_mailer || return 1; smtp host
   question "Its port." "${SMTP[port]}" is_port || return 1; smtp port
   # Some companies take the same key for both, and then the name is as secret as the password.
   if [ -n "$WHOLE" ] && [ "${SMTP[user]}" = "$WHOLE" ]; then secretly "The user name there." "${SMTP[user]}" || return 1; else question "The user name there." "${SMTP[user]:-}" || return 1; fi

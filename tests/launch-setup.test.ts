@@ -232,6 +232,14 @@ describe("one part of it", () => {
     expect(readFileSync(join(pad.folder, "confirmed"), "utf8")).not.toMatch(/^mail /m);
   });
 
+  it("takes the port from behind the name of the mail server, where many companies show it", async () => {
+    pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole({ SMTP_URL: "", MAIL_FROM: "" });
+    const first = await pad.run(["setup", "mail"], [[/^The mail server of the sender/, "smtp example"], [/^The mail server of the sender/, "smtps://SMTP.example.com:465/"], [/^Its port\. \[465\]$/, ""]]);
+    expect(first.said).toContain("This does not look like the address of a server. One looks like smtp.example.com.\n"); expect(pad.value("SMTP_URL")).toBe("smtps://smtp.example.com:465");
+    const { said, code } = await pad.run(["setup", "mail"], [[/^The mail server of the sender.* \[smtp\.example\.com\]$/, `smtp.example.com:${port()}`], [new RegExp(`^Its port\\. \\[${port()}\\]$`), ""], ...post().slice(2)]);
+    expect(code, said).toBe(0); expect(pad.value("SMTP_URL")).toBe(`smtp://acme:${encodeURIComponent(PASSWORD).replace("'", "%27")}@smtp.example.com:${port()}?requireTLS=true`); expect(box.letters.at(-1)!.to).toEqual(["me@example.com"]);
+  });
+
   it("asks whether mails still arrive, and believes the newest answer", async () => {
     pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole(); const same: Talk = [[/\[smtp\.example\.com\]$/, ""], [/^Its port/, ""], [/\[acme\]$/, ""], [/^The password/, ""], [/\[hello@example\.com\]$/, ""], [/\[FrondSight\]$/, ""]];
     const to: Talk = [[/^To which address should a mail go now/, "me@example.com"]], another = /^A mail arrived, as you said on \d{4}-\d\d-\d\d\. Shall another one go now\? \[no\]$/, noted = () => /^mail \S+ \w{64}$/m.test(readFileSync(join(pad.folder, "confirmed"), "utf8"));
