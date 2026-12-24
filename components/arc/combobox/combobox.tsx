@@ -27,6 +27,8 @@ export interface ComboboxOption {
   icon?: ReactNode;
   /** Muted text on the right, such as how often it is used. */
   detail?: string;
+  /** A sentence about it. It stands on the right as well, and under the name where there is no room for both. */
+  hint?: string;
   /** Options with the same group stand under one heading. Keep them next to each other. */
   group?: string;
 }
@@ -271,6 +273,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                   className={styles.option}
                   data-active={index === activeIndex ? "true" : undefined}
                   data-disabled={option.disabled ? "true" : undefined}
+                  data-told={option.hint ? "true" : undefined}
                   role="option"
                   aria-selected={option.value === selectedValue}
                   aria-disabled={option.disabled || undefined}
@@ -279,7 +282,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                   onClick={() => choose(option)}
                 >
                   <span className={styles.optionContent}>{option.icon}{option.label}</span>
-                  {option.detail && <span className={styles.detail}>{option.detail}</span>}
+                  {(option.hint ?? option.detail) && <span className={styles.detail}>{option.hint ?? option.detail}</span>}
                   {option.value === selectedValue && <Icon icon={Tick02Icon} size={16} className={styles.check} />}
                 </div>
                 </Fragment>
