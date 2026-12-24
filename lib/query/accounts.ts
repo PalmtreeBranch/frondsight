@@ -23,10 +23,11 @@ const STATUS: Record<AccountStatus, string> = {
 const SORT: Record<AccountSort, string> = { last_seen: "a.last_seen_at desc nulls last", created: "coalesce(a.created_at, a.first_seen_at) desc nulls last", events: "most.value desc nulls last", revenue: "most.value desc nulls last", likely: "a.score desc nulls last, a.last_seen_at desc nulls last" };
 
 /** The accounts of one page are chosen first, and only those are looked up in the events. */
-export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number; filters?: Filters } = {}): Promise<{ rows: AccountRow[]; total: number }> {
-  const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50, filters = {} } = options;
+export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number; filters?: Filters; /** Only these. */ ids?: string[] } = {}): Promise<{ rows: AccountRow[]; total: number }> {
+  const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50, filters = {}, ids } = options;
   const which = (params: Params) => {
     const where = [`a.site_id = ${params.add(site.id)}`, STATUS[status], ...accountSql(params, site.id, filters)];
+    if (ids) where.push(`a.id = any(${params.add(ids)}::text[])`);
     if (search.trim()) { const term = params.add(search.trim().toLowerCase()); where.push(`(position(${term} in lower(a.id)) > 0 or position(${term} in lower(a.props::text)) > 0 or position(${term} in lower(coalesce(a.channel, ''))) > 0)`); }
     return where.join(" and ");
   };

@@ -1,10 +1,11 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
-import { collapse, credit, median, MODELS, UNKNOWN, type Model } from "./attribution-math.ts";
+import { collapse, credit, median, MODELS, TELLS, UNKNOWN, type Model } from "./attribution-math.ts";
 import { asksVisit, columnOf, fieldOf, isDimension, isPeople, NONE, notExcluded, passes, peopleTests, rowPasses, sessionWhere, testsOf, visitTests, wantsVisit, type Dimension, type Filters, type Kind } from "./filters.ts";
 import { asNumber, eventPersonSql, personSql, visitorsOf, visitorsPer } from "./people.ts";
 import { byTheClock, isoDate, type Range } from "./range.ts";
+import { WHOLE, wholeSql, writeLink } from "./whole-link.ts";
 
 /**
  * Where signups and money came from.
@@ -21,16 +22,21 @@ const link = (alias: string, page: string) => `(select link.id::text from fronds
   and ${["utm_medium", "utm_campaign", "utm_content", "utm_term"].map(tag => `(link.${tag} is null or link.${tag} = ${alias}.${tag})`).join(" and ")}
   order by num_nonnulls(link.utm_medium, link.utm_campaign, link.utm_content, link.utm_term) desc, coalesce(nullif(rtrim(substring(link.url from '^[a-z]+://[^/?#]+([^?#]*)'), '/'), ''), '/') = ${alias}.${page} desc nulls last, link.created_at limit 1)`;
 
-/** What the visits on a path can be asked: anything they are filtered by, and the saved link they came over. */
-export type StepBy = Dimension | "link";
-const visitSql = (params: Params, by: StepBy, alias: string) => (by === "link" ? link(alias, "entry_path") : columnOf(params, by, alias));
-/** An account that knows no country says nothing about it, while one without a campaign had none: only these say something by being empty. */
-const TELLS: readonly string[] = ["channel", "service", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "entry"] satisfies Dimension[];
+/** What the visits on a path can be asked: anything they are filtered by, the saved link they came over, and that link as it was. */
+export type StepBy = Dimension | "link" | "whole_link";
+const visitSql = (params: Params, by: StepBy, alias: string) => (by === "link" ? link(alias, "entry_path") : by === "whole_link" ? wholeSql(params, alias) : columnOf(params, by, alias));
+/** A whole link is asked part by part, because a signup may know some of them and its visit the others. */
+const partsOf = (by: StepBy): readonly Exclude<StepBy, "whole_link">[] => (by === "whole_link" ? WHOLE : [by]);
+/** What a step says to each way it was asked to be split by. */
+export function answers(by: readonly StepBy[], values: Step["values"]): (string | null)[] {
+  let at = 0;
+  return by.map(one => { const own = values.slice(at, (at += partsOf(one).length)); return one === "whole_link" ? writeLink(own) : own[0]; });
+}
 
 /** The ways to split a report about sources, in the order they are offered. */
 export const SOURCE_BY = {
   channel: { label: "Channel" }, service: { label: "Service" }, referrer: { label: "Referring site" }, utm_source: { label: "Campaign source" }, utm_medium: { label: "Campaign medium" }, utm_campaign: { label: "Campaign" }, utm_content: { label: "Ad or link" }, utm_term: { label: "Search term" },
-  entry: { label: "First page" }, host: { label: "Host" }, country: { label: "Country" }, region: { label: "Region" }, city: { label: "City" }, device: { label: "Device" }, browser: { label: "Browser" }, os: { label: "System" }, link: { label: "Campaign link" },
+  entry: { label: "First page" }, host: { label: "Host" }, country: { label: "Country" }, region: { label: "Region" }, city: { label: "City" }, device: { label: "Device" }, browser: { label: "Browser" }, os: { label: "System" }, whole_link: { label: "Whole link" }, link: { label: "Saved link" },
 } as const satisfies Partial<Record<StepBy, { label: string }>>;
 export type SourceBy = keyof typeof SOURCE_BY;
 export const isSourceBy = (value: unknown): value is SourceBy => typeof value === "string" && Object.hasOwn(SOURCE_BY, value);
@@ -55,14 +61,14 @@ export interface Step {
   visit: string | null;
 }
 export interface Person { who: string; born: number | null; fixed: string | null; steps: Step[]; recorded: Step | null; stored: Step | null }
-export interface Payment { who: string | null; slot: string; revenue: number; gross: number; fresh: number; refunds: number; /** When this one became a customer. */ won: number | null }
+export interface Payment { who: string | null; slot: string; revenue: number; gross: number; fresh: number; refunds: number; /** How many payments these are. A refund is none. */ count: number; /** When this one became a customer. */ won: number | null }
 /** Somebody who became a customer in the period. `monthly` is what their subscriptions are worth a month when it ends. */
 export interface Customer { who: string; at: number; monthly: number }
 /** Somebody who raised a hand. `who` is their account, else their user, else the visitor. `own` is where the lead itself says it came from. */
 export interface Lead { id: string; at: number; who: string | null; own: Step | null }
 /** One way to split a report, or several visits' values at once. */
 type Asked = MoneyBy | readonly StepBy[];
-const stepsBy = (by: Asked): readonly StepBy[] => (typeof by !== "string" ? by : by.startsWith("prop:") ? [] : [by as SourceBy]);
+const stepsBy = (by: Asked) => (typeof by !== "string" ? by : by.startsWith("prop:") ? [] : [by as SourceBy]).flatMap(partsOf);
 interface Question { by: Asked; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean; /** Whether the steps have to say which visit they were. */ visits?: boolean }
 interface Loaded { people: Map<string, Person>; payments: Payment[]; customers: Customer[]; /** Accounts that signed up, and when. */ signups: Map<string, number>; goals: Map<string, number>; leads: Lead[]; truncated: boolean }
 
@@ -146,7 +152,7 @@ export async function load(site: Site, range: Range, { by, filters = {}, goal, s
     ask<Payment>(site.id,
       `with ${money}
        select m.who, to_char(date_trunc('${range.bucket}', m.ts at time zone $5), 'YYYY-MM-DD"T"HH24:MI') as slot, sum(m.revenue) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0), 0) as gross,
-         coalesce(sum(m.revenue) filter (where m.ts = f.at and m.revenue > 0), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, ${epoch("min(w.at)")} as won
+         coalesce(sum(m.revenue) filter (where m.ts = f.at and m.revenue > 0), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, count(*) filter (where m.revenue > 0) as count, ${epoch("min(w.at)")} as won
        from money m left join firsts f using (who) left join won w using (who) where m.ts >= $2${paid.and} group by 1, 2`, paid.values),
     ask<Customer>(site.id,
       `with ${money}
@@ -239,11 +245,19 @@ export function pathOf(person: Person, end: number): Step[] {
 
 /** How much of the credit goes to visits that pass the filters. `narrowed` leaves out what has no known visit at all, see `wantsVisit`. */
 export const partOf = (path: Step[], model: Model, narrowed: boolean) => (!path.length ? (narrowed ? 0 : 1) : path.every(step => step.inside) ? 1 : credit(path, model).reduce((sum, weight, i) => sum + (path[i].inside ? weight : 0), 0));
-/** Shares one thing out over the values of its path. */
+/** What a step says to the one way to split that was asked for. */
+export const said = ({ values }: Step) => (values.length > 1 ? writeLink(values) : values[0]) ?? UNKNOWN;
+/** Shares one thing out over the values of its path, which was asked for one way to split. */
 export function share(person: Person | undefined, path: Step[], model: Model, narrowed: boolean, add: (value: string, share: number) => void) {
   if (person?.fixed || !path.length) { const part = partOf(path, model, narrowed); if (part) add(person?.fixed ?? UNKNOWN, part); return; }
-  credit(path, model).forEach((weight, i) => { if (weight && path[i].inside) add(path[i].values[0] ?? UNKNOWN, weight); });
+  credit(path, model).forEach((weight, i) => { if (weight && path[i].inside) add(said(path[i]), weight); });
 }
+
+/** How much is known of the way somebody took: a visit that came from somewhere, only visits that came directly, no visit but what their signup or a lead said, or nothing. */
+export const SEEN = ["visit", "direct", "told", "never"] as const;
+export type Seen = (typeof SEEN)[number];
+export const seenOf = (person: Person | undefined, path: Step[]): Seen => (!path.length ? "never" : path.some(step => step.visit !== null) || path[0] === person?.stored ? (path.every(step => step.direct) ? "direct" : "visit") : "told");
+const nobody = (): Record<Seen, number> => ({ visit: 0, direct: 0, told: 0, never: 0 });
 
 /** What was spent in the range, per value. A row that covers more days than the range counts for its part of them, and of a part of a day nobody knows it. */
 export async function spendIn(site: Site, range: Range, by: MoneyBy, filters: Filters = {}): Promise<Map<string, number> | null> {
@@ -263,43 +277,43 @@ export const paidPart = (path: Step[], model: Model, paid: Map<string, number> |
 const adsOf = (paid: Map<string, number> | null, earned: number): Ads | null => { const spent = [...paid?.values() ?? []].reduce((sum, amount) => sum + amount, 0); return spent > 0 ? { spent, earned } : null; };
 
 export interface SourceFigures {
-  visitors: number; leads: number; signups: number; goals: number; revenue: number;
+  visitors: number; leads: number; signups: number; goals: number; revenue: number; /** How many payments the revenue came in. */ payments: number;
   /** Accounts that became customers in the period. Can be a fraction, when several visits share the credit. */
   customers: number;
   /** What the subscriptions of those customers are worth a month when the period ends. */
   recurring: number; cost: number | null;
 }
-export interface SourceReport { by: SourceBy; model: Model; goal: string | null; rows: (SourceFigures & { value: string })[]; totals: Omit<SourceFigures, "cost">; ads: Ads | null; direct: number; truncated: boolean }
+export interface SourceReport { by: SourceBy; model: Model; goal: string | null; rows: (SourceFigures & { value: string })[]; totals: Omit<SourceFigures, "cost">; ads: Ads | null; direct: number; truncated: boolean; /** How many of the new accounts and customers had a visit that is known. Null when nobody asked, or when the filters are about visits: then it is known of everybody who is left. */ known: Record<"signups" | "customers", Record<Seen, number>> | null }
 
-export async function sourceReport(site: Site, range: Range, options: { by?: SourceBy; model?: Model; goal?: string | null; filters?: Filters } = {}): Promise<SourceReport> {
-  const { by = "channel", model = "first", goal = null, filters = {} } = options, params = new Params(), narrowed = wantsVisit(filters);
+export async function sourceReport(site: Site, range: Range, options: { by?: SourceBy; model?: Model; goal?: string | null; filters?: Filters; known?: boolean } = {}): Promise<SourceReport> {
+  const { by = "channel", model = "first", goal = null, filters = {} } = options, params = new Params(), narrowed = wantsVisit(filters), known = options.known && !narrowed ? { signups: nobody(), customers: nobody() } : null;
   const where = sessionWhere(params, site.id, range.from, range.to, filters);
   const [loaded, visits, cost, paid] = await Promise.all([
-    load(site, range, { by, filters, goal, signups: true, leads: true }),
+    load(site, range, { by, filters, goal, signups: true, leads: true, visits: known !== null }),
     ask<{ value: string; visitors: number; total: number; direct: number }>(site.id,
       `with each as (select ${asNumber("s.visitor_id")} as visitor, ${asNumber("s.user_id")} as person, coalesce(${visitSql(params, by, "s")}, '${NONE}') as value, s.channel = 'Direct' as direct, null::int as times from frondsight.sessions s where ${where})
        select value, visitors, (select ${visitorsOf("each")} from each) as total, (select ${visitorsOf("each")} from each where direct) as direct from (${visitorsPer("each")}) own`, params.values),
     spendIn(site, range, by, filters), spendIn(site, range, "channel", filters),
   ]);
   const { people, payments, customers, signups, goals, leads, truncated } = loaded, rows = new Map<string, SourceFigures & { value: string }>();
-  const totals = { visitors: visits[0]?.total ?? 0, leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, revenue: 0 };
-  const row = (value: string) => rows.get(value) ?? rows.set(value, { value, visitors: 0, leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, revenue: 0, cost: cost ? 0 : null }).get(value)!;
-  for (const visit of visits) row(visit.value).visitors = visit.visitors;
+  const totals = { visitors: visits[0]?.total ?? 0, leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, revenue: 0, payments: 0 };
+  const row = (value: string) => rows.get(value) ?? rows.set(value, { value, visitors: 0, leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, revenue: 0, payments: 0, cost: cost ? 0 : null }).get(value)!;
+  for (const { value, visitors } of visits) row(value).visitors = visitors;
   for (const [value, amount] of cost ?? []) row(value).cost = amount;
-  const add = (key: "leads" | "signups" | "goals" | "customers" | "recurring" | "revenue", amount: number) => (value: string, part: number) => { row(value)[key] += amount * part; totals[key] += amount * part; };
-  for (const [who] of signups) { const person = people.get(who)!; share(person, pathOf(person, person.born!), model, narrowed, add("signups", 1)); }
+  const add = (key: "leads" | "signups" | "goals" | "customers" | "recurring" | "revenue" | "payments", amount: number) => (value: string, part: number) => { row(value)[key] += amount * part; totals[key] += amount * part; };
+  for (const [who] of signups) { const person = people.get(who)!, path = pathOf(person, person.born!); share(person, path, model, narrowed, add("signups", 1)); if (known) known.signups[seenOf(person, path)]++; }
   for (const lead of leads) share(lead.who ? people.get(lead.who) : undefined, wayTo(lead, people), model, narrowed, add("leads", 1));
   for (const [who, at] of goals) { const person = people.get(who); if (person) share(person, pathOf(person, at), model, narrowed, add("goals", 1)); }
-  for (const { who, at, monthly } of customers) { const person = people.get(who), path = person ? pathOf(person, at) : []; share(person, path, model, narrowed, add("customers", 1)); if (monthly) share(person, path, model, narrowed, add("recurring", monthly)); }
+  for (const { who, at, monthly } of customers) { const person = people.get(who), path = person ? pathOf(person, at) : []; share(person, path, model, narrowed, add("customers", 1)); if (monthly) share(person, path, model, narrowed, add("recurring", monthly)); if (known) known.customers[seenOf(person, path)]++; }
   let earned = 0;
   for (const payment of payments) {
     const person = payment.who ? people.get(payment.who) : undefined, path = person && payment.won !== null ? pathOf(person, payment.won) : [];
-    share(person, path, model, narrowed, add("revenue", payment.revenue));
+    share(person, path, model, narrowed, add("revenue", payment.revenue)); if (payment.count) share(person, path, model, narrowed, add("payments", payment.count));
     earned += payment.revenue * paidPart(path, model, paid);
   }
   const last = (value: string) => (value === UNKNOWN ? 2 : value === NONE ? 1 : 0);
   return {
-    by, model, goal, totals, ads: adsOf(paid, earned), truncated, direct: visits[0]?.direct ?? 0,
+    by, model, goal, totals, ads: adsOf(paid, earned), truncated, direct: visits[0]?.direct ?? 0, known,
     rows: [...rows.values()].sort((a, b) => last(a.value) - last(b.value) || b.revenue - a.revenue || b.customers - a.customers || b.signups - a.signups || b.leads - a.leads || b.visitors - a.visitors || (a.value < b.value ? -1 : 1)),
   };
 }

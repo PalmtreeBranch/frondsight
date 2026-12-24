@@ -20,7 +20,27 @@ Ads count as paid without any tags. Google, Microsoft, TikTok, LinkedIn, X, Redd
 
 For what only you know, such as a podcast you sponsor, add a rule under **Sources → Channel rules**: when the campaign source is `podcast-x`, count it as Podcast. Rules are tried from the top, and they sort earlier visits again too.
 
-"Direct" means that the visitor's browser did not say. Links in emails, apps and PDFs often lose where they came from, so put tags on them. **Sources → Campaign links** builds such links. It keeps the ones you save, with what each of them brought.
+"Direct" means that the visitor's browser did not say. Links in emails, apps and PDFs often lose where they came from, so put tags on them. **Sources → Campaign links** builds such links. It keeps the ones you save, with what each of them brought. Under X, LinkedIn and Reddit stands "Link for your next post", which opens the builder with the tags for that place.
+
+## Read Sources
+
+**Split by** chooses what the rows are:
+
+| | |
+| --- | --- |
+| Channel | The ones above, and yours. |
+| Service | The company behind it, such as X, Google or ChatGPT. It is one row, whichever address or tag a visit came with, and nobody counts twice. |
+| Referring site, campaign source, medium, campaign, ad or link, search term | What a visit said about itself. |
+| Whole link | The first page together with its campaign tags, so you see which of your links brought customers. The rest of an address is not kept. |
+| Saved link | The links that you made under Campaign links. |
+| First page, host, country, region, city, device, browser, system | Where the visit began, and with what. |
+
+- A click on a name narrows the page to it. From there you can split again, for example a service by its addresses.
+- A click on a number under New accounts or New paying lists who that is, such as all customers of one partner. The list can be downloaded.
+- Every column sorts. When a share sorts, rows with fewer than 30 visitors come after the others, because one signup among three visitors says little.
+- "Signed up" and "Paid" are shares of the visitors. They stay empty where more people signed up than came in the period, because then visits from before had a part in it.
+
+**How complete it is** stands above the list: "We know the visit behind 41 of 46 new accounts." **Why not all?** says how many came directly and how many were never seen, and what helps. Each of those numbers opens its accounts. With a [connected database](database.md) the 46 are all accounts that you have there, also those that never met the script.
 
 ## Which campaign an ad belongs to
 
@@ -106,7 +126,7 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 ## Read the numbers right
 
 - Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday's visit is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
-- Payments from accounts without a recorded visit stand in a row of their own. That is normal for customers from before the script was there.
+- What was done by people without a recorded visit stands in a row of its own, "No known visit". That is normal for customers from before the script was there. The question mark beside it says what else can be behind it.
 - Payments that name no account count as later payments, and the page says how much that is.
 - Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).
 - Accounts that you leave out of reports, such as demos, are left out here as well.

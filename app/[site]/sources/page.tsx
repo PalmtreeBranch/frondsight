@@ -12,7 +12,9 @@ import { LinkActions, LinkBuilder } from "@/components/app/link-builder";
 import { LinkButton } from "@/components/app/link-button";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { RuleEditor, type Unsorted } from "@/components/app/rule-editor";
+import { SeenBefore, UnknownVisit } from "@/components/app/seen-before";
 import { Sorting } from "@/components/app/sorting";
+import { Behind, SourceName } from "@/components/app/source-name";
 import { AdSource, CostScript, MetaAds, NameOffer, PartNames, type MetaRow } from "@/components/app/ad-sources";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
@@ -27,16 +29,19 @@ import { carry, withQuery } from "@/lib/href.ts";
 import { listCampaigns, numberIn } from "@/lib/ingest/campaign.ts";
 import { CHANNELS } from "@/lib/ingest/channel.ts";
 import { valueLabel } from "@/lib/labels.ts";
-import type { Tag } from "@/lib/links.ts";
-import { narrow } from "@/lib/narrow.ts";
+import { PLACES, type Tag } from "@/lib/links.ts";
+import { narrow, rowAlone, rowFilters } from "@/lib/narrow.ts";
+import { nextPost } from "@/lib/next-post.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { narrowed, openPage, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
-import { isModel, MODELS } from "@/lib/query/attribution-math.ts";
+import { isModel, MODELS, UNKNOWN } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY, sourceReport, type SourceFigures } from "@/lib/query/attribution.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, type Filters } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
+import type { New } from "@/lib/query/newcomers.ts";
 import { before, isoDate, type Range } from "@/lib/query/range.ts";
+import { readLink } from "@/lib/query/whole-link.ts";
 import { countMetaCosts, metaState } from "@/lib/ads/meta.ts";
 import { differentNames, joinedNames, WHY } from "@/lib/ads/names.ts";
 import { costSources, type CostSource } from "@/lib/ads/quiet.ts";
@@ -57,7 +62,7 @@ export default async function Sources({ params, searchParams }: { params: Promis
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {counts && view !== "search" && <FilterBar {...bar} />}
-    {view === "sources" ? <Report site={site} range={range} query={query} filters={filters} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} filters={filters} bar={bar} /> : view === "links" ? <Links site={site} range={range} filters={filters} editable={editable} /> : view === "spend" ? <Spend site={site} query={query} editable={editable} /> : <Rules site={site} editable={editable} />}
+    {view === "sources" ? <Report site={site} range={range} query={query} filters={filters} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} filters={filters} bar={bar} /> : view === "links" ? <Links site={site} range={range} query={query} filters={filters} editable={editable} /> : view === "spend" ? <Spend site={site} query={query} editable={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
 }
 
@@ -68,24 +73,28 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
     known(site.id), sql<{ id: string; name: string } & Record<Tag, string | null>>("select id, name, utm_source, utm_medium, utm_campaign, utm_content, utm_term from frondsight.links where site_id = $1", [site.id]),
   ]);
   if (!has!.visits && !has!.accounts) return <EmptyState icon={<Icon icon={SignpostIcon} size={20} />} title="No visits recorded yet" description="Put the script on your site, and every visit shows up here with the place it came from." action={<LinkButton href={`/${site.id}/settings?tab=install`}>Add the script</LinkButton>} />;
-  const wanted = { by, model, goal, filters }, [report, earlier] = await Promise.all([sourceReport(site, range, wanted), sourceReport(site, before(range), wanted)]);
+  const wanted = { by, model, goal, filters }, [report, earlier] = await Promise.all([sourceReport(site, range, { ...wanted, known: true }), sourceReport(site, before(range), wanted)]);
   const { totals } = report, past = earlier.totals, write = (value: number) => money(value, site.currency), nouns = plural(site.account_noun), linkNames = Object.fromEntries(links.map(link => [link.id, link.name])), spent = report.rows.some(row => row.cost);
 
   const paying = has!.money || has!.recurring;
   const whole = (value: number | null) => (value === null ? "" : write(Math.round(value))), rate = (value: number | null) => (value === null ? "" : percent(value)), figure = (key: "leads" | "goals" | "signups" | "customers", label: string): Column<SourceFigures> => ({ key, label, cell: row => part(row[key]), value: row => row[key] });
-  const share = (of: (row: SourceFigures) => number) => (row: SourceFigures) => (row.visitors && of(row) <= row.visitors ? of(row) / row.visitors : null), signedUp = share(row => row.signups), each = (row: SourceFigures) => (row.visitors && row.revenue > 0 ? row.revenue / row.visitors : null), perNew = (row: SourceFigures) => (row.cost && row.customers >= .05 ? row.cost / row.customers : null), back = (row: SourceFigures) => (row.cost ? row.revenue / row.cost : null);
+  const share = (of: (row: SourceFigures) => number) => (row: SourceFigures) => (row.visitors && of(row) <= row.visitors ? of(row) / row.visitors : null), signedUp = share(row => row.signups), each = (row: SourceFigures) => (row.visitors && row.revenue > 0 ? row.revenue / row.visitors : null), paid = share(row => row.customers), perNew = (row: SourceFigures) => (row.cost && row.customers >= .05 ? row.cost / row.customers : null), back = (row: SourceFigures) => (row.cost ? row.revenue / row.cost : null);
   const columns: Column<SourceFigures>[] = [
     { key: "visitors", label: "Visitors", cell: row => count(row.visitors), value: row => row.visitors },
     ...(has!.leads ? [figure("leads", "Leads")] : []),
     ...(goal ? [figure("goals", humanEvent(goal))] : []),
     ...(has!.accounts ? [figure("signups", `New ${nouns}`), { key: "rate", label: "Signed up", cell: (row: SourceFigures) => rate(signedUp(row)), value: signedUp, of: (row: SourceFigures) => row.visitors }] : []),
-    ...(paying ? [figure("customers", "New paying")] : []),
+    ...(paying ? [figure("customers", "New paying"), { key: "paid", label: "Paid", cell: (row: SourceFigures) => rate(paid(row)), value: paid, of: (row: SourceFigures) => row.visitors }] : []),
+    ...(has!.money ? [{ key: "payments", label: "Payments", cell: (row: SourceFigures) => part(row.payments), value: (row: SourceFigures) => row.payments }, { key: "revenue", label: "Revenue", cell: (row: SourceFigures) => write(row.revenue), value: (row: SourceFigures) => row.revenue }, { key: "each", label: "Per visitor", cell: (row: SourceFigures) => { const amount = each(row); return amount === null ? "" : write(Math.round(amount * 100) / 100); }, value: each, of: (row: SourceFigures) => row.visitors }] : []),
     ...(has!.recurring ? [{ key: "recurring", label: "New recurring", cell: (row: SourceFigures) => whole(row.recurring || null), value: (row: SourceFigures) => row.recurring }] : []),
-    ...(has!.money ? [{ key: "revenue", label: "Revenue", cell: (row: SourceFigures) => write(row.revenue), value: (row: SourceFigures) => row.revenue }, { key: "each", label: "Per visitor", cell: (row: SourceFigures) => { const amount = each(row); return amount === null ? "" : write(Math.round(amount * 100) / 100); }, value: each, of: (row: SourceFigures) => row.visitors }] : []),
     ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: SourceFigures) => whole(row.cost || null), value: (row: SourceFigures) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: SourceFigures) => whole(perNew(row)), value: perNew }, { key: "return", label: "Return", cell: (row: SourceFigures) => rate(back(row)), value: back }] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 200), head: Head[] = [{ label: SOURCE_BY[by].label }, ...headings(columns, sort, "sources", path, query)];
-  const into = (value: string) => { const step = narrow(by, value, filters, links); return step && withQuery(path, query, step); };
+  const every = { saved: links, whole: by === "whole_link" ? report.rows.flatMap(row => readLink(row.value) ?? []) : [] }, into = (value: string) => { const step = narrow(by, value, filters, every); return step && withQuery(path, query, step); };
+  // The accounts behind a number. A row that filters can say brings them along, and any other is named by itself.
+  const accounts = (what: New, own: Record<string, string | string[] | null>) => carry(`/${site.id}/accounts`, query, { ...own, new: what, credit: model === "first" ? null : model }), behind = (what: New, value: string) => accounts(what, (rowAlone(by, value, every) && rowFilters(by, value, every)) || { by, row: value });
+  const listed: Record<string, [New, string]> = { signups: ["signed_up", `new ${nouns}`], customers: ["paid", "new customers"] }, placed = new Set<string>();
+  const post = (value: string) => { const place = nextPost(by, value)?.place; if (!place || placed.has(place)) return undefined; placed.add(place); return `${carry(path, query, { view: "links", place })}#builder`; };
   const goals = [...new Set([...(goal ? [goal] : []), ...names.events])].slice(0, 100);
   // A row of zeros says less than the sentence about what is in the way.
   const blank = Object.keys(filters).length > 0 && !report.rows.length && !earlier.rows.length;
@@ -106,8 +115,9 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
         {(has!.accounts || paying || goal) && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={CREDIT} />}
         {goals.length > 0 && <QuerySelect name="goal" label="Also count" fallback="none" keep="goal" value={goal ?? "none"} options={[{ value: "none", label: "No other event" }, ...goals.map(name => ({ value: name, label: humanEvent(name) }))]} />}
       </div>
-      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No visits in this period." /> : <Table label="Sources" head={head}>
-        {shown.map(row => { const href = into(row.value), label = valueLabel(by, row.value, linkNames); return <tr key={row.value}><td>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${label}`}>{label}</Link> : <span className={ui.muted}>{label}</span>}</td>{columns.map(column => <td key={column.key} className={ui.num}>{column.cell(row)}</td>)}</tr>; })}
+      {report.known && <SeenBefore siteId={site.id} known={report.known} nouns={nouns} accounts={!!has!.accounts} paying={!!paying} to={(what, seen) => accounts(what, seen ? { seen: seen.join() } : {})} />}
+      {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No visits in this period." /> : <Table label="Sources" head={head} names>
+        {shown.map(row => <tr key={row.value}><td><SourceName by={by} value={row.value} names={linkNames} href={into(row.value)} next={post(row.value)}>{row.value === UNKNOWN && <UnknownVisit siteId={site.id} by={by} />}</SourceName></td>{columns.map(column => <td key={column.key} className={ui.num}>{listed[column.key] ? <Behind href={behind(listed[column.key][0], row.value)} label={`${listed[column.key][1]} from ${valueLabel(by, row.value, linkNames)}`}>{column.cell(row)}</Behind> : column.cell(row)}</td>)}</tr>)}
       </Table>}
       {has!.leads && shown.some(row => row.leads >= .05) && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/leads`, query, { by, credit: text(query.credit) })}>What became of the leads</Link>, and what one costs.</p>}
       {has!.recurring && shown.some(row => row.recurring) && <p className={ui.hint}>New recurring is what the new customers pay a month. <Link className={ui.link} href={carry(`/${site.id}/revenue`, query, { view: "recurring", split: by, credit: text(query.credit) })}>See what became of all customers from a source</Link>.</p>}
@@ -120,13 +130,14 @@ async function Report({ site, range, query, filters }: { site: Site; range: Rang
   </>;
 }
 
-async function Links({ site, range, filters, editable }: { site: Site; range: Range; filters: Filters; editable: boolean }) {
+async function Links({ site, range, query, filters, editable }: { site: Site; range: Range; query: Query; filters: Filters; editable: boolean }) {
   const links = await sql<{ id: string; name: string; url: string }>("select id, name, url from frondsight.links where site_id = $1 order by created_at desc", [site.id]);
-  const [report, campaigns] = await Promise.all([links.length ? sourceReport(site, range, { by: "link", model: "last_known", filters }) : null, listCampaigns(site.id, new Date(Date.now() - 90 * 86_400_000))]), of = new Map(report?.rows.map(row => [row.value, row]));
+  const [report, campaigns] = await Promise.all([links.length ? sourceReport(site, range, { by: "link", model: "last_known", filters }) : null, listCampaigns(site.id, new Date(Date.now() - 90 * 86_400_000))]), of = new Map(report?.rows.map(row => [row.value, row])), place = PLACES.find(({ value }) => value === text(query.place))?.value;
+  const behind = (what: New, id: string) => carry(`/${site.id}/accounts`, query, { new: what, by: "link", row: id, credit: "last_known" });
   return <>
-    <Section title="Make a link" hint="An address with tags tells this page where a visitor came from, also when the browser does not."><LinkBuilder siteId={site.id} home={site.hostnames[0] ? `https://${site.hostnames[0]}/` : ""} rules={site.channel_rules} editable={editable} /></Section>
+    <Section id="builder" title="Make a link" hint="An address with tags tells this page where a visitor came from, also when the browser does not."><LinkBuilder key={place} place={place} siteId={site.id} home={site.hostnames[0] ? `https://${site.hostnames[0]}/` : ""} rules={site.channel_rules} editable={editable} /></Section>
     <Section title="Saved links" hint={links.length ? "Credit goes to the last visit that came from somewhere." : undefined}>{links.length ? <Table label="Saved links" head={[{ label: "Link" }, { label: "Visitors", num: true }, { label: `New ${plural(site.account_noun)}`, num: true }, { label: "New paying", num: true }, { label: "Revenue", num: true }, { label: "", num: true }]}>
-      {links.map(link => { const row = of.get(link.id); return <tr key={link.id}><td><span className={ui.itemText}><strong>{link.name}</strong><span className={cx(ui.hint, ui.truncate)} title={link.url}>{link.url.replace(/^https?:\/\//, "")}</span></span></td><td className={ui.num}>{count(row?.visitors ?? 0)}</td><td className={ui.num}>{part(row?.signups ?? 0)}</td><td className={ui.num}>{part(row?.customers ?? 0)}</td><td className={ui.num}>{money(row?.revenue ?? 0, site.currency)}</td><td className={ui.num}><LinkActions siteId={site.id} id={link.id} name={link.name} url={link.url} editable={editable} /></td></tr>; })}
+      {links.map(link => { const row = of.get(link.id); return <tr key={link.id}><td><span className={ui.itemText}><strong>{link.name}</strong><span className={cx(ui.hint, ui.truncate)} title={link.url}>{link.url.replace(/^https?:\/\//, "")}</span></span></td><td className={ui.num}>{count(row?.visitors ?? 0)}</td><td className={ui.num}><Behind href={behind("signed_up", link.id)} label={`new ${plural(site.account_noun)} through ${link.name}`}>{part(row?.signups ?? 0)}</Behind></td><td className={ui.num}><Behind href={behind("paid", link.id)} label={`new customers through ${link.name}`}>{part(row?.customers ?? 0)}</Behind></td><td className={ui.num}>{money(row?.revenue ?? 0, site.currency)}</td><td className={ui.num}><LinkActions siteId={site.id} id={link.id} name={link.name} url={link.url} editable={editable} /></td></tr>; })}
     </Table> : <p className={ui.card}>No links saved yet. A link works without being saved. Saving it adds it to this list, with what it brought.</p>}</Section>
     {campaigns.length > 0 && <Section id="campaigns" title="Campaigns from ads" hint={`Many ads say only the number of their campaign. Costs with the column Campaign ID bring the names along, and you can give a name yourself.${Object.keys(filters).length ? " Visitors are counted here without your filters." : ""}`}><Table label="Campaigns from ads" head={[{ label: "Campaign" }, { label: "In the ad account" }, { label: "Visitors in 90 days", num: true }, ...(editable ? [{ label: "", num: true }] : [])]}>
       {campaigns.map(({ id, title, name, source, visitors, tagged }) => <tr key={id}><td>{name ?? <span className={ui.muted}>No name yet</span>}</td><td><span className={ui.itemText}>{title && <span>{title}</span>}<span className={ui.hint}>{[source, id].filter(Boolean).join(", ")}</span></span></td><td className={ui.num}>{count(visitors)}</td>{editable && <td className={ui.num}>{tagged ? <span className={ui.hint}>Named on the link</span> : <CampaignName siteId={site.id} id={id} label={`campaign ${title ?? id}`} name={name} />}</td>}</tr>)}

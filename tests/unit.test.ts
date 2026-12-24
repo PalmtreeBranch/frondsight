@@ -286,22 +286,22 @@ describe("funnels", () => {
 });
 
 describe("a click on a row", () => {
-  const link = { id: "l1", utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null };
+  const link = { id: "l1", utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null }, none = { saved: [] };
   it("keeps to that row, and splits it by what is worth knowing next", () => {
-    expect(narrow("channel", "Paid search", {}, [])).toEqual({ channel: "Paid search", by: "utm_source" });
-    expect(narrow("channel", "Organic search", {}, [])).toMatchObject({ by: "referrer" });
-    expect(narrow("channel", "Direct", {}, [])).toMatchObject({ by: "entry" });
-    expect(narrow("utm_source", "google", {}, [])).toMatchObject({ utm_source: "google", by: "utm_campaign" });
+    expect(narrow("channel", "Paid search", {}, none)).toEqual({ channel: "Paid search", by: "utm_source" });
+    expect(narrow("channel", "Organic search", {}, none)).toMatchObject({ by: "referrer" });
+    expect(narrow("channel", "Direct", {}, none)).toMatchObject({ by: "entry" });
+    expect(narrow("utm_source", "google", {}, none)).toMatchObject({ utm_source: "google", by: "utm_campaign" });
     // The channel is what the page is split by when the address says nothing.
-    expect(narrow("country", "SE", { entry: "/", country: "SE" } as any, [])).toEqual({ country: "SE", by: "channel" });
+    expect(narrow("country", "SE", { entry: "/", country: "SE" } as any, none)).toEqual({ country: "SE", by: "channel" });
   });
   it("never splits by something that has one value left", () => {
-    expect(narrow("channel", "Paid search", { utm_source: "google" } as any, [])).toMatchObject({ by: "utm_campaign" });
-    expect(narrow("utm_term", "table", { entry: "/", channel: "Paid search", country: "SE", device: "mobile" } as any, [])).toEqual({ utm_term: "table", by: "utm_term" });
+    expect(narrow("channel", "Paid search", { utm_source: "google" } as any, none)).toMatchObject({ by: "utm_campaign" });
+    expect(narrow("utm_term", "table", { entry: "/", channel: "Paid search", country: "SE", device: "mobile" } as any, none)).toEqual({ utm_term: "table", by: "utm_term" });
   });
   it("opens a saved link by its tags, and goes nowhere from what is not known", () => {
-    expect(narrow("link", "l1", {}, [link])).toEqual({ utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null, by: "entry" });
-    expect(narrow("link", "gone", {}, [link])).toBeNull(); expect(narrow("channel", UNKNOWN, {}, [])).toBeNull();
+    expect(narrow("link", "l1", {}, { saved: [link] })).toEqual({ utm_source: "newsletter", utm_medium: "email", utm_campaign: "spring", utm_content: null, utm_term: null, by: "entry" });
+    expect(narrow("link", "gone", {}, { saved: [link] })).toBeNull(); expect(narrow("channel", UNKNOWN, {}, none)).toBeNull();
   });
 });
 

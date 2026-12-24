@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { reset, stop } from "./helpers.ts";
 import { filtersOf, judge, makeWorld, mixed, singles, twice, type Happened, type Judge, type User, type Visit, type Wanted, type World } from "./plain.ts";
+import { rowFilters } from "../lib/narrow.ts";
 import { accountCounts, accountTotals, listAccounts, silentAccounts, type Silent } from "../lib/query/accounts.ts";
 import { MODELS, type Model } from "../lib/query/attribution-math.ts";
 import { moneyReport, NONE, SOURCE_BY, sourceReport, UNKNOWN, type SourceBy } from "../lib/query/attribution.ts";
@@ -17,6 +18,7 @@ import { recurringReport, recurringTotals } from "../lib/query/recurring.ts";
 import { retention } from "../lib/query/retention.ts";
 import { listVisits } from "../lib/query/visits.ts";
 import { breakdown, isOptional, webOverview, type BreakdownKey } from "../lib/query/web.ts";
+import { readLink } from "../lib/query/whole-link.ts";
 import { whom } from "../lib/query/whom.ts";
 import { reportByName, reports } from "../lib/reports/registry.ts";
 import { memberView } from "../lib/share/view.ts";
@@ -146,7 +148,7 @@ describe("money, customers, signups and leads", () => {
       const [sources, money] = await Promise.all([sourceReport(world.site, range, { by, model }), moneyReport(world.site, range, { by, model })]);
       // A number means its campaign under every name, so it can be more than one row.
       for (const row of sources.rows.filter(({ value }) => value !== UNKNOWN && !/^\d+$/.test(value)).slice(0, 8)) {
-        const filters = { [by]: row.value } as Filters, [{ totals }, paid] = await Promise.all([sourceReport(world.site, range, { by: "channel", model, filters }), moneyReport(world.site, range, { by: "device", model, filters })]), same = money.rows.find(({ value }) => value === row.value);
+        const filters = Object.fromEntries(Object.entries(rowFilters(by, row.value, { saved: [], whole: sources.rows.flatMap(({ value }) => readLink(value) ?? []) })!).filter(([, value]) => value !== null)) as Filters, [{ totals }, paid] = await Promise.all([sourceReport(world.site, range, { by: "channel", model, filters }), moneyReport(world.site, range, { by: "device", model, filters })]), same = money.rows.find(({ value }) => value === row.value);
         const say = ({ visitors, leads, signups, customers, recurring, revenue }: Record<"visitors" | "leads" | "signups" | "customers" | "recurring" | "revenue", number>) => [visitors, leads, signups, customers, recurring, revenue].map(round);
         expect({ by, model, value: row.value, says: say(totals), money: [paid.totals.revenue, paid.totals.customers].map(round) }).toEqual({ by, model, value: row.value, says: say(row), money: [same?.revenue ?? 0, same?.customers ?? 0].map(round) });
         if (row.revenue || row.signups || row.leads) compared++;
@@ -203,7 +205,7 @@ describe("the reports for programs", () => {
   const whole = () => resolveRange({ from: isoDate(range.from, world.site.timezone), to: isoDate(new Date(+range.to - 1), world.site.timezone) }, world.site.timezone);
   /** What each report is made of, what it is asked, what is looked at in its answer, and the same from the page, which was held against the plain count above. */
   const TOLD: Record<string, [Subject, object, (answer: any) => unknown, (filters: Filters, range: Range) => Promise<unknown>]> = {
-    get_overview: ["money", {}, ({ web, results }) => [web, results.revenue, results.signups], async (filters, range) => { const [{ totals }, came] = await Promise.all([webOverview(world.site, range, filters), outcomes(world.site, range, { filters })]); return [totals, two(came.totals.revenue), two(came.totals.signups)]; }],
+    get_overview: ["money", {}, ({ web: { visitorsBy, ...web }, results }) => [web, visitorsBy.new + visitorsBy.returning + visitorsBy.unknown, results.revenue, results.signups, results.payments, results.conversionRate, results.revenuePerVisitor], async (filters, range) => { const [{ totals }, came] = await Promise.all([webOverview(world.site, range, filters), outcomes(world.site, range, { filters })]), { revenue, signups, payments, customers } = came.totals; return [totals, totals.visitors, two(revenue), two(signups), two(payments), customers <= totals.visitors && totals.visitors ? Math.round((customers / totals.visitors) * 10_000) / 10_000 : null, totals.visitors ? two(revenue / totals.visitors) : null]; }],
     get_breakdown: ["money", { by: "device", limit: 200 }, ({ rows }) => rows.filter((row: any) => row.visitors).map((row: any) => [row.value, row.visitors]), async (filters, range) => (await breakdown(world.site, range, "device", filters, 200)).map(row => [row.value, row.visitors])],
     get_visits: ["single", { limit: 100 }, answer => (answer.note ? "few" : answer.visits.map((visit: any) => visit.id)), async (filters, range) => { const { visits, few } = await listVisits(world.site, ME, range, filters, { limit: 100 }); return few ? "few" : visits!.map(visit => visit.id); }],
     get_event: ["events", { event: "demo_booked", by: "channel", limit: 200 }, ({ totals, rows, before }) => [totals, before, rows.reduce((sum: number, row: any) => sum + row.times, 0)], async (filters, range) => { const [report, split] = await Promise.all([eventReport(world.site, range, "demo_booked", filters), splitEvent(world.site, range, "demo_booked", "channel", "account", 200, filters)]); return [report!.totals, report!.previous, split.rows.reduce((sum, row) => sum + row.count, 0)]; }],

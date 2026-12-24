@@ -21,7 +21,9 @@ import { accountName } from "@/lib/names.ts";
 import { narrowed, openPage, text, type Search } from "@/lib/page.ts";
 import { accountCounts, listAccounts, silentAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
 import { notSingly } from "@/lib/query/singly.ts";
+import { newIn } from "@/lib/query/newcomers.ts";
 import { asLeft } from "@/lib/remember.ts";
+import { Newcomers } from "./newcomers";
 
 export const metadata: Metadata = { title: "Accounts" };
 const STATUSES: { value: AccountStatus; label: string }[] = [{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "quiet", label: "Quiet" }, { value: "inactive", label: "Gone" }, { value: "excluded", label: "Excluded" }];
@@ -29,7 +31,8 @@ const SORTS: { value: AccountSort; label: string }[] = [{ value: "last_seen", la
 const EXPLAIN: Record<AccountStatus, string> = { all: "", active: "Seen in the last 7 days.", quiet: "Seen in the last 30 days, but not in the last 7.", inactive: "Not seen for 30 days or more.", excluded: "Left out of every report, such as demos and your own team." };
 
 export default async function Accounts({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const opened = await openPage(params, searchParams), { site, member, range, query } = opened, now = Date.now(), nouns = plural(site.account_noun), Nouns = nouns.charAt(0).toUpperCase() + nouns.slice(1);
+  const opened = await openPage(params, searchParams), { site, member, range, query } = opened, now = Date.now(), nouns = plural(site.account_noun), Nouns = nouns.charAt(0).toUpperCase() + nouns.slice(1), asked = newIn(query);
+  if (asked) return <Newcomers opened={opened} asked={asked} />;
   asLeft(opened, "accounts");
   const { sort: left } = range.added, rating = await ratingOf(site), known = !!rating?.known, sorts = known ? [...SORTS, LIKELY] : SORTS;
   const status = STATUSES.find(item => item.value === text(query.status))?.value ?? "all", sort = sorts.find(item => item.value === text(query.sort))?.value ?? "last_seen", page = Math.min(10_000, Math.max(1, Math.floor(Number(text(query.p))) || 1)), q = text(query.q) ?? "";

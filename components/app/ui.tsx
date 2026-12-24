@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { count, percent } from "@/lib/format.ts";
 import { VERSUS, type Range } from "@/lib/query/range.ts";
+import beside from "./names.module.css";
 import styles from "./ui.module.css";
 import { KeepLink } from "./use-view";
 
@@ -43,9 +44,9 @@ export function Stat({ label, value, delta, note }: { label: string; value: Reac
 }
 
 export interface Head { label: string; num?: boolean; /** Where a click on the heading goes, to sort by it. With `chosen` it picks the column instead. */ href?: string; sorted?: boolean; chosen?: boolean; /** The table and its order, to have it that way the next time as well (lib/remember.ts). Null for the usual order. */ keep?: [table: string, sort: string | null] }
-export function Table({ label, head, children }: { label: string; head: Head[]; children: ReactNode }) {
+export function Table({ label, head, names, children }: { label: string; head: Head[]; /** Whether the first column stays in sight, for a table with many numbers. */ names?: boolean; children: ReactNode }) {
   return <div className={cx(styles.card, styles.flush)}><div className={styles.tableScroll} tabIndex={0} role="region" aria-label={label}>
-    <table className={styles.table}><thead><tr>{head.map(cell => <th key={cell.label} scope="col" className={cell.num ? styles.num : undefined} aria-sort={cell.sorted ? "descending" : undefined} data-chosen={cell.chosen ? "" : undefined}>
+    <table className={cx(styles.table, names && beside.names)}><thead><tr>{head.map(cell => <th key={cell.label} scope="col" className={cell.num ? styles.num : undefined} aria-sort={cell.sorted ? "descending" : undefined} data-chosen={cell.chosen ? "" : undefined}>
       {cell.href ? <Sort cell={cell} href={cell.href} /> : cell.label}</th>)}</tr></thead><tbody>{children}</tbody></table>
   </div></div>;
 }

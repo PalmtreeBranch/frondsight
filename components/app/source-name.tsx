@@ -1,0 +1,33 @@
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { valueLabel } from "@/lib/labels.ts";
+import { nextPost } from "@/lib/next-post.ts";
+import { UNKNOWN } from "@/lib/query/attribution-math.ts";
+import type { SourceBy } from "@/lib/query/attribution.ts";
+import { NONE } from "@/lib/query/filters.ts";
+import { readLink, type WholeLink } from "@/lib/query/whole-link.ts";
+import { serviceLook } from "@/lib/services.ts";
+import { ServiceMark } from "./service-mark";
+import styles from "./source-name.module.css";
+import { cx, ui } from "./ui";
+
+const WORDS = { utm_source: "source", utm_medium: "medium", utm_campaign: "campaign", utm_content: "ad or link", utm_term: "term" } as const;
+/** "Source x, medium social, campaign launch", or that the page was opened without any. */
+export function tagWords(link: WholeLink): string {
+  const said = Object.entries(WORDS).flatMap(([tag, word]) => { const value = link[tag as keyof typeof WORDS]; return value === null ? [] : [`${word} ${value}`]; }).join(", ");
+  return said ? said[0].toUpperCase() + said.slice(1) : "No campaign tags";
+}
+
+/** The first cell of a row in a report about sources. `href` narrows the page to it. */
+export function SourceName({ by, value, names, href, next, children }: { by: SourceBy; value: string; /** Of saved links. */ names?: Record<string, string>; href: string | null; /** Where the link for the next post is made, in the first row of a place. */ next?: string; /** What stands behind the name. */ children?: ReactNode }) {
+  const label = valueLabel(by, value, names), link = by === "whole_link" ? readLink(value) : null, words = link ? link.entry ?? "Unknown page" : label, marked = (by === "service" || by === "referrer" || by === "utm_source") && value !== NONE && value !== UNKNOWN;
+  return <span className={styles.name}>
+    {marked && <ServiceMark look={serviceLook(value)} />}
+    <span className={styles.words}>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${label}`}>{words}</Link> : <span className={cx(ui.muted, styles.still)}>{words}</span>}{link && <small title={tagWords(link)}>{tagWords(link)}</small>}
+      {next && <Link className={styles.next} href={next} aria-label={`Link for your next post on ${nextPost(by, value)?.name}`}>Link for your next post</Link>}</span>
+    {children}
+  </span>;
+}
+
+/** A number of new accounts or customers. A click lists them. */
+export const Behind = ({ href, label, children }: { href: string | null; /** What it is about, for whoever hears the table. */ label: string; children: string }) => (href && children && children !== "0" ? <Link className={styles.number} href={href} aria-label={`${children} ${label}. List them`} title="List them">{children}</Link> : <>{children}</>);

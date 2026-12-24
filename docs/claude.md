@@ -46,7 +46,7 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, region, city, device and so on. |
 | `get_live`, `get_live_history` | [Who is there now](live.md), and how many were in the last eight hours. |
 | `get_visits`, `get_visit` | Single visits under made-up names, and one of them from its first page on. |
-| `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. |
+| `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. `known` says behind how many of the new accounts and customers there is a visit. |
 | `get_leads` | [Who asked for something, and what became of them](attribution.md#leads): signed up, customers, revenue and what a lead costs, by source, kind, status or page. |
 | `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue): new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
 | `get_bots`, `get_bot_pages` | [Which assistants and search engines read your pages](bots.md), what they looked for in vain, and which pages they have never seen. |
@@ -60,6 +60,8 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `get_data_status` | Whether connected databases are up to date. |
 
 `range` is `30m`, `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `3m`, `6m`, `12m`, `week`, `month`, `year` or `all`. Or give `from` and `to`, as days such as `2026-12-01` or as moments with their time zone such as `2026-12-01T09:00:00Z`. A last day counts whole, and a last moment is the first that does not count. A report with figures from before compares with the period right before, and with `versus=year` with the same days a year earlier. `per=week` cuts a series into weeks, and `minute` (up to three hours), `hour` (up to two weeks), `day` and `month` work the same way. Ask for a report that does not exist, and the answer lists all of them with their settings.
+
+`get_overview`, `get_breakdown` and `get_sources` also say what the visitors were worth. `conversionRate` is the share of them who became customers, `signupRate` of those who signed up, both from 0 to 1 and `null` where nobody can tell, and `revenuePerVisitor` is an amount. In `get_overview`, `visitorsBy` tells the new ones from the ones who had been here before. `unknown` are those who neither signed in nor agreed to be recognised, because without that nobody can say. With `by=whole_link` a row names its first page, source, medium, campaign, ad and term one by one. A list has up to 1,000 rows.
 
 ### Filters
 

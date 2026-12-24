@@ -12,6 +12,10 @@ export const isModel = (value: unknown): value is Model => typeof value === "str
 
 /** What is counted here when no visit is known at all. */
 export const UNKNOWN = "(unknown)";
+/** What a signup or a lead can say without a visit. An account that knows no country says nothing about it, while one without a campaign had none: only these say something by being empty. */
+export const TELLS: readonly string[] = ["channel", "service", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "entry"];
+/** Whether that is so for a way to split a report. Of anything else, such as the country, nobody knows it without a visit. */
+export const isTold = (by: string) => by === "link" || by === "whole_link" || TELLS.includes(by);
 
 const WEEK = 7 * 86_400_000;
 

@@ -15,6 +15,7 @@ import { DIMENSIONS, type Dimension } from "../lib/query/filters.ts";
 import { runBefore, runFunnel } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { breakdown } from "../lib/query/web.ts";
+import { WHOLE, writeLink } from "../lib/query/whole-link.ts";
 import { listSpend, renameCampaign, saveSpend } from "../lib/spend.ts";
 import { tally } from "../lib/usage/meter.ts";
 
@@ -215,7 +216,7 @@ describe("lists of visitors", () => {
       expect([key, Object.fromEntries(rows.map(row => [row.value, [row.visitors, row.extra, row.share]]))]).toEqual([key, Object.fromEntries(right.map(({ value, visitors, times }) => [value, [visitors, times, visitors / all]]))]);
     }
     for (const by of Object.keys(SOURCE_BY).filter(key => key !== "link") as SourceBy[]) {
-      const right = count(seen.map(visit => ({ value: says(visit, by as Dimension) ?? NONE, visit }))), report = await sourceReport(site, range, { by });
+      const right = count(seen.map(visit => ({ value: by === "whole_link" ? writeLink(WHOLE.map(part => says(visit, part) ?? null)) : says(visit, by as Dimension) ?? NONE, visit }))), report = await sourceReport(site, range, { by });
       expect([by, Object.fromEntries(report.rows.map(row => [row.value, row.visitors])), report.totals.visitors, report.direct]).toEqual([by, Object.fromEntries(right.map(({ value, visitors }) => [value, visitors])), all, people(seen.filter(visit => visit.channel === "Direct"))]);
     }
   });

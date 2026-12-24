@@ -3,6 +3,7 @@ import { signedIn, type Browser } from "./signed-in.ts";
 import { from, hostedOn, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { GET } from "../app/api/app/[site]/export/route.ts";
 import { tx } from "../lib/core/db.ts";
+import type { Site } from "../lib/core/sites.ts";
 import { toCsv } from "../lib/csv.ts";
 import { recordLeads } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
@@ -27,12 +28,14 @@ async function shop() {
   const [funnel] = await sql("insert into frondsight.funnels (site_id, name, steps) values ('s1', 'F', '[{\"event\":\"order\"},{\"event\":\"live\"}]') returning id"), [rule] = await sql("insert into frondsight.alert_rules (site_id, name, kind, config) values ('s1', 'Quiet', 'quiet', '{\"event\":{\"event\":\"order\"},\"days\":3}') returning id");
   await recordBrowserHit(site, { n: "lead", u: "https://x.se/demo", aid: "a", uid: "u", us: "newsletter", um: "email", p: { kind: "Demo request", rooms: "=5" } }, from(), ago(14));
   await recordLeads(site, [{ id: "call-7", kind: "Phone call", status: "new", timestamp: ago(2).getTime() }]);
-  return { funnel: funnel.id, rule: rule.id };
+  return { site, funnel: funnel.id, rule: rule.id };
 }
+/** The same account says when it began. */
+const signup = (site: Site) => recordServerEvents(site, [{ event: "signup_completed", accountId: "a", timestamp: ago(19).toISOString() }]);
 
 it("gives every table of the dashboard as a file", async () => {
-  const { funnel, rule } = await shop();
-  for (const query of ["sources", "leads", "leads&by=kind", "lead_list", "revenue", "recurring", "changes", `alert&id=${rule}`, `stopped&id=${funnel}&step=1`, "events", "event&name=order&by=prop:size", "event_accounts&name=order", "accounts"]) {
+  const { site, funnel, rule } = await shop(); await signup(site);
+  for (const query of ["sources", "leads", "leads&by=kind", "lead_list", "revenue", "recurring", "changes", `alert&id=${rule}`, `stopped&id=${funnel}&step=1`, "events", "event&name=order&by=prop:size", "event_accounts&name=order", "accounts", "newcomers&new=signed_up", "newcomers&new=paid", "sources&by=whole_link", "breakdown&by=service"]) {
     const { status, name, text } = await get(`report=${query}&range=30d`);
     expect(status, query).toBe(200);
     expect(name, query).toMatch(new RegExp(`^attachment; filename="${query.split("&")[0]}-(\\d{4}-\\d\\d-\\d\\d-to-)?\\d{4}-\\d\\d-\\d\\d\\.csv"$`));
@@ -62,8 +65,26 @@ it("writes leads with what became of them, each on a line of its own too", async
   expect(rowsOf((await get("report=lead_list&range=30d&kind=phonecall")).text)).toHaveLength(2); expect(rowsOf((await get("report=sources&range=30d")).text)[0]).toMatch(/^Channel,Visitors,Leads,/);
 });
 
+it("writes who stands behind a number, and a whole link with a column for each of its parts", async () => {
+  const { site } = await shop();
+  const [head, ...rows] = rowsOf((await get("report=newcomers&new=paid&range=30d&by=channel&row=Email")).text);
+  expect(head).toBe('Id,"User, when there is no account",Paid first,Counts for,Last seen,Revenue SEK,Channel'); expect(rows).toEqual([expect.stringMatching(/^a,,[^,]+,1,[^,]+,50,Email$/)]);
+  expect(rowsOf((await get("report=newcomers&new=paid&range=30d&by=channel&row=Direct")).text)).toHaveLength(1);
+  // Nobody said when it signed up. From then on it is in the other list as well.
+  expect(rowsOf((await get("report=newcomers&new=signed_up&range=30d&channel=Email")).text)).toHaveLength(1); await signup(site); expect(rowsOf((await get("report=newcomers&new=signed_up&range=30d&channel=Email")).text)).toHaveLength(2);
+  expect(await get("report=newcomers&range=30d")).toMatchObject({ status: 404, text: expect.stringContaining("Say whether it is about those who signed up, or about those who paid.") });
+  const [columns, first] = rowsOf((await get("report=sources&range=30d&by=whole_link")).text);
+  expect(columns).toBe("First page,Campaign source,Campaign medium,Campaign,Ad or link,Search term,Visitors,Leads,New accounts,New paying,New recurring revenue a month SEK,Payments,Revenue SEK,Ad spend SEK"); expect(first).toMatch(/^\/,newsletter,email,,,,1,/);
+  // What nobody can say stands under the first of the six.
+  for (const report of ["leads", "revenue", "recurring&split=whole_link"]) {
+    const [head, ...rows] = rowsOf((await get(`report=${report}&range=30d&by=whole_link`)).text).map(row => row.replace(/"[^"]*"/g, "said").split(","));
+    expect(head.slice(0, 6), report).toEqual(["First page", "Campaign source", "Campaign medium", "Campaign", "Ad or link", "Search term"]); expect(rows.length, report).toBeGreaterThan(0); for (const row of rows) expect(row.length, report).toBe(head.length);
+  }
+});
+
 it("says no to a stranger, and says what is missing", async () => {
   await shop();
+  expect((await get("report=newcomers&new=paid", "other")).status).toBe(404); expect((await get("report=newcomers&new=paid", "s1", await signedIn())).status).toBe(401);
   expect(await get("report=nothing")).toMatchObject({ status: 404, text: expect.stringContaining("There is no such table.") });
   expect((await get("report=alert&id=9e107d9d-372b-4b6a-8f3a-000000000000")).status).toBe(404);
   expect((await get("report=sources", "other")).status).toBe(404);

@@ -25,6 +25,7 @@ import { isModel, MODELS } from "@/lib/query/attribution-math.ts";
 import { isSourceBy, SOURCE_BY } from "@/lib/query/attribution.ts";
 import type { Filters } from "@/lib/query/filters.ts";
 import { notSingly } from "@/lib/query/singly.ts";
+import { readLink } from "@/lib/query/whole-link.ts";
 import { hasLeads, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type Became, type LeadBy, type LeadFigures } from "@/lib/query/leads.ts";
 import { chartPeriod, type Range } from "@/lib/query/range.ts";
 import { asLeft } from "@/lib/remember.ts";
@@ -66,7 +67,7 @@ async function Report({ site, range, query, filters, editable }: { site: Site; r
     ...(report.rows.some(row => row.cost) ? [amount("cost", "Ad spend", row => row.cost || null), amount("perLead", "Cost per lead", row => (row.cost && row.leads >= .05 ? row.cost / row.leads : null)), ...(paying ? [amount("perNew", "Cost per customer", row => (row.cost && row.customers >= .05 ? row.cost / row.customers : null))] : [])] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 200), head: Head[] = [{ label }, ...headings(columns, sort, "leads", path, query)];
-  const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, links) : by === "kind" ? { kind: value, by: "channel" } : null; return step && withQuery(path, query, { ...step, p: null }); };
+  const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, { saved: links, whole: by === "whole_link" ? report.rows.flatMap(row => readLink(row.value) ?? []) : [] }) : by === "kind" ? { kind: value, by: "channel" } : null; return step && withQuery(path, query, { ...step, p: null }); };
   const points: BoardPoint[] = report.points.map(point => ({ ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { leads: point.leads, customers: point.customers }, previous: point.before ? { leads: point.before.leads, customers: point.before.customers } as Record<string, number> : {} }));
   // A row of zeros says less than the sentence about what is in the way.
   const blank = Object.keys(filters).length > 0 && !shown.length && !previous.leads;

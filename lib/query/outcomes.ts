@@ -2,13 +2,13 @@ import type { Site } from "../core/sites.ts";
 import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
-import { load, NONE, pathOf, UNKNOWN, wayTo, type Step } from "./attribution.ts";
-import { besides, namedIn, meanwhile, wantsVisit, type Dimension, type Filters } from "./filters.ts";
+import { answers, load, NONE, pathOf, UNKNOWN, wayTo, type Step, type StepBy } from "./attribution.ts";
+import { besides, namedIn, meanwhile, wantsVisit, type Filters } from "./filters.ts";
 import { slotAt, slotsOf, type Range } from "./range.ts";
 import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
 
 /** What visits can bring. The names are those of the page about sources, and the numbers are the same. */
-export const FIGURES = ["leads", "signups", "goals", "customers", "recurring", "revenue"] as const;
+export const FIGURES = ["leads", "signups", "goals", "customers", "recurring", "payments", "revenue"] as const;
 export type Figure = (typeof FIGURES)[number];
 export type Outcome = Record<Figure, number>;
 /** Revenue in its parts: `fresh` is what new customers paid the first time, `repeat` every payment after that. */
@@ -22,7 +22,7 @@ export interface Outcomes {
   truncated: boolean;
 }
 
-const nothing = (): Outcome => ({ leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, revenue: 0 });
+const nothing = (): Outcome => ({ leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, payments: 0, revenue: 0 });
 export const blank = (): OutcomePoint => ({ ...nothing(), fresh: 0, repeat: 0, refunds: 0 });
 
 /**
@@ -45,7 +45,7 @@ interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string
 /** `whole` fills in the lists of pages and events, which are empty until then. */
 async function bring(site: Site, range: Range, options: Asked): Promise<{ made: Outcomes; whole: () => Promise<void> }> {
   const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = wantsVisit(filters);
-  const plain = by.filter((key): key is Dimension => key !== "page" && key !== "event"), deep = by.filter(key => key === "page" || key === "event");
+  const plain = by.filter((key): key is Exclude<BreakdownKey, "page" | "event"> => key !== "page" && key !== "event") satisfies StepBy[], deep = by.filter(key => key === "page" || key === "event");
   const { people, payments, customers, signups, goals, leads, truncated } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
 
   const totals = blank(), points = new Map<string, OutcomePoint>(), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>(), slots = slotsOf(range, site.timezone);
@@ -57,7 +57,7 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
     // Of something without a known visit, no list can say more.
     const shares = path.length ? credit(path, model).flatMap((weight, i) => (weight && path[i].inside ? [{ weight, step: path[i] }] : [])) : [{ weight: 1, step: null }];
     for (const { weight, step } of shares) {
-      const rows = [totals, of(points, slot, blank), ...plain.map((key, n) => of(lists.get(key)!, step?.values[n] ?? UNKNOWN, nothing)), ...(!deep.length ? [] : step?.visit ? [of(visits, step.visit, nothing)] : deep.map(key => of(lists.get(key)!, UNKNOWN, nothing)))];
+      const said = step && answers(plain, step.values), rows = [totals, of(points, slot, blank), ...plain.map((key, n) => of(lists.get(key)!, said?.[n] ?? UNKNOWN, nothing)), ...(!deep.length ? [] : step?.visit ? [of(visits, step.visit, nothing)] : deep.map(key => of(lists.get(key)!, UNKNOWN, nothing)))];
       for (const [name, amount] of Object.entries(amounts)) for (const row of rows) if (name in row) row[name as Figure] += amount * weight;
     }
   };
@@ -67,7 +67,7 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
   for (const [who, at] of goals) give({ goals: 1 }, way(who, at), when(at));
   for (const { who, at, monthly } of customers) give({ customers: 1, recurring: monthly }, way(who, at), when(at));
   // A payment counts for the way that made its payer a customer, whenever it comes in.
-  for (const { who, won, slot, revenue, gross, fresh, refunds } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds }, won === null ? [] : way(who, won), slot);
+  for (const { who, won, slot, revenue, gross, fresh, refunds, count } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds, payments: count }, won === null ? [] : way(who, won), slot);
 
   const whole = async () => { if (visits.size) await Promise.all(deep.map(async key => {
     const rows = lists.get(key)!, seen = await ask<{ id: string; value: string }>(site.id,
@@ -101,6 +101,6 @@ export async function listRows(site: Site, range: Range, key: BreakdownKey, opti
  * there is to choose. `brought` is there when the page has worked it out for all its lists with these filters.
  */
 export async function choiceRows(site: Site, range: Range, key: BreakdownKey, options: { filters: Filters; limit: number; results: boolean; goal?: string | null; brought?: Promise<Outcomes> | null; viewer: Pick<Viewer, "kind" | "accounts"> }): Promise<ListRow[]> {
-  const { filters: given, limit, results, goal, viewer } = options, filters = besides(given, key), made = !results ? null : options.brought && filters === given ? options.brought : outcomes(site, range, { by: [key], filters, goal });
-  return listRows(site, range, key, { filters, limit, brought: (await made)?.by.get(key), viewer, also: namedIn(given, key) });
+  const { filters: given, limit, results, goal, viewer } = options, filters = key === "whole_link" ? given : besides(given, key), made = !results ? null : options.brought && filters === given ? options.brought : outcomes(site, range, { by: [key], filters, goal });
+  return listRows(site, range, key, { filters, limit, brought: (await made)?.by.get(key), viewer, also: key === "whole_link" ? [] : namedIn(given, key) });
 }

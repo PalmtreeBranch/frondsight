@@ -22,7 +22,9 @@ import { unusual } from "../query/unusual.ts";
 import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
 import { eventAccounts, eventReport, isEventBy, latestEvents, silentEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
 import { eventNames, known, knownProps } from "../query/known.ts";
-import { blank, listRows, outcomes, type OutcomePoint } from "../query/outcomes.ts";
+import { blank, listRows, outcomes, type Outcome, type OutcomePoint } from "../query/outcomes.ts";
+import { nobody, visitorsBy } from "../query/returning.ts";
+import { linkParts, linkText, readLink } from "../query/whole-link.ts";
 import { CLASSES } from "../bots/data.ts";
 import { idsOf, wordsIn } from "../bots/groups.ts";
 import { botFiles, botPages, botReport, botState, errorShare, neverFetched, type BotFilters, type BotSums } from "../query/bots.ts";
@@ -90,13 +92,15 @@ const FULL = keyView(["read", "visits", "money"]);
 const gapOf = async (site: Site, range: Parameters<typeof gapText>[1]) => { const gap = gapText(await refusedDays(site.workspace_id), range), sorting = sortingText(site); return { ...(gap && { gap }), ...(sorting && { sorting }) }; };
 const back = (days: number) => ({ from: new Date(Date.now() - days * 86_400_000), to: new Date() });
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
+/** The most rows of one list. There are no pages of it. */
+const MOST_ROWS = 1000;
 const uuid = (value: unknown) => { if (!isUuid(value)) throw new Error("That id is not valid. List the items first and use an id from there."); return value; };
 const percent = (value: number) => Math.round(value * 1000) / 10;
 
 const modelOf = (value: unknown): Model => { if (value === undefined || value === "") return "first"; if (!isModel(value)) throw new Error(`credit must be one of ${Object.keys(MODELS).join(", ")}.`); return value; };
 const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), description: `Which visit gets the credit when several led to one signup or payment. Default first. ${Object.entries(MODELS).map(([key, { hint }]) => `${key}: ${hint}`).join(" ")}` } };
 const GOAL = { goal: { type: "string", description: "An event name from list_events, to count everybody who did it next to signups and payments." } }, goalOf = (value: unknown) => (value ? String(value).slice(0, 80) : null);
-const RESULTS = "leads, signups, customers (paid for the first time), recurring (what new customers pay a month) and revenue, credited to the first visit of whoever did it unless credit says otherwise";
+const RESULTS = "leads, signups, customers (paid for the first time), recurring (what new customers pay a month), payments (how many) and revenue, credited to the first visit of whoever did it unless credit says otherwise";
 /** Shared credit gives long fractions, which only cost an assistant tokens. */
 const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
@@ -135,6 +139,19 @@ function botsOf(args: Record<string, any>): BotFilters {
 const single = <T>(why: string | null, list: T) => (why ? null : list), notListed = (why: string | null) => (why ? { notListed: why } : {});
 const linkTo = (site: Site, path: string) => `${publicUrl()}/${site.id}${path}`;
 
+/** What a row of a list is called. A whole link also says its parts one by one. */
+const named = (by: string, value: string, names: Record<string, string>) => { const link = by === "whole_link" ? readLink(value) : null; return link ? { value: linkText(link), ...linkParts(link) } : { value: by === "link" || by === "kind" ? valueLabel(by, value, names) : value }; };
+/** What the visitors were worth, beside what they brought. A rate goes from 0 to 1, as the bounce rate does. None can be told without visitors, or when more people did it than came, because then visits from before the period have a part in it. */
+function perVisitor({ signups, customers, goals, revenue }: Pick<Outcome, "signups" | "customers" | "goals" | "revenue">, visitors: number, goal: boolean) {
+  const rate = (some: number) => (visitors > 0 && some <= visitors ? Math.round((some / visitors) * 10_000) / 10_000 : null);
+  return { signupRate: rate(signups), conversionRate: rate(customers), ...(goal ? { goalRate: rate(goals) } : {}), revenuePerVisitor: visitors > 0 ? Math.round((revenue / visitors) * 100) / 100 : null };
+}
+const RATES = "signupRate is the share of the visitors who signed up, conversionRate of those who became customers, and goalRate of those who did the goal, each from 0 to 1. They are null where nobody can tell.";
+/** Regions and cities come from a file of their own, which wants to be named. */
+const estimatedFor = async (by: string) => (by === "region" || by === "city" ? { note: `${ESTIMATED}.`, places_from: (await placesCredit()).map(({ text, href }) => `${text} (${href})`) } : {});
+/** Of how many new accounts and customers a visit is known, for whoever has to judge a report about sources. */
+const seenFigures = (counts: Record<"visit" | "direct" | "told" | "never", number>) => ({ total: counts.visit + counts.direct + counts.told + counts.never, visitKnown: counts.visit + counts.direct, onlyDirectVisits: counts.direct, toldWithoutVisit: counts.told, neverSeen: counts.never });
+
 /** A saved funnel by its id, or one written into the question. Over HTTP the steps arrive as text. */
 async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDraft & { open: string }> {
   if (args.funnel_id) {
@@ -152,29 +169,28 @@ async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDr
 const every: Report[] = [
   {
     name: "get_overview", title: "Overview", input: object({ ...CREDIT, ...GOAL, ...CHARTED, ...narrowBy("money") }),
-    description: `Totals for a period and the one before it. web is visitors, visits, page views and bounce rate. results is what the visits brought: ${RESULTS}. product is the same for the whole business, with accounts that were active. With filters it holds only how many of the accounts that fit were active, signed up and paid, or nothing, and productLeftOut says why, when an account does not keep what a filter asks. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again. imported says how many of the visitors are sums of another tool from before. Nobody knows what those did, so leave them out of a rate.`,
+    description: `Totals for a period and the one before it. web is visitors, visits, page views and bounce rate. results is what the visits brought: ${RESULTS}. product is the same for the whole business, with accounts that were active. With filters it holds only how many of the accounts that fit were active, signed up and paid, or nothing, and productLeftOut says why, when an account does not keep what a filter asks. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again. imported says how many of the visitors are sums of another tool from before. Nobody knows what those did, so leave them out of a rate. visitorsBy says how many visitors came for the first time (new) and how many had been here before (returning). unknown are those who neither signed in nor agreed to be recognised, and the three add up to visitors. ${RATES}`,
     async run(site, args) {
       const range = await rangeOf(site, args), { filters, any, note } = await narrowedBy(site, args, "money", FULL), options = { filters, goal: goalOf(args.goal), model: modelOf(args.credit) };
       // How the accounts stand goes by what an account keeps. With a filter about anything else it is left out, because the numbers of everybody would look like those of the few.
       const own = alsoFor("accounts", FULL, filters), [left] = own.left, theirs = left ? {} : await whom(site, FULL, own.filters), stood = async (from: Date, to: Date) => (!any ? productTotals(site, from, to) : left ? null : accountTotals(site, from, to, theirs));
-      const [web, came, past, product, earlier, unknown] = await Promise.all([webOverview(site, range, filters), outcomes(site, range, options), range.versus === "none" ? null : outcomes(site, before(range), options), stood(range.from, range.to), stood(range.previousFrom, range.previousTo), left ? {} : notKnown(site, theirs)]);
-      const figures = ({ goals, fresh, repeat, ...rest }: OutcomePoint) => tidy({ ...rest, ...(options.goal ? { goals } : {}), firstPayments: fresh, laterPayments: repeat });
+      const [web, comers, came, past, product, earlier, unknown] = await Promise.all([webOverview(site, range, filters), visitorsBy(site, range, filters), outcomes(site, range, options), range.versus === "none" ? null : outcomes(site, before(range), options), stood(range.from, range.to), stood(range.previousFrom, range.previousTo), left ? {} : notKnown(site, theirs)]);
+      const figures = ({ goals, fresh, repeat, ...rest }: OutcomePoint, { visitors, imported }: { visitors: number; imported: number }) => ({ ...tidy({ ...rest, ...(options.goal ? { goals } : {}), firstPayments: fresh, laterPayments: repeat }), ...perVisitor({ ...rest, goals }, visitors - imported, !!options.goal) });
       return {
-        site: site.name, currency: site.currency, timezone: site.timezone, period: said(range), web: web.totals, ...held(range, { webBefore: web.previous }), results: figures(came.totals), ...(past ? { resultsBefore: figures(past.totals) } : {}), ...(product && earlier ? { product, ...held(range, { productBefore: earlier }), ...unknown } : { productLeftOut: left.why }), ...note, ...await nothingFits(site, range, filters, "visitors", !web.totals.visitors && !Object.values(came.totals).some(Boolean)),
-        ...(came.truncated ? { truncated: true } : {}), per: range.bucket, series: web.series.map(point => ({ ...point, ...figures(came.points.get(point.at) ?? blank()) })),
+        site: site.name, currency: site.currency, timezone: site.timezone, period: said(range), web: { ...web.totals, visitorsBy: comers.totals }, ...held(range, { webBefore: web.previous }), results: figures(came.totals, web.totals), ...(past ? { resultsBefore: figures(past.totals, web.previous) } : {}), ...(product && earlier ? { product, ...held(range, { productBefore: earlier }), ...unknown } : { productLeftOut: left.why }), ...note, ...await nothingFits(site, range, filters, "visitors", !web.totals.visitors && !Object.values(came.totals).some(Boolean)),
+        ...(came.truncated ? { truncated: true } : {}), per: range.bucket, series: web.series.map(point => ({ ...point, visitorsBy: comers.points.get(point.at) ?? nobody(), ...figures(came.points.get(point.at) ?? blank(), point) })),
       };
     },
   },
   {
-    name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS)] }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CREDIT, ...GOAL, ...RANGE, ...narrowBy("money") }, ["by"]),
-    description: `Visitors split by page, event, channel, service such as Google or ChatGPT, referring site, campaign, host, country, region, city, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit. imported is the part of the visitors that another tool counted before.`,
+    name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS), "whole_link"], description: "whole_link is the first page together with its campaign tags." }, limit: { type: "integer", minimum: 1, maximum: MOST_ROWS, description: "Default 25." }, ...CREDIT, ...GOAL, ...RANGE, ...narrowBy("money") }, ["by"]),
+    description: `Visitors split by page, event, channel, service such as Google or ChatGPT, referring site, campaign, host, country, region, city, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. ${RATES} The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit. imported is the part of the visitors that another tool counted before.`,
     async run(site, args) {
       const { by } = args;
-      if (!isBreakdownKey(by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}.`);
+      if (!isBreakdownKey(by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}, whole_link.`);
       const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "money", FULL), goal = goalOf(args.goal), found = await outcomes(site, range, { by: [by], filters, goal, model: modelOf(args.credit) });
-      const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, 200), brought: found.by.get(by), viewer: FULL });
-      const estimated = by === "region" || by === "city" ? { note: `${ESTIMATED}.`, places_from: (await placesCredit()).map(({ text, href }) => `${text} (${href})`) } : {};
-      return { currency: site.currency, period: said(range), ...estimated, ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, ...row }) => { const { goals, ...rest } = brought!; return { ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }) }; }) };
+      const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, MOST_ROWS), brought: found.by.get(by), viewer: FULL });
+      return { currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, value, ...row }) => { const { goals, ...rest } = brought!; return { ...named(by, value, {}), ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }), ...perVisitor(brought!, row.visitors - (row.imported ?? 0), !!goal) }; }) };
     },
   },
   {
@@ -293,13 +309,13 @@ const every: Report[] = [
     },
   },
   {
-    name: "get_sources", title: "Sources", input: object({ by: { type: "string", enum: Object.keys(SOURCE_BY), description: "Default channel. link means the campaign links saved in FrondSight." }, ...CREDIT, ...GOAL, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...narrowBy("money") }),
-    description: "Where visitors came from, and how many leads, signups, new paying accounts and how much revenue each source led to, with ad spend when it is known. ads holds what was spent and the revenue credited to the channels it was spent on. Use filters to go into one source, for example by utm_campaign with the filter channel Paid search. Signups and customers can be fractions when credit is shared.",
+    name: "get_sources", title: "Sources", input: object({ by: { type: "string", enum: Object.keys(SOURCE_BY), description: "Default channel. whole_link is the first page together with its campaign tags, and link means the campaign links saved in FrondSight." }, ...CREDIT, ...GOAL, limit: { type: "integer", minimum: 1, maximum: MOST_ROWS, description: "Default 50." }, ...RANGE, ...narrowBy("money") }),
+    description: `Where visitors came from, and how many leads, signups, new paying accounts and how much revenue each source led to, with ad spend when it is known. ads holds what was spent and the revenue credited to the channels it was spent on. Use filters to go into one source, for example by utm_campaign with the filter channel Paid search. Signups and customers can be fractions when credit is shared. ${RATES} known says how complete this is: of how many new accounts and new customers a visit is known. It is missing with filters about a visit, because then everybody who is left has one.`,
     async run(site, args) {
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isSourceBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`);
-      const { filters, note } = await narrowedBy(site, args, "money", FULL), [{ rows, totals, direct, truncated, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters }), by === "link" ? linkNames(site.id) : {}]);
-      return tidy({ ...rest, currency: site.currency, period: said(range), ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), totals, visitorsWithoutSource: direct, truncated, rows: rows.slice(0, limitOf(args.limit, 50, 200)).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)) });
+      const { filters, note } = await narrowedBy(site, args, "money", FULL), [{ rows, totals, direct, truncated, known, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters, known: true }), by === "link" ? linkNames(site.id) : {}]);
+      return { ...tidy({ ...rest, currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...(known ? { known: { newAccounts: seenFigures(known.signups), newCustomers: seenFigures(known.customers) } } : {}), ...await nothingFits(site, range, filters, "visitors", !rows.length), visitorsWithoutSource: direct, truncated }), totals: { ...tidy(totals), ...perVisitor(totals, totals.visitors, !!rest.goal) }, rows: rows.slice(0, limitOf(args.limit, 50, MOST_ROWS)).map(({ value, ...row }) => ({ ...named(by, value, names), ...tidy(row), ...perVisitor(row, row.visitors, !!rest.goal) })) };
     },
   },
   {
@@ -314,7 +330,7 @@ const every: Report[] = [
       const figures = ({ days, already, ...rest }: typeof report.totals) => ({ ...rest, daysToCustomer: days, alreadyCustomers: already });
       return tidy({
         by, credit: report.model, currency: site.currency, period: said(range), ...note, ...await nothingFits(site, range, filters, "visitors", !report.rows.length), totals: figures(report.totals), ...held(range, { before: figures(report.previous) }), kinds: kinds.map(({ label, count }) => ({ kind: label, everRecorded: count })), details,
-        rows: report.rows.slice(0, 100).map(row => (by === "link" || by === "kind" ? { ...row, value: valueLabel(by, row.value, names) } : row)), ads: report.ads,
+        rows: report.rows.slice(0, 100).map(({ value, ...row }) => ({ ...named(by, value, names), ...row })), ads: report.ads,
         ...notListed(hidden), latest: single(hidden, (await leadRows(site.id, hidden ? [] : report.listed.slice(0, limitOf(args.limit, 20, 200)))).map(lead => { const became = report.became.get(lead.id); return { ...leadOf(lead), customer: became === "already" ? "before this lead" : became ? `after ${Math.round(became.days)} days` : null }; })),
         truncated: report.truncated, open: linkTo(site, "/leads"),
       });
@@ -327,7 +343,7 @@ const every: Report[] = [
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isMoneyBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: and the name of a property.`);
       const { filters, any, note } = await narrowedBy(site, args, "money", FULL), hidden = notSingly(filters), [{ rows, series: _, recent, previous, untold, ...rest }, names] = await Promise.all([moneyReport(site, range, { by, model: modelOf(args.credit), filters }), by === "link" ? linkNames(site.id) : {}]);
-      return tidy({ ...rest, ...(any ? { untold } : {}), ...held(range, { previous }), currency: site.currency, period: said(range), ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), ...notListed(hidden), rows: rows.slice(0, 50).map(row => (by === "link" ? { ...row, value: valueLabel(by, row.value, names) } : row)), latestPayments: single(hidden, recent.slice(0, 10).map(({ ts, account_id, name, revenue, channel }) => ({ ts, account_id, name, revenue, channel }))) });
+      return tidy({ ...rest, ...(any ? { untold } : {}), ...held(range, { previous }), currency: site.currency, period: said(range), ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), ...notListed(hidden), rows: rows.slice(0, 50).map(({ value, ...row }) => ({ ...named(by, value, names), ...row })), latestPayments: single(hidden, recent.slice(0, 10).map(({ ts, account_id, name, revenue, channel }) => ({ ts, account_id, name, revenue, channel }))) });
     },
   },
   {
@@ -339,7 +355,7 @@ const every: Report[] = [
       const { filters, note } = await narrowedBy(site, args, "accounts", FULL), hidden = notSingly(filters), [report, names, details, unknown] = await Promise.all([recurringReport(site, range, { by, model: modelOf(args.credit), limit: limitOf(args.limit, 20, 200), filters }), by === "link" ? linkNames(site.id) : {}, subscriptionKeys(site.id), notKnown(site, filters)]), { totals, left } = report, life = lifetime(totals);
       return tidy({
         currency: site.currency, period: said(range), ...note, ...unknown, ...await nothingFits(site, range, filters, "accounts", !report.rows.length), ...notListed(hidden), totals: { ...recurringFigures(totals), perPayingCustomer: average(totals), aYear: totals.closing * 12, ...(life ? { perCustomer: { months: life.months, pays: life.value } } : {}) }, ...held(range, { before: recurringFigures(report.previous) }),
-        by, rows: report.rows.slice(0, 50).map(({ value, figures }) => ({ value: by === "link" ? valueLabel(by, value, names) : value, ...recurringFigures(figures) })), subscriptionDetails: details,
+        by, rows: report.rows.slice(0, 50).map(({ value, figures }) => ({ ...named(by, value, names), ...recurringFigures(figures) })), subscriptionDetails: details,
         trials: { ended: report.trials.over, wentOnToPay: report.trials.paid }, coming: { trialsThatEnd: report.coming.trial, subscriptionsThatEnd: report.coming.ends, latePayments: report.coming.late, next: single(hidden, report.coming.first.map(({ props: _, ...item }) => item)) },
         changes: report.changed, latestChanges: single(hidden, report.changes.map(({ props: _, ...item }) => item)),
         notCounted: { endedWithinDays: site.short_days || undefined, ended: left.short || undefined, free: left.free, otherCurrencies: left.currencies }, notTiedToAnAccount: left.unlinked, ...(left.soon ? { hint: `${left.soon.short} of the ${left.soon.ended} that ever ended did so within two weeks. They may be tests or mistakes. Settings, Site can leave those out.` } : {}), truncated: report.truncated, open: linkTo(site, "/revenue?view=recurring"),

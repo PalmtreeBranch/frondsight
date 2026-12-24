@@ -168,6 +168,27 @@ it("answers every report on an empty site and on one with data", async () => {
   expect(admin).toBeTruthy();
 });
 
+it("says of the visitors who is new, what they are worth, and of how many customers a visit is known", async () => {
+  const site = await makeSite(), run = (name: string, args: Record<string, unknown> = {}) => reports.find(report => report.name === name)!.run(site, { range: "7d", ...args }) as Promise<any>, ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+  const view = (vid: string | undefined, address: string, days: number, extra = {}) => recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing", ...(vid ? { vid: `${vid}xxxxxxxxxxxxxxxx` } : {}), ...extra }, from(address), ago(days));
+  // One came a month ago and again now, one came now for the first time, and one never agreed to be recognised.
+  await view("one", "1.1.1.1", 30, { us: "x", um: "social" }); await view("one", "1.1.1.1", 2, { us: "x", um: "social" }); await view("two", "2.2.2.2", 2, { us: "x", um: "social", uc: "autumn", aid: "a", uid: "u" }); await view(undefined, "3.3.3.3", 2);
+  await recordServerEvents(site, [ev("a", "signup_completed", ago(2).toISOString()), ev("b", "signup_completed", ago(2).toISOString()), ev("a", "order", ago(1).toISOString(), { revenue: 60 }), ev("a", "order", ago(.5).toISOString(), { revenue: 30 }), ev("b", "order", ago(1).toISOString(), { revenue: 10 })], new Date());
+  const { web, results, series } = await run("get_overview");
+  expect([web.visitors, web.visitorsBy]).toEqual([3, { new: 1, returning: 1, unknown: 1 }]); expect(results).toMatchObject({ signups: 2, customers: 2, payments: 3, revenue: 100, signupRate: .6667, conversionRate: .6667, revenuePerVisitor: 33.33 });
+  for (const point of series) expect(Object.values(point.visitorsBy as Record<string, number>).reduce((sum, count) => sum + count, 0), point.at).toBe(point.visitors);
+  expect(series.reduce((sum: number, point: any) => sum + point.payments, 0)).toBe(3); expect(series.find((point: any) => !point.visitors)).toMatchObject({ conversionRate: null, revenuePerVisitor: null }); expect(Object.hasOwn(results, "goalRate")).toBe(false); expect((await run("get_overview", { goal: "order" })).results.goalRate).toBe(.6667);
+  // The three rows of get_sources are the two who agreed under one source, whoever did not, and the customer whom no visit is known of.
+  const sources = await run("get_sources", { by: "service" }), of = (value: string) => sources.rows.find((row: any) => row.value === value);
+  expect(of("X")).toMatchObject({ visitors: 2, customers: 1, payments: 2, revenue: 90, conversionRate: .5, revenuePerVisitor: 45 }); expect(of("(unknown)")).toMatchObject({ visitors: 0, customers: 1, payments: 1, conversionRate: null, revenuePerVisitor: null });
+  expect(sources.known).toEqual({ newAccounts: { total: 2, visitKnown: 1, onlyDirectVisits: 0, toldWithoutVisit: 0, neverSeen: 1 }, newCustomers: { total: 2, visitKnown: 1, onlyDirectVisits: 0, toldWithoutVisit: 0, neverSeen: 1 } }); expect(Object.hasOwn(await run("get_sources", { filters: { service: "X" } }), "known")).toBe(false);
+  // A whole link says its parts one by one, and what is missing is null.
+  for (const name of ["get_sources", "get_breakdown", "get_leads", "get_revenue"]) { const { rows } = await run(name, { by: "whole_link" }), row = rows.find((row: any) => row.campaign === "autumn"); if (name === "get_leads") expect(rows).toEqual([]); else expect(row, name).toMatchObject({ value: "/pricing?utm_source=x&utm_medium=social&utm_campaign=autumn", page: "/pricing", source: "x", medium: "social", campaign: "autumn", ad: null, term: null }); }
+  // Places by name a file of their own, and there can be a thousand rows, but not more.
+  expect(await run("get_breakdown", { by: "city" })).toMatchObject({ note: expect.stringMatching(/estimate/i), places_from: expect.any(Array) }); expect((await run("get_breakdown", { by: "country" })).places_from).toBeUndefined();
+  for (const name of ["get_sources", "get_breakdown"]) { await expect(run(name, { by: "city", limit: 1000 })).resolves.toBeDefined(); expect((reports.find(report => report.name === name)!.input.properties as any).limit.maximum).toBe(1000); }
+});
+
 it("lets the API choose the period, what it is compared with, and how long a point is", async () => {
   const site = await makeSite(), run = (name: string, args: Record<string, unknown> = {}) => reports.find(report => report.name === name)!.run(site, args) as Promise<any>;
   const today = Date.now(), ago = (days: number) => new Date(today - days * 86_400_000);
