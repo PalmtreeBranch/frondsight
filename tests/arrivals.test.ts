@@ -380,7 +380,7 @@ describe("who somebody is", () => {
   it.each([["with the user", false], ["a moment after the user", true]])("leaves a company all it has when somebody in there goes by the same number, and the page names it %s", async (_, before) => {
     const site = await makeSite(), laptop = browser(site), both = { uid: "12", aid: "12" };
     await laptop("10:00", "$pageview", AD); if (before) { await laptop("10:04", "$identify", { uid: "12" }); expect(await accounts()).toEqual(["12 (user)"]); }
-    await laptop("10:05", "$identify", both); await laptop("10:06", SIGNUP, both); await laptop("10:07", "$pageview", both); expect(await accounts()).toEqual(["12"]);
+    await laptop("10:05", "$identify", both); expect(await accounts()).toEqual(["12"]); await laptop("10:06", SIGNUP, both); await laptop("10:07", "$pageview", both); expect(await accounts()).toEqual(["12"]);
     await recordServerEvents(site, [{ event: "seat_added", accountId: "12", timestamp: "2026-12-01T11:00:00Z" }], LATER); await recordIdentify(site, { accountId: 12, accountProps: { plan: "pro" } }, LATER); await recordLeads(site, [{ kind: "Demo request", accountId: "12", timestamp: "2026-12-01T12:00:00Z" }], LATER);
     expect(await account("12")).toMatchObject({ is_user: false, created_at: at("2026-12-01T10:06:00Z"), channel: "Paid search", utm_campaign: "spring", props: { plan: "pro" } }); expect(await visits()).toEqual([["12", "12"]]);
     // It is no news yet that people share accounts. A colleague is.
@@ -460,6 +460,7 @@ describe("who somebody is", () => {
     // Whoever was erased as an account, before users were accounts, is the same person under a user id.
     await insert("erased", { site_id: "s1", kind: "account", hash: mark("s1", "account", "u3") });
     expect(await recordServerEvents(site, [{ event: "x", userId: "u3" }], LATER)).toMatchObject({ accepted: 0, erased: 1 }); expect(await sql("select 1 from frondsight.events where user_id = 'u3'")).toEqual([]);
+    await laptop("15:00", "$pageview", { uid: "u3" }); expect(await accounts()).toEqual([]); expect((await visits()).flat().filter(Boolean)).toEqual([]);
   });
 
   it("is as old as the user, who was here long before users were accounts", async () => {
