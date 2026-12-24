@@ -355,6 +355,19 @@ test("the privacy notice names every cookie that we set, and no other", () => {
   everywhere((text, { name, where, settings }) => { if (name === "privacy") expect(plainText(text).replace(/\s+/g, " ").match(/(?<=a cookie with the name )[\w-]+/g)?.sort(), where).toEqual(set.filter(one => one !== "frondsight_google" || settings.GOOGLE_CLIENT_ID).sort()); });
 });
 
+test("the privacy notice says what the cookies of the pages to sign in on hold, and that a page renews the session", () => {
+  const source = readFileSync(new URL("../lib/auth/browser.ts", import.meta.url), "utf8"), fields = (name: string) => [...new RegExp(`interface ${name} \\{([^}]*)\\}`).exec(source)![1].replace(/\/\*\*.*?\*\//g, "").matchAll(/(\w+)\??:/g)].map(([, field]) => field);
+  // What only proves that it is the same browser is named by what it is good for. A new field needs words of its own, here and in the notice.
+  const WORDS: Record<string, RegExp> = { email: /the address/, site: /the website that you named/, next: /where you were going/, google: /the number of a Google account that you came with/, subject: /the number of your Google account/ }, PROOF = ["browser", "at", "unproven", "state", "nonce", "verifier", "join", "password"];
+  everywhere((text, { name, where, settings }) => {
+    if (name !== "privacy") return;
+    const told = plainText(text).replace(/\s+/g, " "), about = (cookie: string) => new RegExp(`with the name ${cookie}, for .*?(?=your browser gets a cookie|When you switch between)`).exec(told)?.[0] ?? "";
+    for (const [cookie, of] of [["frondsight_ask", ["Ask"]], ...(settings.GOOGLE_CLIENT_ID ? [["frondsight_google", ["Away", "Back"]]] : [])] as [string, string[]][]) for (const field of of.flatMap(fields)) if (!PROOF.includes(field) && (field !== "google" || settings.GOOGLE_CLIENT_ID)) { expect(WORDS[field], field).toBeDefined(); expect(about(cookie), `${field} in ${cookie}, ${where}`).toMatch(WORDS[field]); }
+    // proxy.ts gives whoever is signed in their days anew on every page, also on those that are open to everybody.
+    expect(told, where).toContain("These pages set no cookies unless you sign up or sign in");
+  });
+});
+
 test("facts are whole sentences, and empty where there is nothing to say", () => {
   for (const [install, settings] of Object.entries(INSTALLS)) {
     service(settings);
@@ -401,6 +414,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("b1183081b0ad2e28492f098a148e5538624c4ec73c59226430697b0f4b306a2e");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("7439f3a29016ed64795c261439324b9584757eff5f97b64289cdfd543e9fba3f");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });
