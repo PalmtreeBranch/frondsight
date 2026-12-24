@@ -8,7 +8,7 @@ Every install has these pages at `/docs`, with a search and its own address in t
 
 - [Put the script on your site](install.md): Where the two lines go in WordPress, Shopify, Next.js and many others.
 - [Track a website](tracking.md): What is counted by itself, who is signed in, events of your own, and what to do when nothing arrives.
-- [Visits through your own domain](own-domain.md): One DNS record, or a text for your own server, so that fewer blockers stop the script.
+- [Visits through your own domain](own-domain.md): One DNS record, or a text for your own server, so that fewer ad blockers stop the script.
 - [Send events from your server](server.md): Signups, payments and leads that no ad blocker can stop.
 - [Read from your own Postgres](database.md): Customers, subscriptions and events that your database already has, with their past.
 - [Privacy](privacy.md): What is stored, what never is, and how to delete somebody.

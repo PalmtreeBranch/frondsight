@@ -98,7 +98,7 @@ Green is better and red is worse. A bounce rate that falls is green.
 
 ## When a number looks wrong
 
-**Fewer visitors than another tool shows.** [Ad blockers](tracking.md#through-your-own-site) stop many scripts, and which ones differs from tool to tool. Tools also differ in when a visit ends, whether they count bots, and in which time zone a day begins. Two tools never agree. What counts is whether both go up and down together.
+**Fewer or more visitors than in another tool, such as Google Analytics.** [Ad blockers](tracking.md#through-your-own-site) stop many scripts, and which ones differs from tool to tool. Tools also differ in when a visit ends, in whether they count bots and people who said no to cookies, and in the time zone of a day. Two tools never agree. What counts is whether both go up and down together.
 
 **More visitors than people you know of.** The same person on a phone and a computer is two visitors. Without consent, so is the same person on two days.
 
