@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { nameEvent } from "../lib/event-names.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { doneAfter, drivers, reachedStep } from "../lib/query/funnel-insights.ts";
 import { apart, trend, walk, type FunnelRow } from "../lib/query/funnel-math.ts";
@@ -121,6 +122,7 @@ describe("what goes together with finishing", () => {
     const instead = await doneAfter(site, funnel, reachedStep(progress, 0, true));
     expect(instead.map(item => [item.label, item.count])).toEqual([["Opened", 40], ["Invited", 10]]);
     expect(instead[0]).toMatchObject({ step: { event: "opened" }, share: 1 });
+    await nameEvent(site, "invited", { hidden: true }); expect((await drivers(site, funnel, progress, now)).up.map(driver => driver.kind)).not.toContain("event");
   });
 
   it("follows visitors and the accounts they become, page by page", async () => {
