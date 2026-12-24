@@ -9,6 +9,8 @@ import { findId, listVisits } from "../lib/query/visits.ts";
 import { reportByName } from "../lib/reports/registry.ts";
 import { memberView } from "../lib/share/view.ts";
 import { blocksOf, dayIn } from "../lib/way.ts";
+import { parseFunnel, runFunnel, stoppedAt } from "../lib/query/funnels.ts";
+import { GET as Export } from "../app/api/app/[site]/export/route.ts";
 import { GET } from "../app/api/app/[site]/timeline/route.ts";
 import Account from "../app/[site]/accounts/[id]/page.tsx";
 import Accounts from "../app/[site]/accounts/page.tsx";
@@ -95,6 +97,12 @@ describe("who pays, and who somebody is", () => {
     await visit(1, 50, { pages: ["/", "/x"] }); await insert("events", { site_id: "s1", session_id: id(1), visitor_id: "v1", account_id: "acme", source: "browser", ts: ago(47), name: "asked" });
     const { visits } = await listVisits(await site(), ALL, range, { event: "asked" }); expect(visits).toHaveLength(1); expect(visits![0].secondsToIt).toBeGreaterThan(175); expect(visits![0].secondsToIt).toBeLessThan(185);
     expect((await listVisits(await site(), ALL, range, {})).visits![0]).not.toHaveProperty("secondsToIt");
+  });
+  it("leads from a funnel to the visit in which somebody without an account stopped, and downloads who pays", async () => {
+    await visit(1, 600, { account: null, visitor: "pzoe", pages: ["/start"] }); await visit(2, 60, { account: null, visitor: "pzoe", pages: ["/later"] }); await event("invoice_paid", 60, { revenue: 5, currency: "EUR" }); await insert("accounts", { site_id: "s1", id: "free" });
+    const s1 = await site(), funnel = parseFunnel({ name: "F", entity: "visitor", ordering: "sequential", window_hours: 720, steps: [{ page: "/start" }, { event: "asked" }] }), { progress } = await runFunnel(s1, funnel, range);
+    expect(await stoppedAt(s1, funnel, progress, 0)).toMatchObject([{ accountId: null, visit: id(1) }]);
+    const ann = await signedIn(await makeMember("ann@example.com")), csv = await (await ann.ask(Export, "/api/app/s1/export?report=accounts&pays=customers", { site: "s1" })).text(); expect(csv).toContain("Paid first"); expect(csv).toContain("acme"); expect(csv).not.toContain("free");
   });
   it("tells the same to a program", async () => {
     await visit(1, 60 * 24 * 2, { user: "ann" }); await event("invoice_paid", 60, { revenue: 5, currency: "EUR" }); await insert("users", { site_id: "s1", id: "ann", account_id: "acme", props: JSON.stringify({ role: "Chef" }) });
