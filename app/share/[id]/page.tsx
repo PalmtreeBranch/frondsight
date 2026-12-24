@@ -18,7 +18,8 @@ import { isBot } from "@/lib/ingest/client.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { rangeProps, text, timeOf, type Query, type Search } from "@/lib/page.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { titles } from "@/lib/event-names.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import { filterLabel, isDimension, namedIn, type FilterName } from "@/lib/query/filters.ts";
 import { periodOf } from "@/lib/query/period.ts";
 import { chartPeriod, farther } from "@/lib/query/range.ts";
@@ -60,7 +61,7 @@ export default async function Shared({ params, searchParams }: { params: Params;
   const tabs = web && views.length > 1 && <QueryTabs name="view" label="Page" options={views} value={live ? "live" : buyers ? "buyers" : "overview"} fallback="overview" />;
   if (live) return <SharedFrame><SharedLive id={id} name={site.name} timezone={site.timezone} today={web} tabs={tabs} credit={<PlacesCredit />} wallCredit={<PlacesCredit short />} /></SharedFrame>;
 
-  const range = await periodOf(site, farther(timeOf(query))), cards = await sharedCards(it), filters = sharedFilters(it, cards, query);
+  const range = await periodOf(site, farther(timeOf(query))), cards = await sharedCards(it), filters = await sharedFilters(it, cards, query);
   const frame = { title: site.name, lead: "Shared with you by a link. The numbers are a minute old at most.", actions: <>{tabs}<RangePicker {...rangeProps(range, site.timezone)} closer={false} /></> };
   if (buyers) {
     const by = byOf(it, text(query.by)), found = await sharedBuyers(it, range, by).catch(error => { if (isCrowded(error)) return null; throw error; });
@@ -70,7 +71,7 @@ export default async function Shared({ params, searchParams }: { params: Params;
   const shown = await sharedOverview(it, range, cards, filters).catch(error => { if (isCrowded(error)) return null; throw error; });
   if (!shown) return <SharedFrame><Page {...frame}><p className={ui.hint}>Many people are looking at this right now. Try again in a minute.</p></Page></SharedFrame>;
   if (!shown.any) return <SharedFrame><Page {...frame} actions={tabs}><p className={ui.hint}>Nothing has been counted yet.</p></Page></SharedFrame>;
-  const chosen = (Object.keys(filters) as FilterName[]).map(key => ({ key, label: filterLabel(key as Parameters<typeof filterLabel>[0]), values: namedIn(filters, key).map(value => ({ value, label: isDimension(key) || key === "page" ? valueLabel(key as Parameters<typeof valueLabel>[0], value) : humanEvent(value) })) }));
+  const called = filters.event ? await titles(site.id) : {}, chosen = (Object.keys(filters) as FilterName[]).map(key => ({ key, label: filterLabel(key as Parameters<typeof filterLabel>[0]), values: namedIn(filters, key).map(value => ({ value, label: isDimension(key) || key === "page" ? valueLabel(key as Parameters<typeof valueLabel>[0], value) : eventTitle(value, called) })) }));
   if (shown.few) return <SharedFrame><Page {...frame}><Chosen filters={chosen} /><p className={ui.hint}>Fewer than {CROWD} visitors a day fit these filters. A shared page says nothing about so few.</p></Page></SharedFrame>;
   const paid = shown.results.some(({ key }) => key === "customers" || key === "revenue" || key === "recurring"), shared = { address: `/share/${id}/list`, still: !shows.includes("filter"), results: shown.results, aim: shown.aim, currency: site.currency };
   return <SharedFrame><Page {...frame}>
@@ -78,7 +79,7 @@ export default async function Shared({ params, searchParams }: { params: Params;
     <MetricBoard label={shown.results.length ? "Visits and what they brought" : "Numbers"} metrics={shown.metrics} results={shown.results} aim={shown.aim} {...shown.board} period={{ ...chartPeriod(range, site.timezone), start: undefined }} currency={site.currency} />
     {shown.lists.length > 0 && <>
       <BreakdownGrid>{cards.map((card, i) => <BreakdownCard key={card.name} {...shared} {...card} by={card.tabs[0].key} first={{ address: `/share/${id}`, come: Promise.resolve({ list: shown.lists[i] }) }} />)}</BreakdownGrid>
-      <p className={ui.hint}>What fewer than {FEWEST} visitors share is left out of the lists.{paid && ` Where fewer than ${FEWEST} customers paid, neither their number nor an amount stands there.`}{shown.unpaid && ` Fewer than ${FEWEST} of those who fit the filters have paid, so nothing stands here about money.`}</p>
+      <p className={ui.hint}>What fewer than {FEWEST} visitors share is left out of the lists.{paid && ` Where fewer than ${FEWEST} customers paid, neither their number nor an amount stands there. An amount is missing as well where it would tell, together with the total, what one or two others paid.`}{shown.unpaid && " A page with a filter says nothing about money, because it could be the bill of a single customer."}</p>
       <PlacesCredit />
     </>}
   </Page></SharedFrame>;

@@ -99,7 +99,7 @@ const oneOf = <T extends object>(list: T, value: unknown, what: string): keyof T
 export function parseKind(kind: unknown, given: unknown): Happens | Noticed | null {
   const config = object(given);
   switch (kind) {
-    case "event": { const { event, page } = parseCondition(config.event); return { kind, config: { event: page ? { page } : { event }, once: config.once === true, only: parseOnly(config.only) } }; }
+    case "event": { const { filters: _, ...event } = parseCondition(config.event); return { kind, config: { event, once: config.once === true, only: parseOnly(config.only) } }; }
     case "payment": {
       const given = config.from ?? "", from = given === "" || (typeof given === "string" && !given.trim()) ? null : number(given, true);
       return { kind, config: { which: oneOf(PAYMENTS, config.which, "Choose which payments it is about."), from: from || null, only: parseOnly(config.only) } };

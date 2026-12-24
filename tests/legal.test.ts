@@ -293,9 +293,9 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons source_cursors sources stripe_connections usage usage_sites".split(" ");
+const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls event_names former_sources funnels leases links migrations notices rates site_icons source_cursors sources stripe_connections usage usage_sites".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "alert_firings.about alert_firings.sent events.was oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
+const NOT_YET = "alert_firings.about alert_firings.sent events.was oauth_grants.rights oauth_grants.sites sessions.click_ids sites.color sites.convert sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();

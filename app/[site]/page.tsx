@@ -13,7 +13,9 @@ import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
 import { can } from "@/lib/auth/roles.ts";
 import { cardsOf } from "@/lib/cards.ts";
 import { sortingText } from "@/lib/core/rules.ts";
+import { isOpenDemo } from "@/lib/demo/open.ts";
 import { plural } from "@/lib/core/sites.ts";
+import { titles } from "@/lib/event-names.ts";
 import { count, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
 import { NEXT_PLACES } from "@/lib/next-post.ts";
@@ -50,7 +52,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{editable ? <SetupList {...setup} /> : <p className={ui.hint}>Somebody is still setting this up.</p>}</Page>;
 
   fill(page, "goal", view.goal);
-  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = results.find(({ key }) => key === view.aim)?.key ?? mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
+  const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal, await titles(site.id)), aim = results.find(({ key }) => key === view.aim)?.key ?? mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
   // The visits and what they brought follow everything. How the accounts stand follows only what an account keeps, so with anything else it is left out.
   const [{ filters, bar, viewer, any: only }, own] = await Promise.all([narrowed(site, member, query, "money"), narrowed(site, member, query, "accounts")]), stands = any.account && !own.left.length, silent = only && stands ? await silentAccounts(site, own.filters) : null, unsaid = allSilent(silent);
   // The list of the open tab comes with the page: the first one, or what somebody had open the last time. The others are asked for when somebody opens them.
@@ -75,7 +77,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {/* The page says at its end where places are from. */}
     <FilterBar {...bar} places={null} />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
-    {seen && !only && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
+    {seen && !only && !isOpenDemo(site.id) && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
     {/* How things stand. What happened in the period is below, together with the visits it came from. */}
     {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay cannot be told with {together.format(new Set(own.left.map(({ key, segment }) => `“${filterLabel(key, site.account_noun)}”${segment ? " of the segment" : ""}`)))}. {own.left[0].why}</p>}

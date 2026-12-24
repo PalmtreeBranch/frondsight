@@ -3,6 +3,7 @@ import { groupsOf } from "../components/map/crowd.tsx";
 import { liveDots, standing } from "../components/map/live-map.tsx";
 import { doing, tell } from "../components/live/words.ts";
 import { forgetKept } from "../lib/core/kept.ts";
+import { nameEvent } from "../lib/event-names.ts";
 import type { Site } from "../lib/core/sites.ts";
 import type { Filters } from "../lib/query/filters.ts";
 import { liveBrief, liveHistory, liveNow, liveToday, type LiveEvent, type LiveNow, type LivePerson, type LogOf } from "../lib/query/live.ts";
@@ -137,6 +138,25 @@ describe("what happens", () => {
     for (let n = 1; n <= 50; n++) await event("click", n); expect(await names("events")).toEqual(Array(40).fill("click"));
   });
 
+  it("tells of everybody what they did last, whatever is listed and however much happens elsewhere", async () => {
+    await insert("accounts", { site_id: "s1", id: "org1" }); const own = (n: number, more = {}) => ({ visitor_id: `d${n}`, session_id: id(n), ...more });
+    await visit(1, .4, {}, 3); await event("signup", .5, own(1)); await event("export", 2, own(1));
+    // Nobody but Stripe told of the payment, so it belongs to an account and to no visit.
+    await visit(2, .5, { account_id: "org1" }, 3); await event("invoice_paid", .6, { source: "stripe", account_id: "org1", revenue: 29, currency: "EUR" }); await visit(3, .6); await event("later", -30, own(3));
+    const last = async (only: Parameters<typeof now>[0] = {}, viewer = me) => Object.fromEntries((await now(only, viewer)).people!.filter(({ id: visit }) => visit <= id(3)).map(({ id: visit, lastEvent }) => [Number(visit.slice(-3)), lastEvent && [lastEvent.name, lastEvent.amount, lastEvent.currency]]));
+    const all = { 1: ["signup", undefined, undefined], 2: ["invoice_paid", 29, "EUR"], 3: undefined };
+    for (const log of [undefined, "events", "signups", "payments"] as const) expect(await last({ log }), log).toEqual(all);
+    for (let n = 10; n < 55; n++) await visit(n, .1); expect(await last()).toEqual(all); expect((await now({ visit: id(1) })).visit!.lastEvent).toMatchObject({ name: "signup" });
+    // Whoever may not see money learns no amount from it, and whoever may not see accounts nothing that only an account tells.
+    expect((await last({}, { ...me, money: false }))[2]).toEqual(["invoice_paid", undefined, undefined]); expect((await last({}, { ...me, accounts: false, people: false } as typeof me))[2]).toBeUndefined();
+  });
+
+  it("leaves out what the team hid, and shows it in the visit that somebody follows", async () => {
+    const own = (n: number) => ({ visitor_id: `d${n}`, session_id: id(n) }); await visit(1, .4, {}, 3); await event("export", .6, own(1)); for (let n = 1; n <= 45; n++) await event("heartbeat", .4 + n / 1_000, own(1)); await nameEvent(site, "heartbeat", { hidden: true });
+    for (const only of [{}, { log: "events" as const }, { filters: { country: "SE" } }, { filters: { country: "SE" }, log: "events" as const }]) { const { events, people } = await now(only), names = events!.map(row => row.name); expect(names, JSON.stringify(only)).toContain("export"); expect(names, JSON.stringify(only)).not.toContain("heartbeat"); expect(people![0].lastEvent!.name).toBe("export"); }
+    const followed = await now({ visit: id(1) }); expect(followed.visit!.lastEvent!.name).toBe("heartbeat"); expect(followed.events!.map(row => row.name)).toContain("heartbeat"); expect((await now({}, shareView([]))).events).toBeNull();
+  });
+
   it("keeps what a server or a payment company told when the page is narrowed, as far as it fits", async () => {
     await insert("accounts", { site_id: "s1", id: "se", country: "SE", channel: "Direct" }); await insert("accounts", { site_id: "s1", id: "de", country: "DE", channel: "Direct" });
     await visit(1, 5, { account_id: "se", exit_path: "/bill" }, 20); await visit(2, 6, { account_id: "de", country: "DE" }, 20);
@@ -241,6 +261,11 @@ describe("asked from outside", () => {
     expect(JSON.stringify(answer)).not.toMatch(/cus_1|"d1"/); expect(Object.keys(answer).sort()).toEqual(Object.keys(getLive.output).sort());
   });
 
+  it("says which events it listed, also when others were asked for", async () => {
+    await visit(1, 1); await event("export", 1); expect(await ask(undefined, { log: "payments" })).toMatchObject({ log: "payments", events: [] });
+    const poor = await ask(keyView(["read", "visits"]), { log: "payments" }); expect(poor.log).toBe("events"); expect(poor.events.map((row: { name: string }) => row.name)).toEqual(["export"]); expect((await ask()).log).toBe("all");
+  });
+
   it("leaves out what a key may not read, and takes filters", async () => {
     await insert("accounts", { site_id: "s1", id: "org1", props: JSON.stringify({ name: "Acme" }) }); await visit(1, 1, { account_id: "org1" }); await visit(2, 1, { country: "DE" });
     expect(await ask(keyView(["read"]))).toMatchObject({ visitors: 2, people: null, events: null }); expect(JSON.stringify(await ask(keyView(["read", "visits"])))).not.toMatch(/org1|Acme/);
@@ -291,11 +316,11 @@ describe("faces on the globe", () => {
   });
 
   it("says below a face what they did last, and on a wall no page and no amount", () => {
-    const jo = person("1", "SE", "Sweden", { page: "/pricing" }), say = (events: LiveEvent[] | null, aloud = false) => doing(jo, events, "signup", aloud);
-    expect(say(null)).toBe("/pricing"); expect(say([did("1", "$pageview", 0, { path: "/pricing" })])).toBe("/pricing"); expect(say([did("2", "signup", 0)])).toBe("/pricing"); expect(say([did("1", "signup", 0)])).toBe("Signed up");
-    expect(say([did("1", "invoice_paid", 0, { amount: 29, currency: "EUR" })])).toBe("Paid EUR 29"); expect(say([did("1", "import_done", 0)])).toBe("Import done"); expect(say([did("1", "refund", 0, { amount: -29, currency: "EUR" })])).toBe("Refund");
+    const jo = person("1", "SE", "Sweden", { page: "/pricing" }), say = (lastEvent?: LiveEvent, aloud = false) => doing({ ...jo, lastEvent }, "signup", { import_done: "First import" }, aloud);
+    expect(say()).toBe("/pricing"); expect(say(did("1", "signup", 0))).toBe("Signed up");
+    expect(say(did("1", "invoice_paid", 0, { amount: 29, currency: "EUR" }))).toBe("Paid EUR 29"); expect(say(did("1", "invoice_paid", 0))).toBe("Invoice paid"); expect(say(did("1", "import_done", 0))).toBe("First import"); expect(say(did("1", "export", 0))).toBe("Export"); expect(say(did("1", "refund", 0, { amount: -29, currency: "EUR" }))).toBe("Refund");
     // They have gone on to another page since.
-    expect(say([did("1", "signup", -60)])).toBe("/pricing"); expect(doing({ ...jo, page: null }, [], "signup")).toBeUndefined();
-    expect(say(null, true)).toBeUndefined(); expect(say([did("1", "$pageview", 0, { path: "/pricing" })], true)).toBeUndefined(); expect(say([did("1", "invoice_paid", -60, { amount: 29, currency: "EUR" })], true)).toBe("Paid"); expect(say([did("1", "signup", -180)], true)).toBeUndefined();
+    expect(say(did("1", "signup", -60))).toBe("/pricing"); expect(doing({ ...jo, page: null }, "signup", {})).toBeUndefined();
+    expect(say(undefined, true)).toBeUndefined(); expect(say(did("1", "invoice_paid", -60, { amount: 29, currency: "EUR" }), true)).toBe("Paid"); expect(say(did("1", "signup", -180), true)).toBeUndefined();
   });
 });

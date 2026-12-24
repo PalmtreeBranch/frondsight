@@ -1,6 +1,7 @@
 import { Params } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
 import type { Site } from "../core/sites.ts";
+import { hiddenEvents } from "../event-names.ts";
 import { COUNTRIES } from "../places/large.ts";
 import type { Viewer } from "../share/view.ts";
 import { ask, askOne } from "./ask.ts";
@@ -40,7 +41,7 @@ export function valuesOf(site: Pick<Site, "id">, viewer: Who, key: FilterKey): P
   return kept(site.id, `values ${viewer.accounts} ${key}`, ({ rows }) => good(rows), async () => {
     if (key === "visits") return { rows: [], more: false };
     if (key === "event" || key === "reached") {
-      const events = (await eventNames(site.id)).filter(({ name }) => !name.startsWith("$")), names = new Set(events.map(({ name }) => name)), words: string[] = key === "reached" && viewer.accounts ? await wordsOf(site.id, names) : [];
+      const hidden = await hiddenEvents(site.id), events = (await eventNames(site.id)).filter(({ name }) => !name.startsWith("$") && !hidden.has(name)), names = new Set(events.map(({ name }) => name)), words: string[] = key === "reached" && viewer.accounts ? await wordsOf(site.id, names) : [];
       // A word wins over an event that is called the same, so such an event cannot be asked for.
       const open = events.filter(({ name }) => (key === "event" ? viewer.accounts || !aboutMoney(name) : (viewer.accounts || !aboutCustomers(name)) && !Object.hasOwn(MEANINGS, name)));
       return { rows: [...words.map(value => ({ value, count: null })), ...open.map(({ name, count }) => ({ value: name, count }))], more: events.length >= 300 };

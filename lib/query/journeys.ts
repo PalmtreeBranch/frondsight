@@ -1,7 +1,8 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { hiddenEvents, titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
-import { humanEvent } from "./conditions.ts";
+import { eventTitle, type Titles } from "./conditions.ts";
 import { accountSql, filterSql, notExcluded, type Filters } from "./filters.ts";
 import type { Range } from "./range.ts";
 
@@ -15,12 +16,14 @@ export const MOST_UNITS = { session: 20_000, account: 2_000 };
 export const showWith = (show: JourneyQuery["show"], step?: string): JourneyQuery["show"] => (step && show !== "both" && step.startsWith("/") !== (show === "pages") ? "both" : show);
 
 const OTHER = "\u0000other", END = "\u0000end", BEGAN = "\u0000began";
-const labelOf = (step: string) => step === OTHER ? "Other" : step === END ? "Stopped" : step === BEGAN ? "Began" : step.startsWith("/") ? step : humanEvent(step);
+const labelOf = (step: string, called: Titles) => step === OTHER ? "Other" : step === END ? "Stopped" : step === BEGAN ? "Began" : step.startsWith("/") ? step : eventTitle(step, called);
 
 /** What people do next, or with `end` what they did before the first time that it happened. Repeats of the same step are folded into one, and rare branches are grouped as "Other". The filters ask for the visit, and for an account the visit that brought it. */
 export async function journeys(site: Site, range: Range, query: JourneyQuery, filters: Filters = {}): Promise<JourneyResult> {
   const depth = Math.min(6, Math.max(3, query.depth)), session = query.unit === "session", { end } = query, start = end ?? query.start, back = end !== undefined, show = showWith(query.show, start), stop = back ? BEGAN : END;
   const only = show === "pages" ? "e.name = '$pageview'" : show === "events" ? "e.name <> '$pageview'" : "true";
+  // What somebody hid stands in no chart and no menu, unless it is where they begin or end.
+  const hidden = [...await hiddenEvents(site.id)].filter(name => name !== start);
   const base = (params: Params, start?: string, kind = only) => {
     const id = params.add(site.id), from = params.add(range.from), to = params.add(range.to), inside = `e.site_id = ${id} and e.ts >= ${from} and e.ts < ${to} and ${kind}`;
     // The id of a visit is random already. The ids of accounts may be numbers in a row, so those are mixed first.
@@ -34,7 +37,7 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery, fi
     // Unit by unit: left to itself, Postgres reads every event of the period for the few that belong to them.
     return `
     with units as materialized (${units}), steps as (
-      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units cross join lateral (select e.* from frondsight.events e where ${column} = units.unit and ${inside} offset 0) e
+      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units cross join lateral (select e.* from frondsight.events e where ${column} = units.unit and ${inside} offset 0) e${hidden.length ? ` where e.name <> all(${params.add(hidden)}::text[])` : ""}
     ), folded as (select * from (select *, lag(step) over (partition by unit order by ts, id) as before from steps) x where before is distinct from step)`;
   };
   const read = async <T>(write: (params: Params) => string) => { const params = new Params(), text = write(params); return ask<T>(site.id, text, params.values); };
@@ -70,8 +73,8 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery, fi
       flow.set(`${id}\u0001${target}`, (flow.get(`${id}\u0001${target}`) ?? 0) + count);
     }
   }
-  const rank = (id: string) => id.endsWith(stop) ? 2 : id.endsWith(OTHER) ? 1 : 0;
-  const nodes = [...size].sort((a, b) => rank(a[0]) - rank(b[0]) || b[1] - a[1]).map(([id]) => { const split = id.indexOf(":"); return { id, label: labelOf(id.slice(split + 1)), column: Number(id.slice(0, split)) }; });
+  const called = await titles(site.id), rank = (id: string) => id.endsWith(stop) ? 2 : id.endsWith(OTHER) ? 1 : 0;
+  const nodes = [...size].sort((a, b) => rank(a[0]) - rank(b[0]) || b[1] - a[1]).map(([id]) => { const split = id.indexOf(":"); return { id, label: labelOf(id.slice(split + 1), called), column: Number(id.slice(0, split)) }; });
   const links = [...flow].map(([key, value]) => { const [source, target] = key.split("\u0001"); return { source, target, value }; }).sort((a, b) => b.value - a.value);
   if (back) {
     // Counted from the end, and drawn from left to right as time goes.
@@ -79,5 +82,5 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery, fi
     for (const link of links) [link.source, link.target] = [link.target, link.source];
     for (const path of paths) path.steps.reverse();
   }
-  return { nodes, links, total, sampled: (paths[0]?.units ?? 0) >= MOST_UNITS[query.unit], paths: paths.slice(0, 12).map(path => ({ steps: path.steps.map(labelOf), count: path.count })), starts: starts.map(row => ({ ...row, label: labelOf(row.value) })) };
+  return { nodes, links, total, sampled: (paths[0]?.units ?? 0) >= MOST_UNITS[query.unit], paths: paths.slice(0, 12).map(path => ({ steps: path.steps.map(step => labelOf(step, called)), count: path.count })), starts: starts.map(row => ({ ...row, label: labelOf(row.value, called) })) };
 }

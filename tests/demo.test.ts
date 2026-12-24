@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { from, hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { signedIn } from "./signed-in.ts";
 import { waysOf } from "../lib/alerts/where.ts";
 import { demoChore } from "../lib/chores/demo.ts";
@@ -165,11 +165,21 @@ describe("the open demo of a service", () => {
   });
 
   it("makes the pages of guests one after the other, with a rest in between, so that customers do not wait for them", async () => {
-    const pages = Array.from({ length: 3 }, () => new AbortController()), done: number[] = [], begun = pages.map((page, i) => inGuestLine(page.signal).then(() => { done.push(i); })), wait = (ms: number) => new Promise(over => setTimeout(over, ms));
+    const pages = Array.from({ length: 3 }, () => new AbortController()), done: number[] = [], begun = pages.map((page, i) => inGuestLine(from("198.51.100.7"), page.signal).then(() => { done.push(i); })), wait = (ms: number) => new Promise(over => setTimeout(over, ms));
     await wait(120); expect(done).toEqual([0]);
     pages[0].abort(); await wait(40); expect(done).toEqual([0]); await wait(200); expect(done).toEqual([0, 1]);
     // Whoever goes away while they wait takes no place, and what cannot tell when it is made keeps nobody waiting.
-    pages[2].abort(new Error("gone")); await expect(begun[2]).rejects.toThrow("gone"); pages[1].abort(); await inGuestLine(null); await inGuestLine(null); expect(done).toEqual([0, 1]);
+    pages[2].abort(new Error("gone")); await expect(begun[2]).rejects.toThrow("gone"); pages[1].abort(); const nobody = from("198.51.100.7"); await inGuestLine(nobody, null); await inGuestLine(nobody, null); expect(done).toEqual([0, 1]);
+  });
+
+  it("gives each address its turn, so one that asks for many pages holds up only itself", async () => {
+    const made: string[] = [], all: Promise<void>[] = [], ask = (ip: string, name: string) => { const page = new AbortController(); all.push(inGuestLine(from(ip), page.signal).then(() => { made.push(name); page.abort(); })); };
+    for (const n of [1, 2, 3, 4]) ask("198.51.100.7", `greedy ${n}`);
+    ask("203.0.113.9", "somebody else"); await Promise.all(all); expect(made.slice(0, 2)).toEqual(["greedy 1", "somebody else"]); expect(made).toHaveLength(5);
+    // More than twenty at once from one address are too many, and the others still get their place.
+    const held = new AbortController(); await inGuestLine(from("198.51.100.7"), held.signal);
+    const crowd = Array.from({ length: 25 }, () => inGuestLine(from("198.51.100.7"), null).then(() => "made", () => "told to come back")), other = inGuestLine(from("203.0.113.9"), null).then(() => "made", () => "told to come back"); held.abort();
+    const told = await Promise.all(crowd); expect(told.filter(answer => answer === "made")).toHaveLength(20); expect(told.filter(answer => answer !== "made")).toHaveLength(5); expect(await other).toBe("made");
   });
 
   it("turns away an address that asks without end", async () => {

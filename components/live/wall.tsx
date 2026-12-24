@@ -4,6 +4,7 @@ import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/arc/button/button";
 import { Icon } from "@/components/arc/lib/icons";
 import { Switch } from "@/components/arc/switch/switch";
+import { useTitles } from "@/components/app/event-titles";
 import { usePolling } from "@/components/app/use-polling";
 import { useRemembered } from "@/components/app/use-remembered";
 import { LiveMap, standing, type LiveShape } from "@/components/map/live-map";
@@ -38,7 +39,7 @@ function useAwake() {
 /** Now, for a screen on the wall: large, without anything about a single person, and without amounts until somebody switches them on. */
 export function LiveWall({ address, name, signup = "", shape, credit, every = 5_000, onClose }: { address: string; name: string; /** The event that a signup is called. Without it only sums are known, as on a page that somebody shared. */ signup?: string; shape: LiveShape; credit?: ReactNode; every?: number; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), stage = useRef<HTMLDivElement>(null), sound = useRef<AudioContext>(null), known = useRef<Set<string>>(null), [resting, setResting] = useState(false);
-  const [rings, setRings] = useRemembered("wall-sound", "off", SWITCH), [amounts, setAmounts] = useRemembered("wall-amounts", "off", SWITCH);
+  const titles = useTitles(), [rings, setRings] = useRemembered("wall-sound", "off", SWITCH), [amounts, setAmounts] = useRemembered("wall-amounts", "off", SWITCH);
   const { data, failed } = usePolling<LiveNow | SharedNow>(`${address}?log=events`, every), { data: today } = usePolling<LiveToday>(`${address}?today=1`, 60_000);
   useAwake();
 
@@ -59,7 +60,7 @@ export function LiveWall({ address, name, signup = "", shape, credit, every = 5_
     return () => { clearTimeout(timer); for (const name of ["pointermove", "pointerdown", "keydown"]) node.removeEventListener(name, awake); };
   }, []);
 
-  const told = data ? tell(data, signup) : [], people = useMemo(() => data?.people && standing(data.people, person => doing(person, data.events, signup, true)), [data, signup]);
+  const told = data ? tell(data, signup, titles) : [], people = useMemo(() => data?.people && standing(data.people, person => doing(person, signup, titles, true)), [data, signup, titles]);
   // A browser makes no sound before somebody has touched the page. Opening this was a click, so that is done.
   useEffect(() => {
     if (!data) return;

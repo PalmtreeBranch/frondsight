@@ -8,6 +8,7 @@ import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { openShare } from "../lib/share/links.ts";
 import { besideOf, codeOf, readWish, roomOf, type Choice, type Wish } from "../lib/share/looks.ts";
 import { choicesOf, forgetWidget, widgetPage } from "../lib/share/widget.ts";
+import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
 
 const WISH = { look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true } as Wish, at = (minutes: number) => new Date(Date.now() - minutes * 60_000);
@@ -42,6 +43,19 @@ describe("what somebody chooses", () => {
 });
 
 describe("a widget", () => {
+  it("goes with its site, with its plan and with itself, however long its numbers hold", async () => {
+    off = hostedOn(); await visit(1, 100); const id = await make({ look: "chart", figures: ["visitors"], period: "12m", named: true } as Partial<Wish>), now = Date.now(), MINUTE = 60_000, page = (minutes: number) => widgetPage(id, now + minutes * MINUTE);
+    expect(await page(0)).toContain("Tom &amp; &lt;b&gt;Jerry"); await visit(2, 100); delete (globalThis as any).__frondsightKept;
+    // The numbers stay for an hour. That there is still something to show is looked at each minute, and a database that does not answer takes nothing away.
+    expect(await page(30)).toContain("<b>1</b>"); expect(await page(61)).toContain("<b>2</b>");
+    await closeSite("s1"); expect(await page(61.5)).toContain("<b>2</b>"); expect(await page(62.5)).toBeNull();
+    await reopenSite("s1"); expect(await page(63.1)).toContain("Tom &amp;");
+    await sql("delete from frondsight.shares where id = $1", [id]); expect(await page(64.5)).toBeNull();
+  });
+  it("cuts the name of the site when there is no room, and never the period", async () => {
+    await visit(1, 100); const html = (await text(await make({ look: "week", figures: ["visitors"], period: "90d", named: true } as Partial<Wish>))).html;
+    expect(html).toContain('<p class="named"><b>Tom &amp; &lt;b&gt;Jerry&lt;/b&gt;</b> <span class="soft">last 90 days</span></p>'); expect(html).toContain(".named b{overflow:hidden;text-overflow:ellipsis}.named .soft{flex:none}");
+  });
   it("counts who is there, and loads and runs nothing", async () => {
     const id = await make(); expect((await text(id)).html).toContain("Nobody here right now"); forgetWidget(id); delete (globalThis as any).__frondsightKept;
     await visit(1, 1); expect((await text(id)).html).toContain("<b>1</b> person here now"); forgetWidget(id); delete (globalThis as any).__frondsightKept;

@@ -36,10 +36,10 @@ export async function openDemo(headers: Headers, free = false): Promise<Site | u
  * process at most, and the reports of a customer the other half. Whoever stands in line for too long is told to come back.
  */
 const holder = globalThis as unknown as { __frondsightGuests?: Gate };
-const line = () => (holder.__frondsightGuests ??= new Gate({ each: 1, all: 1, line: 100, patience: 15_000 })), LONGEST = 20_000, REST = 1_000;
-/** Waits for a place, and keeps it until the page is made. `made` ends then, and also when whoever asked has gone. */
-export const inGuestLine = (made: AbortSignal | null): Promise<void> => new Promise((begin, refuse) => {
-  line().run(DEMO, () => new Promise<void>(done => {
+const line = () => (holder.__frondsightGuests ??= new Gate({ each: 1, all: 1, line: 20, lineAll: 100, patience: 15_000 })), LONGEST = 20_000, REST = 1_000;
+/** Waits for a place, and keeps it until the page is made. `made` ends then, and also when whoever asked has gone. Each address has its turn, so one that asks for a hundred pages holds up only itself. */
+export const inGuestLine = (headers: Headers, made: AbortSignal | null): Promise<void> => new Promise((begin, refuse) => {
+  line().run(addressGroup(clientIp(headers)), () => new Promise<void>(done => {
     const from = performance.now();
     begin();
     if (!made || made.aborted) return done();

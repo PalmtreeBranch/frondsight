@@ -24,8 +24,9 @@ export const getLive: Report = {
     visitors: { type: "integer", description: "Visitors in the last five minutes." }, minutes: { type: "array", description: "Visitors in each of the last 30 minutes, the oldest first." },
     pages: counts("pages, by the one that somebody is on"), sources: counts("sites and campaigns that they came from"), channels: counts("channels"), countries: counts("countries, by their two letters"), devices: counts("kinds of device"), browsers: counts("browsers"),
     places: { type: "array", description: "Where they are, with the largest places first. Without lat and lon only the country is known." },
-    people: { type: "array", description: "Up to a hundred visitors, the latest first: the id of the visit, a made-up name, the account if they are signed in, how many visits they have made by now, up to 1,000, and what is known of this one. chance is there where something is known about how likely they are to pay. Null where visits may not be looked at one by one, and with a filter for a place where few people live." },
-    events: { type: "array", description: "The latest 40 events of the kind asked for, from the website, from servers, from a database and from payments, with their properties. Null in the same cases." },
+    people: { type: "array", description: "Up to a hundred visitors, the latest first: the id of the visit, a made-up name, the account if they are signed in, how many visits they have made by now, up to 1,000, and what is known of this one. lastEvent is the last thing they did besides opening pages, also when a server or a payment company told of it. chance is there where something is known about how likely they are to pay. Null where visits may not be looked at one by one, and with a filter for a place where few people live." },
+    log: { type: "string", description: "Which events are listed. It says events where somebody who may not see money asked for payments." },
+    events: { type: "array", description: "The latest 40 events of the kind asked for, from the website, from servers, from a database and from payments, with their properties. Those that the team hid are not among them. Null in the same cases." },
   },
   async run(site, args, viewer) {
     const { filters, note } = await narrowedBy(site, args, "single", viewer), now = await liveNow(site, viewer, { filters, log: args.log as LogOf | undefined }), props = viewer.accounts ? await propsOf(site, [...new Set((now.events ?? []).flatMap(event => (event.account ? [event.account.id] : [])))]) : null;
@@ -33,7 +34,7 @@ export const getLive: Report = {
       visitors: now.visitors, minutes: now.minutes, pages: rows("path", now.lists.page), sources: rows("source", now.lists.source), channels: rows("channel", now.lists.channel), countries: rows("country", now.lists.country), devices: rows("device", now.lists.device), browsers: rows("browser", now.lists.browser),
       places: now.places.slice(0, 50).map(({ last: _, ...place }) => place), ...(now.places.length ? await placesNamed() : {}), people: now.people?.map(({ look: _, ...person }) => person) ?? null,
       events: now.events?.map(({ account, visit, who, ...event }) => ({ ...event, visit, who, accountId: account?.id ?? null, accountProps: (account && props?.get(account.id)) ?? null })) ?? null,
-      ...(now.since ? { eventsSince: now.since } : {}), ...note, ...(now.few ? { notListed: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}),
+      log: now.log, ...(now.since ? { eventsSince: now.since } : {}), ...note, ...(now.few ? { notListed: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}),
     };
   },
 };

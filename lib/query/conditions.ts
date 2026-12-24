@@ -1,11 +1,16 @@
 import type { Params } from "../core/db.ts";
 import { cleanText } from "../ingest/privacy.ts";
+import { meaning } from "./meaning.ts";
 
 export type PropOp = "is" | "is_not" | "contains" | "gt" | "lt" | "exists" | "not_exists";
 export interface PropFilter { key: string; op: PropOp; value?: string }
-/** One thing that can happen: a named event, or a view of a page. `*` at the end of a page matches everything below it. */
-export interface Condition { event?: string; page?: string; filters?: PropFilter[] }
-export interface Step extends Condition { label?: string }
+/** How a page is held against the one that is written down: the same, any other, one with this in it, one that ends with it. */
+export type Match = "is" | "not" | "has" | "ends";
+const MATCHES: Match[] = ["is", "not", "has", "ends"];
+/** One thing that can happen: a named event, or a view of a page. `*` at the end of a page matches everything below it. Without `match` the page is the one that is written, and without `host` it can be on any. */
+export interface Condition { event?: string; page?: string; match?: Match; host?: string; filters?: PropFilter[] }
+/** `absent` turns a step around: whoever does it between the step before and the one after is out. */
+export interface Step extends Condition { label?: string; absent?: true }
 
 const OPS: PropOp[] = ["is", "is_not", "contains", "gt", "lt", "exists", "not_exists"];
 
@@ -20,9 +25,13 @@ export const textIn = (value: unknown, most: number): string => (["string", "num
 
 export function parseCondition(input: unknown): Condition {
   if (!input || typeof input !== "object") throw new Error("Choose an event or a page.");
-  const { event, page, filters } = input as Condition;
-  const condition: Condition = {}, path = typeof page === "string" ? textIn(page, 300) : "", name = typeof event === "string" ? textIn(event, 80) : "";
-  if (path) condition.page = path.startsWith("/") ? path : cleanText(`/${path}`, 300);
+  const { event, page, match, host, filters } = input as Condition;
+  if (match !== undefined && !MATCHES.includes(match)) throw new Error("match must be is, not, has or ends.");
+  const part = match === "has" || match === "ends", condition: Condition = {}, given = typeof page === "string" ? textIn(page, 300) : "", path = part ? given.replace(/^\*+|\*+$/g, "") : given, name = typeof event === "string" ? textIn(event, 80) : "";
+  // As it stands in the address of the page, or with everything around it that somebody copied along.
+  const where = typeof host === "string" ? textIn(host, 200).toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") : "";
+  if (!path && ((match && match !== "is") || where)) throw new Error("Write the address of the page, such as /pricing.");
+  if (path) Object.assign(condition, { page: part || path.startsWith("/") ? path : cleanText(`/${path}`, 300) }, match && match !== "is" ? { match } : {}, where ? { host: where } : {});
   else if (name) condition.event = name;
   else throw new Error("Choose an event or a page.");
   // Whatever is left out in silence makes a number of something that nobody asked for.
@@ -39,10 +48,25 @@ export function parseCondition(input: unknown): Condition {
   return condition;
 }
 
-export function conditionLabel({ page, event }: Condition): string {
-  if (!page) return humanEvent(event ?? "");
-  if (page === "/*" || page === "*") return "Visited any page";
-  return page.endsWith("/*") ? `Viewed a page under ${page.slice(0, -2)}` : `Viewed ${page}`;
+/** What a site calls its events, by the name that is stored. `titles()` of `lib/event-names.ts` gives them. */
+export type Titles = Record<string, string>;
+/** An event as it is shown: by the name that somebody gave it, or else in words. */
+export const eventTitle = (name: string, titles?: Titles): string => (titles && Object.hasOwn(titles, name) ? titles[name] : humanEvent(name));
+
+export function conditionLabel({ page, event, match = "is", host }: Condition, titles?: Titles): string {
+  if (!page) return eventTitle(event ?? "", titles);
+  const on = host ? ` on ${host}` : "", under = page.endsWith("/*") ? `under ${page.slice(0, -2)}` : page.endsWith("*") ? `that begins with ${page.slice(0, -1)}` : null;
+  if (match === "has") return `Viewed a page with ${page} in it${on}`;
+  if (match === "ends") return `Viewed a page that ends with ${page}${on}`;
+  if (page === "/*" || page === "*") return match === "not" ? "Viewed no page of the website" : `Visited any page${on}`;
+  if (match === "not") return `${under ? `Viewed a page that is not ${under}` : `Viewed another page than ${page}`}${on}`;
+  return `${under ? `Viewed a page ${under}` : `Viewed ${page}`}${on}`;
+}
+/** A step in words, by the name that somebody gave it if there is one. */
+export function stepLabel(step: Step, titles?: Titles): string {
+  if (step.label || !step.absent) return step.label || conditionLabel(step, titles);
+  const what = conditionLabel(step, titles);
+  return step.page ? what.replace(/^Viewed /, "Did not view ").replace(/^Visited /, "Did not visit ") : `Did not do "${what}"`;
 }
 
 /** "onb_call_succeeded" reads as "Onb call succeeded"; the raw name stays available next to it. */
@@ -55,16 +79,34 @@ export function humanEvent(name: string): string {
 /** A page without the slash that many people write at its end. Pages are stored without it, see `scrubPath`. */
 export const bare = (page: string) => page.replace(/(.)\/+$/, "$1");
 
+/**
+ * Whether a row is this event. Paid, renewed and refunded are words for what several events say, whatever a payment company
+ * calls it. An event of the site with the same name goes on counting, so what was saved before the words finds what it found.
+ */
+function eventIs(name: string | undefined, params: Params, alias: string): string {
+  const same = `${alias}.name = ${params.add(name)}`, said = isMoneyWord(name) ? meaning(name!)!.event!(alias) : null;
+  return said ? `((${said}) or ${same})` : same;
+}
+/** The words for money, in the order in which menus offer them. */
+export const MONEY_WORDS: readonly string[] = ["paid", "renewed", "refunded"];
+export const isMoneyWord = (name: string | undefined): boolean => MONEY_WORDS.includes(name ?? "");
+
 export function conditionSql(condition: Condition, params: Params, alias = "e"): string {
   const parts: string[] = [];
   if (condition.page) {
     parts.push(`${alias}.name = '$pageview'`);
-    if (condition.page.endsWith("*")) {
-      const prefix = condition.page.slice(0, -1);
+    const { page, match = "is", host } = condition;
+    let test: string;
+    if (match === "has") test = `position(lower(${params.add(page)}) in lower(${alias}.path)) > 0`;
+    else if (match === "ends") { const end = params.add(bare(page)); test = `lower(right(${alias}.path, char_length(${end}))) = lower(${end})`; }
+    else if (page.endsWith("*")) {
+      const prefix = page.slice(0, -1);
       const itself = prefix.replace(/\/$/, "");
-      parts.push(`(starts_with(${alias}.path, ${params.add(prefix)})${prefix.endsWith("/") && itself ? ` or ${alias}.path = ${params.add(itself)}` : ""})`);
-    } else parts.push(`${alias}.path = ${params.add(bare(condition.page))}`);
-  } else parts.push(`${alias}.name = ${params.add(condition.event)}`);
+      test = `(starts_with(${alias}.path, ${params.add(prefix)})${prefix.endsWith("/") && itself ? ` or ${alias}.path = ${params.add(itself)}` : ""})`;
+    } else test = `${alias}.path = ${params.add(bare(page))}`;
+    parts.push(match === "not" ? `not ${test}` : test);
+    if (host) parts.push(`${alias}.hostname = ${params.add(host)}`);
+  } else parts.push(eventIs(condition.event, params, alias));
   for (const { key, op, value = "" } of condition.filters ?? []) {
     const field = `${alias}.props ->> ${params.add(key)}`;
     if (op === "exists") parts.push(`${field} is not null`);

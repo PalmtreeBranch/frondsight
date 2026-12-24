@@ -20,7 +20,7 @@ A link shows the numbers of one site to people without an account, such as inves
 | Live | How many people are there now, the last 30 minutes, and where they are, on a map or a globe, also as a full screen for a wall. It updates every half a minute. With the overview it also has the sums of today |
 | Amounts of money and paying customers | Revenue, recurring revenue and new customers, in all and for each source, page and country |
 | What buyers have in common | A page of its own with the sums of [Buyers](buyers.md): where buyers came from, what they did before they paid, on which days and at which hours they pay, how long they take, and who comes back. Never who they are, and not who is likely to pay next |
-| They may filter | A click on a row narrows the page to it, by anything that stands in the lists |
+| They may filter | A click on a row narrows the page to it, by anything that stands in the lists. A narrowed page has no amounts |
 
 The overview and Live can each be shared alone. The others belong to the overview, and what buyers have in common belongs to the amounts.
 
@@ -28,13 +28,14 @@ The page is made of sums. It never shows single visits, accounts, users, propert
 
 - What fewer than three visitors share is left out of the lists.
 - What brought fewer than 30 visitors or three customers does not stand among the sources of buyers, and neither does what fewer than three of them did.
-- Where fewer than three customers paid, a row says neither how many they were nor how much, and neither does a page that somebody narrowed to them. The amount for all together is there as soon as you tick amounts.
-- With a filter, it shows nothing at all unless ten visitors fit on at least one day of the period. Otherwise somebody could ask for one phone in one small town and follow it. Of each list one row can be chosen at a time.
+- Where fewer than three customers paid, a row says neither how many they were nor how much. If the total less all the other rows would then be the bill of one or two, the smallest of those rows has no amount either.
+- With a filter it says nothing about money, and it shows nothing at all unless ten visitors fit on at least one day of the period. Otherwise somebody could ask for one phone in one small town and follow it. Of each list one row can be chosen at a time.
+- No list has events that say that somebody paid, such as `invoice_paid`, nor events that you [hid](events.md#hide-one).
 - On the map of Live a dot is the middle of a large city, or else of the region or country. It says nothing about who that is, what they look at or where they came from.
 
-This keeps single people and single bills out of sight, and does not make them impossible to work out. Whoever may filter can put many views side by side and subtract. So tick filters, above all together with amounts, only for people whom you trust that far.
+This keeps single people and single bills out of sight, and does not make them impossible to work out. The amounts for all together stand there for every day, so on a day on which only one customer paid, that is their bill. Whoever puts many periods, lists and filters side by side can subtract. So tick amounts only where people may know what a single customer pays, and filters only for people whom you trust that far.
 
-Paths of pages, names of events and names of campaigns stand there as they are. If one of them says something that strangers should not read, do not share the site, or leave it out of tracking first.
+Paths of pages and names of campaigns stand there as they are, and events by the name that your team gave them. If one of them says something that strangers should not read, do not share the site, or leave it out of tracking first. An event you can also hide.
 
 ## The picture in a chat
 

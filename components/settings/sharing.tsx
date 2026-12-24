@@ -10,6 +10,7 @@ import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
+import { DialogTrigger } from "@/components/arc/dialog/dialog";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Input } from "@/components/arc/input/input";
 import { PasswordField } from "@/components/arc/password-field/password-field";
@@ -60,7 +61,7 @@ export function Sharing({ siteId, origin, links, ends }: { siteId: string; origi
 function Change({ siteId, link, ends }: { siteId: string; link: ShareItem; ends: Ends }) {
   const [open, setOpen] = useState(false), [shows, setShows] = useState(link.shows), [until, setUntil] = useState("same"), [secret, setSecret] = useState("same");
   const passwords = [{ value: "same", label: link.password ? "Keep the password" : "Without a password" }, { value: "new", label: link.password ? "A new password" : "With a password" }, ...(link.password ? [{ value: "none", label: "No password" }] : [])];
-  return <FormDialog title={`Change ${link.name}`} submit="Save" open={open} onOpenChange={next => { setOpen(next); if (next) { setShows(link.shows); setUntil(link.ended ? "30" : "same"); setSecret("same"); } }} trigger={<Button variant="secondary" aria-label={`Change ${link.name}`} onClick={() => { setShows(link.shows); setUntil(link.ended ? "30" : "same"); setSecret("same"); setOpen(true); }}>Change</Button>}
+  return <FormDialog title={`Change ${link.name}`} submit="Save" open={open} onOpenChange={next => { setOpen(next); if (next) { setShows(link.shows); setUntil(link.ended ? "30" : "same"); setSecret("same"); } }} trigger={<DialogTrigger asChild><Button variant="secondary" aria-label={`Change ${link.name}`}>Change</Button></DialogTrigger>}
     action={form => changeSharing(siteId, link.id, { name: String(form.get("name")), shows, password: secret === "new" ? String(form.get("password")) : "", newPassword: secret !== "same", ends: until })}>
     <Input label="Name" name="name" defaultValue={link.name} maxLength={60} required />
     <Ticks shows={shows} onChange={setShows} />

@@ -43,7 +43,7 @@ function readDraft(value: string | undefined): { draft?: FunnelDraft; problem?: 
 
 export default async function NewFunnel({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { address, site, member, range, query } = await openPage(params, searchParams);
-  if (!can(member.role, "manage")) return <NotAllowed site={site} right="manage" title="New funnel" />;
+  if (!can(member.role, "manage")) return <NotAllowed site={site} right="manage" title="New funnel" back={{ to: "/funnels", label: "All funnels" }} />;
   const [names, { bar }] = await Promise.all([known(site.id), narrowed(site, member, query, "funnels")]), nouns = plural(site.account_noun), given = text(query.draft), { draft, problem } = readDraft(given), asked = text(query.start), start = asked?.startsWith("/") ? asked.slice(0, 300) : names.events.find(name => name === asked), first = start ?? (names.events.includes(site.signup_event) ? site.signup_event : "");
   return <Page title="New funnel" lead={draft ? undefined : `Choose what people do first, then what should follow. You see how many ${nouns} get that far while you write it.`} back={{ href: carry(`/${site.id}/funnels`, query), label: "Funnels" }} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
     <FilterBar {...bar} never="A funnel is written with the numbers of everybody. Saved, it follows your filters." />

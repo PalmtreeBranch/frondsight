@@ -13,6 +13,7 @@ import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { useAim, useQuery } from "@/components/app/controls";
 import { Download } from "@/components/app/download";
+import { useTitles } from "@/components/app/event-titles";
 import { ServiceMark } from "@/components/app/service-mark";
 import { useComing } from "@/components/app/use-coming.ts";
 import { ui } from "@/components/app/ui";
@@ -25,7 +26,7 @@ import { named as completed, type Added } from "@/lib/href.ts";
 import { flagOf, valueLabel } from "@/lib/labels.ts";
 import { nextPost } from "@/lib/next-post.ts";
 import { UNKNOWN } from "@/lib/query/attribution-math.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle, type Titles } from "@/lib/query/conditions.ts";
 import { isDimension, MOST_VALUES, NONE } from "@/lib/query/filters.ts";
 import type { Came, Coming } from "@/lib/page.ts";
 import type { ListRow } from "@/lib/query/outcomes.ts";
@@ -35,7 +36,7 @@ import { rateOf } from "./metric-board";
 import styles from "./analytics.module.css";
 
 const EXTRA = { page: "Views", event: "Times" } as Record<string, string>;
-const nameOf = (by: BreakdownKey, value: string) => (by === "event" && value !== UNKNOWN ? humanEvent(value) : valueLabel(by, value));
+const nameOf = (by: BreakdownKey, { value, called }: ListRow, titles: Titles) => called ?? (by === "event" && value !== UNKNOWN ? eventTitle(value, titles) : valueLabel(by, value));
 /** What stands before a name: the flag of a place, or the letter of a service. */
 const markOf = (by: BreakdownKey, value: string) => { const flag = flagOf(by, value); return flag ? <span className={styles.flag} aria-hidden="true">{flag}</span> : by === "service" && value !== NONE && value !== UNKNOWN ? <ServiceMark look={serviceLook(value)} size={16} /> : null; };
 /** What a row says about a result. */
@@ -117,11 +118,11 @@ function usePick(by: BreakdownKey, one: boolean, onPick?: () => void) {
 }
 
 function Rows({ rows, still, one, failed, said, by, empty, result, sorted, currency }: { rows?: ListRow[]; still: boolean; one: boolean; failed?: boolean; said?: string; by: BreakdownKey; empty: string; result?: Result; sorted: boolean; currency: string }) {
-  const pick = usePick(by, one), size = (row: ListRow) => (sorted && result ? brought(row, result) : row.visitors), most = Math.max(...(rows ?? []).map(size), 0) || 1;
+  const titles = useTitles(), pick = usePick(by, one), size = (row: ListRow) => (sorted && result ? brought(row, result) : row.visitors), most = Math.max(...(rows ?? []).map(size), 0) || 1;
   if (failed || said) return <p className={styles.empty} role="alert">{said ?? "This list could not be read. Reload the page to try again."}</p>;
   return <ul className={styles.list} aria-busy={!rows}>
     {!rows ? [46, 38, 42, 30, 34].map((width, i) => <li key={i}><div className={styles.listRow} data-still=""><span className={styles.ghost} style={{ width: `${width}%` }} />{!i && <span className={ui.unseen}>Loading…</span>}</div></li>) : !rows.length ? <li className={styles.empty}>{empty}</li> : rows.map(row => {
-      const { on, out, does, pick: choose } = pick(row.value), label = nameOf(by, row.value), of = result && brought(row, result), whole = of !== undefined && (result!.unit === "money" ? money(Math.round(of), currency) : count(of));
+      const { on, out, does, pick: choose } = pick(row.value), label = nameOf(by, row, titles), of = result && brought(row, result), whole = of !== undefined && (result!.unit === "money" ? money(Math.round(of), currency) : count(of));
       const inside = <>
         <span className={styles.bar} data-tone={sorted ? "bars" : undefined} style={{ transform: `scaleX(${Math.max(0, size(row) / most).toFixed(4)})` }} aria-hidden="true" />
         {markOf(by, row.value)}
@@ -149,7 +150,7 @@ interface Column { key: string; label: string; hint?: string; value: (row: ListR
 
 /** Everything there is about one question, to search, to sort and to take along. */
 function FullList({ list, by, label, empty, results, result, order: kept, onOrder, currency, href, still: quiet, one, onPick }: { list: List; by: BreakdownKey; label: string; empty: string; results: Result[]; result?: Result; order?: string | null; onOrder: (order: string | null) => void; currency: string; href?: string; still: boolean; one: boolean; onPick: () => void }) {
-  const [text, setText] = useState(""), pick = usePick(by, one, onPick);
+  const titles = useTitles(), [text, setText] = useState(""), pick = usePick(by, one, onPick);
   const amount = (value: number) => money(Math.round(value), currency);
   const figure = (item: Result): Column => ({ key: item.key, label: item.label, hint: item.hint, value: row => brought(row, item) || null, write: item.unit === "money" ? amount : count });
   // What the chart shows stands first, so it is in sight on a phone as well.
@@ -161,12 +162,12 @@ function FullList({ list, by, label, empty, results, result, order: kept, onOrde
   ];
   if (list.failed) return <p className={styles.empty} role="alert">This list could not be read. Close it and try again.</p>;
   if (!list.rows) return <p className={styles.empty} aria-busy="true">Loading…</p>;
-  const wanted = text.trim().toLowerCase(), found = list.rows.filter(row => !wanted || nameOf(by, row.value).toLowerCase().includes(wanted) || row.value.toLowerCase().includes(wanted));
+  const wanted = text.trim().toLowerCase(), found = list.rows.filter(row => !wanted || nameOf(by, row, titles).toLowerCase().includes(wanted) || row.value.toLowerCase().includes(wanted));
   // What the chart draws is kept as that, so the list follows when it draws something else.
   const wished = kept?.replace(UP, "") ?? "visitors", wish = wished === RESULT ? result?.key : wished, by1 = wish === "name" ? undefined : columns.find(column => column.key === wish) ?? columns[0], sort = { key: by1?.key ?? "name", up: !!kept?.endsWith(UP) && (!by1 || by1.key === wish) }, way = sort.up ? 1 : -1;
   const setSort = ({ key, up }: { key: string; up: boolean }) => onOrder(key === "visitors" && !up ? null : `${key === result?.key ? RESULT : key}${up ? UP : ""}`);
   // Rows without a number stand last, whichever way the list goes.
-  const rows = [...found].sort((a, b) => { if (!by1) return way * nameOf(by, a.value).localeCompare(nameOf(by, b.value), "en"); const x = by1.value(a), y = by1.value(b); return x === y ? b.visitors - a.visitors : x === null ? 1 : y === null ? -1 : way * (x - y); });
+  const rows = [...found].sort((a, b) => { if (!by1) return way * nameOf(by, a, titles).localeCompare(nameOf(by, b, titles), "en"); const x = by1.value(a), y = by1.value(b); return x === y ? b.visitors - a.visitors : x === null ? 1 : y === null ? -1 : way * (x - y); });
   const head = (key: string, name: string, hint?: string) => { const on = sort.key === key; return <button type="button" className={styles.sortButton} data-on={on ? "" : undefined} title={hint} onClick={() => setSort({ key, up: on ? !sort.up : key === "name" })}><span className={styles.thText}>{name}</span><span className={styles.sortIcon} aria-hidden="true"><Icon icon={on && sort.up ? ArrowUp02Icon : ArrowDown02Icon} size={14} /></span></button>; };
   const order = (key: string) => (sort.key === key ? (sort.up ? "ascending" : "descending") : undefined);
   return <div className={styles.fullList}>
@@ -174,7 +175,7 @@ function FullList({ list, by, label, empty, results, result, order: kept, onOrde
     {!rows.length ? <p className={styles.empty}>{wanted ? "Nothing here is called that." : empty}</p> : <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={label}><table className={styles.table}>
       <thead><tr><th scope="col" className={styles.colName} aria-sort={order("name")}>{head("name", label)}</th>{columns.map(column => <th key={column.key} scope="col" aria-sort={order(column.key)}>{head(column.key, column.label, column.hint)}</th>)}</tr></thead>
       <tbody>{rows.map(row => {
-        const { on, does, pick: choose } = pick(row.value), name = nameOf(by, row.value), said = <>{markOf(by, row.value)}<span className={styles.rowName} title={name}>{name}</span></>, still = quiet || row.value === UNKNOWN;
+        const { on, does, pick: choose } = pick(row.value), name = nameOf(by, row, titles), said = <>{markOf(by, row.value)}<span className={styles.rowName} title={name}>{name}</span></>, still = quiet || row.value === UNKNOWN;
         return <tr key={row.value} className={still ? undefined : styles.tr} aria-current={on ? "true" : undefined} onClick={still ? undefined : choose}>
           <td className={styles.colName}>{still ? <span className={styles.cellButton} data-still="">{said}</span> : <button type="button" className={styles.cellButton} aria-label={`${name}. ${does}`} onClick={event => { event.stopPropagation(); choose(); }}>{said}</button>}</td>
           {columns.map(column => { const value = column.value(row); return <td key={column.key}>{value === null ? <span className={styles.cellMuted}>–</span> : column.write(value)}</td>; })}

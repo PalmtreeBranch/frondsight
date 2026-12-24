@@ -15,7 +15,7 @@ export interface Answered {
   /** What the example asks. A word that begins with a colon is an id, which the script finds in the made-up site. */ ask: Record<string, string>;
   /** The chapters that explain what stands in it, as Markdown. */ more: string;
   /** What a setting means that the report itself leaves without a word, as Markdown. */ settings?: Record<string, string>;
-  /** Most answers are an object, and some a list of them. */ answer: Fields; list?: true;
+  /** Most answers are an object, and some a list of them. */ answer: Fields; list?: true; /** A report that answers with a plain list as long as nobody sets anything: when that is, and what each entry holds. */ bare?: { says: string; answer: Fields };
 }
 /** The headings in the list of all reports, in their order. */
 export const PARTS = ["Visitors", "Customers and money", "What people do", "Accounts", "Everything else"] as const;
@@ -124,12 +124,22 @@ const DONE: Fields = {
 const VISITORS = number("Visitors.");
 const NAMED = (name: string, says: string): Fields => ({ [name]: text(says), visitors: VISITORS });
 
-const PLAIN_STEP: Fields = { event: sometimes(text("The name of an event.")), page: sometimes(text("Or a page. `/blog/*` is every page under it.")), label: sometimes(text("What the step is called, when it has a name of its own.")) };
-const STEP: Fields = {
-  ...PLAIN_STEP,
+const PLAIN_STEP: Fields = { event: sometimes(text("The name of an event. `paid`, `renewed` and `refunded` stand for every payment of that kind.")), page: sometimes(text("Or a page. `/blog/*` is every page under it.")), label: sometimes(text("What the step is called, when it has a name of its own.")) };
+export const STEP: Fields = {
+  ...PLAIN_STEP, match: sometimes(text("How the page is compared: `is`, `not`, `has` or `ends`. Without it, it is this page.")), host: sometimes(text("The host that the page has to be on.")), absent: sometimes(yes("True for something that must not happen.")),
   filters: sometimes(list("What the event has to come with.", { key: text("The property."), op: text("`is`, `is_not`, `contains`, `gt`, `lt`, `exists` or `not_exists`."), value: sometimes(text("What it is held against.")) })),
 };
-const FUNNEL: Fields = {
+/** An event as people here read it. */
+const CALLED: Fields = {
+  name: text("The name that it is sent with. Other reports take it as `event`, `goal` or in a step."), title: text("What people read. It is the name in words, or the one that somebody here gave it."),
+  hidden: sometimes(yes("True for one that somebody took out of lists and menus. It is still counted.")),
+};
+/** How many of all did it. */
+const SHARES: Fields = {
+  shareOfVisitors: maybe(number("The visitors who did it as a share of everybody who came, from 0 to 1. Null when fewer than 30 came.")),
+  shareOfActive: maybe(number("The accounts that did it as a share of those that did anything, in the same way. Null as well for what a payment company tells.")),
+};
+export const FUNNEL: Fields = {
   counts: text("What is counted: `account`, `user`, `visitor`, or `mixed`, which follows a visitor into the account they create."),
   window_hours: number("How many hours somebody has to finish, from the first step on."),
 };
@@ -237,9 +247,13 @@ export const ANSWERS: Record<string, Answered> = {
       pages: list("The eight pages with the most of them.", NAMED("path", "The page.")), sources: list("The eight largest sites and campaigns that they came from.", NAMED("source", "The site or the campaign source.")), channels: list("The eight largest channels.", NAMED("channel", "The channel.")),
       countries: list("The eight largest countries.", NAMED("country", "Two letters, such as `SE`.")), devices: list("The kinds of device.", NAMED("device", "`Desktop`, `Mobile` or `Tablet`.")), browsers: list("The eight largest browsers.", NAMED("browser", "The browser.")),
       places: list("Up to 50 places, the largest first.", { country: maybe(text("Two letters, such as `SE`.")), name: text("The place in words."), lat: sometimes(number("Where it is on a map. Missing when only the country is known.")), lon: sometimes(number("Goes with `lat`.")), visitors: VISITORS }), places_from: PLACES_FROM,
-      people: maybe(list("Up to a hundred of them one by one, the latest first. Null where single visits are switched off, and when `notListed` is there.", { ...PERSON, chance: CHANCE, visits: number("How many visits they have made by now, with this one and up to 1,000, as far as they were recognised.") })),
+      people: maybe(list("Up to a hundred of them one by one, the latest first. Null where single visits are switched off, and when `notListed` is there.", {
+        ...PERSON, chance: CHANCE, visits: number("How many visits they have made by now, with this one and up to 1,000, as far as they were recognised."),
+        lastEvent: sometimes(group("The last thing they did in this visit besides opening pages, also when a server or a payment company told of it.", { name: text("The name of the event."), ts: moment("When it happened."), amount: sometimes(number("What was paid, when it was a payment.")), currency: sometimes(text("The currency of `amount`.")) })),
+      })),
+      log: text("Which events are listed: what `log` asked for, or `events` where it asked for payments and the key may not see money."),
       eventsSince: sometimes(moment("With filters, on a site where a lot happens, `events` goes back until here and not 24 hours.")),
-      events: maybe(list("The latest 40 events of the last 24 hours, whoever sent them, of the kind asked for with `log`. Null in the same cases.", {
+      events: maybe(list("The latest 40 events of the last 24 hours, whoever sent them, of the kind asked for with `log`, without those that the team hid. Null in the same cases.", {
         id: number("The event."), ts: moment("When it happened."), name: text("The name of the event. A page view is `$pageview`."), source: text("Who told of it: `browser`, `server`, `sync` for a database, or the company that takes your payments."),
         path: maybe(text("The page it happened on.")), country: maybe(text("Two letters, such as `SE`.")), device: maybe(text("`Desktop`, `Mobile` or `Tablet`.")), props: free("What the event came with."),
         amount: sometimes(maybe(number("What was paid, when it was a payment."))), currency: sometimes(maybe(text("The currency of `amount`."))), renewal: sometimes(yes("True for a payment that came by itself.")),
@@ -373,19 +387,27 @@ export const ANSWERS: Record<string, Answered> = {
   },
 
   list_events: {
-    part: "What people do", about: "Every event that was ever recorded, and how often it comes.", ask: {}, list: true,
-    more: "[Events](../events.md) says which ones are worth sending.",
-    answer: { name: text("The name. Other reports take it as `event`, `goal` or in a step."), count: number("How often it came in the last 90 days."), last: moment("When it came last.") },
+    part: "What people do", about: "Every event of a period: how often, by how many, and what it brought.", ask: { range: "30d" },
+    more: "[Events](../events.md) says which ones are worth sending, and how to give one a name.",
+    answer: {
+      ...MONEY, ...PERIOD, ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN, visitors: number("Everybody who came in the period."), activeAccounts: number("The accounts that did anything in it."),
+      events: list("The events, the most frequent first.", {
+        ...CALLED, times: number("How often it happened."), before: sometimes(number("How often it happened in the earlier period.")), accounts: number("How many accounts did it."), visitors: number("How many visitors did it, for an event that the website sends."), ...SHARES,
+        revenue: number("What these events themselves brought."), last: moment("When it came last in the period."), sentFrom: list("Where it comes from: `Website`, `Server`, `Database` or `Stripe`.", "text"),
+      }),
+    },
+    bare: { says: "Without any setting the answer is a plain list of every event there ever was, with its name, how often it came in the last 90 days, and when it came last.", answer: { ...CALLED, count: number("How often it came in the last 90 days."), last: moment("When it came last.") } },
   },
   get_event: {
     part: "What people do", about: "One event over time, by its properties, and who did it most.", ask: { event: "report_exported", range: "30d" },
     more: "[Events](../events.md) shows the same on a page.",
-    settings: { limit: "How many values to list. Left out, it is 25." },
     answer: {
-      event: text("The name."), sentFrom: list("Where it comes from: `Website`, `Server`, `Database` or `Stripe`.", "text"), first: moment("When it came for the first time ever."), last: moment("When it came last."), ...PERIOD,
-      ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN, ...NOT_LISTED, totals: group("The period.", { count: number("How often it happened."), accounts: number("How many accounts did it."), visitors: number("How many visitors did it, for an event that the website sends."), revenue: number("What it brought, in the currency of the site.") }),
+      event: text("The name that it is sent with."), title: CALLED.title, note: sometimes(text("What people here wrote about it.")), hidden: CALLED.hidden, sentFrom: list("Where it comes from: `Website`, `Server`, `Database` or `Stripe`.", "text"), first: moment("When it came for the first time ever."), last: moment("When it came last."), ...PERIOD,
+      ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN, ...NOT_LISTED, totals: group("The period.", { count: number("How often it happened."), accounts: number("How many accounts did it."), visitors: number("How many visitors did it, for an event that the website sends."), revenue: number("What it brought, in the currency of the site.") }), ...SHARES,
       before: sometimes(group("The same in the earlier period.", { count: number("How often it happened."), accounts: number("How many accounts did it."), visitors: number("How many visitors did it."), revenue: number("What it brought.") })), per: PER,
       series: list("The same over time, the oldest first.", { at: AT, count: number("How often it happened."), accounts: number("How many accounts did it."), visitors: number("How many visitors did it."), revenue: number("What it brought.") }),
+      cameWith: list("Every property of these events, each with its most common values.", { property: text("The property."), times: number("How many of the events had it."), values: number("How many different values it had."), top: list("The five most common ones.", { value: text("The value."), times: number("How often."), accounts: sometimes(number("How many accounts, for an event that accounts do.")), visitors: sometimes(number("How many visitors, for one that only visitors do.")) }) }),
+      cameWithReadFrom: sometimes(text("How many of the latest events `cameWith` was read from, when there were more than that.")),
       by: text("What the rows stand for."), values: number("How many different values there are, also those that are not listed."),
       numbers: sometimes(group("When the property is a number: all its values summed up.", { count: number("How many events had a number."), sum: number("All added up."), mean: number("The average."), middle: number("The median."), low: number("The lowest."), high: number("The highest.") })),
       rows: list("One for each value, the most frequent first.", { value: text("The value."), times: number("How often."), accounts: sometimes(number("How many accounts, for an event that accounts do.")), visitors: sometimes(number("How many visitors, for one that only visitors do.")) }),
@@ -396,7 +418,7 @@ export const ANSWERS: Record<string, Answered> = {
   list_funnels: {
     part: "What people do", about: "The funnels that were saved, with their steps and ids.", ask: {}, list: true,
     more: "[Funnels](../funnels.md) says how to make one.",
-    answer: { id: text("The funnel. Other reports take it as `funnel_id`."), name: text("Its name."), ...FUNNEL, ordering: text("`sequential` when the order of the steps matters, and `any` when it does not."), steps: list("The steps, first to last. Each is an event or a page.", STEP) },
+    answer: { id: text("The funnel. Other reports take it as `funnel_id`."), name: text("Its name."), main: yes("True for the first one that is on. The weekly message compares it."), off: yes("Whether somebody switched it off. It can be asked for all the same."), ...FUNNEL, ordering: text("`sequential` when the order of the steps matters, and `any` when it does not."), steps: list("The steps, first to last. Each is an event or a page.", STEP) },
   },
   suggest_funnels: {
     part: "What people do", about: "Funnels that fit this site, made from the order in which things usually happen.", ask: {}, list: true,
@@ -410,9 +432,12 @@ export const ANSWERS: Record<string, Answered> = {
     part: "What people do", about: "How many get from one step to the next, for a saved funnel or steps of your own.", ask: { funnel_id: ":funnel", by: "device", range: "30d" },
     more: "[Funnels](../funnels.md) explains how steps are counted.",
     answer: {
-      name: text("The name of the funnel, or `Not saved`."), ...FUNNEL, ...PERIOD, ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN,
+      name: text("The name of the funnel, or `Not saved`."), off: sometimes(yes("True for a funnel that somebody switched off.")), ...FUNNEL, ...PERIOD, ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN, ...MONEY,
+      revenuePerStart: maybe(number("What all of them paid within the time to finish, for each one who began. Null when nobody paid.")),
+      beyond: sometimes(list("Steps that nobody can reach the way this funnel counts.", { step: number("Which step, counted from 1."), why: text("Why, and what to count instead.") })),
       steps: list("The steps, first to last.", {
         label: text("The step in words."), count: number("How many reached it."), fromPrevious: number("How many percent of the step before."), fromStart: number("How many percent of the first step."),
+        revenue: maybe(number("What those who reached it paid from then on, until their time to finish was over, with refunds taken off. Null when nobody paid.")), absent: sometimes(yes("True for something that must not happen. The step counts those who did not do it.")),
         waiting: number("How many stopped here and still have time to go on."), dropped: number("How many stopped here, and their time is over."), medianSeconds: maybe(number("The median of the seconds from the step before to this one. Null for the first step.")),
         before: sometimes(number("How many reached it in the earlier period.")),
       }),
@@ -519,7 +544,7 @@ export const ANSWERS: Record<string, Answered> = {
     answer: {
       ...GAP, ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN, ...NOT_LISTED, funnel: text("The name of the funnel, or `Not saved`."), total: number("How many stopped there."), waiting: number("How many of them still have time."),
       accounts: maybe(list("The latest of them. Null when `notListed` is there.", {
-        entity: text("The account, the person or the visitor, whichever the funnel counts."), accountId: maybe(text("The account behind it.")), since: moment("When they did this step."), deadline: moment("Until when they have time for the next."), waiting: yes("Whether that is still to come."),
+        entity: text("The account, the person or the visitor, whichever the funnel counts."), accountId: maybe(text("The account behind it.")), since: moment("When they did this step."), deadline: moment("Until when they have time for the next."), waiting: yes("Whether that is still to come."), out: sometimes(yes("True for whoever did what must not happen, and so cannot go on.")),
         lastSeen: maybe(moment("When they did something last.")), props: PROPS, channel: maybe(text("The channel that brought the account.")), visit: maybe(text("The visit in which somebody without an account came so far. Null for an account.")),
       })),
     },

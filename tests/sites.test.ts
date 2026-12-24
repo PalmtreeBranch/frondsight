@@ -7,7 +7,9 @@ import Home from "../app/page.tsx";
 import Sites from "../app/sites/page.tsx";
 import { keepPref, orderSites, prefsOf } from "../lib/auth/prefs.ts";
 import { sql } from "../lib/core/db.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { openPage } from "../lib/page.ts";
+import { isoDate } from "../lib/query/range.ts";
 import { figuresOfAll, together } from "../lib/query/sites.ts";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
@@ -88,7 +90,7 @@ describe("all sites on one page", () => {
   it("goes on without the figures of a site that cannot be asked or takes too long", async () => {
     await makeSite("one"); await makeSite("two"); await came("two", 2, 3); const told = vi.spyOn(console, "error").mockImplementation(() => {});
     const broken = Promise.reject(new Error("no answer")); broken.catch(() => {});
-    (globalThis as any).__frondsightKept = { answers: new Map([["one\ncard 7d with money", { until: 0, work: broken }]]), size: 0 }; const some = await figuresOfAll([{ id: "one", role: "admin" }, { id: "two", role: "admin" }, { id: "gone", role: "admin" }], "7d");
+    (globalThis as any).__frondsightKept = { answers: new Map([[`one\ncard 7d ${isoDate(new Date(), (await siteById("one"))!.timezone)} with money`, { until: 0, work: broken }]]), size: 0 }; const some = await figuresOfAll([{ id: "one", role: "admin" }, { id: "two", role: "admin" }, { id: "gone", role: "admin" }], "7d");
     expect([...some.keys()]).toEqual(["two"]); expect(some.get("two")!.visitors).toBe(2); expect(told).toHaveBeenCalledTimes(1); expect(await figuresOfAll([{ id: "two", role: "admin" }], "30d", 0)).toEqual(new Map());
   });
 });

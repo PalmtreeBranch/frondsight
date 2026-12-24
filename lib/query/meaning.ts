@@ -43,5 +43,7 @@ export const MONEY_EVENTS: readonly string[] = [...PAYMENTS, ...LIFECYCLE];
 export const aboutMoney = (name: string): boolean => MONEY_EVENTS.includes(name);
 /** The same for a part of a name, such as "paid" in "invoice_paid". */
 export const maybeMoney = (part: string): boolean => MONEY_EVENTS.some(name => name.includes(part.toLowerCase()));
+/** Whatever says that somebody paid or has a subscription, and not what only says that they have an account or sent a form. */
+export const PAYING: ReadonlySet<string> = new Set([...MONEY_EVENTS, ...Object.keys(MEANINGS)].filter(name => name !== "signed_up" && name !== "lead"));
 /** Whether a name says something about a customer or what they paid. Only those who may see customers can ask who reached it. */
 export const aboutCustomers = (name: string): boolean => isWord(name) || aboutMoney(name);
