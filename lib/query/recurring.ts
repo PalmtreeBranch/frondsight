@@ -6,7 +6,7 @@ import type { Model } from "./attribution-math.ts";
 import { epoch, follow, isMoneyBy, NONE, pathOf, share, wonBefore, type MoneyBy } from "./attribution.ts";
 import { linkedSql, type Filters } from "./filters.ts";
 import { isoDate, slotsOf, type Range } from "./range.ts";
-import { addTo, figuresOf, movesOf, nothing, pointsOf, splitLines, stretches, total, withoutShort, type Figures, type Kind, type Line, type Move, type Point, type SameDay } from "./recurring-math.ts";
+import { addTo, figuresOf, movesOf, nothing, pointsOf, splitLines, stretches, total, withoutShort, type Figures, type Kind, type Line, type Point, type SameDay } from "./recurring-math.ts";
 
 /**
  * Recurring revenue: what every customer pays a month, how that changed, and where those customers came from.

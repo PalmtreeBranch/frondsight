@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
-import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { insert, makeMember, makeSite, reset, stop } from "./helpers.ts";
 import Visit from "../app/[site]/visits/[id]/page.tsx";
 import Visits from "../app/[site]/visits/page.tsx";
 import Settings from "../app/[site]/settings/page.tsx";

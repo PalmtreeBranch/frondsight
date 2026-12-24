@@ -2,7 +2,6 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { crowd, NOW } from "./crowd.ts";
 import { at, from, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import type { Site } from "../lib/core/sites.ts";
-import { recordLeads } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { valueLabel } from "../lib/labels.ts";
 import { narrow, rowAlone, rowFilters, type Links } from "../lib/narrow.ts";

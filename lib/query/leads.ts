@@ -3,7 +3,7 @@ import type { Props } from "../ingest/privacy.ts";
 import type { Origin } from "../labels.ts";
 import { ask, askOne } from "./ask.ts";
 import { credit, median, type Model } from "./attribution-math.ts";
-import { boughtBy, follow, isSourceBy, leadsIn, NONE, paidPart, partOf, share, spendIn, UNKNOWN, wayTo, type Lead, type SourceBy } from "./attribution.ts";
+import { boughtBy, follow, isSourceBy, leadsIn, NONE, paidPart, partOf, share, spendIn, UNKNOWN, wayTo, type SourceBy } from "./attribution.ts";
 import { wantsVisit, type Filters } from "./filters.ts";
 import { before, slotAt, slotsOf, type Range } from "./range.ts";
 
