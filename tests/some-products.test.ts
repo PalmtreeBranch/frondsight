@@ -83,7 +83,7 @@ describe.each(["polar", "paddle"] as const)("%s", provider => {
     // Nothing more goes with the next rounds, and nothing comes back.
     shop = mine; await readAgain("s1", provider, new Date(Date.now() + 2 * HOUR)); await read("s1", new Date(Date.now() + 2 * HOUR)); expect(await all()).toEqual(after);
     await everything(new Date(Date.now() + 4 * HOUR)); await read("s1", new Date(Date.now() + 4 * HOUR)); expect(await all()).toEqual(before); expect((await state()).choice).toMatchObject({ all: true, due: null });
-  }, 60_000);
+  });
 
   it("puts a second change right when the hour is over, and what comes in goes by it at once", async () => {
     const one = await open(provider, false), at = Date.now() - 20 * DAY, first = one.sold(1, at), pen = other(provider, one, 2, at + DAY, "Pen"), second = one.sold(5, at + 2 * DAY); await connect(provider); expect((await all()).lines).toHaveLength(3);
@@ -95,7 +95,7 @@ describe.each(["polar", "paddle"] as const)("%s", provider => {
     // It begins by itself, and the answer said when to come again.
     expect((await turn("s1", new Date(due!.getTime() - 10 * 60_000))).again).toBeLessThanOrEqual(10); await read("s1", new Date(due!.getTime() + 1_000));
     expect((await all()).lines.map(line => line.key)).toEqual([pen, late].map(id => keyOf(provider, id))); expect((await state()).choice).toMatchObject({ due: null }); expect((await all()).lines.map(line => line.key)).not.toContain(keyOf(provider, not));
-  }, 30_000);
+  });
 
   it("names what is new since, and counts it only when somebody ticks it", async () => {
     const one = await open(provider, false), at = Date.now() - 20 * DAY; one.sold(1, at); other(provider, one, 2, at + DAY, "Pen"); await connect(provider); await tick(["Handbook"]); await read();
@@ -107,14 +107,14 @@ describe.each(["polar", "paddle"] as const)("%s", provider => {
     // With all of them ticked the next one counts by itself.
     await everything(new Date(Date.now() + 4 * HOUR)); await read("s1", new Date(Date.now() + 4 * HOUR)); other(provider, one, 5, Date.now(), "Chair", "x3"); await sql("update frondsight.payment_connections set asked_at = null"); await read("s1", new Date(Date.now() + 5 * HOUR));
     expect((await all()).lines).toHaveLength(4); expect((await state()).choice!.products.find(({ name }) => name === "Chair")).toMatchObject({ counts: true, fresh: false });
-  }, 30_000);
+  });
 
   it("knows payments that name no product", async () => {
     const one = await open(provider, false), at = Date.now() - 20 * DAY, first = one.sold(1, at), pen = other(provider, one, 2, at + DAY, "Pen"), bare = other(provider, one, 3, at + 2 * DAY, null); await connect(provider); expect((await all()).lines).toHaveLength(3);
     await tick(["Handbook", "Pen"], { nameless: false }); await read(); expect((await all()).lines.map(line => line.key)).toEqual([first, pen].map(id => keyOf(provider, id))); expect((await state()).choice).toMatchObject({ all: false, nameless: false });
     await tick([], { nameless: true, now: new Date(Date.now() + 2 * HOUR) }); await read("s1", new Date(Date.now() + 2 * HOUR)); expect((await all()).lines.map(line => line.key)).toEqual([keyOf(provider, bare)]);
     await expect(tick([], { nameless: false })).rejects.toThrow(/^Tick at least one, or nothing from (Polar|Paddle) counts here\. To take in nothing at all, disconnect it\.$/);
-  }, 30_000);
+  });
 
   it("reads by the choice from the beginning when somebody makes it at once", async () => {
     const one = await open(provider, false), at = Date.now() - 20 * DAY, first = one.sold(1, at); other(provider, one, 2, at + DAY, "Pen"); await connectProvider("s1", provider, shop.given, ann, "http://localhost:3000");
@@ -122,14 +122,14 @@ describe.each(["polar", "paddle"] as const)("%s", provider => {
     await read(); expect((await all()).lines.map(line => line.key)).toEqual([keyOf(provider, first)]); expect(await sql("select again_at, stage, counts -> 'chose' as chose from frondsight.payment_connections")).toEqual([{ again_at: null, stage: null, chose: null }]);
     // The same account with another key keeps what was chosen, and a disconnected one forgets it.
     await connect(provider); expect((await state()).choice).toMatchObject({ all: false }); expect((await all()).lines).toHaveLength(1);
-  }, 30_000);
+  });
 
   it("drops what a page read by an older choice, and reads it by the new one", async () => {
     const one = await open(provider, false), at = Date.now() - 20 * DAY, first = one.sold(1, at); other(provider, one, 2, at + DAY, "Pen"); await connect(provider); await everything();
     // Somebody saves while a page is on its way.
     let done = false; one.before = async () => { if (!done) { done = true; await tick(["Handbook"]); } }; other(provider, one, 3, Date.now() - 1_000, "Pen"); await sql("update frondsight.payment_connections set asked_at = null");
     expect((await turn()).again).toBe(1); expect((await all()).lines).toHaveLength(2); await read(); expect((await all()).lines.map(line => line.key)).toEqual([keyOf(provider, first)]); expect((await state()).choice).toMatchObject({ all: false, due: null });
-  }, 30_000);
+  });
 });
 
 describe("messages", () => {
@@ -141,7 +141,7 @@ describe("messages", () => {
     // What goes back of something that does not count is not taken off.
     one.giveBack(no, Date.now()); one.giveBack(yes, Date.now()); for (const refund of one.refunds) await tell("s1", "refund.updated", refund); await tell("s1", "order.refunded", order(no)); expect((await all()).lines.filter(line => line.name === "refund").map(line => line.props.payment)).toEqual([keyOf("polar", yes)]);
     expect((await sql("select count(*)::int as n from frondsight.accounts where site_id = 's1'"))[0].n).toBe(2);
-  }, 30_000);
+  });
 });
 
 describe("who had bought what does not count", () => {
@@ -157,7 +157,7 @@ describe("who had bought what does not count", () => {
     const visits = () => sql("select account_id is null as nobody from frondsight.sessions where site_id = 's1' order by started_at"); expect(await visits()).toEqual([{ nobody: false }, { nobody: false }, { nobody: false }]);
     await tick(["Handbook"]); await read(); const after = await ids(); expect(after).toHaveLength(3); expect(after).toEqual(expect.arrayContaining(["acme", "org_6"])); expect(after).not.toContain("org_5"); expect(await visits()).toEqual([{ nobody: true }, { nobody: false }, { nobody: false }]);
     await everything(new Date(Date.now() + 2 * HOUR)); await read("s1", new Date(Date.now() + 2 * HOUR)); expect(await ids()).toEqual(before); expect(await visits()).toEqual([{ nobody: false }, { nobody: false }, { nobody: false }]);
-  }, 30_000);
+  });
 });
 
 describe("what somebody ticked", () => {

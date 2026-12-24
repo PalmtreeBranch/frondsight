@@ -60,7 +60,7 @@ describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
     const slow = shop.sold(901, Date.now() - (provider === "shopify" ? 0 : 30 * 60_000)); shop.asked.length = 0; await pass(1); await soon(); await round(); expect(shop.asked).toHaveLength(1); expect(await here(keyOf(provider, slow))).toBe(true); expect(await waits()).toEqual([]);
     // Without anybody who looks, the usual time goes by.
     await pass(1); shop.asked.length = 0; await round(); expect(shop.asked).toEqual([]);
-  }, 30_000);
+  });
 });
 
 describe("a look at the newest payments", () => {
@@ -68,28 +68,28 @@ describe("a look at the newest payments", () => {
     own(); const shop = await sells("polar"), many: number[] = []; await pass(1); await soon(); await round();
     for (let minute = 1; minute <= 62; minute++) { await pass(1); await soon(); shop.asked.length = 0; await round(); many.push(shop.asked.length); }
     expect(many.filter(questions => questions === 1)).toHaveLength(60); expect(many.flatMap((questions, minute) => (questions > 1 ? minute + 1 : []))).toEqual([29, 58]);
-  }, 60_000);
+  });
   it("fetches what waits at Creem, because only that names the visit, and has it confirmed", async () => {
     own(); const shop = new FakeCreem(false); shops.push(await shop.start()); await connectProvider("s1", "creem", shop.given, ann, "http://localhost:3000"); await readAll(); expect(shop.hooks[0].url).toBeNull(); await pass(1); await soon(); await round(); shop.asked.length = 0;
     const paid = shop.sold(900, Date.now() - 1_000), sale = shop.transactions.at(-1)!; shop.tell("checkout.completed", { id: "ch_1", mode: "prod", object: "checkout", metadata: { frondsight_visit: "fs_visit_visit-0001" }, customer: { id: sale.customer }, product: { id: "prod_1", name: "Handbook" }, order: { id: sale.order, transaction: paid, amount_paid: 1250, currency: "EUR", tax_amount: 250, created_at: new Date().toISOString() } });
     await pass(1); await soon(); await round(); expect(shop.asked.map(line => line.replace(/\?.*|evt_\w+/g, ""))).toEqual(["GET /v1/webhooks/wh_1example/events/pending", "POST /v1/webhooks/wh_1example/events//ack"]); expect(shop.hooks[0].waiting).toEqual([]); expect(await here(keyOf("creem", paid))).toBe(true);
     // Somebody deletes the queue over there. Then the list is asked, and the page of the connection says so after the next round.
     shop.hooks.length = 0; const next = shop.sold(901, Date.now() - 1_000); await pass(1); await soon(); await round(); expect(await here(keyOf("creem", next))).toBe(true);
-  }, 30_000);
+  });
   it("asks for the time of what went back as well, where the order does not say it", async () => {
     own(); const shop = await sells("woocommerce"), paid = shop.sold(900, Date.now() - 60_000); shop.giveBack(paid, Date.now() - 1_000); await sql("update frondsight.payment_connections set counts = counts || $1", [JSON.stringify({ whole: Date.now() })]); await pass(1); await soon(); await round(); expect(shop.asked).toHaveLength(2);
     expect(await sql("select name, revenue::float8 from frondsight.events where props ->> 'payment' = $1 order by revenue desc", [keyOf("woocommerce", paid)])).toEqual([{ name: "checkout_paid", revenue: 12.5 }, { name: "refund", revenue: -5 }]);
-  }, 30_000);
+  });
   it("waits like any other question when the provider has trouble, and everything is asked for after that", async () => {
     own(); const shop = await sells("polar"); await pass(1); await soon(); await round(); shop.asked.length = 0; await pass(1); await soon(); shop.trouble = Array(9).fill(503); await round(); const [{ counts, error }] = await sql("select counts, error from frondsight.payment_connections"); expect([counts.failed, error]).toEqual([1, null]);
     // The button asks at once, and for everything.
     shop.trouble = []; shop.asked.length = 0; await pass(1); await soon(); expect(await waits()).toEqual([]); await askProviderSoon("s1", "polar"); await round(); expect(shop.asked.length).toBeGreaterThan(1); expect((await sql("select counts from frondsight.payment_connections"))[0].counts).not.toHaveProperty("look");
-  }, 30_000);
+  });
   it("does not stand in for a round that takes longer than one turn", async () => {
     own(); const shop = await sells("polar"); await pass(40); const paid = shop.sold(900, Date.now() - 1_000); expect((await short()).again).toBe(0); expect((await stands()).counts).toHaveProperty("more");
     // Until it is through, nobody says that the payments are known up to now.
     expect(ago((await soon())!.at)).toBe(40); await pass(1); await soon(); let turns = 1; while (!(await short()).again) turns++; expect(turns).toBeLessThan(5); expect(await here(keyOf("polar", paid))).toBe(true); expect(ago((await soon())!.at)).toBe(0); expect((await sql("select counts from frondsight.payment_connections"))[0].counts).not.toHaveProperty("more");
-  }, 30_000);
+  });
 });
 
 describe("a round that broke off", () => {
@@ -101,17 +101,17 @@ describe("a round that broke off", () => {
     const paid = shop.sold(900, Date.now() - 1_000); await pass(31); await round(); await vi.waitFor(async () => expect(await here(keyOf(provider, paid))).toBe(true)); ({ counts } = await stands()); expect(counts).not.toHaveProperty("more"); expect(counts).not.toHaveProperty("failed"); expect(ago((await soon())!.at)).toBe(0);
     // Whoever presses the button in between, or pastes another key, sees what is new as well.
     await begin(); const next = shop.sold(901, Date.now() - 1_000); await pass(10); await askProviderSoon("s1", provider); await round(); expect(await here(keyOf(provider, next))).toBe(true); expect(ago((await soon())!.at)).toBe(0);
-  }, 60_000);
+  });
   it("or that had much to read says how far it goes, and rests until the next one is due", async () => {
     own(); const shop = await sells("polar"); await pass(40); expect((await short()).again).toBe(0); await pass(10); const paid = shop.sold(900, Date.now() - 1_000); let turn = await short(); while (!turn.again) turn = await short();
     // Its list of payments may have been read before the pause or after it. What it says goes for both.
     expect(ago((await soon())!.at)).toBe(10); expect((await stands()).counts).not.toHaveProperty("more"); shop.asked.length = 0; await runChores("outside", { chores: [payments], fresh: true }); await pass(20); await round(); expect(await here(keyOf("polar", paid))).toBe(true); expect(ago((await soon())!.at)).toBe(0);
-  }, 30_000);
+  });
   it("is told from the first one of all, after which what is new comes at once", async () => {
     own(); const shop = await new FAKES.polar(false).start(); shops.push(shop); shop.sell(3, Date.now() - 20 * DAY, DAY); await connectProvider("s1", "polar", shop.given, ann, HERE); expect((await short()).again).toBe(0); expect(await stands()).toMatchObject({ stage: "past" });
     let turns = 0; while ((await stands()).stage) { await pass(4); expect((await short()).again).toBe(0); expect(turns++).toBeLessThan(20); }
     const { counts } = await stands(), paid = shop.sold(900, Date.now() - 1_000); expect(counts).toHaveProperty("more"); expect(ago((await soon())!.at)).toBeGreaterThan(5); await readAll(); expect(await here(keyOf("polar", paid))).toBe(true); expect((await stands()).counts).not.toHaveProperty("more"); expect(ago((await soon())!.at)).toBe(0);
-  }, 30_000);
+  });
   it("at Creem is not taken for a queue that somebody deleted, when only the key has ended", async () => {
     own(); const shop = new FakeCreem(false), keys = new Map(shop.keys), said = expect.stringMatching(/no longer keeps its messages/); shops.push(await shop.start()); await connectProvider("s1", "creem", shop.given, ann, "http://localhost:3000"); await readAll(); expect((await stands()).without).toEqual([]);
     shop.keys.clear(); await pass(31); await round(); expect(await stands()).toMatchObject({ without: [], counts: { failed: 1 } }); await pass(31); await round(); expect(await stands()).toMatchObject({ without: [], error: expect.stringMatching(/does not take this key/) });
@@ -121,13 +121,13 @@ describe("a round that broke off", () => {
     shop.trouble = Array(9).fill(503); await pass(31); await round(); expect((await stands()).without).toEqual([]); shop.trouble = [];
     const hooks = shop.hooks.splice(0); await askProviderSoon("s1", "creem"); await round(); expect(await stands()).toMatchObject({ error: null, without: [said] }); shop.hooks.push(...hooks); await askProviderSoon("s1", "creem"); await round(); expect((await stands()).without).toEqual([]);
     shop.keys.set(shop.key, { rights: ["transactions:read", "subscriptions:read"] }); await askProviderSoon("s1", "creem"); await round(); expect(await stands()).toMatchObject({ error: null, without: [said] });
-  }, 30_000);
+  });
   it("at Stripe never says that more is known than what it has heard", async () => {
     const shop = await withStripe(), at = async () => (await sql("select ok_at from frondsight.stripe_connections"))[0].ok_at.getTime() as number; await pass(60 * 24); const before = await at(), clock = vi.spyOn(performance, "now");
     shop.add("/v1/events", ...Array.from({ length: 20 }, (_, hour) => event("customer.updated", { id: `cus_${hour}`, object: "customer", created: seconds("2026-01-01"), metadata: {} }, new Date(Date.now() - (hour + 1) * 3_600_000).toISOString())));
     let asked = 0; clock.mockImplementation(() => (shop.asked.length > asked ? 1e12 : 0)); asked = shop.asked.length; expect(await readStripe("s1", { client: quick, forMs: 1 })).toEqual({ more: true }); expect(await at()).toBe(before); clock.mockRestore();
     expect(await readStripe("s1", { client: quick })).toEqual({ more: false }); expect(Date.now() - await at()).toBeLessThan(60_000);
-  }, 30_000);
+  });
 });
 
 describe("on a service", () => {

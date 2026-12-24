@@ -45,7 +45,7 @@ describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
     // Once is enough.
     const [row] = await sql("select again_at, stage, counts from frondsight.payment_connections"); expect(row).toMatchObject({ again_at: null, stage: null }); expect(Object.keys(row.counts)).not.toEqual(expect.arrayContaining(["news"]));
     shop.asked.length = 0; await sql("update frondsight.payment_connections set asked_at = null"); await read(); expect(await all()).toEqual(right);
-  }, 30_000);
+  });
 
   it("keeps out what somebody ignored, and shows what is new before it is through", async () => {
     shop = await new FAKES[provider](false).start(); const first = Date.now() - 60 * DAY, sold = shop.sell(250, first, DAY / 6); await begin(provider); expect((await lines()).length).toBe(250);
@@ -58,7 +58,7 @@ describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
     await short(9); if ((await state()).again) { const later = shop.sold(901, Date.now()); await sql("update frondsight.payment_connections set asked_at = null"); await short(9); expect(await here(later)).toBe(true); } else shop.sold(901, Date.now());
     await read(); await askProviderSoon("s1", provider); await read(); expect((await lines()).length).toBe(251); expect(await here(sold[7])).toBe(false); expect(await state()).toMatchObject({ again: false, payments: 251 });
     await expect(readAgain("s1", provider)).rejects.toThrow(/was read again within the last hour\. The next time is possible at \d\d:\d\d\.$/); await readAgain("s1", provider, new Date(Date.now() + 61 * 60_000));
-  }, 30_000);
+  });
 });
 
 describe("the once after the update", () => {

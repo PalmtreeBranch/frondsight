@@ -186,7 +186,7 @@ describe("a payment and its page end the same, whichever is first", () => {
       }
       expect(ends[1], `${shared ? "people share accounts" : "each user is one"}, signed in: ${who}, named: ${account} ${user}${elsewhere ? " and a visit from elsewhere" : ""}`).toEqual(ends[0]);
     }
-  }, 120_000);
+  });
 });
 
 /** Many shops count their companies and their users, so that user 12 is in company 40, and company 12 is somebody else. */
@@ -328,7 +328,7 @@ describe("a payment and a word about the same person in the same moment", () => 
         // Nobody but a page is signed in there. And it is not believed over a payment that was first, so then it is the one or the other, but never something of both.
         const { visits, ...rest } = await all(), whose = who === "a page" && rest.paid[0] === USER ? USER : account; expect({ how, late, ...rest }).toEqual({ how, late, accounts: [whose], paid: [whose], users: [whose] }); if (how === "visit" || who === "a page") expect(visits).toEqual([whose]);
       }
-    }, 60_000);
+    });
   });
   it.each([["your server says something else about them", () => recordServerEvents(site, [{ event: "opened", userId: USER }], at(5))], ["a customer of theirs pays again", () => save(site, "polar", told({ payments: [paid({ id: "two", customer: "c1", at: at(5) })] }), {})]] as const)("brings all of somebody who was an account by themself into their company while %s", async (_, say) => {
     for (const late of LATE) {

@@ -82,7 +82,7 @@ it("takes out what is not ticked, with all that hangs on it, and brings it back 
   // A payment of its own form counts on its own.
   later(2 * HOUR); await tick(["Basic", "Handbook"]); await read(); expect((await paid()).filter(key => key === form.payment_intent)).toHaveLength(1); expect((await all()).lines.length).toBe(after.lines.length + 2);
   later(2 * HOUR); await everything(); await read(); expect(await all()).toEqual(first); expect(await choice()).toMatchObject({ all: true, due: null });
-}, 60_000);
+});
 const port = (one: FakeStripe) => ((one as unknown as { server: { address(): { port: number } } }).server.address()).port;
 
 it("asks the plain way when Stripe does not take the short one, and gets the same", async () => {
@@ -91,7 +91,7 @@ it("asks the plain way when Stripe does not take the short one, and gets the sam
   // A list that cannot be asked for its lines at once.
   shop.before = path => { if (path === "/v1/checkout/sessions" && shop.asked.at(-1)!.includes("data.line_items")) shop.trouble.push({ status: 400, message: "This property cannot be expanded (data.line_items)." }); };
   later(2 * HOUR); await tick(["Basic", "Handbook"]); shop.asked = []; await read(); expect(await all()).toEqual(after); expect(shop.asked.some(path => path.startsWith("/v1/invoice_payments?"))).toBe(true); expect(shop.asked.some(path => path.endsWith("/line_items?limit=100"))).toBe(true);
-}, 60_000);
+});
 
 it("asks little about many payments of a form of its own", async () => {
   const { form, buys, course } = filled(); for (let n = 0; n < 240; n++) shop.add("/v1/charges", charge(1000 + n, iso(before(5) - n * 3_000)));
@@ -99,7 +99,7 @@ it("asks little about many payments of a form of its own", async () => {
   const slow = buys(null, 9, [[course, 50000]]); slow.form.created -= 5 * 86_400; slow.by.payment_method_details = { type: "boleto" };
   await connect(); await tick(["Basic", "Handbook"]); shop.asked = []; await read(); expect(await paid()).toContain(form.payment_intent); expect(await paid()).not.toContain(slow.form.id); expect(await paid()).not.toContain(slow.by.payment_intent);
   expect((await paid()).filter(key => key.startsWith("pi_"))).toHaveLength(241); expect(shop.asked.filter(path => path.includes("payment_intent=")).length).toBe(1); expect(shop.asked.length).toBeLessThan(25);
-}, 60_000);
+});
 
 describe("the list of products", () => {
   it("holds what can be bought and what a plan runs on, and names what is new since", async () => {
@@ -117,7 +117,7 @@ describe("the list of products", () => {
     // With all of them ticked the next one counts by itself.
     later(2 * HOUR); await everything(); await read(); const chair = price(7700, { product: product("prod_chair", "Chair").id }), next = shopAt(shop), late = seconds(Date.now()), one = next.plan(people.pro, chair, late), more = next.billed(one, 7700, late, "subscription_create"); shop.add("/v1/events", event("customer.subscription.created", one, late * 1000), event("invoice.paid", more, late * 1000)); later(30 * MINUTE); await read();
     expect(await paid()).toContain(more.id); expect((await choice()).products.find(({ name }) => name === "Chair")).toMatchObject({ counts: true, fresh: false }); expect(pro).toBeTruthy();
-  }, 60_000);
+  });
 
   it("is there as soon as the key is, and a choice made at once is the one that is read by", async () => {
     filled(); await connectStripe("s1", KEY, quick); expect((await choice()).products.map(({ name }) => name)).toEqual(["Basic", "Course", "Handbook", "Pro"]);
@@ -126,13 +126,13 @@ describe("the list of products", () => {
     // The same account with another key keeps what was chosen, and another account forgets it.
     await connectStripe("s1", "rk_live_another1234567890", quick); expect(await choice()).toMatchObject({ all: false }); const old = shop; await opened(); product("prod_tea", "Tea"); expect(await connectStripe("s1", KEY, quick, "drop")).toBeUndefined(); expect(old).not.toBe(shop);
     expect(await choice()).toMatchObject({ all: true, products: [{ name: "Tea" }] });
-  }, 60_000);
+  });
 
   it("keeps the choice with the next key of the account, also where nobody has bought anything yet", async () => {
     product("prod_a", "Basic"); product("prod_b", "Pro"); product("tea", "Tea"); await connect(); await tick(["Basic"]); await read(); await connectStripe("s1", "rk_live_another1234567890", quick); expect(await choice()).toMatchObject({ all: false }); await read(); expect((await stripeState("s1"))!.error).toBeNull();
     // Two accounts can make up the same number for a product. One that Stripe gave is there only once.
     await opened(); product("tea", "Tea"); product("prod_c", "Cup"); await connectStripe("s1", KEY, quick); expect(await choice()).toMatchObject({ all: true, products: [{ name: "Cup" }, { name: "Tea" }] });
-  }, 60_000);
+  });
 
   it("leaves out what was made for a single sale, and what cannot be told apart goes by its name", async () => {
     const { buys, book, people } = filled(), made = (id: string, name: string) => price(3000, { product: product(id, name, { active: false }).id }); await connect(); await tick(["Handbook"], { nameless: false }); await read();
@@ -142,13 +142,13 @@ describe("the list of products", () => {
     // Two of the same name, and only one of them ticked: nobody can say which of them this was.
     product("prod_course_old", "Course"); later(2 * HOUR); await readAgain("s1", "stripe"); await read(); expect((await choice()).products.filter(({ name }) => name === "Course").map(({ fresh, counts }) => [fresh, counts])).toEqual([[false, false], [true, false]]);
     const { products } = await choice(); await chooseProducts("s1", "stripe", { shown: products.map(item => item.id), ticked: ["prod_book", "prod_course_old"], nameless: false }); later(2 * HOUR); await read(); expect(await paid()).not.toContain(tea.form.id);
-  }, 60_000);
+  });
 
   it("ends at a number that nobody ticks one by one", async () => {
     for (let n = 0; n < MOST + 60; n++) product(`prod_${n}`, `Thing ${n}`); const of = price(5000, { product: `prod_${MOST + 30}` }), { plan, billed } = shopAt(shop), one = plan(shop.add("/v1/customers", customer(iso(before(50)))), of, before(40)), bill = billed(one, 5000, before(40), "subscription_create"); shop.lists.get("/v1/products")!.reverse();
     await connect(); expect(await choice()).toMatchObject({ crowded: true, all: true }); expect((await choice()).products).toHaveLength(MOST); expect(await paid()).toEqual([bill.id]);
     expect(shop.lists.get("/v1/products")!.length).toBe(MOST + 60);
-  }, 60_000);
+  });
 });
 
 describe("what comes in", () => {
@@ -162,7 +162,7 @@ describe("what comes in", () => {
     const now = (when: string) => sql(`update frondsight.stripe_connections set asked_at = now(), again_at = now() ${when}`), rounds = async (at: Date) => { let turned = 0; await readDueStripe(at, async () => { turned++; }); return turned; };
     await now("+ interval '1 minute'"); expect(await stripeDue("s1")).toBe(false); await now("- interval '1 second'"); expect(await stripeDue("s1")).toBe(true); await sql("update frondsight.stripe_connections set asked_at = $1, again_at = $1", [due]);
     expect(await rounds(new Date(due!.getTime() - 1_000))).toBe(0); expect(await rounds(new Date(due!.getTime() + 1_000))).toBe(1); vi.setSystemTime(new Date(due!.getTime() + 1_000)); await read(); expect(await choice()).toMatchObject({ due: null }); expect((await paid()).filter(key => key.startsWith("cs_"))).toHaveLength(4); expect(await paid()).not.toContain(no.form.id);
-  }, 60_000);
+  });
 
   it("is asked for when a webhook speaks of it, because a message does not say what was bought", async () => {
     const { buys, book, course, gave } = filled(), site = (await siteById("s1"))!; await connect(); await tick(["Handbook"]); await read(); const kept = await all(), yes = buys(null, 0, [[book, 12000]]), no = buys(null, 0, [[course, 50000]]), told = shopAt(shop); expect(await stripeDue("s1")).toBe(false);
@@ -172,20 +172,20 @@ describe("what comes in", () => {
     shop.asked = []; await readStripeTold("s1", 0); expect(shop.asked).toEqual([]); await read(); expect((await paid()).filter(key => !kept.lines.some(line => line.key === `st:${key}`))).toEqual([yes.form.id]);
     // What goes back of something that does not count is not taken off.
     for (const { by } of [yes, no]) { gave(by, 1000, seconds(Date.now())); shop.add("/v1/events", event("charge.refunded", by, Date.now(), { amount_refunded: 0 })); } await news(); expect((await all()).lines.filter(line => line.name === "refund" && line.ts > NOW).map(line => (line.props as { payment: string }).payment)).toEqual([yes.by.payment_intent]);
-  }, 60_000);
+  });
 
   it("waits for the next turn when somebody chooses while it is being read", async () => {
     const { rest } = filled(); await connect(); await everything(); later(HOUR); let done = false; await readAgain("s1", "stripe");
     shop.before = async path => { if (path === "/v1/invoices" && !done) { done = true; await tick(["Basic", "Handbook"], { nameless: false }); } }; expect(await readStripe("s1", { client: quick })).toEqual({ skipped: true }); expect(await choice()).toMatchObject({ all: false, due: expect.any(Date) });
     later(HOUR); await read(); await read(); expect(await choice()).toMatchObject({ due: null }); const after = await all(); await without(rest); await connect("s2"); expect(after).toEqual(await all("s2"));
-  }, 60_000);
+  });
 
   it("follows a plan from one product to another", async () => {
     const { people, basic, pro, mine } = filled(), { made } = mine; await connect(); await tick(["Basic"], { nameless: false }); await read(); expect((await all()).plans.map(plan => plan.id)).toEqual([`st:${made.id}`]); const bills = await paid();
     // It goes to one that does not count here, and later to another one that does.
     const was = structuredClone(made); made.items.data[0].price = pro; shop.add("/v1/events", event("customer.subscription.updated", made, Date.now(), { items: was.items })); await news(); expect((await all()).plans).toEqual([]); expect(await paid()).toEqual(bills); expect((await all()).accounts.map(row => row.id)).toContain("org_both");
     const then = structuredClone(made); made.items.data[0].price = basic; shop.add("/v1/events", event("customer.subscription.updated", made, Date.now(), { items: then.items })); await news(); expect((await all()).plans).toMatchObject([{ id: `st:${made.id}`, account_id: "org_both", customer_id: people.both.id, plan: "Basic", monthly: 299 }]);
-  }, 60_000);
+  });
 });
 
 describe("who had bought what does not count", () => {
@@ -193,14 +193,14 @@ describe("who had bought what does not count", () => {
   it("keeps the account that stands on the customer, and is found by it with the next purchase", async () => {
     const { people, buys, book } = filled(); await connect(); await tick(["Handbook"], { nameless: false }); await read(); expect((await all()).accounts.map(row => row.id)).not.toContain("org_pro"); expect((await all()).customers).toContainEqual({ customer_id: people.pro.id, account_id: "org_pro" });
     const { form, by } = buys(people.pro, 0, [[book, 12000]]); shop.add("/v1/events", event("charge.succeeded", by, Date.now()), event("checkout.session.completed", form, Date.now())); later(30 * MINUTE); await read(); expect((await all()).lines.find(line => line.key === `st:${form.id}`)).toMatchObject({ account_id: "org_pro", revenue: 120 });
-  }, 60_000);
+  });
   it("is a stranger again when nothing else is known of them, and their visit stays", async () => {
     const { buys, course, book } = filled(), key = (n: number) => `${n}1d7e0a4-52c9-4f7e-8a36-0c9e4d2f7b00`, at = before(2); for (const n of [1, 2]) await look(key(n), at + n, `9.9.9.${n}`);
     buys(null, 2 - 1 / 24, [[course, 50000]], { client_reference_id: `fs_visit_${key(1)}` }); buys(null, 2 - 1 / 24, [[book, 12000]], { client_reference_id: `fs_visit_${key(2)}` }); await connect();
     const visits = async () => (await sql("select session_id, account_id from frondsight.events where site_id = 's1' and source = 'browser' order by ts")).map(row => row.account_id); expect(await visits()).toEqual([expect.stringMatching(/^buyer_/), expect.stringMatching(/^buyer_/)]);
     await tick(["Handbook"], { nameless: false }); await read(); expect(await visits()).toEqual([null, expect.stringMatching(/^buyer_/)]); expect((await all()).accounts.filter(row => row.channel === "Paid search")).toHaveLength(1);
     later(2 * HOUR); await everything(); await read(); expect(await visits()).toEqual([expect.stringMatching(/^buyer_/), expect.stringMatching(/^buyer_/)]);
-  }, 60_000);
+  });
 });
 
 it("reads on when nothing in the answers is as it should be", async () => {
@@ -208,4 +208,4 @@ it("reads on when nothing in the answers is as it should be", async () => {
   for (const [path, whole] of [["/v1/products", thing], ["/v1/subscriptions", sub], ["/v1/checkout/sessions", form], ["/v1/invoices", bill], ["/v1/charges", by], ["/v1/refunds", refund(by, 50, iso(before(11)))]] as const) shop.add(path, ...brokenIn(whole, 4));
   later(2 * HOUR); await readAgain("s1", "stripe"); for (let turns = 0; turns < 60; turns++) { const answer = await readStripe("s1", { client: quick }); expect(answer.error).toBeUndefined(); if (!answer.more) break; } expect(await stripeState("s1")).toMatchObject({ stage: null, error: null }); expect(await paid()).toEqual(expect.arrayContaining(good));
   for (const { id, name } of (await choice()).products) { expect(id.length).toBeLessThanOrEqual(255); expect(name?.length ?? 0).toBeLessThanOrEqual(200); }
-}, 120_000);
+});

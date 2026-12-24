@@ -53,7 +53,7 @@ describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
     // Nothing is read again, and nobody is asked anything.
     expect(await connect(provider, shop.given)).toBeUndefined(); expect(await state(provider)).toMatchObject({ reading: false, waiting: true, payments: 5 }); shop.sold(6, Date.now() - 60_000); await read(); expect(await total()).toEqual({ n: 6, sum: 75 });
     await disconnectProvider("s1", provider); expect(await connect(provider, shop.given)).toBeUndefined(); expect(await state(provider)).toMatchObject({ reading: true, payments: 6 }); await read(); expect(await total()).toEqual({ n: 6, sum: 75 }); await expectCounted(workspace);
-  }, 30_000);
+  });
 
   it("has those tables of yours read from the start that can name its subscriptions and customers, when it comes and when it goes", async () => {
     const line = (name: string, more = {}) => ({ name, table: name, id: "id", account: "id", ...more }), mapping = { accounts: [line("orgs", { stripe_customer: "payer" }), line("people")], subscriptions: [line("subs")], events: [line("orders")] };
@@ -65,7 +65,7 @@ describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
     };
     await begins(); const shop = await only(new FAKES[provider](false)); shop.sell(1, Date.now() - 40 * DAY, DAY); await connect(provider, shop.given); expect(await begins()).toEqual([true, ["orgs", "subs"]]);
     await read(); await connect(provider, shop.given); expect(await begins()).toEqual([false, []]); await disconnectProvider("s1", provider); expect(await begins()).toEqual([true, ["orgs", "subs"]]); await disconnectProvider("s1", provider); expect(await begins()).toEqual([false, []]);
-  }, 30_000);
+  });
 
   /** Four payments of an account that somebody has left, and the one that takes its place with two. In every shop the first order has the number one, and it is another order all the same. */
   const mixes = provider === "woocommerce";
@@ -82,16 +82,16 @@ describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
     expect(await total()).toEqual({ n: 4, sum: 50 }); expect(await asItStands()).toEqual(row); expect(next.asked.some(line => /POST|DELETE/.test(line) && /webhook/.test(line))).toBe(false); await expectCounted(workspace);
     // Disconnecting does not make them its own, and asking goes without a connection as well.
     await disconnectProvider("s1", provider); expect(await connect(provider, next.given)).toEqual({ others: 4, mixes }); expect(await state(provider)).toBeUndefined();
-  }, 30_000);
+  });
   if (!mixes) it("keeps them beside those of the new account", async () => {
     const next = await moved(); expect(await connect(provider, next.given, "keep")).toBeUndefined(); expect(await state(provider)).toMatchObject({ reading: true, payments: 4 }); await read(); expect(await total()).toEqual({ n: 6, sum: 75 }); await expectCounted(workspace);
     // The newest are its own now, so nobody is asked a second time.
     expect(await connect(provider, next.given)).toBeUndefined(); expect(await state(provider)).toMatchObject({ reading: false, payments: 6 });
-  }, 30_000);
+  });
   it("takes them out, with those who only stood here because they had paid", async () => {
     const next = await moved(); expect((await accounts()).length).toBeGreaterThan(0); expect(await connect(provider, next.given, "drop")).toBeUndefined(); expect(await total()).toEqual({ n: 0, sum: 0 }); expect(await accounts()).toEqual([]); await expectCounted(workspace);
     await read(); expect(await total()).toEqual({ n: 2, sum: 25 }); expect(await state(provider)).toMatchObject({ reading: false, payments: 2 }); await expectCounted(workspace);
-  }, 30_000);
+  });
 });
 
 describe("Stripe", () => {

@@ -205,7 +205,7 @@ describe("on a site", () => {
     await many("sync", "2f1a0c1e-0000-4000-8000-000000000009:invoices:"); expect((await total()).n).toBe(5200); await toldAll("s1"); await look(); for (let turn = 0; turn < 20 && (await twiceOf("s1")).working; turn++) await look();
     expect(await twiceOf("s1")).toMatchObject({ out: 5200, working: null, found: { payments: 0, alone: 0 } }); expect((await total()).n).toBe(2600);
     await countBoth(await site()); await look(); expect(await twiceOf("s1")).toMatchObject({ out: 0, working: null }); expect((await total()).n).toBe(7800);
-  }, 60_000);
+  });
 
   it("changes its mind in the middle, and the last word counts", async () => {
     await makeSite("s1", { currency: "EUR" }); await stripe();
@@ -213,7 +213,7 @@ describe("on a site", () => {
     for (let round = 0; round < 3; round++) await Promise.all([countOnce(await site(), true), look(), countBoth(await site()), look(), areDifferent(await site())]);
     await countBoth(await site()); await look();
     expect(await twiceOf("s1")).toMatchObject({ once: false, out: 0 }); expect((await total()).n).toBe(5000);
-  }, 30_000);
+  });
 
   it("gives a customer of the provider to the account that the shop named for the same payment", async () => {
     await makeSite("s1", { currency: "EUR" }); await stripe();

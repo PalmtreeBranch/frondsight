@@ -64,7 +64,7 @@ describe("an order that was paid through Stripe", () => {
     const all = Array.from({ length: 16 }, (_, i) => i);
     await Promise.all(all.flatMap(i => [shop([order(700 + i, 9 - i / 10, "49.00", { customer_id: 26 + (i % 3) })], { sure: i % 2 === 0 }), paid(700 + i, 9 - i / 10, 4_900, { customer: `cus_${i % 3}` })]));
     expect(await rows()).toEqual(all.map(i => `woocommerce s:wc:${700 + i} 49 wc_${26 + (i % 3)}`)); expect(await accounts()).toEqual(["wc_26", "wc_27", "wc_28"]);
-  }, 60_000);
+  });
   it("has no room of its own to find in a full month, because it is there already", async () => {
     await paid(727, 9, 4_900); await shop([order(728, 8, "19.50")]); await written(true); const left = vi.fn(), room = { full: () => true, leave: left };
     expect(await shop([order(727, 9, "49.00")], { room })).toMatchObject({ payments: 1, left: 0 }); expect(left).not.toHaveBeenCalled(); expect(await rows()).toEqual(["woocommerce s:wc:727 49 wc_26", "woocommerce s:wc:728 19.5 wc_26"]);

@@ -99,7 +99,7 @@ describe("get_payment_connections", () => {
     fake.keys.clear(); if (fake instanceof FakeShopify) { fake.tokens.clear(); fake.refuses = "app_not_installed"; } if (fake instanceof FakeWooCommerce) fake.may = "write"; await sql("update frondsight.payment_connections set asked_at = null"); await read(); const gone = await row(provider); expect(gone.state).toBe("failing"); expect((await status())[0]).toMatchObject({ last_error: gone.says });
     // What was read stays, and the answer says so.
     expect((await change("disconnect_payments", { provider })).did).toContain(`${PROVIDERS[provider]} is disconnected. 3 payments stay.`); expect(await row(provider)).toMatchObject({ state: "not_connected", says: "Not connected any more. 3 payments from before are still here.", key: null, payments: 3 }); expect(await status()).toEqual([]);
-  }, 30_000);
+  });
 
   it("waits with the workspace, and says so", async () => {
     await sells(); await connectStripe("s1", KEY); await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'a private note'"); const { forgetStanding } = await import("../lib/workspace/standing.ts"); forgetStanding(workspace);
@@ -222,7 +222,7 @@ describe("a key", () => {
     if (fake) { fake.keys.clear(); fake.trouble.push(...Array.from({ length: 6 }, () => ({ status: 401, body: { ...echo, message: `${given.key} ${given.secret ?? ""}` } }))); await sql("update frondsight.payment_connections set asked_at = null"); await read(); fake.trouble.length = 0; } else { shop.keys.delete(KEY); await readStripe("s1"); }
     await note(report()); await note(status()); await note(change("read_payments_again", { provider })); await note(change("disconnect_payments", { provider })); await note(report());
     const said = [...answers, ...logged].join("\n"); expect(answers.length).toBeGreaterThan(12); for (const secret of [given, wrong].flatMap(fields => Object.entries(fields).filter(([name]) => name === "key" || name === "secret").map(([, value]) => value))) { expect(said).not.toContain(secret); expect(said).not.toContain(secret.slice(4, -4)); }
-  }, 60_000);
+  });
 
   it("is marked as a secret wherever it comes in", () => {
     const { properties } = changes.find(item => item.name === "connect_payments")!.input; for (const name of ["key", "secret"]) expect(properties[name]).toMatchObject({ writeOnly: true, format: "password" });

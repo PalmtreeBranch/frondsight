@@ -71,7 +71,7 @@ describe("what several messages tell of one payment", () => {
     for (const messages of [(it: World) => [back(it, 1_000), back(it, 2_500), back(it, 5_000)], (it: World) => [back(it, 1_000, 0), back(it, 2_500), back(it, 5_000, 2_500)]]) for (const state of (await every(messages)).keys()) expect(sum(state)).toBe(-5_000);
     // One that failed says nothing of itself. The next one begins at the same place, and is not taken off a second time.
     expect(sum(await only(it => [back(it, 2_000, 0), back(it, 2_000, 0), back(it, 5_000, 2_000)]))).toBe(-5_000);
-  }, 60_000);
+  });
   it("counts once where nobody says which payment was for which invoice, and says that this is only likely", async () => {
     expect(await only(it => [it.pi("a", 5_000), it.bill("in1", 5_000), it.back("a", 2_000)])).toBe("back -2000 a of sub_in1, in1 5000 a guess");
     expect(await only(it => [it.bill("in1", 5_000)])).toBe("in1 5000 ?");
@@ -80,24 +80,24 @@ describe("what several messages tell of one payment", () => {
     expect(await only(it => [it.pi("a", 5_000), it.inpay("a", "in1", 5_000), it.bill("in1", 5_000), it.pi("b", 5_000), it.inpay("b", "in2", 5_000), it.bill("in2", 5_000)])).toBe("in1 5000 a, in2 5000 b");
     // Without the links it can be the other way round, but it is never one more or one less.
     for (const state of (await every(it => [it.pi("a", 5_000), it.bill("in1", 5_000), it.pi("b", 5_000), it.bill("in2", 5_000)])).keys()) expect(["in1 5000 a guess, in2 5000 b guess", "in1 5000 b guess, in2 5000 a guess"]).toContain(state);
-  }, 60_000);
+  });
   it("keeps a sale beside an invoice over the same amount", async () => {
     // What went back of the sale says nothing of a subscription, also when it was taken for its payment in between.
     expect(await only(it => [it.pi("a", 5_000), it.pi("b", 5_000), it.inpay("b", "in1", 5_000), it.bill("in1", 5_000), it.back("a", 1_000)])).toBe("alone 5000 a, back -1000 a, in1 5000 b");
     expect(await only(it => [it.pi("a", 5_000), it.cs("x", "a", 5_000), it.pi("b", 5_000), it.inpay("b", "in1", 5_000), it.bill("in1", 5_000)])).toBe("cs_x 5000 a, in1 5000 b");
     expect(await only(it => [it.pi("a", 5_000), it.cs("x", "a", 5_000), it.pi("b", 5_000), it.bill("in1", 5_000)])).toBe("cs_x 5000 a, in1 5000 b guess");
     for (const state of (await every(it => [it.pi("a", 5_000), it.pi("b", 5_000), it.bill("in1", 5_000)])).keys()) expect(["alone 5000 a, in1 5000 b guess", "alone 5000 b, in1 5000 a guess"]).toContain(state);
-  }, 60_000);
+  });
   it("puts an invoice together that was paid in parts, on different days", async () => {
     const parts = (it: World) => [it.pi("a", 6_000, { at: AT - 86_400 }), it.inpay("a", "in1", 6_000, AT - 86_400), it.pi("b", 4_000), it.inpay("b", "in1", 4_000), it.bill("in1", 10_000)];
     expect(await only(parts)).toBe("in1 4000 b, in1 6000 a"); expect(await sql("select distinct (extract(epoch from ts))::int - $1::int as at, coalesce(was, revenue)::float8 as amount from frondsight.events order by 1", [AT])).toEqual([{ at: -86_400, amount: 60 }, { at: 0, amount: 40 }]);
     // One of the same amount, at the same time and of the same customer, that has nothing to do with it.
     expect(await only(it => [...parts(it), it.pi("c", 10_000)], 5)).toBe("alone 10000 c, in1 4000 b, in1 6000 a");
     expect(await only(it => [it.inpay("a", "in1", 6_000), it.inpay("b", "in1", 4_000), it.bill("in1", 10_000)])).toBe("in1 4000 b, in1 6000 a");
-  }, 60_000);
+  });
   it("counts one payment that was for two invoices as much as it was", async () => {
     for (const state of (await every(it => [it.pi("a", 10_000), it.inpay("a", "in1", 6_000), it.inpay("a", "in2", 4_000), it.bill("in1", 6_000), it.bill("in2", 4_000)])).keys()) expect(state.replace(/ (a|\?)(?=,|$)/g, "")).toBe("in1 6000, in2 4000");
-  }, 60_000);
+  });
 });
 
 it("names the events that a webhook misses, once payments have come in without them", async () => {
@@ -196,14 +196,14 @@ describe("the same on the service, where every row counts", () => {
   it("counts once when everything is told at the same moment, and when all of it comes twice", async () => {
     await Promise.all(Array.from({ length: 12 }, async (_, n) => { const it = world(n + 1), all = [it.pi("a", 5_000), it.inpay("a", "in1", 5_000), it.bill("in1", 5_000), it.back("a", 1_000), it.pi("b", 900), it.cs("x", "b", 900)]; await Promise.all([...all, ...all].map(message => recordStripe(site, message))); }));
     expect(await sql("select name, count(*), sum(revenue)::float8 as sum from frondsight.events group by 1 order by 1")).toEqual([{ name: "checkout_paid", count: 12, sum: 108 }, { name: "invoice_paid", count: 12, sum: 600 }, { name: "refund", count: 12, sum: -120 }]);
-  }, 60_000);
+  });
   it("keeps out who was erased, and a payment that somebody left out for good, whichever message comes first", async () => {
     const all = [...orders([0, 1, 2, 3])]; await tx(async db => { await forget(db, "h1", "customer", all.map((_, n) => `cus_${n + 1}`)); await leaveOut(db, "h1", all.flatMap((_, n) => [`st:in1_${n + 101}`, `st:a_${n + 101}`])); });
     for (const [n, order] of all.entries()) for (const it of [world(n + 1), world(n + 101)]) { const messages = [it.pi("a", 5_000), it.inpay("a", "in1", 5_000), it.bill("in1", 5_000), it.back("a", 2_000)]; for (const index of order) await recordStripe(site, messages[index]); }
     expect(await lines()).toEqual([]);
     // Somebody left out the invoice, and nobody has said yet by which payment it was paid.
     const it = world(300); await tx(db => leaveOut(db, "h1", ["st:in1_300"])); for (const message of [it.bill("in1", 5_000), it.inpay("a", "in1", 5_000), it.pi("a", 5_000), it.back("a", 2_000), it.pi("b", 800)]) await recordStripe(site, message); expect(await lines()).toMatchObject([{ key: "st:b_300" }]);
-  }, 60_000);
+  });
   it("counts once what a full month had to leave out, and still turns what is there into what it was for", async () => {
     const before = world(1); await recordStripe(site, before.pi("a", 5_000)); await sql("insert into frondsight.signals (site_id, kind, detail) values ('h1', 'stripe_live', 'payment_intent.succeeded') on conflict do nothing"); await fill(); const [{ id }] = await lines();
     for (const [n, order] of [...orders([0, 1, 2])].entries()) { const it = world(n + 2), messages = [it.pi("a", 5_000), it.inpay("a", "in1", 5_000), it.bill("in1", 5_000)]; for (const index of order) expect(await recordStripe(site, messages[index])).toBe("refused"); expect(await refused()).toBe(n + 1); }
@@ -211,7 +211,7 @@ describe("the same on the service, where every row counts", () => {
     await fill(-1e9);
     // A webhook that does not tell of payments by themselves counts its invoices.
     await sql("delete from frondsight.signals"); await fill(); await recordStripe(site, world(20).bill("in1", 5_000)); expect(await refused()).toBe(7); await fill(-1e9);
-  }, 60_000);
+  });
   it("counts in the currency of the site, and never takes euros for the same amount in kronor", async () => {
     // One for each day, because the bank tells none on a weekend, and three days ago can be a Monday.
     forgetRates(); await sql("insert into frondsight.rates (day, currency, rate) select day, 'SEK', 11 from generate_series($1::date - 9, $1::date, interval '1 day') day", [iso(AT).slice(0, 10)]); await sql("update frondsight.sites set convert = true where id = 'h1'"); forgetSite("h1"); site = (await siteById("h1"))!;

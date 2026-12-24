@@ -62,7 +62,7 @@ describe.each([["woocommerce", () => new FakeWooCommerce(false)], ["shopify", ()
     giveBack(shop, next, Date.now() - 3 * MINUTE); await later(); giveBack(shop, then, Date.now() - 2 * MINUTE); await sql("update frondsight.stripe_connections set asked_at = null"); await readMoney(); await later(); expect(await sums()).toEqual({ [provider]: [17, 160], stripe: [1, 99] });
     // Everything that both of them know, once more from the first day.
     await sql("update frondsight.stripe_connections set again_at = now()"); await sql("update frondsight.payment_connections set again_at = now()"); await later(); await later(); expect(await sums()).toEqual({ [provider]: [17, 160], stripe: [1, 99] });
-  }, 60_000);
+  });
 });
 
 describe("WooCommerce and Stripe", () => {
@@ -70,13 +70,13 @@ describe("WooCommerce and Stripe", () => {
     const shop = await opens(new FakeWooCommerce(false)); sale(shop, 1, start); const { order } = sale(shop, 2, start + 30 * DAY); order.meta_data = [{ id: 2, key: "_stripe_intent_id", value: at("pi", 1) }];
     if (first) { await withShop("woocommerce", shop); await withStripe(); } else { await withStripe(); await withShop("woocommerce", shop); }
     expect(await sums()).toEqual({ woocommerce: [2, 25] }); await later(); expect(await sums()).toEqual({ woocommerce: [2, 25] });
-  }, 30_000);
+  });
   it("have what Stripe knows back when the orders of the shop are taken out", async () => {
     const shop = await opens(new FakeWooCommerce(false)); for (const number of [1, 2, 3]) sale(shop, number, start + number * DAY); await withStripe(); await withShop("woocommerce", shop); expect(await sums()).toEqual({ woocommerce: [3, 37.5] });
     // The other shop is paid by bank transfer.
     const other = await opens(new FakeWooCommerce(false, "https://globex.example.com")); for (const number of [7, 8]) { other.sold(number, start + number * DAY); Object.assign(other.orders.at(-1), { payment_method: "bacs", transaction_id: "" }); }
     await withShop("woocommerce", other, "drop"); await readMoney(); expect(await sums()).toEqual({ stripe: [3, 37.5], woocommerce: [2, 25] }); await later(); expect(await sums()).toEqual({ stripe: [3, 37.5], woocommerce: [2, 25] });
-  }, 30_000);
+  });
   it("still count each order once after one of the two was disconnected", async () => {
     const shop = await opens(new FakeWooCommerce(false)); for (const number of [1, 2]) sale(shop, number, start + number * DAY); await withShop("woocommerce", shop); await withStripe();
     // What came in stays. A payment that only Stripe tells of from then on is one of Stripe.
@@ -84,14 +84,14 @@ describe("WooCommerce and Stripe", () => {
     // The shop comes back, and with it the order that belongs to that payment.
     await withShop("woocommerce", shop); await later(); expect(await sums()).toEqual({ woocommerce: [3, 37.5] });
     await disconnectStripe("s1"); await sql("update frondsight.payment_connections set asked_at = null, again_at = now()"); await readShop(); expect(await sums()).toEqual({ woocommerce: [3, 37.5] });
-  }, 30_000);
+  });
   it("are one place for what the shop sends from its own server, under the number at Stripe", async () => {
     const shop = await opens(new FakeWooCommerce(false)); for (const number of [1, 2, 3]) sale(shop, number, start + number * DAY); await withShop("woocommerce", shop); await withStripe(); const site = (await siteById("s1"))!;
     // Another day and without the tax, so nothing but the number can tell.
     await recordServerEvents(site, [{ event: "order_paid", accountId: "acme", revenue: 10, currency: "EUR", timestamp: iso(start + 6 * DAY), props: { payment_id: at("pi", 2) } }]); await later(); for (let turn = 0; "again" in (await lookTwice(site)) && turn < 50; turn++);
     expect((await twiceOf("s1")).found).toMatchObject({ payments: 1, providers: ["woocommerce"], own: ["server"] });
     await countOnce(site, true); for (let turn = 0; (await twiceOf("s1")).working && turn < 50; turn++) await lookTwice((await siteById("s1"))!); expect(await sums()).toEqual({ woocommerce: [3, 37.5] });
-  }, 30_000);
+  });
 });
 
 describe("Dodo Payments and Stripe", () => {
@@ -101,5 +101,5 @@ describe("Dodo Payments and Stripe", () => {
     await withStripe(); await later(); expect(await sums()).toEqual({ stripe: [3, 37.5], dodo: [1, 12.5] }); sale(shop, 5, Date.now() - 9 * MINUTE); await later(); expect(await sums()).toEqual({ stripe: [4, 50], dodo: [1, 12.5] });
     // Without a key for Stripe, Dodo is the only one that tells of anything.
     await disconnectStripe("s1"); sale(shop, 6, Date.now() - 5 * MINUTE); await sql("update frondsight.payment_connections set asked_at = null"); await readShop(); expect(Object.values(await sums()).reduce((sum, [, amount]) => sum + (amount as number), 0)).toBe(75);
-  }, 30_000);
+  });
 });
