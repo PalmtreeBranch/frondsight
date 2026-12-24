@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { hostedOn, makeMember, makeSite, reset, stop } from "./helpers.ts";
+import { hostedOn, insert, makeMember, makeSite, reset, stop } from "./helpers.ts";
 import Settings from "../app/[site]/settings/page.tsx";
 import PublicLayout from "../app/(public)/layout.tsx";
 import DocsLayout from "../app/(public)/docs/layout.tsx";
@@ -15,12 +15,14 @@ import Version, { generateMetadata as versionMetadata } from "../app/(public)/ne
 import { GET as feed } from "../app/(public)/news/feed.xml/route.ts";
 import { can, ROLES, type Role } from "../lib/auth/roles.ts";
 import { pool } from "../lib/core/db.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { anchor, parse, plain, type Block, type Words } from "../lib/docs/markdown.ts";
 import { html as elsewhere } from "../lib/docs/html.ts";
 import { newer, releases, releasesIn } from "../lib/docs/news.ts";
 import { pageOf, placeOf } from "../lib/docs/places.ts";
 import { beside, chapters, fill, leads, library, markdown, opening, OWN } from "../lib/docs/read.ts";
 import { sellingPrompt } from "../lib/install.ts";
+import { reportByName } from "../lib/reports/registry.ts";
 import { VERSION } from "../lib/version.ts";
 import config from "../next.config.ts";
 
@@ -146,6 +148,13 @@ describe("a figure of the app", () => {
     const plainly = (label: string) => label.replaceAll("${an(noun)}", "an account").replaceAll("${nouns}", "accounts").replaceAll("${noun}", "account").toLowerCase();
     const rows = library().all.get("figures")!.blocks.flatMap(block => (block.kind === "table" ? block.rows.map(([first]) => plain(first)) : [])).map(row => row.toLowerCase()), bold = [...read("docs/figures.md").matchAll(/\*\*([^*]+)\*\*/g)].map(match => match[1].toLowerCase());
     expect([...new Set(named.map(plainly))].filter(label => ![...rows, ...bold].some(row => row === label || row.endsWith(` ${label}`)))).toEqual([]);
+  });
+  it("counts whoever signed in once, on however many days and devices, and the chapter says so", async () => {
+    await makeSite("counted"); const visit = (visitor: string, days: number, user: string | null) => { const when = new Date(Date.now() - days * 86_400_000 - 60_000); return insert("sessions", { id: crypto.randomUUID(), site_id: "counted", visitor_id: visitor, user_id: user, started_at: when, last_at: when, pageviews: 1, entry_path: "/", exit_path: "/", channel: "Direct" }); };
+    await visit("phone", 1, "u1"); await visit("computer", 1, "u1"); await visit("computer later", 3, "u1"); await visit("somebody", 1, null); await visit("somebody later", 3, null);
+    expect(await reportByName("get_overview")!.run((await siteById("counted", true))!, { range: "7d" })).toMatchObject({ web: { visitors: 3, visits: 5 } });
+    const { blocks } = library().all.get("figures")!, row = blocks.flatMap(block => (block.kind === "table" ? block.rows : [])).find(([name]) => plain(name) === "Visitors")!; expect(plain(row[1])).toContain("Whoever signed in is one, on however many days and devices.");
+    expect(read("docs/figures.md")).toMatch(/\*\*More visitors than people you know of\.\*\* Whoever \[signed in\]\(tracking\.md#say-who-is-signed-in\) is one visitor/);
   });
 });
 
