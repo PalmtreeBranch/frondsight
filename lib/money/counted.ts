@@ -104,7 +104,7 @@ export interface Paid { amount: number | string | null; currency: string | null;
 async function daysOfPayments(db: Queryable, siteId: string, rows: readonly Paid[]): Promise<(row: Paid) => string> {
   const back = (row: Paid) => (Number(row.amount) < 0 && typeof row.payment === "string" ? row.payment : null), names = [...new Set(rows.flatMap(row => back(row) ?? []))];
   const days = new Map(names.length ? (await db.query(
-    `select n.payment, (select min((e.ts at time zone 'UTC')::date)::text from frondsight.events e where e.site_id = $1 and e.source not in ('browser', 'server', 'sync') and e.props ->> 'payment' = n.payment and coalesce(e.was, e.revenue) > 0) as day
+    `select n.payment, case when starts_with(n.payment, 's:') then (select (e.ts at time zone 'UTC')::date::text from frondsight.events e where e.site_id = $1 and e.dedupe_key = n.payment and coalesce(e.was, e.revenue) > 0) else (select min((e.ts at time zone 'UTC')::date)::text from frondsight.events e where e.site_id = $1 and e.source not in ('browser', 'server', 'sync') and e.props ->> 'payment' = n.payment and coalesce(e.was, e.revenue) > 0) end as day
      from unnest($2::text[]) as n (payment)`, [siteId, names])).rows.map(row => [row.payment as string, row.day as string | null]) : []);
   return row => days.get(back(row) ?? "") ?? dayOf(row.at);
 }

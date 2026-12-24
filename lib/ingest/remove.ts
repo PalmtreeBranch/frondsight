@@ -8,6 +8,7 @@ import { ask, askOne, step } from "../query/ask.ts";
 import { areAboutCustomers, columnOf, filterLabel, isPeople, NONE, sessionWhere, testsOf, type Filters } from "../query/filters.ts";
 import { resolveRange } from "../query/range.ts";
 import { sentBy } from "../way.ts";
+import { newest, isOrigin, originName, sumOf, takeSome, type Origin, type WantPayments } from "../payments/drop.ts";
 import { LIFECYCLE } from "./lifecycle.ts";
 import { LEAD } from "./leads.ts";
 import { visitOrigin } from "./origin.ts";
@@ -18,7 +19,7 @@ import { visitOrigin } from "./origin.ts";
  *
  * Nothing brings it back. The month of a plan stays as it was, or deleting would be a way to get events for free.
  */
-export type Want = { kind: "visits"; from: string; to: string; filters: Filters; /** Visits of one page that lasted less than a second. */ short: boolean } | { kind: "events"; from: string; to: string; name: string; /** As the ids of a visitor stand in the tables. */ visitor?: string[] };
+export type Want = { kind: "visits"; from: string; to: string; filters: Filters; /** Visits of one page that lasted less than a second. */ short: boolean } | { kind: "events"; from: string; to: string; name: string; /** As the ids of a visitor stand in the tables. */ visitor?: string[] } | WantPayments;
 export interface Removal { id: string; want: Want; /** In words, for the page. */ what: string; /** Null for more than MOST. */ of: number | null; done: number; at: string; /** When it came to its end, or was stopped. */ over?: string; stopped?: true }
 /** So many are counted before somebody decides. */
 export const MOST = 200_000;
@@ -72,9 +73,24 @@ export function wantEvents(site: Pick<Site, "timezone">, given: { from?: unknown
   return { want: { kind: "events", from: from.toISOString(), to: to.toISOString(), name, ...(visitor ? { visitor: [...new Set([visitor, `p${visitor}`, `a${visitor}`])] } : {}) }, what: `${name}, ${label}${visitor ? ", of one visitor" : ""}` };
 }
 
+/** Payments by whose they are, when they were made and who tells of them. Both ends of a period or none. `session` is the visit that they came from. */
+export async function wantPayments(site: Pick<Site, "id" | "timezone">, given: { from?: unknown; to?: unknown; account?: unknown; session?: string; source?: unknown }, now = new Date()): Promise<{ want: WantPayments; what: string }> {
+  const has = (value: unknown) => value !== undefined && value !== null && value !== "", account = typeof given.account === "string" ? given.account.trim() : has(given.account) ? String(given.account) : "";
+  if (has(given.from) !== has(given.to) || !(has(given.from) || account || given.session || has(given.source))) throw new Error("Say which payments: an id, an account, a visit, or both ends of a period.");
+  if (has(given.source) && !isOrigin(given.source)) throw new Error("source must be server, sync or a payment provider such as stripe.");
+  const period = has(given.from) ? periodOf(site, given.from, given.to, now) : null, source = has(given.source) ? given.source as Origin : undefined;
+  return { want: { kind: "payments", last: await newest(site.id), ...(period && { from: period.from.toISOString(), to: period.to.toISOString() }), ...(account && { account }), ...(given.session && { session: given.session }), ...(source && { source }) },
+    what: ["Payments", ...(period ? [period.label] : []), ...(source ? [`from ${originName(source)}`] : []), ...(account ? [`of ${account}`] : []), ...(given.session ? ["of one visit"] : [])].join(", ") };
+}
+
 export interface HowMany { /** Visits, or events for an event. Null for more than MOST. */ n: number | null; /** What goes along with the visits. */ events: number | null; /** In a sentence. */ said: string }
 export async function howMany(site: Pick<Site, "id">, want: Want): Promise<HowMany> {
   const params = new Params(), most = MOST.toLocaleString("en-GB");
+  if (want.kind === "payments") {
+    const { n, trials, said } = await sumOf(site.id, want);
+    if (!n && !trials) throw new Error("No payment fits all of this.");
+    return { n: n + trials, events: null, said };
+  }
   if (want.kind === "visits") {
     const row = (await askOne<{ n: number; events: number }>(site.id, `with v as materialized (select s.id from frondsight.sessions s where ${visitsWhere(params, site.id, want)} limit ${MOST + 1})
       select (select count(*) from v)::int as n, (select count(*) from v join frondsight.events e on e.session_id = v.id and e.site_id = $1 and e.source = 'browser' and e.name <> '${LEAD}')::int as events`, params.values))!;
@@ -117,8 +133,9 @@ async function some(siteId: string): Promise<boolean> {
     const removal = (await db.query("select removing from frondsight.sites where id = $1 and removing is not null and not (removing ? 'over')", [siteId])).rows[0]?.removing as Removal | undefined;
     if (!removal) return false;
     const { want } = removal, params = new Params();
-    let gone: number;
-    if (want.kind === "visits") {
+    let gone: number, most = STEP;
+    if (want.kind === "payments") gone = await takeSome(db, siteId, want, most = 1_000);
+    else if (want.kind === "visits") {
       const ids = (await db.query(`select s.id from frondsight.sessions s where ${visitsWhere(params, siteId, want)} order by s.started_at limit ${STEP} for update of s`, params.values)).rows.map(row => row.id as string);
       if ((gone = ids.length)) for (const text of VISITS("source = 'browser' and revenue is null")) await db.query(text, [siteId, ids]);
     } else {
@@ -127,7 +144,7 @@ async function some(siteId: string): Promise<boolean> {
         select count(*)::int as n from gone`, params.values);
       gone = rows[0].n;
     }
-    const over = gone < STEP;
+    const over = gone < most;
     await db.query(`update frondsight.sites set removing = removing || jsonb_build_object('done', (removing->>'done')::int + $3::int)${over ? " || case when removing ? 'over' then '{}' else jsonb_build_object('over', now()) end" : ""} where id = $1 and removing->>'id' = $2`, [siteId, removal.id, gone]);
     return !over;
   });

@@ -22,6 +22,11 @@ export async function forget(db: Queryable, siteId: string, kind: Kind, ids: str
   if (ids.length) await db.query("insert into frondsight.erased (site_id, kind, hash) select $1, $2, unnest($3::text[]) on conflict do nothing", [siteId, kind, ids.map(id => mark(siteId, kind, id))]);
 }
 
+/** Somebody took it back: it counts again. */
+export async function unforget(db: Queryable, siteId: string, kind: Kind, ids: string[]) {
+  if (ids.length) await db.query("delete from frondsight.erased where site_id = $1 and hash = any($2)", [siteId, ids.map(id => mark(siteId, kind, id))]);
+}
+
 /** Their leads go as well. Those that your server or your database sent are remembered, because they would be sent again without the account. */
 async function dropLeads(db: Queryable, siteId: string, where: string, values: unknown[]) {
   const { rows } = await db.query(`delete from frondsight.leads where site_id = $1 and ${where} returning id, source`, [siteId, ...values]);

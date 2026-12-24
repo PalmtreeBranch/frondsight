@@ -345,11 +345,13 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
 }
 
 export interface ServerEvent extends NamesIds {
-  event?: unknown; timestamp?: unknown; props?: unknown; revenue?: unknown; currency?: unknown; id?: unknown; path?: unknown; visit?: unknown;
+  event?: unknown; timestamp?: unknown; props?: unknown; revenue?: unknown; currency?: unknown; id?: unknown; path?: unknown; visit?: unknown; refunded?: unknown; renewal?: unknown;
 }
 
 export interface ServerResult { accepted: number; duplicates: number; erased: number; /** Events that named a visit which is not here. */ unknownVisits: number; errors: { index: number; message: string }[]; droppedProps: string[]; /** Only there when something had no room: why, and the way out. */ refused?: string }
 
+/** Other tools have a word for what a payment is, beside the event or among its properties. */
+const says = (input: ServerEvent, word: "refunded" | "renewal") => [input[word], (input.props as Record<string, unknown> | null | undefined)?.[word]].some(value => value === true || value === "true");
 const NO_VISIT = "visit is not known here. Send what frondsight.visit says on the page, or an accountId or userId.";
 
 export async function recordServerEvents(site: Site, events: ServerEvent[], now = new Date()): Promise<ServerResult> {
@@ -376,6 +378,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       if (input.currency !== undefined && input.currency !== null && typeof input.currency !== "string") return fail("currency must be a three letter code.");
       currency = (input.currency || site.currency).toUpperCase();
       if (!/^[A-Z]{3}$/.test(currency)) return fail("currency must be a three letter code.");
+      if (revenue > 0 && says(input, "refunded")) return fail(`Send revenue as -${revenue}, or send the refund to /api/v1/payments.`);
     }
     if (tooOld(site, { ts, name, revenue }, now)) return fail("timestamp is older than this site keeps events. An admin can keep them for longer under Settings, Site.");
     const given = input.id;
@@ -383,7 +386,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
     const { props, dropped: left } = cleanProps(input.props, site.privacy_guard);
     for (const key of left) { dropped.add(key); skip(site.id, `property:${key}`, now); }
     checked.push({
-      index, siteId: site.id, ts, name, source: "server", accountId: account.id, userId: user.id, props, revenue, currency, visit,
+      index, siteId: site.id, ts, name, source: "server", accountId: account.id, userId: user.id, props: revenue !== null && says(input, "renewal") ? { reason: "renewal", ...props } : props, revenue, currency, visit,
       path: typeof input.path === "string" ? scrubPath(input.path) : null,
       dedupe: given !== undefined && given !== null && given !== "" ? `s:${dedupeId(String(given))}` : null,
     });
