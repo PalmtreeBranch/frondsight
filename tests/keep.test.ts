@@ -130,9 +130,24 @@ describe("what a subscription was worth", () => {
     await read({ subscriptions: [plan("sub", 40, { at: ago(0), monthly: 60, rough: true })] }); expect((await sql("select monthly, props from frondsight.subscriptions"))[0]).toEqual({ monthly: 60, props: { interval: "month", product: "p1", rough: true } }); await expectCounted(workspace);
     await read({ bills: [bill("sub", 10, 48)] }); expect((await sql("select monthly, props from frondsight.subscriptions"))[0]).toEqual({ monthly: 48, props: { interval: "month", product: "p1" } });
   });
+  it("stays as it is when an older message about it comes late", async () => {
+    await hear({ subscriptions: [plan("sub", 40)] }); await hear({ subscriptions: [plan("sub", 40, { at: ago(2), status: "ended", endedAt: ago(2) })] }); await hear({ subscriptions: [plan("sub", 40, { at: ago(9), monthly: 99 })] });
+    expect(await sql("select status, monthly, ended_at from frondsight.subscriptions")).toEqual([{ status: "ended", monthly: 49, ended_at: ago(2) }]);
+  });
   it("ends when it moves to a product that does not count here", async () => {
     await read({ subscriptions: [plan("sub", 50)] }); await read({ subscriptions: [plan("sub", 10, { startedAt: ago(50), products: [{ id: "other", name: "Other" }] })] }, { only: { products: ["p1"], nameless: true } });
     expect(await sql("select 1 from frondsight.subscriptions")).toEqual([]); expect(await sql("select 1 from frondsight.events")).toEqual([]);
+  });
+});
+
+describe("where only some products count", () => {
+  const BOOK = { id: "p2", name: "Book" }, only = { products: ["p1"], nameless: false };
+  it("takes all of a payment when one of its products does", async () => {
+    expect(await read({ payments: [paid("o1", 5, { products: [BOOK, { id: "p1", name: "Pro" }] }), paid("o2", 4, { products: [BOOK] })] }, { only })).toMatchObject({ payments: 1, others: 1 }); expect(await words()).toEqual(["o1 49"]);
+  });
+  it("lets a payment that names none follow its subscription, also a later one", async () => {
+    await read({ subscriptions: [plan("mine", 40), plan("not", 40, { customer: "c2", products: [BOOK] })], payments: [paid("o1", 40, { subscription: "mine" }), paid("o2", 40, { customer: "c2", subscription: "not" }), paid("o3", 30, { customer: "c3" })] }, { only });
+    await hear({ payments: [paid("o4", 10, { subscription: "mine" }), paid("o5", 10, { customer: "c3" })] }, { only }); expect((await rows()).map(row => row.id)).toEqual(["o1", "o4"]);
   });
 });
 
@@ -140,6 +155,11 @@ describe("the same payment from two sides", () => {
   it("is one, also when a message and a page bring it at the same moment", async () => {
     const all = { subscriptions: [plan("sub", 5)], payments: [paid("o1", 5, { subscription: "sub", reason: "new" })], refunds: [back("r1", "o1", 4, 9)] };
     await Promise.all([read(all), hear(all), hear(all), read(all, { past: true }), hear({ refunds: all.refunds })]); expect(await words()).toEqual(["o1 49 new", "r1 -9 new"]); expect(await sql("select id from frondsight.accounts")).toEqual([{ id: "polar:c1" }]);
+  });
+  it("is what the key says of it, whether a message told of it before or tells something else after that", async () => {
+    const [now, then] = ["Templates", "Old name"].map(name => ({ products: [{ id: "p9", name }] })), facts = async () => (await sql("select ts, revenue, props ->> 'product' as product from frondsight.events order by ts")).map(row => [row.ts, row.revenue, row.product]);
+    await read({ payments: [paid("o1", 5, now)] }); await hear({ payments: [paid("o1", 6, { ...then, amount: 40 })] }); await hear({ payments: [paid("o2", 3, { ...then, amount: 40 })] }); expect(await facts()).toEqual([[ago(5), 49, "Templates"], [ago(3), 40, "Old name"]]);
+    await read({ payments: [paid("o2", 2, now)] }); expect(await facts()).toEqual([[ago(5), 49, "Templates"], [ago(2), 49, "Templates"]]);
   });
   it("of the plugin of a shop and of its keys is one, and belongs to the shop from then on", async () => {
     await recordServerEvents(site, [{ event: "order", id: "wc:7", accountId: "wc_c1", revenue: 49, currency: "USD", timestamp: ago(6).toISOString() }]); expect((await rows()).map(row => [row.source, row.revenue])).toEqual([["server", 49]]);

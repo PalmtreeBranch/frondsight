@@ -62,7 +62,6 @@ import { siteReports } from "./sites.ts";
 import { mayShow } from "../search/connection.ts";
 import { isSearchProblem } from "../search/google.ts";
 import { SEARCH_LISTS, searchReport, type SearchList } from "../search/terms.ts";
-import { PROVIDERS } from "../payments/names.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import { calledIn } from "./events.ts";
 import { listExclusions } from "./exclusions.ts";
@@ -121,8 +120,8 @@ const held = <T extends object>(range: Range, figures: T): Partial<T> => (range.
 const FULL = keyView(["read", "visits", "money"]);
 /** Says when something is missing from a period, which happens only on a service, and while visits from before still have to be sorted into other channels. */
 const gapOf = async (site: Site, range: Parameters<typeof gapText>[1]) => { const gap = gapText(await refusedDays(site.workspace_id), range), sorting = sortingText(site); return { ...(gap && { gap }), ...(sorting && { sorting }) }; };
-/** What a connection is called, by the word that is stored. */
-const CONNECTED: Record<string, string> = { ...PROVIDERS, google_search: "Search Console", meta_ads: "Meta ads" };
+/** What a service outside is called, by the word that is stored. */
+const OUTSIDE: Record<string, string> = { google_search: "Search Console", meta_ads: "Meta ads" };
 const back = (days: number) => ({ from: new Date(Date.now() - days * 86_400_000), to: new Date() });
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
 /** One more than somebody can have, because that is how it is found out whether there are more. */
@@ -491,13 +490,13 @@ const every: Report[] = [
     },
   },
   {
-    name: "get_data_status", title: "Data status", description: "Whether everything that is connected is up to date: databases, payment providers, Search Console, ad accounts and custom domains, and whether payments count twice. Check it when a number looks too low or too high.", input: object({}), everybody: "It is about connections and not about visitors.",
-    async run(site) {
+    name: "get_data_status", title: "Data status", description: "Whether everything that is connected is up to date: databases, Stripe and other payment providers, Search Console, ad accounts and custom domains, and whether payments count twice. Check it when a number looks too low or too high.", input: object({}), everybody: "It is about connections and not about visitors.",
+    async run(site, _args, viewer) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, payments, others, known, names] = await Promise.all([listSources(site.id), paymentStatus(site), sql<{ of: string; last_ok_at: Date | null; last_error: string | null }>("select service as of, ok_at as last_ok_at, error as last_error from frondsight.outside where site_id = $1 order by 1", [site.id]), gapOf(site, back(90)), namesStatus(site)]);
+      const [databases, payments, outside, known, names] = await Promise.all([listSources(site.id), paymentStatus(site, viewer.money), sql<{ of: string; last_ok_at: Date | null; last_error: string | null }>("select service as of, ok_at as last_ok_at, error as last_error from frondsight.outside where site_id = $1 order by 1", [site.id]), gapOf(site, back(90)), namesStatus(site)]);
       const warnings = Object.values(known);
       return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...payments,
-        ...others.map(({ of, last_ok_at, last_error }) => ({ name: CONNECTED[of] ?? of, enabled: true, last_ok_at, last_error, warnings: [] })), ...names];
+        ...outside.map(({ of, ...row }) => ({ name: OUTSIDE[of] ?? of, enabled: true, ...row, warnings: [] })), ...names];
     },
   },
   {

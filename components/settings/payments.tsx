@@ -72,7 +72,7 @@ function said(state: Going, paid: Paid | undefined, { site, editable, now, needs
   const had = `${several(paid?.payments ?? 0, "payment")}${state.subscriptions ? ` and ${several(state.subscriptions, "running subscription")}` : ""}.`, far = start || soFar(paid, site.timezone, now), key = editable && state.key ? `, with the key that ends in ${state.key}` : "";
   if (state.stopped) return `${state.reading ? far : had} ${needs}`;
   // Where a page asks nobody itself, this is where somebody sees that pressing the button did something.
-  if (state.error) return `${state.reading ? `Not everything is here yet. ${far}` : had} ${state.waiting ? "It is tried again in a moment" : `Last tried ${ago(state.asked, now).toLowerCase()}, and tried again by itself`}${key}.`;
+  if (state.error) return `${state.reading ? `Not everything is here yet. ${far}` : had} ${state.asked ? `Last tried ${ago(state.asked, now).toLowerCase()}, and tried again by itself` : "It is tried again in a moment"}${key}.`;
   if (state.reading) return `Reading everything since your first day. ${far}`;
   return `${had} ${state.again ? "Everything is being read once more" : state.waiting ? "Asking now" : `Asked ${ago(state.asked, now).toLowerCase()}`}${key}.`;
 }

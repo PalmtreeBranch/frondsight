@@ -112,6 +112,16 @@ describe("a round that broke off", () => {
     let turns = 0; while ((await stands()).stage) { await pass(4); expect((await short()).again).toBe(0); expect(turns++).toBeLessThan(20); }
     const { counts } = await stands(), paid = shop.sold(900, Date.now() - 1_000); expect(counts).toHaveProperty("more"); expect(ago((await soon())!.at)).toBeGreaterThan(5); await readAll(); expect(await here(keyOf("polar", paid))).toBe(true); expect((await stands()).counts).not.toHaveProperty("more"); expect(ago((await soon())!.at)).toBe(0);
   });
+  it("and only has to be put together after that asks nobody, and does not say that it does", async () => {
+    own(); const shop = await new FAKES.polar(false).start(); shops.push(shop); shop.sell(3, Date.now() - 20 * DAY, DAY);
+    for (const pressed of [false, true]) {
+      await connectProvider("s1", "polar", shop.given, ann, HERE); await sql("update frondsight.payment_connections set stage = 'past', after_id = null, asked_at = null"); while ((await stands()).stage !== "settle") expect((await short()).again).toBe(0);
+      if (pressed) await askProviderSoon("s1", "polar"); const asked = shop.asked.length, before = await stands(), { again } = await readProviders((await siteById("s1"))!, { signal: new AbortController().signal }), after = await stands();
+      expect(shop.asked).toHaveLength(asked); expect(after.stage).toBeNull(); expect(after.asked_at).toEqual(before.asked_at); expect(after.asked_at === null || after.asked_at <= after.ok_at).toBe(true);
+      // Whoever pressed the button in between is not forgotten.
+      expect(again === 0).toBe(pressed); if (pressed) { await round(); expect(shop.asked.length).toBeGreaterThan(asked); expect((await stands()).asked_at).toBeInstanceOf(Date); }
+    }
+  });
   it("at Creem is not taken for a queue that somebody deleted, when only the key has ended", async () => {
     own(); const shop = new FakeCreem(false), keys = new Map(shop.keys), said = expect.stringMatching(/no longer keeps its messages/); shops.push(await shop.start()); await connectProvider("s1", "creem", shop.given, ann, "http://localhost:3000"); await readAll(); expect((await stands()).without).toEqual([]);
     shop.keys.clear(); await pass(31); await round(); expect(await stands()).toMatchObject({ without: [], counts: { failed: 1 } }); await pass(31); await round(); expect(await stands()).toMatchObject({ without: [], error: expect.stringMatching(/does not take this key/) });

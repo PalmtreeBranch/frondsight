@@ -18,6 +18,7 @@ import { settle } from "../lib/reports/args.ts";
 import { askedIn } from "../lib/reports/asked.ts";
 import { everyChange, everyReport } from "../lib/reports/all.ts";
 import { reportByName } from "../lib/reports/registry.ts";
+import { paymentChanges } from "../lib/reports/payments.ts";
 import { siteChanges } from "../lib/reports/sites.ts";
 import { ids, prepared } from "../scripts/api-docs.ts";
 import { GET as describeAll } from "../app/api/v1/openapi.json/route.ts";
@@ -54,8 +55,8 @@ async function curl(line: string): Promise<{ status: number; answer: unknown }> 
 const run = (code: string): Promise<{ status: number; answer: unknown }> => Object.getPrototypeOf(async () => {}).constructor("fetch", "process", "console", `${code}\nreturn { status: response.status, answer };`)(call, { env }, { log: (...words: unknown[]) => { expect(words.every(word => word !== undefined)).toBe(true); } });
 
 describe("the page of", () => {
-  // Sites, names and keys need a key of a workspace and a connection to Google, so tests/api-sites.test.ts asks for those.
-  it.each(sheets.map(({ path }) => path.slice("api/".length)).filter(name => !(name in PLACES || name in PLACE_CHANGES || siteChanges.some(change => change.name === name) || ANSWERS[name]?.given)))("%s has requests that work", async name => {
+  // Sites, names and keys need a key of a workspace and a connection to Google, so tests/api-sites.test.ts asks for those. Payments need somebody who takes them, as in tests/api-payments.test.ts.
+  it.each(sheets.map(({ path }) => path.slice("api/".length)).filter(name => !(name in PLACES || name in PLACE_CHANGES || [...siteChanges, ...paymentChanges].some(change => change.name === name) || ANSWERS[name]?.given)))("%s has requests that work", async name => {
     const sheet = sheets.find(({ path }) => path === `api/${name}`)!, text = known.reduce((text, [old, now]) => text.replaceAll(old, now), sheet.text), { blocks, strange } = parse(text); expect(strange).toEqual([]);
     const lines = blocks.flatMap(block => (block.kind === "code" && block.language !== "json" ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(name === "run_funnel" ? ["bash", "js", "bash"] : ["bash", "js"]);
     const fields = ANSWERS[name] ?? TAKES[name] ?? CHANGES[name];

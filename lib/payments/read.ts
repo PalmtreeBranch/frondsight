@@ -81,7 +81,8 @@ async function readOn(site: Site, provider: PaymentProvider, link: Link, row: Co
     // While the past came in for the first time, nobody asked for what is new.
     const more = late() && row.counts.again === undefined;
     await note(own, row, after !== null ? "counts = counts || jsonb_build_object('settled', $3::text)" : `stage = null, counts = counts - 'settled' - 'news' - 'fresh' - 'more'${more ? " || jsonb_build_object('more', $3::bigint), ok_at = to_timestamp($4::bigint / 1000.0)" : ""}`, after !== null ? [after] : more ? [now.getTime(), began] : []);
-    if (after === null) { await settleSources(site.id); await toldAll(site.id); return more; }
+    // Somebody pressed the button while only this was left to do, which asks nobody.
+    if (after === null) { await settleSources(site.id); await toldAll(site.id); return more || (row.stage === "settle" && row.asked_at === null); }
     if (performance.now() > until) return true;
   }
 }
@@ -102,7 +103,7 @@ export async function readProviders(site: Site, { signal, told = {}, forMs = 9_0
     else try {
       const link = linkOf(row);
       if (!link) throw new PaymentProblem("key", "The saved key cannot be read any more, because APP_SECRET on the server is another one now. Paste the key again.");
-      await note(own, row, "asked_at = now(), counts = counts - 'look'");
+      await note(own, row, `${row.stage === "settle" ? "" : "asked_at = now(), "}counts = counts - 'look'`);
       await beginAgain(row, now);
       if (row.counts.look && provider.newest && !row.stage && !row.counts.more && whole > now.getTime()) { await readNewest(site, provider, link, row, signal, now); again = Math.min(again, Math.ceil((whole - now.getTime()) / MINUTE)); }
       else if (await readOn(site, provider, link, row, end, signal, now)) again = 0;

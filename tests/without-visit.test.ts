@@ -106,7 +106,7 @@ describe("purchases at Stripe that nobody knows the visit of", () => {
     await sql("update frondsight.events set ts = ts + (now() - $1)", [NOW]);
     const { providers } = await reportByName("get_payment_connections")!.run(site, {}) as { providers: { provider: string; warnings: string[] }[] }, stripe = providers.find(row => row.provider === "stripe")!;
     expect(stripe.warnings).toEqual(["1 of 2 purchases of the last 30 days came through a payment link and carries no visit. Add data-payments to the tag, so that clicks on your site carry it.", "1 of the 2 carries DataFast's mark and not ours. Add this line beside it. The visit is what frondsight.visit says on your page. The line is frondsight_visit: visit."]);
-    expect(JSON.stringify(await paymentStatus(site))).not.toContain("purchase");
+    expect(JSON.stringify(await paymentStatus(site, true))).not.toContain("purchase");
   });
   it("are no news when the site has no visits, when all of them are older, and when each has one", async () => {
     sold(3, { payment_link: LINK }); await read(); expect(await found()).toBeUndefined(); await came(2); expect(await found()).toBeUndefined();

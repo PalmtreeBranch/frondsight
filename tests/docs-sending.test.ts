@@ -8,6 +8,7 @@ import { OLD_KEYS } from "../lib/auth/roles.ts";
 import { CHANGES } from "../lib/docs/changing.ts";
 import { TAKES } from "../lib/docs/sending.ts";
 import { changes } from "../lib/reports/changes.ts";
+import { paymentChanges } from "../lib/reports/payments.ts";
 import { siteChanges } from "../lib/reports/sites.ts";
 import type { Fields } from "../lib/docs/answers.ts";
 
@@ -58,8 +59,8 @@ describe("the address", () => {
 it("makes every change as the reference says, and nothing at all with dry", async () => {
   const make = async (name: string, body: object) => { const answer = await change(new Request(`https://analytics.example.com/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return { status: answer.status, answer: await answer.json() }; };
   const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (["id", "open", "day", "at"].includes(key) ? "" : one)));
-  // tests/api-sites.test.ts does the same for sites, which need another key.
-  for (const { name } of changes.filter(change => !siteChanges.includes(change))) {
+  // tests/api-sites.test.ts does the same for sites, which need another key, and tests/api-payments.test.ts for payments.
+  for (const { name } of changes.filter(change => ![...siteChanges, ...paymentChanges].includes(change))) {
     const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>();
     const ready = () => before(name, "s1", make);
     await ready(); const first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));

@@ -16,6 +16,7 @@ import { dropGuests, OURS } from "../payments/owner.ts";
 import { choiceOf, newlySold, type Choice } from "../payments/sold.ts";
 import { takenOut } from "../payments/twice.ts";
 import type { Other } from "../payments/types.ts";
+import { Wrong } from "../reports/wrong.ts";
 import { readPayersAgain } from "../sync/again.ts";
 import { refusal, sizeOf, storing, tallyRoom } from "../usage/meter.ts";
 import { listOf } from "./amounts.ts";
@@ -58,7 +59,7 @@ async function alone<T>(siteId: string, work: () => Promise<T>): Promise<T> {
 /** How long somebody waits for the answer whether a key is good. */
 const PATIENCE = 20_000;
 
-/** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer. With `dry` it stops before the first change. `by` is the member who did it, or null for a key of theirs. */
+/** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer. With `dry` it stops before the first change. `by` is the member who did it, or whose key did. */
 export async function connectStripe(siteId: string, given: string, client?: (key: string) => StripeClient, old?: Old, dry = false, by: string | null = null): Promise<Others | undefined> {
   const key = given.trim(), wrong = notAReadingKey(key), site = wrong ? undefined : await siteById(siteId, true);
   if (wrong) throw new Error(wrong);
@@ -67,7 +68,7 @@ export async function connectStripe(siteId: string, given: string, client?: (key
     // A full month may still connect. The read says itself that it waits.
     const no = await refusal(site, "payments");
     if (no && no.reason !== "full") throw new Error(no.text);
-    if (!limits.connect.allow(limitKey(site))) throw new Error("Too many tries. Wait a minute and try again.");
+    if (!limits.connect.allow(limitKey(site))) throw new Wrong("busy", "Too many tries. Wait a minute and try again.");
   }
   return alone(siteId, () => connect(site, key, (client ?? (key => stripeClient(key, undefined, hosted() ? performance.now() + PATIENCE : Infinity)))(key), old, dry, by));
 }
