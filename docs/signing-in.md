@@ -23,7 +23,7 @@ A new mail makes the one before it useless, if you asked for both in the same br
 - **Google vouches only for some addresses**: those that end with `@gmail.com`, and those of companies that have their mail at Google. For any other one we send a mail of our own first.
 - **When you are new**, you go on to name your company, and choose no password. On an install of your own nobody new comes in this way. An admin adds them first, and then they join their Google account.
 
-You can also join a Google account with another address, under **Your account**. It keeps signing you in when the address at Google changes.
+You can also join a Google account with another address, under **Your account**. It keeps signing you in when the address at Google changes. When you change the address of your account here, it stops, and you join it again.
 
 ## A password
 

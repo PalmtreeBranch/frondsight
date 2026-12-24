@@ -7,6 +7,7 @@ import * as account from "../app/actions/account.ts";
 import * as actions from "../app/actions/auth.ts";
 import { GET as start } from "../app/api/google/signin/route.ts";
 import { GET as callback } from "../app/api/google/signin/callback/route.ts";
+import ConfirmPage from "../app/confirm/page.tsx";
 import { currentMember } from "../lib/auth/session.ts";
 import { hashPassword } from "../lib/core/secret.ts";
 
@@ -63,5 +64,14 @@ describe("taking a way in away", () => {
     install({ HOSTED: undefined, GOOGLE_CLIENT_ID: undefined }); expect(await drop(PASSWORD)).toEqual(refused("Write the six digits from the mail.")); install({ HOSTED: undefined }); expect(await drop(PASSWORD)).toEqual({ ok: true });
     // On a service a link has shown it long ago.
     install(); await sql("delete from frondsight.member_logins"); await sql("update frondsight.members set password_hash = $1", [hashed]); expect(await drop(PASSWORD)).toEqual({ ok: true });
+  });
+});
+
+describe("a new address", () => {
+  it("says before the button that the Google account of the old one stops, and only to whoever has one", async () => {
+    const jo = await somebody(), here = await signedIn(jo), STOPS = "Your Google account stops signing you in, because it belongs to the address you have now. You can join one again under Your account.";
+    expect(await here.run(() => account.changeAddress(form({ email: "new@example.com", current: PASSWORD })))).toMatchObject({ ok: true }); const token = tokenIn("new@example.com"); expect(await text(here, ConfirmPage, { token })).not.toContain("Google");
+    await sql("insert into frondsight.member_logins (provider, subject, member_id) values ('google', '42', $1)", [jo.id]); expect(await text(here, ConfirmPage, { token })).toContain(STOPS); expect(await text(await signedIn(), ConfirmPage, { token })).not.toContain("Google");
+    expect(await here.run(() => account.confirmNewAddress(token))).toMatchObject({ ok: true }); expect(await sql("select 1 from frondsight.member_logins")).toEqual([]);
   });
 });
