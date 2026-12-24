@@ -54,9 +54,9 @@ function StepCard({ item, index, total, first, live, siteId, known, ordered, onC
     <div className={ui.builderCard}>
       <Button variant="ghost" size="sm" iconOnly className={ui.handle} aria-label={`Move step ${n}. Drag it, or press the arrow keys`} onPointerDown={event => drag.start(event)} onKeyDown={keys}><Icon icon={DragDropVerticalIcon} /><span>{n}</span></Button>
       <div ref={box} className={ui.builderFields}>
-        {(() => { const fields = <ConditionFields siteId={siteId} label={`Step ${n}`} hideLabel value={step} known={known} onChange={next => onChange({ ...next, label: step.label, absent: step.absent })} />; return index > 0 && (ordered || step.absent) ? <div className={styles.did}>
+        {(() => { const fields = <ConditionFields siteId={siteId} label={`Step ${n}`} hideLabel value={step} known={known} onChange={next => onChange({ ...next, label: step.label, absent: step.absent })} />; return (index > 0 && ordered) || step.absent ? <div className={styles.did}>
           <Select label={`Whether step ${n} should happen`} value={step.absent ? "not" : "did"} onValueChange={next => onChange({ ...step, absent: next === "not" ? true : undefined })} options={[{ value: "did", label: "Did" }, { value: "not", label: "Did not" }]} />{fields}</div> : fields; })()}
-        {step.absent && <p className={ui.hint}>{index === total - 1 ? "Reached by whoever has not done it when the time to finish is over." : "Whoever does it before the next step is out."}</p>}
+        {step.absent && <p className={ui.hint}>{index === 0 ? "A funnel begins with something that happened. Choose Did, or move this step down." : index === total - 1 ? "Reached by whoever has not done it when the time to finish is over." : "Whoever does it before the next step is out."}</p>}
         {naming && <Input label="Shown as" value={step.label ?? ""} placeholder={stepLabel({ ...step, label: undefined }, titles)} maxLength={60} onChange={event => onChange({ ...step, label: event.target.value })} />}
       </div>
       <div className={ui.builderCount} aria-hidden={!live}>{live && <><b>{count(live.count)}</b><span className={ui.track}><i style={{ width: `${first?.count ? (live.count / first.count) * 100 : 0}%` }} /></span></>}</div>
