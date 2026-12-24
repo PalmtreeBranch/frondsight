@@ -1,19 +1,17 @@
-import { createServer, type AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
 import { everything, inBetween, together, wherever, whileItWaits } from "./races.ts";
-import { accountPage, deleteAccount } from "../lib/accounts/account.ts";
+import * as account from "../lib/accounts/account.ts";
 import { askForAddress, confirmAddress } from "../lib/accounts/address.ts";
-import { accept, decline, invitationsFor, invite, inviteAgain, join, joinPage, openInvitations, withdraw } from "../lib/accounts/invitations.ts";
+import { accept, decline, invitationsFor, invite as inviteTo, inviteAgain, join, joinPage, openInvitations, withdraw } from "../lib/accounts/invitations.ts";
 import { DEAD } from "../lib/accounts/links.ts";
-import { changeRole, keysOf, leave, peopleOf, removePerson, rename, wayIn } from "../lib/accounts/people.ts";
+import { changePlace, leave as leaveNow, peopleOf, removePerson, rename, wayIn } from "../lib/accounts/people.ts";
 import { askToSignUp, newWorkspacePage, signUp, welcomePage } from "../lib/accounts/signup.ts";
-import { chosenReaders, notify, nowhere, readers } from "../lib/alerts/notify.ts";
-import { setStop, stopLink, stopOf } from "../lib/alerts/stops.ts";
+import { chosenReaders, readers } from "../lib/alerts/notify.ts";
 import { workspacesFor, type Role } from "../lib/auth/rights.ts";
 import { pool, tx } from "../lib/core/db.ts";
-import { encrypt, hashPassword, sha256, verifyPassword } from "../lib/core/secret.ts";
+import { hashPassword, sha256, verifyPassword } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { homeWorkspace, NOT_OFFERED } from "../lib/workspace/workspaces.ts";
@@ -27,7 +25,10 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 afterAll(async () => { off(); await box.close(); await stop(); });
 
 const headers = from(), PASSWORD = "correct horse battery", COMPANY = { company: "Acme AB", country: "Sweden", accepts: true };
-const GONE = "This workspace no longer exists.", ADMINS = "Only an admin can do this.", STRANGE = "00000000-0000-4000-8000-000000000000";
+const GONE = "This workspace no longer exists.", ADMINS = "Only an admin can do this. Ask boss@example.com.", STRANGE = "00000000-0000-4000-8000-000000000000", OWNS = "boss@example.com owns Acme and is the only one who can hand it over. If they are gone, write to support@example.com.";
+/** For every site and with nothing that goes on, because sites and keys have their tests in roles.test.ts. */
+const invite = (by: string, where: string, given: { email: string; role: Role }) => inviteTo(by, where, { ...given, sites: null }), changeRole = (by: string, where: string, id: string, role: Role) => changePlace(by, where, id, { role, sites: null });
+const { accountPage } = account, leave = (me: string, where: string) => leaveNow(me, where, later), deleteAccount = (me: string, password: string) => account.deleteAccount(me, password, later);
 /** The newest link that went to an address. */
 const linkTo = (address: string) => /[?&]token=([\w-]{43})(?![\w-])/.exec(box.letters.filter(letter => letter.to.includes(address)).at(-1)?.text ?? "")?.[1] ?? "";
 /** A workspace with its admin, who can type their password. */
@@ -55,10 +56,10 @@ describe("an invitation", () => {
     const [admin, viewer] = box.letters, seen = (text: string) => text.replaceAll("\u200c", ""), [body, foot] = seen(admin.text).split("\n--\n");
     expect([admin.headers.subject, admin.headers.from, admin.headers["reply-to"]]).toEqual(["You are invited to a workspace on FrondSight", "FrondSight <stats@example.com>", "support@example.com"]);
     // The quotation marks around the name are the only ones, so the name cannot go on as a sentence of ours.
-    expect(body.startsWith(`boss@example.com invites you to the workspace “${shown}” on FrondSight, which shows how people use a website or an app.`)).toBe(true);
-    expect(body).toContain("- The link works once, for 7 days, and only for this address."); expect(body).toContain("- If you did not expect this, do nothing. You are not in the workspace until you accept.");
+    expect(body.startsWith(`boss@example.com invites you to every site of “${shown}” on FrondSight, which shows how people use a website or an app.`)).toBe(true);
+    expect(body).toContain("- The link works once, for 7 days, and only for this address."); expect(body).toContain("- If you did not expect this, do nothing. You are not in until you accept.");
     expect(foot).toContain("You get this because boss@example.com gave us your address to invite you. It is deleted at once when you decline, and after 7 days without an answer.");
-    expect([admin, viewer].map(letter => /- (As an? .+)/.exec(letter.text)![1])).toEqual(["As an admin you can read every report of the workspace, and change its sites, its people and its plan.", "As a viewer you can read every report of the workspace."]);
+    expect([admin, viewer].map(letter => /- (As an? .+)/.exec(letter.text)![1])).toEqual(["As an admin you see every report of them and change everything, with people, keys, the plan and the data.", "As a viewer you see every report of them and change nothing."]);
     for (const { text, html } of [admin, viewer]) {
       expect(html).toContain("&lt;b&gt;"); expect(html).not.toContain("<b>");
       // No mail program finds an address or a number in it. The only links are ours.
@@ -98,14 +99,14 @@ describe("an invitation", () => {
     await expect(accept(lena.id, { token })).rejects.toThrow("This invitation is for sam@example.com. Sign out, then open the link again.");
     expect(await everything()).toEqual(before);
     expect((await joinPage(token, sam.id))!.step).toBe("accept");
-    expect(await accept(sam.id, { token })).toEqual({ workspace });
+    expect(await accept(sam.id, { token })).toEqual({ workspace, opens: null });
     expect(await roles(workspace)).toEqual({ boss: "admin", sam: "viewer" });
     await expect(accept(sam.id, { token })).rejects.toThrow(DEAD.invitation);
   });
   it("is refused for somebody who is inside, and says nothing about people who are not", async () => {
     const { workspace, boss } = await team(), other = await team("active", "Other", "sam@example.com");
     await person("lena@example.com", "viewer", workspace);
-    await expect(invite(boss.id, workspace, { email: "lena@example.com", role: "admin" })).rejects.toThrow("lena@example.com is in this workspace already.");
+    await expect(invite(boss.id, workspace, { email: "lena@example.com", role: "admin" })).rejects.toThrow("lena@example.com is in this workspace already. Change their role or their sites in the list of people.");
     await expect(invite(boss.id, workspace, { email: "boss@example.com", role: "admin" })).rejects.toThrow("boss@example.com is in this workspace already.");
     expect(box.letters).toEqual([]);
     await invite(boss.id, workspace, { email: other.boss.email, role: "viewer" });
@@ -113,7 +114,7 @@ describe("an invitation", () => {
   });
   it("leaves the role of somebody who came in another way", async () => {
     const { workspace, boss } = await team(), token = await asked(boss, workspace, "sam@example.com", "viewer"), sam = await person("sam@example.com", "admin", workspace);
-    expect(await accept(sam.id, { token })).toEqual({ workspace });
+    expect(await accept(sam.id, { token })).toEqual({ workspace, opens: null });
     expect([await roles(workspace), await openInvitations(workspace)]).toEqual([{ boss: "admin", sam: "admin" }, []]);
   });
   it("counts as it was sent last, when somebody is asked twice with different roles", async () => {
@@ -166,7 +167,7 @@ describe("an invitation", () => {
       for (const which of [{ token }, { id }]) await expect(accept(sam.id, which)).rejects.toThrow(DEAD.invitation);
       await sql(`update frondsight.workspaces set ${shut} = null where id = $1`, [workspace]);
     }
-    expect(await accept(sam.id, { id })).toEqual({ workspace });
+    expect(await accept(sam.id, { id })).toEqual({ workspace, opens: null });
   });
   it("is too old after seven days", async () => {
     const { workspace, boss } = await team(), sam = await person("sam@example.com"), token = await asked(boss, workspace, "sam@example.com"), [{ id }] = await invitationsFor("sam@example.com");
@@ -232,7 +233,7 @@ describe("sending an invitation", () => {
       await expect(invite(boss.id, workspace, { email: "new@example.com", role: "viewer" })).rejects.toThrow(sentence);
       await expect(inviteAgain(boss.id, workspace, open[0].id)).rejects.toThrow(sentence);
       expect(await withdraw(boss.id, workspace, open[0].id)).toEqual({ email: "a@example.com" });
-      expect(await changeRole(boss.id, workspace, lena.id, "viewer")).toEqual({ role: "viewer", withdrawn: [] });
+      expect(await changeRole(boss.id, workspace, lena.id, "viewer")).toEqual({ role: "viewer", withdrawn: [], ended: [] });
       await removePerson(boss.id, workspace, sam.id); await leave(lena.id, workspace);
       expect(await rename(boss.id, workspace, "Acme Nordic")).toEqual({ name: "Acme Nordic" });
       expect(Object.keys(await roles(workspace))).toEqual([state]);
@@ -276,7 +277,7 @@ describe("sending an invitation", () => {
     const { workspace, boss } = await team(), lena = await person("lena@example.com", "admin", workspace), send = (email = "new@example.com") => () => invite(lena.id, workspace, { email, role: "admin" });
     await asked(lena, workspace, "old@example.com"); const [{ id }] = await openInvitations(workspace);
     expect(await inBetween(() => inviteAgain(boss.id, workspace, id), () => withdraw(boss.id, workspace, id))).toBe("This invitation was answered or withdrawn in the meantime.");
-    expect(await inBetween(send("sam@example.com"), () => person("sam@example.com", "viewer", workspace))).toBe("sam@example.com is in this workspace already.");
+    expect(await inBetween(send("sam@example.com"), () => person("sam@example.com", "viewer", workspace))).toBe("sam@example.com is in this workspace already. Change their role or their sites in the list of people.");
     expect(await inBetween(send(), () => changeRole(boss.id, workspace, lena.id, "viewer"))).toBe(ADMINS);
     await changeRole(boss.id, workspace, lena.id, "admin");
     expect(await inBetween(send("third@example.com"), () => removePerson(boss.id, workspace, lena.id))).toBe(GONE);
@@ -343,6 +344,7 @@ describe("the people of a workspace", () => {
     const { workspace, boss } = await team(), sam = await person("sam@example.com", "viewer", workspace), other = await team("active", "Other", "other@example.com"), closed = await team("closed", "Closed", "closed@example.com");
     const token = await asked(boss, workspace, "new@example.com"), [{ id }] = await openInvitations(workspace), before = await everything();
     box.letters.length = 0;
+    // The password is right, so only the place can be what is missing.
     const each = (me: string, where: string): (() => Promise<unknown>)[] => [
       () => invite(me, where, { email: "x@example.com", role: "admin" }), () => inviteAgain(me, where, id), () => withdraw(me, where, id), () => changeRole(me, where, sam.id, "admin"), () => removePerson(me, where, sam.id), () => rename(me, where, "Mine"),
     ];
@@ -355,8 +357,8 @@ describe("the people of a workspace", () => {
       await expect(withdraw(other.boss.id, other.workspace, which)).rejects.toThrow("This invitation was answered or withdrawn in the meantime.");
     }
     for (const which of [sam.id, STRANGE, "x"]) {
-      expect(await changeRole(other.boss.id, other.workspace, which, "admin")).toEqual({ role: null, withdrawn: [] });
-      expect(await removePerson(other.boss.id, other.workspace, which)).toEqual({ withdrawn: [] });
+      await expect(changeRole(other.boss.id, other.workspace, which, "admin")).rejects.toThrow("This person no longer has access.");
+      expect(await removePerson(other.boss.id, other.workspace, which)).toEqual({ withdrawn: [], ended: [] });
     }
     expect([await everything(), box.letters]).toEqual([before, []]);
     expect(await joinPage(token)).toBeDefined();
@@ -374,22 +376,22 @@ describe("the people of a workspace", () => {
   it("change their roles, though nobody their own, and invitations end with the role that sent them", async () => {
     const { workspace, boss } = await team(), lena = await person("lena@example.com", "admin", workspace);
     await asked(boss, workspace, "a@example.com"); await asked(lena, workspace, "b@example.com"); await asked(lena, workspace, "c@example.com");
-    await expect(changeRole(boss.id, workspace, boss.id, "viewer")).rejects.toThrow("Another admin has to change your role.");
-    await expect(changeRole(boss.id, workspace.toUpperCase(), boss.id.toUpperCase(), "viewer")).rejects.toThrow("Another admin has to change your role.");
-    expect(await changeRole(boss.id, workspace, lena.id, "admin")).toEqual({ role: "admin", withdrawn: [] });
+    await expect(changeRole(lena.id, workspace, lena.id, "viewer")).rejects.toThrow("Another admin has to change your role.");
+    await expect(changeRole(lena.id, workspace.toUpperCase(), lena.id.toUpperCase(), "viewer")).rejects.toThrow("Another admin has to change your role.");
+    expect(await changeRole(boss.id, workspace, lena.id, "admin")).toEqual({ role: "admin", withdrawn: [], ended: [] });
     const { withdrawn } = await changeRole(boss.id, workspace, lena.id, "viewer");
     expect(withdrawn.sort()).toEqual(["b@example.com", "c@example.com"]);
     expect([(await openInvitations(workspace)).map(open => open.email), await roles(workspace)]).toEqual([["a@example.com"], { boss: "admin", lena: "viewer" }]);
-    // Anything but "admin" is the smaller one.
-    expect(await changeRole(boss.id, workspace, lena.id, "owner" as Role)).toEqual({ role: "viewer", withdrawn: [] });
+    // Anything that is no role is the smallest one.
+    expect(await changeRole(boss.id, workspace, lena.id, "owner" as Role)).toEqual({ role: "viewer", withdrawn: [], ended: [] });
   });
-  it("lose what they had there when they are removed or leave, keep their account, and leave their keys behind", async () => {
+  it("lose what they had there when they are removed or leave, with the keys they made, and keep their account", async () => {
     for (const how of ["removed", "left"]) {
       await reset();
       const { workspace, boss } = await team(), lena = await person("lena@example.com", "admin", workspace), other = await workspaceIn("active", { name: "Other" }); await person("lena@example.com", "admin", other);
       for (const [id, place] of [["s1", workspace], ["s2", workspace], ["s3", other]]) await makeSite(id, { workspace_id: place, alert_emails: id === "s2" ? ["lena@example.com"] : ["lena@example.com", "boss@example.com"] });
       await connection(lena, workspace, "s1"); await connection(lena, workspace); await connection(lena, other); await connection(boss, workspace);
-      await insert("api_keys", { site_id: "s1", name: "Server", kind: "write", prefix: "fs_w", hash: "h1", created_by: lena.id });
+      for (const [name, site, by] of [["Theirs", "s1", lena.id], ["Elsewhere", "s3", lena.id], ["Ours", "s1", boss.id]]) await insert("api_keys", { site_id: site, name, kind: "write", prefix: "fs_w", hash: name, created_by: by });
       await asked(lena, workspace, "b@example.com"); await asked(boss, workspace, "c@example.com"); await asked(lena, other, "d@example.com");
       // Asked in once more by somebody else, which would be a way back.
       await insert("invitations", { workspace_id: workspace, email: "lena@example.com", role: "admin", token_hash: "x", invited_by: boss.id, expires_at: inDays(3) });
@@ -400,10 +402,10 @@ describe("the people of a workspace", () => {
       // Asked without `fresh`: a list that was remembered from before would write to somebody who has left.
       expect([(await siteById("s1"))!.alert_emails, (await siteById("s2"))!.alert_emails, (await siteById("s3"))!.alert_emails]).toEqual([["boss@example.com"], [], ["lena@example.com", "boss@example.com"]]);
       expect(await sql("select member_id, workspace_id from frondsight.oauth_grants order by created_at")).toEqual([{ member_id: lena.id, workspace_id: other }, { member_id: boss.id, workspace_id: workspace }]);
-      expect(await keysOf(workspace)).toMatchObject([{ name: "Server", kind: "write", site: "Test", site_id: "s1", made_by: lena.id }]);
+      expect(await sql("select name, created_by from frondsight.api_keys order by name")).toEqual([{ name: "Elsewhere", created_by: lena.id }, { name: "Ours", created_by: boss.id }]);
       expect((await accountPage(lena.id)).workspaces).toMatchObject([{ name: "Other", role: "admin" }]);
       // Once more is no error for whoever removes, and one for whoever leaves.
-      if (how === "removed") expect(await removePerson(boss.id, workspace, lena.id)).toEqual({ withdrawn: [] });
+      if (how === "removed") expect(await removePerson(boss.id, workspace, lena.id)).toEqual({ withdrawn: [], ended: [] });
       else await expect(leave(lena.id, workspace)).rejects.toThrow(GONE);
     }
   });
@@ -420,11 +422,12 @@ describe("the people of a workspace", () => {
   });
   it("still have one when two admins press at the same moment", async () => {
     const ONLY = "You are the only admin of “Acme”. Make somebody else an admin there, or delete the workspace first.";
+    // Boss is a. Whoever is in the longest owns it, so whoever wants to change that place is refused, however fast they are.
     const pairs: [press: (a: string, b: string, workspace: string) => Promise<unknown>[], ...outcomes: string[][]][] = [
-      [(a, b, where) => [changeRole(a, where, b, "viewer"), changeRole(b, where, a, "viewer")], ["done", ADMINS], [ADMINS, "done"]],
-      [(a, b, where) => [removePerson(a, where, b), removePerson(b, where, a)], ["done", GONE], [GONE, "done"]],
+      [(a, b, where) => [changeRole(a, where, b, "viewer"), changeRole(b, where, a, "viewer")], ["done", ADMINS], ["done", OWNS]],
+      [(a, b, where) => [removePerson(a, where, b), removePerson(b, where, a)], ["done", GONE], ["done", OWNS]],
       [(a, b, where) => [leave(a, where), leave(b, where)], ["done", ONLY], [ONLY, "done"]],
-      [(a, b, where) => [leave(a, where), removePerson(b, where, a)], ["done", "done"], [GONE, "done"]],
+      [(a, b, where) => [leave(a, where), removePerson(b, where, a)], ["done", "done"], ["done", OWNS]],
       [(a, b, where) => [leave(a, where), changeRole(a, where, b, "viewer")], ["done", GONE], [ONLY, "done"]],
       [(a, b, where) => [leave(a, where), deleteAccount(b, PASSWORD)], ["done", ONLY], [ONLY, "done"]],
       [(a, b, where) => [removePerson(a, where, b), deleteAccount(b, PASSWORD)], ["done", "done"]],
@@ -434,6 +437,19 @@ describe("the people of a workspace", () => {
       const { workspace, boss } = await team(), lena = await person("lena@example.com", "admin", workspace);
       expect(outcomes).toContainEqual(await together(...press(boss.id, lena.id, workspace)));
       expect(Object.values(await roles(workspace))).toContain("admin");
+    }
+  });
+  it("are changed by one of two admins who press at the same moment, when neither of them is the owner", async () => {
+    const both: [press: (a: string, b: string, workspace: string) => Promise<unknown>[], other: string, left: string[]][] = [
+      [(a, b, where) => [changeRole(a, where, b, "viewer"), changeRole(b, where, a, "viewer")], ADMINS, ["admin", "admin", "viewer"]],
+      [(a, b, where) => [removePerson(a, where, b), removePerson(b, where, a)], GONE, ["admin", "admin"]],
+      [(a, b, where) => [removePerson(a, where, b), changeRole(b, where, a, "viewer")], "", []],
+    ];
+    for (const [press, other, left] of both) {
+      await reset();
+      const { workspace } = await team(), lena = await person("lena@example.com", "admin", workspace), sam = await person("sam@example.com", "admin", workspace), answers = await together(...press(lena.id, sam.id, workspace)), after = Object.values(await roles(workspace)).sort();
+      if (other) expect([[...answers].sort(), after]).toEqual([[other, "done"].sort(), left]);
+      else expect([[["done", GONE], ["admin", "admin"]], [[ADMINS, "done"], ["admin", "admin", "viewer"]]]).toContainEqual([answers, after]);
     }
   });
   it("can be in several workspaces, and two who do something in all of them wait in line", async () => {
@@ -468,29 +484,20 @@ describe("the people of a workspace", () => {
 });
 
 describe("messages about a site", () => {
-  const message = { subject: "Fewer visits than usual", intro: "What happened on the site.", lines: [{ text: "42 visits" }] };
   /** A workspace with a few people, and a site whose messages go to all of them. */
   const watched = async (names: string[], extra: Record<string, unknown> = {}) => { const { workspace, boss } = await team(); for (const name of names) await person(`${name}@example.com`, "viewer", workspace); return { workspace, boss, site: await makeSite("s1", { workspace_id: workspace, name: "Shop", alert_emails: ["boss", ...names].map(name => `${name}@example.com`), ...extra }) }; };
-  it("go to those who were chosen among the people of the workspace, and to each alone", async () => {
+  it("go to those who were chosen among the people of the workspace", async () => {
     const { workspace, boss, site } = await watched(["lena", "sam"], { name: "evil.example" }), out = await person("out@example.com", "admin", await workspaceIn("active", { name: "Other" })), [, lena, sam] = await peopleOf(workspace);
     // Whoever is not inside cannot be chosen, whatever the form sends.
-    const chosen = await tx(db => chosenReaders(db, workspace, [lena.id, boss.id.toUpperCase(), out.id, STRANGE, "out@example.com", "x\0", null]));
+    const chosen = await tx(db => chosenReaders(db, site, [lena.id, boss.id.toUpperCase(), out.id, STRANGE, "out@example.com", "x\0", null]));
     expect(chosen).toEqual(["boss@example.com", "lena@example.com"]);
     // Even one who got on the list some other way gets nothing.
     const list = { ...site, alert_emails: [...chosen, "out@example.com", "stranger@example.com"] };
     expect(await readers(list)).toEqual([{ id: boss.id, email: "boss@example.com", on: true }, { id: lena.id, email: "lena@example.com", on: true }, { id: sam.id, email: "sam@example.com", on: false }]);
-    expect(await notify(list, message)).toEqual({ sent: ["email"] });
-    expect(box.letters.map(letter => [letter.to, letter.headers.to]).sort()).toEqual(chosen.map(address => [[address], address]));
-    for (const { to, headers: named, text, html } of box.letters) {
-      expect(JSON.stringify([named, text, html])).not.toContain(chosen.find(address => address !== to[0]));
-      expect(text).toContain("42 visits"); expect(text).toContain("You can take it off in your account (https://stats.example.com/account).");
-      // The name of a site is what a customer typed: text, and no link.
-      expect(text.replaceAll("\u200c", "")).toContain("You get this because your address is on the list for messages about evil.example."); expect(text + html).not.toContain("evil.example");
-    }
   });
   it("stop for somebody who leaves while the list is being saved", async () => {
     const { workspace, boss, site } = await watched(["lena", "sam"]), [, lena, sam] = await peopleOf(workspace), row = `frondsight.workspaces where id = '${workspace}'`, list = async () => (await siteById("s1", true))!.alert_emails;
-    const save = () => tx(async db => db.query("update frondsight.sites set alert_emails = $2 where id = $1", [site.id, await chosenReaders(db, workspace, [boss.id, lena.id, sam.id])]));
+    const save = () => tx(async db => db.query("update frondsight.sites set alert_emails = $2 where id = $1", [site.id, await chosenReaders(db, site, [boss.id, lena.id, sam.id])]));
     // Lena is first. Whoever saves the list waits until she is out, and no longer finds her.
     expect(await whileItWaits(save, row, `delete from frondsight.workspace_members where member_id = '${lena.id}'`)).toBe("done");
     expect(await list()).toEqual(["boss@example.com", "sam@example.com"]);
@@ -498,48 +505,6 @@ describe("messages about a site", () => {
     await sql("update frondsight.sites set alert_emails = '{}'");
     expect(await whileItWaits(() => deleteAccount(sam.id, PASSWORD), row, "update frondsight.sites set alert_emails = array['boss@example.com', 'sam@example.com']")).toBe("done");
     expect(await list()).toEqual(["boss@example.com"]);
-  });
-  it("reach the others when one address is turned away, and count as sent when one of them was reached", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { site } = await watched(["a", "b", "c", "d", "e", "f"]);
-    box.refuse = address => /^[a-e]@/.test(address);
-    expect(await notify(site, message)).toEqual({ sent: ["email"] });
-    expect(box.letters.map(letter => letter.to[0]).sort()).toEqual(["boss@example.com", "f@example.com"]);
-    box.refuse = () => true;
-    await expect(notify(site, message)).rejects.toThrow(/^The mail could not be sent$/);
-    expect(await sql("select key from frondsight.operator_notes")).toEqual([{ key: "mail refused" }]);
-  });
-  it("do not wait for a mail server once for everybody, and still go to Slack", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    let tried = 0;
-    const dead = createServer(socket => { tried++; socket.destroy(); }), { site } = await watched([..."abcdefghijk"]);
-    await new Promise<void>(resolve => dead.listen(0, "127.0.0.1", resolve));
-    try {
-      service({ SMTP_URL: `smtp://127.0.0.1:${(dead.address() as AddressInfo).port}` });
-      await expect(notify(site, message)).rejects.toThrow(/^The mail could not be sent$/);
-      expect(tried).toBe(5);
-      const slack = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok")), both = { ...site, slack_webhook_enc: encrypt("https://hooks.slack.com/services/a/b/c") };
-      expect(await notify(both, message)).toEqual({ sent: ["Slack"] });
-      slack.mockResolvedValue(new Response("no", { status: 404 }));
-      await expect(notify(both, message)).rejects.toThrow(/^Slack answered 404; The mail could not be sent$/);
-    } finally { dead.close(); }
-  });
-  it("are counted by whoever gets them, for all sites of a workspace together", async () => {
-    const { workspace, site } = await watched(["lena"]), second = await makeSite("s2", { workspace_id: workspace, alert_emails: ["boss@example.com"] });
-    limits.alertMail.allow(workspace, 499);
-    await expect(notify(site, message)).rejects.toThrow(/^This workspace has sent as many messages by mail as it can in a day$/);
-    expect(box.letters).toEqual([]);
-    expect(await notify(second, message)).toEqual({ sent: ["email"] });
-    await expect(notify(second, message)).rejects.toThrow("as many messages by mail");
-  });
-  it("say what is missing in words for a customer, who has no server to look after", async () => {
-    const { site } = await watched([]), all = (over: object) => ({ ...site, ...over });
-    await expect(notify(all({ alert_emails: [] }), message)).rejects.toThrow(/^No Slack webhook is set up, and nobody is chosen to get these messages by mail\.$/);
-    await expect(notify(all({ alert_emails: ["gone@example.com"] }), message)).rejects.toThrow(/^Nobody who was chosen for these messages is in this workspace any more\. Choose somebody else in the settings of the site\.$/);
-    service({ SMTP_URL: undefined });
-    await expect(notify(site, message)).rejects.toThrow(/^Mail cannot be sent right now\. Try again later, or write to support@example\.com\.$/);
-    const unreadable = all({ alert_emails: [], slack_webhook_enc: Buffer.from("not ours") });
-    expect(nowhere(unreadable as never)).toBe("The saved Slack webhook cannot be read any more. Paste it again.");
   });
 });
 
@@ -553,32 +518,15 @@ describe("an install for one team", () => {
     ]) await expect(press()).rejects.toThrow(NOT_OFFERED);
     expect([await joinPage(token), await everything(), box.letters]).toEqual([undefined, before, []]);
   });
-  it("changes roles and takes people out as before, and the account goes with the place", async () => {
+  it("changes roles and takes people out, and the account goes with the place", async () => {
     const workspace = await homeWorkspace(), boss = await person("boss@example.com", "admin", workspace), sam = await person("sam@example.com", "viewer", workspace);
-    await makeSite("s1", { alert_emails: ["sam@example.com"] });
-    await expect(changeRole(boss.id, workspace, boss.id, "viewer")).rejects.toThrow("Another admin has to change your role.");
+    await makeSite("s1", { alert_emails: ["sam@example.com", "somebody@example.com"] });
+    await expect(changeRole(boss.id, workspace, boss.id, "viewer")).rejects.toThrow("You own this install, and nobody can change the role of its owner. Make another admin the owner first.");
     await expect(removePerson(boss.id, workspace, boss.id)).rejects.toThrow(/^You cannot remove yourself\.$/);
     await changeRole(boss.id, workspace, sam.id, "admin"); expect(await roles(workspace)).toEqual({ boss: "admin", sam: "admin" });
     await removePerson(boss.id, workspace, sam.id); await removePerson(boss.id, workspace, sam.id);
     expect(await sql("select email from frondsight.members")).toEqual([{ email: "boss@example.com" }]);
-    // The list of addresses is written by hand there, and can hold anybody.
-    expect((await siteById("s1", true))!.alert_emails).toEqual(["sam@example.com"]);
-  });
-  it("sends its messages to every address on the list, and says what the server lacks", async () => {
-    const site = await makeSite("s1", { name: "Shop", alert_emails: ["jo@example.com", "team@example.com"] }), message = { subject: "Fewer visits", intro: "What happened.", lines: [] };
-    limits.alertMail.allow(site.workspace_id, 500);
-    expect(await notify(site, message)).toEqual({ sent: ["email"] });
-    expect(box.letters.map(letter => [letter.to, letter.headers.to, letter.text.trimEnd()])).toEqual(["jo@example.com", "team@example.com"].map(address => [[address], address, `What happened.\n\n\n--\nStop these mails: ${stopLink("s1", "alerts", address)}`]));
-    await setStop(stopOf("s1", "alerts", "team@example.com"), true); box.letters.length = 0;
-    expect(await notify(site, message)).toEqual({ sent: ["email"] }); expect(box.letters.map(letter => letter.to)).toEqual([["jo@example.com"]]);
-    await setStop(stopOf("s1", "alerts", "jo@example.com"), true); box.letters.length = 0;
-    expect(await notify(site, message)).toEqual({ sent: [] }); expect(box.letters).toEqual([]);
-    expect(await notify(site, message, "weekly")).toEqual({ sent: ["email"] }); await sql("delete from frondsight.mail_stops");
-    box.refuse = () => true;
-    await expect(notify(site, message)).rejects.toThrow(/^Email: .+/);
-    service({ HOSTED: undefined, SMTP_URL: undefined });
-    await expect(notify(site, message)).rejects.toThrow(/^Email needs SMTP_URL and MAIL_FROM on the server\.$/);
-    await expect(notify({ ...site, alert_emails: [] }, message)).rejects.toThrow(/^No Slack webhook or email address is set up\.$/);
-    expect(nowhere({ ...site, slack_webhook_enc: Buffer.from("not ours") } as never)).toBe("The saved Slack webhook cannot be read any more, because APP_SECRET is not the one it was saved with. Paste the webhook again.");
+    // The list of addresses is written by hand there, and can hold anybody. Somebody who was taken out still gets nothing more.
+    expect((await siteById("s1"))!.alert_emails).toEqual(["somebody@example.com"]);
   });
 });

@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { POST } from "../app/api/v1/changes/[name]/route.ts";
 import { hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { threeVisitors } from "./three.ts";
+import { createKey } from "../lib/auth/keys.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { filtersFor, testsOf, together, type FilterKey, type Filters } from "../lib/query/filters.ts";
 import { segmentChanges, listSegments } from "../lib/reports/segments.ts";
@@ -120,6 +123,12 @@ describe("the reports for programs", () => {
     await change("save_segment", { segment: "North", name: "Up", filters: { country: "NO" } }, true); expect(await names()).toEqual(["North"]); expect(await change("save_segment", { segment: "North", name: "Up" })).toMatchObject({ segment: { name: "Up", filters: { country: "SE" } } });
     await expect(change("save_segment", { segment: "Up" })).rejects.toThrow("Give a name or filters."); await expect(change("save_segment", { segment: "None", name: "x" })).rejects.toThrow("There is no segment called"); await expect(change("delete_segment", {})).rejects.toThrow("There is no segment called");
     expect(await change("delete_segment", { segment: "Up" }, true)).toMatchObject({ deleted: { name: "Up" } }); expect(await names()).toEqual(["Up"]); await change("delete_segment", { segment: "up" }); expect(await names()).toEqual([]);
+  });
+  it("take the call that stands in the guide, with a key that writes and no other", async () => {
+    const guide = readFileSync(new URL("../docs/filters.md", import.meta.url), "utf8"), [, name, body] = guide.match(/v1\/changes\/(\w+) \\[^]*?-d '([^']+)'/)!, call = async (name: string, kind: "read" | "write", body: string) => { const answer = await POST(new Request(`http://localhost/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${await createKey("s1", "Server", kind)}` }, body }), { params: Promise.resolve({ name }) }); return { status: answer.status, body: await answer.json() as any }; };
+    expect((await call(name, "read", body)).status).toBe(401); expect(await call(name, "write", body)).toEqual({ status: 200, body: { segment: { id: expect.any(String), name: "Nordics", filters: { country: ["SE", "NO"] } } } }); expect(await names()).toEqual(["Nordics"]);
+    expect(await call(name, "write", body)).toEqual({ status: 400, body: { error: expect.stringContaining("There is a segment called “Nordics” already") } }); expect((await call("delete_segment", "write", JSON.stringify({ segment: "Nordics", dry: true }))).status).toBe(200); expect(await names()).toEqual(["Nordics"]);
+    expect((await call("delete_segment", "write", JSON.stringify({ segment: "Nordics" }))).body).toMatchObject({ deleted: { name: "Nordics" } }); expect(await names()).toEqual([]);
   });
 });
 

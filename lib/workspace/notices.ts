@@ -1,8 +1,9 @@
 import { AGREEMENT_YEARS, ALONE_DAYS, KEEP_DAYS, PAST_DUE_DAYS, planById, plans, WARN_DAYS } from "../billing/plans.ts";
+import { botMonth } from "../bots/count.ts";
 import { isUuid, one, sql } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
-import { clock, count } from "../format.ts";
+import { clock, count, several } from "../format.ts";
 import { sendMail, type Mail } from "../mail.ts";
 import { printable, tellOperator } from "../operator-notes.ts";
 import { billingReady, operator, supportEmail } from "../operator.ts";
@@ -18,9 +19,10 @@ import { adminsOf } from "./workspaces.ts";
 interface About {
   row: WorkspaceRow; now: Date; facts: Record<string, string>;
   /** As if it were not suspended. What a suspension means is said besides. */ stands: Standing;
-  usage?: Usage;
+  usage?: Usage; /** How often bots came this month. */ bots?: number;
 }
-interface Words { subject: string; intro: string; lines: (string | false | null | undefined)[]; /** The tab where something can be done about it, and what. */ go?: [tab: "plan" | "data", label: string] }
+interface Line { text: string; url?: string }
+interface Words { subject: string; intro: string; lines: (string | Line | false | null | undefined)[]; /** The tab where something can be done about it, and what. */ go?: [tab: "plan" | "people" | "data", label: string] }
 
 const later = (at: Date, days: number) => new Date(at.getTime() + days * 86_400_000);
 /** Days are those of UTC, as everywhere in what we promise. */
@@ -29,6 +31,8 @@ const day = (at: Date) => at.toLocaleDateString("en-GB", { day: "numeric", month
 const moment = (at: Date) => `${day(at)} at ${clock(at, "UTC")} UTC`;
 const nextMonth = (now: Date) => day(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)));
 const named = (name: string) => `"${printable(name)}"`;
+/** Of a list that customers made as long as they liked. */
+const MOST = 30;
 /** A sentence with the address to write to. Without one it is left out. */
 const write = (text: (email: string) => string) => { const email = supportEmail(); return email && text(email); };
 
@@ -122,6 +126,14 @@ const WORDS: Record<string, (about: About) => Words> = {
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
+  /** Nothing else stops with them, and this says so first. */
+  "bots-full": ({ row, stands, bots, now }) => {
+    const more = larger(stands, bots!), next = nextMonth(now);
+    return {
+      subject: `${named(row.name)} counts no more visits of bots until ${next}`, intro: `Visits of people and your events are counted as before. Only the page Bots stands still: since the month began bots came ${count(bots!)} times, and ${holder(stands)} holds ${count(stands.limit!)} of their visits.`,
+      lines: [`What bots fetch until ${next} will be missing there.`, more ? `As soon as you choose ${more.name}, their visits are counted again. It holds ${count(more.events)} a month.` : ask()], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
+    };
+  },
   /** The first line is the subject, when more follows. */
   announcement: ({ facts: { text = "" } }) => { const [, first, rest] = /^([^\n]{1,150})\n+([^]+)$/.exec(text.trim()) ?? [, "News about the service that you use", text.trim()]; return { subject: first.trim(), intro: rest.trim(), lines: [] }; },
 
@@ -149,6 +161,20 @@ const WORDS: Record<string, (about: About) => Words> = {
       ...(stands.endedAt ? without(stands, now) : []),
     ], go: ["plan", stands.endedAt ? "Choose a plan" : stands.cancels && !stands.gift ? "Keep the plan" : "Open the workspace"],
   }),
+  /** What ended with somebody who left, and what goes on, each with the page where it stands. */
+  left: ({ row, facts: { by, heir, owner, ended = "[]", kept = "[]" } }) => {
+    const read = (text: string) => JSON.parse(text) as { name: string; about: string; href: string | null }[], over = read(ended), on = read(kept);
+    const line = (one: { name: string; about: string; href: string | null }, then: string): Line => ({ text: `${printable(`${one.name}, ${one.about}`)}. ${then}`, url: one.href ? `${publicUrl()}${one.href}` : undefined });
+    const some = (list: Line[]) => [...list.slice(0, MOST), list.length > MOST && `And ${several(list.length - MOST, "more thing")} like that.`];
+    return {
+      subject: `${by} has left ${named(row.name)}`, intro: `They lost every site of it at once. Notes and funnels that they wrote stay.${over.length ? ` ${several(over.length, "key")} of theirs ended, so whatever used ${over.length === 1 ? "it" : "them"} is refused from now on.` : ""}`,
+      lines: [owner && `${heir} owns the workspace now.`, ...some(over.map(one => line(one, "It ended."))), ...some(on.map(one => line(one, `It goes on in the name of ${heir}.`)))], go: ["people", "See who is here"],
+    };
+  },
+  owner: ({ row, facts: { from, to, was } }) => ({
+    subject: `${to} owns ${named(row.name)} now`, intro: from ? `${from} handed the workspace over and stays an admin.` : `We changed that because we were asked to.${was ? ` Before that it was ${was}, who stays an admin.` : ""}`,
+    lines: ["Nobody can remove the owner or change their role. In everything else the owner is an admin like the others.", write(email => `If this is a mistake, write to ${email}.`)], go: ["people", "See who is here"],
+  }),
   /** The only one that goes out when the workspace is no longer there. */
   deleted: ({ row, now, facts }) => ({
     subject: `The workspace ${named(row.name)} is deleted`, intro: `On ${moment(now)} we deleted the workspace ${named(row.name)} for good, with everything in it: sites, visits, events, accounts, leads, payments and settings.`,
@@ -163,7 +189,7 @@ function compose(kind: string, about: About): Mail {
   if (!Object.hasOwn(WORDS, kind)) throw new Error(`There is no message called "${kind}".`);
   const { subject, intro, lines, go } = WORDS[kind](about), { row } = about;
   return {
-    subject, intro, lines: lines.filter(text => !!text).map(text => ({ text: text as string })), ...(go ? { link: { label: go[1], url: `${publicUrl()}/workspace/${row.id}?tab=${go[0]}` } } : {}),
+    subject, intro, lines: lines.filter(line => !!line).map(line => (typeof line === "string" ? { text: line } : line as Line)), ...(go ? { link: { label: go[1], url: `${publicUrl()}/workspace/${row.id}?tab=${go[0]}` } } : {}),
     why: `You get this because you ${kind === "deleted" ? "were" : "are"} an admin of the workspace ${named(row.name)}.`,
   };
 }
@@ -197,7 +223,7 @@ async function deliver(to: { email: string }[], mail: Mail, what: string, taken?
 export async function tell(row: WorkspaceRow, kind: string, { facts = {}, period, now = new Date() }: { facts?: Record<string, string>; period?: string; now?: Date } = {}): Promise<Outcome> {
   const what = `"${kind}" for workspace ${row.id}`;
   const send = async (taken?: () => Promise<unknown>) => {
-    const mail = compose(kind, { row, now, facts, stands: standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage: kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined });
+    const mail = compose(kind, { row, now, facts, stands: standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage: kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined, bots: kind === "bots-full" ? (await botMonth(row.id, now)).used : undefined });
     const outcome = await deliver(await adminsOf(row.id), mail, what, taken);
     if (outcome !== "sent" && !period) await tellOperator(`untold ${kind} ${row.id}`, `Nobody could be told by mail: ${mail.subject}. Write to the admins yourself. The command workspace ${row.id} shows who they are.`);
     return outcome;

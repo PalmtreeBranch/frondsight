@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Fragment } from "react";
 import { BreakdownCard, BreakdownGrid, type BreakdownTab } from "@/components/arc-pro/analytics/breakdown-card";
 import { GoalPicker, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
@@ -11,6 +10,7 @@ import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
+import { can } from "@/lib/auth/roles.ts";
 import { sortingText } from "@/lib/core/rules.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, money } from "@/lib/format.ts";
@@ -33,8 +33,8 @@ import { fill } from "@/lib/remember.ts";
 import { NotedBoard } from "@/components/notes/noted-board";
 import { marks, type Mark } from "@/lib/query/marks.ts";
 import { placesShown } from "@/lib/places/credit.ts";
-import { HOW_SURE } from "@/lib/places/show.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { setupState } from "@/lib/setup.ts";
 import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
@@ -57,8 +57,8 @@ const together = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const page = await openPage(params, searchParams), { site, member, query, range, view } = page, nouns = plural(site.account_noun);
-  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), admin = member.role === "admin", setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any };
-  if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{admin ? <SetupList {...setup} /> : <p className={ui.hint}>An admin is still setting this up.</p>}</Page>;
+  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), editable = can(member.role, "manage"), setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any, hosts: site.joined };
+  if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{editable ? <SetupList {...setup} /> : <p className={ui.hint}>Somebody is still setting this up.</p>}</Page>;
 
   fill(page, "goal", view.goal);
   const goal = goalIn(text(query.goal), site.aim), results = resultsOf(any, nouns, goal), aim = results.find(({ key }) => key === view.aim)?.key ?? mainResult(results, site.aim), held = range.versus !== "none", seen = any.visit || any.past, sorting = any.visit && sortingText(site);
@@ -77,11 +77,11 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const board = {
     ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
-    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: admin, marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
+    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
   }, shared = { siteId: site.id, results, aim, currency: site.currency, added: range.added };
   const posts = Object.fromEntries(NEXT_PLACES.map(({ place }) => [place, `${carry(`/${site.id}/sources`, query, { view: "links", place })}#builder`]));
-  return <Page title="Overview" actions={<>{admin && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
-    {admin && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
+  return <Page title="Overview" actions={<>{can(member.role, "share") && <LinkButton href={`/${site.id}/settings?tab=sharing`} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
+    {editable && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     {/* The page says at its end where places are from. */}
     <FilterBar {...bar} places={null} />
     {sorting && <Sorting siteId={site.id} text={sorting} />}
@@ -105,7 +105,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
         {cards.map(({ open, ...card }, i) => <BreakdownCard key={card.name} {...shared} {...card} by={open} first={lists[i]} posts={card.name === "where" ? posts : undefined} />)}
       </BreakdownGrid>
       {results.length > 0 && <p className={ui.hint}>Whatever came of visits stands with the first visit of whoever did it, even when that was before this period. <Link className={ui.link} href={carry(`/${site.id}/sources`, query)}>Sources</Link> can share it out in other ways.</p>}
-      {credit && <p className={ui.hint}><span title={HOW_SURE}>Regions and cities are estimated from the network of a visitor.</span>{credit.map(({ text, href }) => <Fragment key={href}> <a className={ui.link} href={href} target="_blank" rel="noreferrer">{text}</a></Fragment>)}</p>}
+      <PlacesCredit />
       {came?.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
     </> : <>
       {results.length > 0 && <Section title="What happened"><NotedBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} /></Section>}

@@ -12,8 +12,8 @@ export interface Mailbox {
   url: string;
   /** Everything that was taken, the latest last. */
   letters: Letter[];
-  /** Says for each address whether it is turned away. `box.refuse = () => true` turns away everybody. */
-  refuse: (address: string) => boolean;
+  /** Says for each address whether it is turned away, for good or for now. `box.refuse = () => true` turns away everybody. */
+  refuse: (address: string) => boolean | "later";
   close(): Promise<void>;
 }
 
@@ -49,7 +49,7 @@ export async function openMailbox(): Promise<Mailbox> {
         // A line of the message that begins with a dot comes with two of them.
         if (inside) { inside = false; box.letters.push(read(from, to, line.replace(/(^|\r\n)\.\./g, "$1."))); say("250 kept"); }
         else if (/^MAIL/i.test(line)) { from = address; to = []; say("250 fine"); }
-        else if (/^RCPT/i.test(line)) { if (box.refuse(address)) say("550 nobody here has that name"); else { to.push(address); say("250 fine"); } }
+        else if (/^RCPT/i.test(line)) { const no = box.refuse(address); if (no) say(no === "later" ? "450 come back later" : "550 nobody here has that name"); else { to.push(address); say("250 fine"); } }
         else if (/^DATA/i.test(line)) { inside = true; say("354 go on"); }
         else if (/^QUIT/i.test(line)) { say("221 bye"); socket.end(); }
         else say("250 fine");

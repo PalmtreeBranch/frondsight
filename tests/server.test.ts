@@ -1,7 +1,11 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { transformSync } from "esbuild";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, makeSite, reset, sql, stop, UA } from "./helpers.ts";
+import { NETWORKS, writeMmdb } from "./write-mmdb.ts";
 import { isPublic, serverChecks } from "../lib/checks.ts";
 import { ownPath, signInPath } from "../lib/auth/rules.ts";
 import { publicUrl } from "../lib/core/env.ts";
@@ -10,6 +14,7 @@ import { forgetSite, siteById } from "../lib/core/sites.ts";
 import { an } from "../lib/format.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { assistantPrompt, EXTRAS, GUIDES } from "../lib/install.ts";
+import { lookAgain } from "../lib/places/file.ts";
 import { setupState } from "../lib/setup.ts";
 import { proxy } from "../proxy.ts";
 
@@ -39,7 +44,7 @@ describe("the address people use", () => {
   });
   it("is never left through a crafted sign-in link", () => {
     expect(ownPath("/demo/funnels?range=90d")).toBe("/demo/funnels?range=90d");
-    for (const bad of ["https://evil.example", "//evil.example/x", "/\\evil.example", "/\t/evil.example", "javascript:alert(1)", "demo", "", undefined, null, `/${"a".repeat(5_000)}`]) expect(ownPath(bad), String(bad).slice(0, 40)).toBeUndefined();
+    for (const bad of ["https://evil.example", "//evil.example/x", "/\\evil.example", "/\t/evil.example", "/demo/..//evil.example", "/.//evil.example", "/%2e/\\evil.example", "javascript:alert(1)", "demo", "", undefined, null, `/${"a".repeat(5_000)}`]) expect(ownPath(bad), String(bad).slice(0, 40)).toBeUndefined();
     expect(signInPath("/demo?range=7d&x=1")).toBe("/login?next=%2Fdemo%3Frange%3D7d%26x%3D1");
     expect(signInPath("//evil.example")).toBe("/login");
     expect(signInPath("/")).toBe("/login");
@@ -81,6 +86,26 @@ describe("this server", () => {
     for (const { name } of tables) expect((await sql(`select count(*) as n from frondsight.${name} t where t::text like '%172.18.0.1%'`))[0].n, name).toBe(0);
   });
 
+  it("says where places come from, and asks when nearly everybody seems to live in one city", async () => {
+    const good = through(ME), places = async (env: Record<string, string> = {}) => { for (const name of ["PLACES", "PLACE_HEADERS"]) vi.stubEnv(name, env[name] ?? ""); lookAgain(); return says("Places", good); };
+    expect(await places()).toBe("off: Only the country of a visitor is known. For regions and cities set PLACES=dbip, or PLACE_HEADERS when a network in front knows them.");
+    expect(await places({ PLACES: "/nowhere.mmdb" })).toMatch(/^look: Only the country\. .*PLACES is "\/nowhere\.mmdb", and there is no such file\./);
+    expect(await places({ PLACE_HEADERS: "cloudflare" })).toBe("good: From the headers of Cloudflare.");
+    expect(await places({ PLACE_HEADERS: "akamai" })).toMatch(/^look: Only the country\. PLACE_HEADERS is "akamai"/);
+    const path = join(mkdtempSync(join(tmpdir(), "places-")), "small.mmdb"); writeFileSync(path, writeMmdb(NETWORKS));
+    expect(await places({ PLACES: path })).toBe("good: DB-IP City Lite, December 2026.");
+    // Two sites, and one of them behind something that hides its visitors. Forty-nine are too few to ask, and so are nine in ten.
+    await makeSite("s1", { name: "Shop" }); await makeSite("s2", { name: "Blog" });
+    const come = (site: string, city: string | null, many: number) => sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, country, region, city, entry_path, exit_path) select gen_random_uuid(), $1, 'd' || n, now() - n * interval '1 minute', now(), 'SE', 'Skåne', $2, '/', '/' from generate_series(1, $3::int) n", [site, city, many]);
+    await come("s1", "Malmö", 49); await come("s1", null, 30); await come("s2", "Malmö", 90); await come("s2", "Lund", 10);
+    expect(await places({ PLACES: path })).toMatch("good");
+    await come("s1", "Malmö", 1);
+    expect(await places({ PLACES: path })).toBe("look: DB-IP City Lite, December 2026. 100% of the latest visits to Shop came from Malmö, Skåne, Sweden. Is something in front of this server hiding who they are? If so, it has to pass on the address of each visitor in X-Forwarded-For.");
+    await sql("update frondsight.sessions set started_at = started_at - interval '8 days'");
+    expect(await places({ PLACES: path })).toMatch("good");
+    lookAgain();
+  });
+
   it("looks up the address, https, the timer, email and the database", async () => {
     const good = through(ME);
     expect(await says("Address", good)).toBe("good: https://analytics.example.com");
@@ -104,7 +129,7 @@ describe("setting up", () => {
     const site = await makeSite("s1", { hostnames: ["example.com"] }), none = { events: false, visit: false, account: false, server: false, money: false, paid: false, recurring: false, past: false, funnel: false, alert: false, lead: null, refused: [] };
     expect(await setupState(site)).toEqual(none);
     await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://other.example/" }, from());
-    await vi.waitFor(async () => expect(await setupState(site)).toEqual({ ...none, refused: ["other.example"] }));
+    await vi.waitFor(async () => expect(await setupState(site)).toEqual({ ...none, refused: [{ name: "other.example", hits: 1 }] }), { timeout: 3_000 });
     await recordBrowserHit(site, { s: "s1", n: "$pageview", u: "https://example.com/" }, from());
     expect(await setupState(site)).toMatchObject({ events: true, visit: true, account: false, money: false });
     await recordIdentify(site, { accountId: "org_1" });

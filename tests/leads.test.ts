@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, from, makeSite, reset, sql, stop, UA } from "./helpers.ts";
 import { tx } from "../lib/core/db.ts";
 import { applyRules, saveRules } from "../lib/core/rules.ts";
@@ -12,6 +12,8 @@ import { moveAccount } from "../lib/stripe/owner.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { createFrondSight } from "../sdk/frondsight.mjs";
 import { POST } from "../app/api/v1/leads/route.ts";
+
+vi.mock("next/server", async real => ({ ...(await real<object>()), after: () => {} }));
 
 let site: Awaited<ReturnType<typeof makeSite>>;
 beforeEach(async () => { await reset(); site = await makeSite("s1", { hostnames: ["shop.se"] }); });

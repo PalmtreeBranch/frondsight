@@ -8,7 +8,7 @@ This page is for an install of your own, for one team. To offer FrondSight to ma
 
 ## On a server with a domain
 
-Take a subdomain of the site you measure if you can, because [some browsers block what comes from another domain](tracking.md#when-nothing-arrives). Point it at the IPv4 address of the server and leave ports 80 and 443 open. Then, on the server:
+Take a subdomain of the site you measure if you can, because [some browsers block what comes from another domain](tracking.md#when-nothing-arrives). Point it at the IPv4 address of the server and leave ports 80 and 443 open. For sites on other domains, [each can have a name of its own](own-domain.md#on-an-install-of-your-own) that leads to the same server. Then, on the server:
 
 ```bash
 git clone https://github.com/PalmtreeBranch/frondsight.git
@@ -121,7 +121,23 @@ Railway, Render, Fly, Coolify and others can build the `Dockerfile`. Give it a P
 
 ## On Vercel or another serverless host
 
-This should work, but it is not covered by the tests. Set `DATABASE_URL` to a pooled address, `APP_SECRET`, `PUBLIC_URL`, `SETUP_CODE`, `SCHEDULER=off` and `CRON_SECRET`, and call `/api/cron` every few minutes with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, checks alerts and sends the weekly summary.
+The app builds and runs there, also with the database at Supabase behind its connection pooler. That was tried with the functions as Vercel builds them and with Supabase's own Postgres and pooler, on one machine, and not with an account at either of them.
+
+For every day, a server or a host for containers is still the better choice. Every page view is a call of a function, so the bill grows with your visitors. And limits, such as the one against guessing passwords, count in each instance by itself.
+
+1. Set `DATABASE_URL` to the pooled address. At Supabase that is the **Transaction pooler**, with port 6543.
+2. Set `APP_SECRET`, `PUBLIC_URL`, `SETUP_CODE`, `CRON_SECRET` and `TRUSTED_PROXY_HOPS=1`, and on Vercel `PLACE_HEADERS=vercel`. Leave Vercel's own system environment variables switched on, because they tell FrondSight that it sleeps between two requests. On hosts other than Vercel and AWS Lambda, set `SCHEDULER=off` as well.
+3. Have `/api/cron` called every minute, with the header `Authorization: Bearer <CRON_SECRET>`. That call reads databases, sends alerts and summaries, and does the small work in the background, so an alert comes with the next call. The first read of a large database takes longer than on a server, because it goes on only while a call runs.
+
+On Vercel's Pro plan, a file `vercel.json` beside `package.json` makes these calls:
+
+```json
+{ "crons": [{ "path": "/api/cron", "schedule": "* * * * *" }] }
+```
+
+On the free plan Vercel calls no more than once a day, and refuses to deploy with this file. Let another service make the calls there.
+
+A database with many million events gets its new indexes faster from your own computer: run `npm run migrate` there, with the direct address in `DATABASE_URL` and not the pooled one.
 
 ## Regions and cities
 
@@ -144,7 +160,7 @@ A network in front of the server can say where a visitor is, too. Name only the 
 | bunny.net | `PLACE_HEADERS=bunny` | Nothing. It sends no city |
 | CloudFront | `PLACE_HEADERS=cloudfront` | The origin request policy `AllViewerAndCloudFrontHeaders-2022-06` |
 
-With both settings, the file fills in what the headers leave out.
+With both settings, the file fills in what the headers leave out. **Settings → Server** shows where places come from and how old the file is, or what is wrong.
 
 `PLACES` can also be the path of an `.mmdb` file that you bring, such as GeoLite2 City. MaxMind wants an account for it, and a new file within 30 days of each release. Never write over the file that is in use. Copy the new one beside it, and then give it its name:
 
@@ -168,7 +184,7 @@ Make a [backup](#back-up) first. An older version does not know the new tables. 
 
 ## Back up
 
-The database holds everything but one secret, which encrypts what Slack and Stripe need.
+The database holds everything but one secret. It encrypts what Slack and Stripe need, and it makes the keys for visits that come [through your own site](own-domain.md#through-your-own-site).
 
 ```bash
 docker compose exec db pg_dump -U frondsight -n frondsight --exclude-table-data=frondsight.daily_salts -f /tmp/frondsight.sql frondsight
@@ -209,6 +225,7 @@ docker compose exec db psql -U frondsight -d frondsight -c "drop schema frondsig
 | `env_file` is not accepted | Docker Compose is older than 2.24. |
 | No visits arrive | **Settings → Tracking** says when a domain was turned away, and lists what usually stops the script. |
 | You are locked out | `docker compose exec app node scripts/frondsight.ts password you@example.com` prints a new password. |
+| The owner of the install is gone | `docker compose exec app node scripts/frondsight.ts owner you@example.com` makes you the owner. Whoever had it stays an admin, and now you can remove them. |
 
 ## Remove it
 

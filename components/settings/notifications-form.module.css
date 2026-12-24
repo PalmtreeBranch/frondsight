@@ -1,4 +1,14 @@
+/* A part of the form with a name of its own. */
+.part { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 0; border: 0; padding: 0; gap: 8px; }
+.part > legend { padding: 0; margin-bottom: 4px; font-size: var(--text-sm); font-weight: 500; }
 /* The people of a workspace, each with a box to tick. The box of Arc has room around it, which is taken back on the left. */
-.readers { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 0; border: 0; padding: 0; }
-.readers > legend { padding: 0; font-size: var(--text-sm); font-weight: 500; }
-.readers > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 0 16px; margin-left: -10px; padding: 2px 0; overflow-wrap: anywhere; }
+.readers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 0 16px; margin-left: -10px; padding: 2px 0; overflow-wrap: anywhere; }
+.switches { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+
+/* The addresses of chats and programs. Their buttons go below their name where there is no room beside it. */
+.address { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 20px; }
+.address + .address { border-top: 1px solid var(--border-subtle); }
+.line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.line > :first-child { flex: 1 1 260px; }
+.change { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); padding: 16px; background: var(--surface-muted); }
+.change .tick { margin-left: calc((18px - var(--control-height-md)) / 2); }

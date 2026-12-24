@@ -41,7 +41,8 @@ function useNarrow(accounts: boolean) {
   return { filters, visit, asked: asked.toString(), search: search as URLSearchParams, set, pending, pick };
 }
 
-export function LiveView({ siteName, timezone, signup, ...page }: { siteName: string; timezone: string; signup: string; bar: BarProps }) {
+/** `credit` names whoever the places are from, and `wallCredit` does it in a few words. */
+export function LiveView({ siteName, timezone, signup, credit, wallCredit, ...page }: { siteName: string; timezone: string; signup: string; bar: BarProps; credit?: ReactNode; wallCredit?: ReactNode }) {
   const { siteId, noun, accounts } = page.bar, { filters, visit, asked, search, set, pending, pick } = useNarrow(accounts), router = useRouter(), bar = { ...page.bar, called: { exit: "Page" }, address: { search, set, pending } }, address = `/api/app/${siteId}/live`, [back, setBack] = useState<string | null>(null), [wall, setWall] = useState(false), [shape, setShape] = useRemembered<LiveShape>("live-shape", "map", ["map", "globe"]);
   const query = [asked, visit && `visit=${encodeURIComponent(visit)}`].filter(Boolean).join("&");
   const { data, at, old, failed, signedOut, gone } = usePolling<LiveNow>(query ? `${address}?${query}` : address, wall ? null : 5_000, { keep: true });
@@ -87,8 +88,9 @@ export function LiveView({ siteName, timezone, signup, ...page }: { siteName: st
       </div>
       <div className={ui.stack}>{lists}</div>
     </div>}
-    {wall && <LiveWall address={address} name={siteName} signup={signup} shape={shape} onClose={() => setWall(false)} />}
+    {credit}
+    {wall && <LiveWall address={address} name={siteName} signup={signup} shape={shape} credit={wallCredit} onClose={() => setWall(false)} />}
   </>);
 }
 
-const NotSingly = ({ few }: { few?: boolean }) => <section className={cx(ui.card, ui.stack)} aria-label="Who is here"><h2 className={ui.cardTitle}>Single visits are not shown</h2><p className={ui.hint}>{few ? "Too few people live there to show them one by one. Choose the country, or a larger place." : "This site is set to show sums only. An admin can change that in its settings."}</p></section>;
+const NotSingly = ({ few }: { few?: boolean }) => <section className={cx(ui.card, ui.stack)} aria-label="Who is here"><h2 className={ui.cardTitle}>Single visits are not shown</h2><p className={ui.hint}>{few ? "Too few people live there to show them one by one. Choose the country, or a larger place." : "This site is set to show sums only. An editor or an admin can change that in its settings."}</p></section>;

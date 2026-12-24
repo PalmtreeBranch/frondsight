@@ -12,7 +12,7 @@ import { applyRulesSoon } from "@/lib/core/rules.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
 import { run, word } from "./run";
 
-/** What ads cost, when it comes by itself, and the names under which it meets the visits. Only an admin changes them. */
+/** What ads cost, when it comes by itself, and the names under which it meets the visits. Editors change them. */
 const SCRIPT: Record<ScriptPlatform, string> = { google: "Google Ads script", microsoft: "Microsoft Advertising script" };
 interface Said { kind: "source" | "campaign"; says: string; source: string | null }
 const said = ({ kind, says, source }: Said): Said => ({ kind: kind === "source" ? "source" : "campaign", says: word(says, 300), source: source === null ? null : word(source, 300) });
@@ -20,23 +20,23 @@ const sortWhen = (siteId: string, { sort }: { sort: boolean }) => { if (sort) af
 
 /** The key for a script. It can send what ads cost and nothing else, because everybody in the ad account can read it. */
 export const makeCostKey = async (siteId: string, platform: ScriptPlatform) => run(async () => {
-  const { member, site } = await openSite(siteId, "admin");
+  const { member, site } = await openSite(siteId, "spend");
   if (!Object.hasOwn(SCRIPT, platform)) throw new Error("Choose Google Ads or Microsoft Advertising.");
   const key = await tx(async db => { await roomFor("keys", site.id, db); return createKey(site.id, SCRIPT[platform], "write", member.id, db, "spend"); });
   refresh();
   return { key };
 });
-export const connectMetaAds = async (siteId: string, token: string, days: string) => run(async () => { const { member, site } = await openSite(siteId, "admin"); await connectMeta(site, member.id, word(token, 1_000), { days: days === "60" ? 60 : null }); refresh(); });
+export const connectMetaAds = async (siteId: string, token: string, days: string) => run(async () => { const { member, site } = await openSite(siteId, "share"); await connectMeta(site, member.id, word(token, 1_000), { days: days === "60" ? 60 : null }); refresh(); });
 /** Which ad accounts to read. With `amounts`, what came from the others goes too. */
-export const chooseMetaAds = async (siteId: string, ids: string[], amounts: boolean) => run(async () => { const { site } = await openSite(siteId, "admin"); await setMetaAccounts(site, (Array.isArray(ids) ? ids : []).slice(0, 200).map(id => word(id, 40)), { amounts: amounts === true }); refresh(); });
+export const chooseMetaAds = async (siteId: string, ids: string[], amounts: boolean) => run(async () => { const { site, member } = await openSite(siteId, "share"); await setMetaAccounts(site, member, (Array.isArray(ids) ? ids : []).slice(0, 200).map(id => word(id, 40)), { amounts: amounts === true }); refresh(); });
 /** Now instead of tonight, or older days once. */
-export const readMetaAds = async (siteId: string, from: string) => run(async () => { const { site } = await openSite(siteId, "admin"); await readMetaSoon(site.id, word(from, 10) || undefined); refresh(); });
-export const endMetaAds = async (siteId: string, amounts: boolean) => run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }), told = await disconnectMeta(site, { amounts: amounts === true }); refresh(); return { told }; });
+export const readMetaAds = async (siteId: string, from: string) => run(async () => { const { site } = await openSite(siteId, "share"); await readMetaSoon(site.id, word(from, 10) || undefined); refresh(); });
+export const endMetaAds = async (siteId: string, amounts: boolean) => run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }), told = await disconnectMeta(site, { amounts: amounts === true }); refresh(); return { told }; });
 /** "I no longer use it": nobody waits for costs of this source any more. */
-export const forgetCosts = async (siteId: string, source: string | null) => run(async () => { const { site } = await openSite(siteId, "admin"); await stopWaiting(site.id, source === null ? null : word(source, 300)); refresh(); });
+export const forgetCosts = async (siteId: string, source: string | null) => run(async () => { const { site } = await openSite(siteId, "manage"); await stopWaiting(site.id, source === null ? null : word(source, 300)); refresh(); });
 
 /** The costs are called what the visits are called from now on, those from before as well. */
-export const joinCosts = async (siteId: string, offer: Said, name: string) => run(async () => { const { site } = await openSite(siteId, "admin"); sortWhen(site.id, await acceptName(site.id, { ...said(offer), name: word(name, 300) })); });
+export const joinCosts = async (siteId: string, offer: Said, name: string) => run(async () => { const { site } = await openSite(siteId, "manage"); sortWhen(site.id, await acceptName(site.id, { ...said(offer), name: word(name, 300) })); });
 /** They are two different things, and nobody asks again. */
-export const keepCosts = async (siteId: string, offer: Said) => run(async () => { const { site } = await openSite(siteId, "admin"); sortWhen(site.id, await keepName(site.id, said(offer))); });
-export const partCosts = async (siteId: string, id: string) => run(async () => { const { site } = await openSite(siteId, "admin"); sortWhen(site.id, await partNames(site.id, word(id, 400))); });
+export const keepCosts = async (siteId: string, offer: Said) => run(async () => { const { site } = await openSite(siteId, "manage"); sortWhen(site.id, await keepName(site.id, said(offer))); });
+export const partCosts = async (siteId: string, id: string) => run(async () => { const { site } = await openSite(siteId, "manage"); sortWhen(site.id, await partNames(site.id, word(id, 400))); });

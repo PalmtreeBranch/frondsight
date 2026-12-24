@@ -1,5 +1,6 @@
 import type { Site } from "../core/sites.ts";
 import { country } from "../format.ts";
+import { placesNamed } from "../places/credit.ts";
 import { ask } from "../query/ask.ts";
 import { liveHistory, liveNow, type LiveCount } from "../query/live.ts";
 import { narrowBy, narrowedBy, object } from "./args.ts";
@@ -30,7 +31,7 @@ export const getLive: Report = {
     const { filters, note } = await narrowedBy(site, args, "single", viewer), now = await liveNow(site, viewer, { filters }), props = viewer.accounts ? await propsOf(site, [...new Set((now.events ?? []).flatMap(event => (event.account ? [event.account.id] : [])))]) : null;
     return {
       visitors: now.visitors, minutes: now.minutes, pages: rows("path", now.lists.page), sources: rows("source", now.lists.source), channels: rows("channel", now.lists.channel), countries: rows("country", now.lists.country), devices: rows("device", now.lists.device), browsers: rows("browser", now.lists.browser),
-      places: now.places.slice(0, 50).map(({ last: _, ...place }) => place), people: now.people?.map(({ look: _, ...person }) => person) ?? null,
+      places: now.places.slice(0, 50).map(({ last: _, ...place }) => place), ...(now.places.length ? await placesNamed() : {}), people: now.people?.map(({ look: _, ...person }) => person) ?? null,
       events: now.events?.map(({ account, visit, who, ...event }) => ({ ...event, visit, who, accountId: account?.id ?? null, accountProps: (account && props?.get(account.id)) ?? null })) ?? null,
       ...note, ...(now.few ? { notListed: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}),
     };

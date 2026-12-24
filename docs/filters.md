@@ -24,6 +24,17 @@ A segment is a set of filters with a name, such as "Customers in the Nordics". S
 
 Whoever may only look can use segments. Making and changing them takes an admin or an editor.
 
+A program does it with the write key of the site, the one that begins with `fs_write_`:
+
+```bash
+curl https://analytics.example.com/api/v1/changes/save_segment \
+  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Nordics", "filters": {"country": ["SE", "NO"]}}'
+```
+
+With `segment`, the name or the id of one that is there, it changes that one. `/api/v1/changes/delete_segment` takes `segment` and deletes it. With `"dry": true` everything is checked and nothing is done.
+
 ## Periods
 
 The button with the calendar chooses the period of a report, and the arrows beside it go to the one before and after.

@@ -5,7 +5,7 @@ import type { Learned, Weights } from "./learn.ts";
 import { couldBring, firstYear, noScoreText, scoreOn, signsOf, stepName, triedText } from "./score.ts";
 
 /** What the nightly work leaves behind for a site. */
-export interface ScoreState { /** The day on which it last learned, by the clock of the site. */ day?: string; learned?: Learned; /** Up to which account the others were rated. Null when all are done. */ after?: string | null }
+export interface ScoreState { /** The day on which it last learned, by the clock of the site. */ day?: string; learned?: Learned; /** Up to which account the others were rated. Null when all are done. */ after?: string | null; /** Nobody had a step before this round. */ first?: true }
 export const SCORES = "scores";
 
 export interface Rating { /** Accounts have a figure. */ known: Weights | null; day: string | null; /** What stands there in place of a figure, or how good the figures are. */ text: string }

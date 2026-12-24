@@ -21,7 +21,7 @@ export function SetupList({ state, compact, nouns, ...install }: InstallProps & 
   const { siteId, noun } = install, next = STEPS.find(step => !state[step]), [open, setOpen] = useState<string | null>(compact ? null : next ?? null), [wide, setWide] = useState(!compact), { busy, act } = useAct(), toast = useToast();
   const to = (path: string, label: string) => <Link className={ui.link} href={`/${siteId}/${path}`}>{label}</Link>;
   const steps: Record<(typeof STEPS)[number], { title: string; text: string; body: ReactNode }> = {
-    visit: { title: "Put the script on your site", text: "Shows visitors, and which search, ad, link or post brought them.", body: <><InstallGuide {...install} /><InstallStatus siteId={siteId} origin={install.origin} stopped={state.stopped} /></> },
+    visit: { title: "Put the script on your site", text: "Shows visitors, and which search, ad, link or post brought them.", body: <><InstallGuide {...install} tag={state.tag} /><InstallStatus siteId={siteId} origin={state.tag ?? install.origin} stopped={state.stopped} /></> },
     account: {
       title: `Say which ${noun} it is`, text: `One line after sign-in ties ${an(noun)} to the visit that brought it.`,
       body: <><CodeBlock language="js" filename="After sign-in" code={`frondsight("identify", { accountId: org.id, userId: user.id });\nfrondsight("reset"); // on sign-out`} /><p className={ui.hint}>Use the ids from your own database, never names or email addresses.</p></>,
@@ -29,7 +29,7 @@ export function SetupList({ state, compact, nouns, ...install }: InstallProps & 
     server: { title: "Bring in what happens in your product", text: "What already happened becomes history here, from the first day.", body: <p>{to("settings?tab=database", "Read it from your Postgres database")}, without changing your code, or {to("settings?tab=install", "send events from your server")}.</p> },
     money: { title: "Bring in payments", text: "Shows which source leads to money, and not only to visits.", body: <p>{to("settings?tab=stripe", "Connect Stripe, Polar, Paddle or another provider")}, and everything since your first sale is here. What you invoice yourself can be {to("settings?tab=database", "read from your database")}, or sent from your server as an event with an amount.</p> },
     funnel: { title: "Build a funnel", text: `Shows where ${nouns} stop on their way to value.`, body: <p>{to("funnels/new", "Start from a suggestion")} made from the events you already have.</p> },
-    alert: { title: "Get told when somebody gets stuck", text: "A message in Slack or by email, while there is still time to help.", body: <p>{to("alerts", "Make an alert")}, for example for a new {noun} that has not finished setup within two days.</p> },
+    alert: { title: "Hear about it when something happens", text: "A message by mail, in a chat or on your phone, when somebody pays, signs up or gets stuck.", body: <p>Make an alert for when {to("alerts/new?kind=payment", "somebody pays")}, {to("alerts/new", "something happens")}, {to("alerts/new?kind=stuck", `${an(noun)} gets stuck`)} or {to("alerts/new?kind=traffic", "the traffic jumps")}. You see the message before you switch it on.</p> },
   };
   const hide = () => act(() => hideSetup(siteId, true), () => toast("Hidden", "Everything on the list is still under Settings."), toast);
   return <section className={cx(ui.card, ui.stack)} aria-label="Setup">

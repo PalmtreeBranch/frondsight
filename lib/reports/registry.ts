@@ -5,14 +5,13 @@ import { publicUrl } from "../core/env.ts";
 import { sortingText } from "../core/rules.ts";
 import { givenId, kindKey } from "../ingest/leads.ts";
 import { valueLabel } from "../labels.ts";
-import { countMatches, describeRule, listRules, matches, waitingRules } from "../alerts/rules.ts";
 import { accountCounts, accountDetail, accountTimeline, accountTotals, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
 import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
-import { placesCredit } from "../places/credit.ts";
+import { placesNamed } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
 import { alsoFor, DIMENSIONS } from "../query/filters.ts";
 import { journeys } from "../query/journeys.ts";
@@ -42,11 +41,13 @@ import { parseCondition } from "../query/conditions.ts";
 import { keyView } from "../share/view.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
+import { alertReports } from "./alerts.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unknownIn } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import { listSegments } from "./segments.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
+import { domainReport, namesStatus } from "../domain/report.ts";
 
 /**
  * Every report that can be read from outside, once. The HTTP API and the MCP server both serve this list, so an
@@ -65,7 +66,7 @@ const RANGE = {
 };
 /** What an assistant can do nothing with: the picture that goes with a made-up name. */
 const plain = <T extends LivePerson>({ look: _, ...visit }: T) => visit;
-const NO_VISITS = "This site does not show visits one by one. An admin can switch that on in Settings.";
+const NO_VISITS = "This site does not show visits one by one. An editor or an admin can switch that on in Settings.";
 const COMPARED = { ...RANGE, versus: { type: "string", enum: Object.keys(VERSUS), description: "What the period is compared with: before is the one right before it and the default, year is the same days a year earlier, none is nothing. All time is compared with nothing." } };
 const CHARTED = { ...COMPARED, per: { type: "string", enum: Object.keys(BUCKETS), description: "How much time one entry of the series stands for. Left out: what fits the period. minute goes up to three hours, and hour up to two weeks." } };
 /** A period that is written wrong is refused. Falling back to another one would answer a question nobody asked. */
@@ -148,7 +149,7 @@ function perVisitor({ signups, customers, goals, revenue }: Pick<Outcome, "signu
 }
 const RATES = "signupRate is the share of the visitors who signed up, conversionRate of those who became customers, and goalRate of those who did the goal, each from 0 to 1. They are null where nobody can tell.";
 /** Regions and cities come from a file of their own, which wants to be named. */
-const estimatedFor = async (by: string) => (by === "region" || by === "city" ? { note: `${ESTIMATED}.`, places_from: (await placesCredit()).map(({ text, href }) => `${text} (${href})`) } : {});
+const estimatedFor = async (by: string) => (by === "region" || by === "city" ? { note: `${ESTIMATED}.`, ...await placesNamed() } : {});
 /** Of how many new accounts and customers a visit is known, for whoever has to judge a report about sources. */
 const seenFigures = (counts: Record<"visit" | "direct" | "told" | "never", number>) => ({ total: counts.visit + counts.direct + counts.told + counts.never, visitKnown: counts.visit + counts.direct, onlyDirectVisits: counts.direct, toldWithoutVisit: counts.told, neverSeen: counts.never });
 
@@ -199,7 +200,7 @@ const every: Report[] = [
     async run(site, args) {
       const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "single", FULL), { visits, next, until, few } = await listVisits(site, FULL, range, filters, { after: args.after && String(args.after), account: args.account_id && String(args.account_id), limit: limitOf(args.limit, 25, 100) });
       if (!visits) throw new Error(NO_VISITS);
-      return { period: said(range), ...note, ...await nothingFits(site, range, filters, "visitors", !visits.length && !few && !until && !args.after && !args.account_id), visits: visits.map(plain), next, ...(until ? { lookedBackTo: until } : {}), ...(few ? { note: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}) };
+      return { period: said(range), ...note, ...await nothingFits(site, range, filters, "visitors", !visits.length && !few && !until && !args.after && !args.account_id), visits: visits.map(plain), ...(visits.length ? await placesNamed() : {}), next, ...(until ? { lookedBackTo: until } : {}), ...(few ? { note: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}) };
     },
   },
   {
@@ -209,7 +210,7 @@ const every: Report[] = [
       if (!site.single_visits) throw new Error(NO_VISITS);
       const visit = await visitOf(site, FULL, String(args.visit_id));
       if (!visit) throw new Error("No visit has that id.");
-      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain) };
+      return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain), ...(visit.place ? await placesNamed() : {}) };
     },
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },
@@ -252,7 +253,7 @@ const every: Report[] = [
     async run(site, args) {
       if (args.by && !isSplit(args.by)) throw new Error(`by must be one of ${SPLITS.join(", ")}, or prop: and the name of a property.`);
       const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), [{ progress: _, silent, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now, filters), runBefore(site, funnel, range, now, filters)]);
-      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !result.entered), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
+      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...(args.by === "region" || args.by === "city" ? await placesNamed() : {}), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !result.entered), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
     },
   },
   {
@@ -277,16 +278,7 @@ const every: Report[] = [
       return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
     },
   },
-  {
-    name: "get_alerts", title: "Alerts", description: "Alert rules, how many accounts match each of them right now, and the latest 50 of those.", input: object({}), everybody: "An alert has conditions of its own.",
-    async run(site) {
-      const rules = await listRules(site.id), waiting = await waitingRules(site, rules);
-      return Promise.all(rules.map(async rule => ({
-        id: rule.id, name: rule.name, enabled: rule.enabled, rule: describeRule(rule, site.account_noun), ...(waiting.has(rule.id) ? { waits: waiting.get(rule.id) } : {}),
-        matching: await countMatches(site.id, rule), accounts: (await matches(site.id, rule, 50)).map(({ account_id, since, props }) => ({ account_id, since, props })),
-      })));
-    },
-  },
+  ...alertReports.map((report): Report => ({ ...report, everybody: "An alert has conditions of its own.", run: (site, args) => report.run(site, args, FULL) })),
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue", "likely"] }, page: { type: "integer", minimum: 1 }, ...narrowBy("accounts") }),
     description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. Filters about a visit go by the first visit of an account. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little.",
@@ -300,7 +292,7 @@ const every: Report[] = [
   },
   {
     name: "get_account", title: "One account", input: object({ account_id: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 300 } }, ["account_id"]), everybody: "It is about one account.",
-    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on.",
+    description: "One account: properties, every visit that led to its first payment, the leads it came from, how far it got in each funnel, its most common events and its latest timeline. A step of the path with day true is an earlier visit that day from the same browser and network, so it can have been somebody else. likely says how likely it is to pay, with the signs for and against it, when it never paid and the site has that switched on.",
     async run(site, args) {
       const id = String(args.account_id), detail = await accountDetail(site, id);
       if (!detail) throw new Error("No account has that id.");
@@ -415,11 +407,16 @@ const every: Report[] = [
     name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}), everybody: "It is about connections and not about visitors.",
     async run(site) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, stripe, known] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
-        from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90))]);
+      const [databases, stripe, known, names] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
+        from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90)), namesStatus(site)]);
       const warnings = Object.values(known);
-      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe];
+      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe, ...names];
     },
+  },
+  {
+    name: "get_domain", title: "Custom domain", input: object({}), everybody: "It is about the names that the script loads from, and not about visitors.",
+    description: "Names of the site's own, such as stats.example.com, that the script can load from, so that fewer blockers stop it. For each one: how it stands, what to do next, the DNS record it needs, until when its certificate holds, and the last visit through it. script is where the tag of the site loads from now. throughSite says when a visit last came through the server of the site itself, the other way past blockers. It is known since the last start of the server, so null means that none came since. Use it when visits are missing, or when somebody asks how to lose fewer of them. Names are added and removed on the page under open.",
+    run: async site => tidy({ ...await domainReport(site), open: linkTo(site, "/settings?tab=domain") }),
   },
 ];
 

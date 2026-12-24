@@ -15,7 +15,7 @@ function dayOf(value: string | null, today: string): string {
 
 /** What happened from one day to another, for the box that a mark on a chart opens. With `note`, what stands behind a single one and what it brought. */
 export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async (site, member) => {
-  const { searchParams } = new URL(request.url), viewer = memberView(member.role), id = searchParams.get("note");
+  const { searchParams } = new URL(request.url), viewer = memberView(member.role, member.all), id = searchParams.get("note");
   if (id !== null) {
     const note = await noteById(site, Number(id), viewer);
     if (!note) return Response.json({ error: "This note is not there any more." }, { status: 404 });

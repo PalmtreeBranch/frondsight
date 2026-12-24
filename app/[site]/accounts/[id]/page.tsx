@@ -1,14 +1,18 @@
+import { AskAdmin } from "@/components/app/ask-admin";
 import { LikelyStep } from "@/components/app/likely";
+import { can } from "@/lib/auth/roles.ts";
 import { likelyOf, ratingOf } from "@/lib/insights/shown.ts";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/arc/badge/badge";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { AccountActions } from "@/components/app/account-actions";
 import { LinkButton } from "@/components/app/link-button";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { Timeline } from "@/components/app/timeline";
 import { cx, Page, Stat, Stats, ui } from "@/components/app/ui";
+import { joinedTo } from "@/lib/alerts/joined.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, date, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
@@ -24,7 +28,7 @@ export const metadata: Metadata = { title: "Account" };
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams), id = fromAddress((await params).id), hide = text(query.pages) === "hide", now = Date.now();
   const [detail, events, path, subscriptions, leads] = await Promise.all([accountDetail(site, id), accountTimeline(site, id, { hidePages: hide }), accountPath(site, id), accountSubscriptions(site.id, id), accountLeads(site.id, id)]), day = (at: Date) => date(at, site.timezone);
-  if (!detail) notFound();
+  if (!detail) { const real = await joinedTo(site.id, id); if (real) redirect(`/${site.id}/accounts/${encodeURIComponent(real)}`); notFound(); }
   const rating = await ratingOf(site), likely = await likelyOf(site, rating, detail.account);
   const { account, days, topEvents, users, funnels } = detail, nouns = plural(site.account_noun), most = Math.max(...days.map(day => day.events), 1);
   type Mark = { at: Date; title: string; detail?: string };
@@ -36,7 +40,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   way.sort((a, b) => a.at.getTime() - b.at.getTime());
   return <Page title={accountName(site, id, account.props)} back={{ href: carry(`/${site.id}/accounts`, query), label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }}
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{id}</span><CopyButton value={id} label="Copy id" iconOnly variant="plain" />{account.excluded && <Badge tone="warning">Left out of reports</Badge>}</span>}
-    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{member.role === "admin" && <AccountActions siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
+    actions={<>{site.account_link_template && <LinkButton variant="secondary" external href={site.account_link_template.replace("{id}", encodeURIComponent(id))}>Open in your app</LinkButton>}{can(member.role, "manage") && <AccountActions ask={can(member.role, "erase") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} siteId={site.id} accountId={id} noun={site.account_noun} excluded={account.excluded} />}</>}>
     <Stats>
       <Stat label="Last seen" value={ago(account.last_seen_at, now)} /><Stat label="Created" value={account.created_at ? date(account.created_at, site.timezone) : "Unknown"} />
       <Stat label="Active days, 30 days" value={count(account.activeDays)} /><Stat label="Revenue" value={money(account.revenue, site.currency)} />
@@ -57,10 +61,11 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
           <span className={ui.track} aria-hidden="true"><i style={{ width: `${(funnel.reached / funnel.steps.length) * 100}%` }} /></span>
           <span className={ui.hint}>{funnel.reached === funnel.steps.length ? "Finished" : <>{funnel.waiting ? "Next" : "Never reached"}: {funnel.steps[funnel.reached]}</>}</span></li>)}</ul></section>}
         {Object.keys(account.props).length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Properties"><h2 className={ui.cardTitle}>Properties</h2><dl className={ui.facts}>{Object.entries(account.props).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl></section>}
-        <section className={cx(ui.card, ui.stack)} aria-label="The way here"><div className={cx(ui.row, ui.between)}><h2 className={ui.cardTitle}>The way here</h2>{site.single_visits && !account.excluded && <Link className={ui.link} href={carry(`/${site.id}/visits`, query, { account: id, range: "365d", from: null, to: null }, "time")}>Every visit</Link>}</div>{way.length ? <ol className={ui.way}>{way.map((mark, i) => <li key={i} data-mark={mark.detail === undefined ? "" : undefined}><span className={ui.itemText}><span>{mark.title}</span>{mark.detail && <span className={ui.cellSub}>{mark.detail}</span>}</span><time className={ui.muted} dateTime={mark.at.toISOString()}>{date(mark.at, site.timezone)}</time></li>)}</ol> : <p className={ui.hint}>Unknown. No visit was linked to this {site.account_noun}.</p>}{path.more > 0 && <p className={ui.hint}>And {count(path.more)} more visits.</p>}</section>
+        <section className={cx(ui.card, ui.stack)} aria-label="The way here"><div className={cx(ui.row, ui.between)}><h2 className={ui.cardTitle}>The way here</h2>{site.single_visits && !account.excluded && <Link className={ui.link} href={carry(`/${site.id}/visits`, query, { account: id, range: "365d", from: null, to: null }, "time")}>Every visit</Link>}</div>{way.length ? <ol className={ui.way}>{way.map((mark, i) => <li key={i} data-mark={mark.detail === undefined ? "" : undefined}><span className={ui.itemText}><span>{mark.title}</span>{mark.detail && <span className={ui.cellSub}>{mark.detail}</span>}</span><time className={ui.muted} dateTime={mark.at.toISOString()}>{date(mark.at, site.timezone)}</time></li>)}</ol> : <p className={ui.hint}>Unknown. No visit was linked to this {site.account_noun}.</p>}{path.steps[0]?.day && <p className={ui.hint}>The first one is an earlier visit that day from the same browser and network. That can have been somebody else in the same office.</p>}{path.more > 0 && <p className={ui.hint}>And {count(path.more)} more visits.</p>}</section>
         {topEvents.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Most used"><h2 className={ui.cardTitle}>Most used</h2><ul className={ui.list}>{topEvents.map(event => <li key={event.name}><Link className={ui.rowLink} href={carry(`/${site.id}/events/${encodeURIComponent(event.name)}`, query)}>{humanEvent(event.name)}</Link><span>{count(event.count)}</span></li>)}</ul></section>}
         {users.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Users"><h2 className={ui.cardTitle}>Users</h2><ul className={ui.list}>{users.map(user => <li key={user.id}><span className={ui.code}>{user.id.length > 14 ? user.id.slice(0, 8) : user.id}</span><span className={ui.muted}>{ago(user.last_seen_at, now)}</span></li>)}</ul></section>}
       </div>
     </div>
+    <PlacesCredit by="country" />
   </Page>;
 }

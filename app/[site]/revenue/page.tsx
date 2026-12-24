@@ -6,6 +6,7 @@ import { QueryTabs, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
 import { Page, ui } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { hasSubscriptions } from "@/lib/query/recurring.ts";
@@ -27,6 +28,6 @@ export default async function Revenue({ params, searchParams }: { params: Promis
   return <Page title="Revenue" lead={view === "payments" ? "Payments minus refunds, and the visits that led to them." : "What customers pay every month, and how that changes."} actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback={first} value={view} options={VIEWS} /></div>
     <FilterBar {...bar} />
-    {view === "payments" ? <Payments site={site} range={range} query={query} filters={filters} /> : <Recurring site={site} range={range} query={query} filters={filters} editable={member.role === "admin"} />}
+    {view === "payments" ? <Payments site={site} range={range} query={query} filters={filters} /> : <Recurring site={site} range={range} query={query} filters={filters} editable={can(member.role, "manage")} />}
   </Page>;
 }

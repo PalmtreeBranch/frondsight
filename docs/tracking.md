@@ -7,7 +7,7 @@ Put the script in the head of every page. **Settings → Tracking** has it with 
 <script defer src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 ```
 
-The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is under 4 KB, sets no cookies and stores nothing on the device.
+The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is about 3 kB, sets no cookies and stores nothing on the device.
 
 ## Say who is signed in
 
@@ -18,7 +18,9 @@ frondsight("identify", { accountId: org.id, userId: user.id });
 frondsight("reset"); // on sign-out
 ```
 
-This one call ties an account to the ad, search or link that brought it. An account is whatever pays you: a company, a team, a shop. If each person pays for themselves, use the same id for both.
+This one call ties an account to the ad, search or link that brought it. An account is whatever pays you: a company, a team, a shop. If each person pays for themselves, `userId` alone is enough. [How the two belong together](server.md#accounts-and-users).
+
+`reset` ends the visit, so whoever uses the browser next begins one of their own. It does nothing for people who are not signed in, and when the same person signs in again right away, their visit goes on. So your code can say `reset` at every page load until it knows who is there.
 
 ## Tie a signup or a payment to its visit
 
@@ -84,10 +86,17 @@ Or without code:
 
 ```html
 <button data-frondsight-event="demo_requested" data-frondsight-prop-place="footer">Book a demo</button>
+<form data-frondsight-event="newsletter_joined">…</form>
 <section data-frondsight-seen="pricing_seen">…</section>
 ```
 
-`data-frondsight-event` counts a click. `data-frondsight-seen` counts when somebody scrolls to that part of the page, or has it in sight from the start: half of it, or enough of a long part to fill much of the window, for a second. Each part counts once in a page view. On the last paragraph of an article it tells you who read to the end. Both take properties with `data-frondsight-prop-…`, and both can be the step of a funnel or the event your site is about.
+`data-frondsight-event` counts a click, and on a form that it was sent.
+
+`data-frondsight-seen` counts when somebody scrolls to that part of the page, or has it in sight from the start. Half of it has to be in the window for one second, and of a part that is larger than the window, enough to fill half of the window. `data-frondsight-seen-share="0.8"` asks for more of it, and `data-frondsight-seen-after="3"` for more seconds. Each part counts once in a page view, and 50 of them at most. On the last paragraph of an article it tells you who read to the end.
+
+Both take properties with `data-frondsight-prop-…`, and both can be the step of a funnel or the event your site is about.
+
+A property is a text of up to 255 characters, a number, or true or false, and an event has room for 30. What can name a person is left out, such as `email`, `name`, `phone` and `message`, or a text with an email address in it. **Settings → Tracking** says which ones were left out and how often.
 
 Anyone can block a browser script, close the tab too early, or send made-up data to a public address. Record signups, payments and whatever else matters [from your server](server.md) or [your database](database.md).
 
@@ -96,12 +105,19 @@ Anyone can block a browser script, close the tab too early, or send made-up data
 | Attribute | Does |
 | --- | --- |
 | `data-site` | The site id. Required. |
-| `data-track="leads outbound downloads forms"` | Counts [leads](#leads), clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. What was written in a form is never read. |
+| `data-track="leads outbound downloads forms"` | Counts [leads](#leads), clicks to other sites (`outbound_link_clicked`), downloads (`file_downloaded`) and sent forms (`form_submitted`). Name the ones you want. A link to another host of your own, one on the list under **Settings → Site**, does not lead away. What was written in a form is never read. |
 | `data-payments="true"` | Ties payment links of Stripe and Polar to the visit. |
-| `data-hash="true"` | For apps with addresses such as `/#/orders`. |
+| `data-consent="given"` | For a banner that loads the script only after a yes. It says that the visitor [agreed to be recognised](#returning-visitors). |
+| `data-hosts="example.com example.org"` | Knows a visitor who agreed on [several of your domains](#one-visitor-on-several-domains). |
+| `data-hash="true"` | For apps with addresses such as `/#/orders`. With `data-hash="all"`, an address such as `/#pricing` counts as a page of its own too. Only a name of letters, digits, dashes, dots and slashes does. Anything else behind the `#` can hold a secret and is never sent. |
 | `data-auto="false"` | Counts no page views by itself. Send them with `frondsight("page")`, or say [which address to count](#addresses-that-hold-a-secret). |
+| `data-frames="true"` | Counts the page also in a frame on another host, for example where a partner shows it, or where `www` shows a page of `booking`. Without it, only pages in the window itself and in frames on the same host count. |
+| `data-click-ids="true"` | Sends the ids that Google and Microsoft put on a click on an ad (`gclid`, `gbraid`, `wbraid`, `msclkid`), from visitors who agreed and from nobody else. They are for files that tell an ad account which clicks became customers. Those come in a later version, and until then the server keeps no id. |
 | `data-local="true"` | Counts visits on localhost too, while you try it out. |
-| `data-api` | Sends the visits to another address, such as one [on your own site](#through-your-own-site) that passes them on. |
+| `data-debug="true"` | Says in the browser console [what became of each message](#try-it-out). |
+| `data-api` | Sends the visits to another address, such as one [on your own site](own-domain.md#through-your-own-site) that passes them on. A plain proxy to `/api/e` makes all visitors with the same browser one, because FrondSight then sees only your server. |
+
+Some of them fetch a second small file from the same place, `/f-more.js`. Nothing has to be done for it, unless your own server hands out a copy of `/f.js`. Then put that file next to it.
 
 ## Addresses that hold a secret
 
@@ -115,47 +131,146 @@ The page and its campaign tags are taken from what you give. Leads and events th
 
 ## Campaign tags
 
-FrondSight reads `utm_source` (or `ref` or `via`), `utm_medium`, `utm_campaign`, `utm_content` and `utm_term` from the address a visitor arrives on, and the campaign's number from `utm_id` or Google's `gad_campaignid`. **Sources → Campaign links** builds links with the right tags.
+FrondSight reads `utm_source`, `utm_medium`, `utm_campaign`, `utm_content` and `utm_term` from the address a visitor arrives on, and the campaign's number from `utm_id` or Google's `gad_campaignid`. Without a `utm_source`, the first of `ref`, `via` and `source` that is there takes its place. `?via=anna` is how partner programs mark their links. Without a medium it gets the medium `partner`, and the visit stands in the channel Partner. **Sources → Campaign links** builds links with the right tags.
 
-Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_source` from Google, `msclkid` from Microsoft, `ttclid` from TikTok, `li_fat_id` from LinkedIn, `twclid` from X, `rdt_cid` from Reddit, `ScCid` from Snapchat, `yclid` from Yandex, `fbclid` from Facebook and Instagram, and `epik` from Pinterest. The script sends which mark it was. What stands after it is the id of one single click, and that never leaves the browser. [How visits are sorted](attribution.md#channels).
+Do not tag links inside your own site. A tag says where somebody came from, and these people were with you already. FrondSight leaves such tags aside, so the visit goes on with the source it has. Where your site also keeps its referrer to itself, that cannot always be told: a link that opens in a new tab, or an older browser, then begins a new visit. To count clicks on a banner of your own, give it `data-frondsight-event`.
+
+Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_source` from Google, `msclkid` from Microsoft, `ttclid` from TikTok, `li_fat_id` from LinkedIn, `twclid` from X, `rdt_cid` from Reddit, `ScCid` from Snapchat, `yclid` from Yandex, `fbclid` from Facebook and Instagram, and `epik` from Pinterest. The script sends which mark it was. What stands after it is the id of one single click, and that stays in the browser, unless you ask for it with `data-click-ids` and the visitor agreed. [How visits are sorted](attribution.md#channels).
 
 ## Returning visitors
 
-Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor, unless they are signed in or agreed. Whoever signed in counts once in a period, however many days they came. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. Browsers that send Global Privacy Control are never given one.
+Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor, unless they are signed in or agreed. Whoever signed in counts once in a period, however many days they came. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. If your site has more than one host, such as `www` and `app`, [name them](#one-visitor-on-several-domains) as well.
+
+Safari, on a Mac as on an iPhone, deletes the id when somebody has not clicked or typed anything on your site for seven days. Whoever comes back later than that counts as new there, until they sign in or agree again.
+
+Some banners load the script only after a yes. Put `data-consent="given"` on the script tag then, which says the same. When such a visitor takes the yes back, the script is not loaded any more, so remove the id yourself: `localStorage.removeItem("frondsight_id")`. That ends the recognising, and what was counted before stays. To have that deleted too, [erase the visitor](privacy.md#a-visitor-who-agreed) first.
+
+A browser that sends Global Privacy Control never gets an id, whatever the page says. One from before is removed when the next page loads.
+
+## One visitor on several domains
+
+For the day, somebody who goes from `www.example.com` to `app.example.com` is one visitor on both, without a setting. After a yes it is different, because browsers keep the id for each host by itself. Somebody who agreed on `www` is new on `app`, and the ad that brought them gets no credit for a signup there.
+
+To make them one, name the domains on the script tag, and use the same tag on all of them. Each name stands for the domain and everything below it. Name only those that have the script, because the script is what takes the id out of the address again. Where a host below a domain has none, name the others one by one, such as `www.example.com app.example.com`:
+
+```html
+<script defer src="https://analytics.example.com/f.js" data-site="your-site-id" data-hosts="example.com example.org"></script>
+```
+
+List them under **Settings → Tracking → One visitor across these domains**. The code on that page then has them, and visits on all of them are let in. A link from one to another counts as one inside your own site. The page also says when visitors agreed and your site has hosts that are not named. Your banner has to name all of these domains, because a yes on one of them holds on the others.
+
+When somebody who agreed clicks a link to another of these domains, or sends a form there, the script adds their id to the address, behind a `#`. On the next page it is taken out again before anything is counted. It holds for two minutes, and only for somebody who comes from one of these domains. A link that is copied and sent on joins nobody.
+
+- Put the script in the head of these pages, above the scripts of your app. Then the id is gone before the app reads its address. A tag manager brings the script later. For that, an app with addresses such as `/#/orders` needs `data-hash="true"` on its tag, and looks at its address once more.
+- A site that sends no referrer cannot join them. The same goes for a link with `rel="noreferrer"`.
+- Link to the other domain itself. Where a link leads to a page of `www` that your server sends on to `app`, the script sees only the first address, and nothing goes along.
+- Where your own code opens the other domain, ask for the address: `location.href = frondsight("link", url) || url`. Without a yes, or for any other address, it gives back the same one.
+- Somebody who said no on the other domain, or whose browser sends Global Privacy Control, stays a stranger there. For that, call `frondsight("consent", false)` on every page while your banner says no.
+- Taking a yes back works on one host only, the one where it is done. So let your banner pass the answer on to all of these domains. While one of them still has the id, a link from there brings it back.
+- A visitor who has an id on both domains already keeps both.
 
 ## Leave your own visits out
 
 Open your site once with `?frondsight=ignore` after the address, in every browser you use. `?frondsight=count` brings them back.
 
+You can offer the same to your visitors, for example on your page about privacy. It holds for this browser, on this host:
+
+```js
+frondsight("ignore");  // nothing is counted any more
+frondsight("count");   // counted again from the next page on
+frondsight("ignored"); // true or false, once the script is there
+```
+
 **Settings → Exclusions** leaves visits out by a list, also for people who cannot change the code of a page: single pages (`/pricing`), everything below one (`/admin/*`), hosts (`staging.example.com`, `*.example.com`), IP addresses and ranges (`203.0.113.0/24`), and countries. It holds from the moment you save it. What was counted before stays, and what comes from your server with a key is never left out. FrondSight keeps how many were left out on a day and why, and nothing else about them.
 
 ## Through your own site
 
-Many ad blockers stop a script that comes from another domain. When your own site passes the script and the visits on, they come from your domain, and the visits that are missing today are counted. **Settings → Tracking → Through your own site** has the text to copy, with your address and key filled in, for Next.js, Express, Nginx, Caddy, Apache, PHP and WordPress, Cloudflare Workers, Netlify, Vercel, Nuxt, SvelteKit, Astro and React Router. It also has the tag that goes with it:
+Some browsers and ad blockers stop whatever comes from another domain. Let the script come from your own, and more visits are counted. **Settings → Custom domain** leads through both ways:
 
-```html
-<script>window.frondsight = window.frondsight || function () { (frondsight.q = frondsight.q || []).push(arguments) }</script>
-<script defer src="/stats/f.js" data-site="your-site-id" data-api="/stats/e"></script>
+- [One DNS record](own-domain.md#with-one-dns-record) makes a name such as `stats.example.com` lead to FrondSight. It works with every kind of site and takes two minutes.
+- [Your own server](own-domain.md#through-your-own-site) passes the script and the visits on, when you cannot make a DNS record. There is a text to copy for each common kind of server, and a button that tests it.
+
+## In an app on a phone
+
+An app has no page for a script, so it sends the messages itself, to the same address and without a key. A screen counts like a page, and the app like a domain. When your site has a list of domains, put the name of the app on it.
+
+```http
+POST https://analytics.example.com/api/e
+Content-Type: application/json
+User-Agent: FrondSight-App/1.0 (iPhone; iOS 27.2)
+
+[
+  { "s": "your-site-id", "n": "$pageview", "u": "app://com.example.shop/basket", "vid": "3975a8b5-e4f9-4581-83e5-8af5e452194c",
+    "k": "5406574f-d485-496f-9f33-81a52c31e1d9", "tz": "Europe/Stockholm", "ago": 90000 },
+  { "s": "your-site-id", "n": "order_started", "u": "app://com.example.shop/basket", "vid": "3975a8b5-e4f9-4581-83e5-8af5e452194c",
+    "k": "1f0eab52-7a43-4c0f-9d0e-2c1f7a5b6d90", "tz": "Europe/Stockholm", "ago": 12000, "p": { "size": "L" } }
+]
 ```
 
-For any other server, pass two addresses on:
-
-| On your site | Goes to |
+| Name | Holds |
 | --- | --- |
-| `GET /stats/f.js` | `https://analytics.example.com/p/<key>/f.js` |
-| `POST /stats/e` | `https://analytics.example.com/p/<key>/e`, with the same body |
+| `s` | The site id. |
+| `n` | `$pageview` for a screen, `$identify` when somebody signs in, `$reset` when they sign out, `lead`, or the name of an event of yours. |
+| `u` | The name of the app and that of the screen, without an id in it. One name for iPhone and Android makes them one app. |
+| `vid` | A random id for the visitor. Make it anew at every start of the app and keep it in memory only. |
+| `yes` | `1` once the visitor agreed to be recognised. From then on the app may keep the id, and visits weeks apart belong together. |
+| `k` | A random key for this message, so that it counts once when it is sent again. |
+| `ago` | How many milliseconds ago it happened, up to 48 hours. |
+| `tz` | The time zone, for the country. |
+| `p` | The properties of the event, and with `$identify` those of the account. |
+| `uid`, `aid` | The user and the account, in every message while somebody is signed in. |
 
-Send two headers along: `User-Agent` as the browser sent it, and `X-Frondsight-Address` with the IP address of the visitor. FrondSight sees only your server, so without that header there is no region, and people with the same browser count as one. Leave out `Cookie` and `Authorization`: they are nobody else's business.
+The user agent says the device and the system: `(iPhone; iOS 27.2)`, `(iPad; iOS 27.2)`, `(Android 16; Mobile)` or `(Android 16; Tablet)`. What a phone sends without a network waits in the app. A list has up to 100 messages and 64 kB, and the oldest comes first. One message can also go without the brackets.
 
-- The key belongs to one site. Whoever has it can make up visits there and can read nothing, so it stays on your server. When the `APP_SECRET` of an install changes, copy the text again.
-- To try it, open `https://www.example.com/stats/f.js`. Some code shows up. Then open your site: Settings says when a visit came this way.
-- An answer of `404` with the header `x-frondsight: wrong-key` means that the key was cut off, or belongs to another site than the one in `data-site`.
-- With a content security policy, `'self'` in `script-src` and `connect-src` is enough.
+A list that arrives is answered with `202` and one answer for each message, in the words of the table [below](#when-nothing-arrives): `{ "answers": [{ "answer": "ok" }, { "answer": "ok", "why": "…" }] }`. Send all of it again later when the answer is `429`, `500` or more, when there is none, or when it lacks the header `x-frondsight`, as that of a hotel that wants you to sign in first. Nothing counts twice. Drop it after any other answer. Amounts of money are only taken [from your server](server.md), because anybody can look into an app.
+
+## Pages that were written for DataFast
+
+A site that comes from DataFast can keep its code and its marks. Put one more line under the two of FrondSight, and above DataFast's own script if that is still there:
+
+```html
+<script defer src="https://analytics.example.com/f-moved.js"></script>
+```
+
+If the script comes from [a name of your own](own-domain.md#with-one-dns-record), take this file from there too, and give the line `crossorigin="anonymous"` as well.
+
+| What stands in your pages | What counts here |
+| --- | --- |
+| `datafast("signup", { plan: "pro" })` | The event `signup`, with its details. |
+| `datafast("identify", { user_id: user.id, plan: "pro" })` | The user who is signed in, with their details. A name, a picture and an email address stay in the browser. |
+| `data-fast-goal="signup"` | A click, with the details in `data-fast-goal-…`. |
+| `data-fast-scroll="viewed_pricing"` | A part of the page that somebody had in sight, with `data-fast-scroll-threshold` and `data-fast-scroll-delay`. It counts once in a page view, so the number can be lower than theirs. |
+
+Both scripts can stay for as long as you like. Each hears every call, and you can hold the numbers against each other before one goes. Then choose the event that a signup has there, such as `signup`, under **Settings → Site → Signup event**.
+
+- Where `user_id` is an email address, as their guide shows it, nobody is signed in here. FrondSight keeps no such ids, and the Tracking page says that some were left out. Send the id from your database.
+- Payments come from [your payment provider](payments.md), so `datafast("payment", …)` counts nothing.
+- An element that has `data-frondsight-event` or `data-frondsight-seen` as well counts under that name only.
+
+## Try it out
+
+Put `data-debug="true"` on the script tag and open the console of your browser. It names each message, says what the server answered, and which part was left out and why. When a visitor comes from [another of your domains](#one-visitor-on-several-domains), it says whether they are the same person there, or why not. On localhost add `data-local="true"`. Take both off again before you publish.
 
 ## When nothing arrives
 
 - When domains are listed under **Settings → Site**, visits count only on those and their subdomains. A visit from anywhere else is turned away, and the Tracking page shows the domain with a button to let it in.
 - A content security policy has to allow your FrondSight address in `script-src` and `connect-src`, and the first line with a nonce or a hash.
-- An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it. Everywhere else, let the visits go [through your own site](#through-your-own-site).
-- The browser console on your site says why a visit was left out, for example on localhost.
+- An ad blocker can stop the script. EasyPrivacy, EasyList and uBlock's own list let it through, but some browsers block whatever comes from another domain. An install of your own on a subdomain of your site, such as `stats.example.com` for `www.example.com`, counts as part of the site. Try a private window without a blocker to see whether that is it. Everywhere else, let the script come [from your own domain](own-domain.md).
+- The browser console on your site says why a visit was left out, for example on localhost. With [`data-debug`](#try-it-out) it says what became of each message.
+- A page in a frame on another host counts only with `data-frames="true"`. The preview in a website builder is often such a frame.
+- The network tab of the browser shows what the server answered to each message, in the header `x-frondsight`:
+
+| Answer | `x-frondsight` | Means |
+| --- | --- | --- |
+| `202` | `ok` | It arrived. Your exclusions answer the same, so nobody can find them out from the page. |
+| `202` | `bot` | A bot sent it, so it does not count. |
+| `202` | `host` | It comes from a domain that is not on the list. `x-frondsight-why` names it. |
+| `400` | `invalid` | The message is not right, and `x-frondsight-why` says what is wrong with it. |
+| `404` | `unknown-site` | There is no site with the id in `data-site`. |
+| `413` | `too-large` | It has more than 16 kB, or a list of an app more than 64 kB. |
+| `429` | `rate-limited`, `site-full` | One address, or the whole site, sent too much in a short time. |
+| `503` | `busy` | There was no room for it just now. |
+
+`x-frondsight-why` also comes with `ok` when a part of the message was left out, such as `The property email is left out: it can name a person.`
+
 - [On a service](server.md#on-a-service), nothing is taken in when the workspace has no plan any more, or its month is full. The Tracking page says so, and above the reports stand the days from which something is missing. The console on your site does not, because everybody can read it.

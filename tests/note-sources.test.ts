@@ -335,10 +335,10 @@ describe("sources on a hosted install", () => {
   beforeEach(() => { undo = hostedOn(); });
   afterEach(() => undo());
   it("are five in a trial and fifty with a plan, for all sites together", async () => {
-    const trial = await workspaceIn("trial"), [a, b] = [await makeSite("t1", { workspace_id: trial }), await makeSite("t2", { workspace_id: trial })];
+    const trial = await workspaceIn("trial"), [a, b] = [await makeSite("t1", { workspace_id: trial }), await makeSite("t2", { workspace_id: trial })]; await makeMember(person.name, "admin", trial);
     for (const one of [a, a, a, b, b]) await addSource(one, "github", {}, person);
     await expect(addSource(b, "github", {}, person)).rejects.toThrow("During the trial a workspace has room for 5 sources of notes. Choose a plan to add more.");
-    const paid = await workspaceIn("active"), sites = await Promise.all(["p1", "p2", "p3"].map(id => makeSite(id, { workspace_id: paid })));
+    const paid = await workspaceIn("active"), sites = await Promise.all(["p1", "p2", "p3"].map(id => makeSite(id, { workspace_id: paid }))); await makeMember(person.name, "admin", paid);
     await sql("insert into frondsight.note_sources (site_id, kind) select 'p' || 1 + n % 3, 'github' from generate_series(0, 49) n");
     await expect(addSource(sites[0], "github", {}, person)).rejects.toThrow("A workspace has room for 50 sources of notes. Remove one that you no longer need.");
   });
@@ -477,20 +477,23 @@ describe("the addresses that others send to", () => {
       const answer = answerHook("github", to, new Request("https://stats.example.com/x", { method: "POST", body, duplex: "half", headers: { ...(says ? { "content-length": String(text.length) } : {}), "x-github-event": "push", "x-hub-signature-256": `sha256=${sign(key!, text)}` } } as RequestInit)).then(tell);
       return { answer, begun, go };
     };
-    const first = sent(id, 1), next = sent(id, 2), foreign = sent(second, 3, (await connectionOf(other, second)).secret), silent = sent(id, 4, secret, false), later = () => new Promise(resolve => setTimeout(resolve, 100));
-    await later();
+    const theirs = (await connectionOf(other, second)).secret, begins = (...some: { begun: { it: boolean } }[]) => vi.waitFor(() => expect(some.map(({ begun }) => begun.it)).toContain(true), 10_000), first = sent(id, 1);
+    // It has the place before the others come. Which of two is quicker is up to the machine.
+    await begins(first);
+    const next = sent(id, 2), foreign = sent(second, 3, theirs), silent = sent(id, 4, secret, false);
+    await begins(foreign); await new Promise(resolve => setTimeout(resolve, 100));
     // One that does not say how long it is waits as well, because it could be of any length.
     expect([first.begun.it, next.begun.it, foreign.begun.it, silent.begun.it]).toEqual([true, false, true, false]);
     expect(await tell(await answerHook("github", id, signed(JSON.stringify(push), secret)))).toEqual([200, { notes: 1 }]);
     first.go();
     expect(await first.answer).toEqual([200, { notes: 1 }]);
-    await later();
-    expect(next.begun.it).toBe(true);
+    await begins(next, silent);
     next.go(); foreign.go(); silent.go();
     expect(await Promise.all([next.answer, foreign.answer, silent.answer])).toEqual(Array(3).fill([200, { notes: 1 }]));
     // Whoever sends more than that gets no place in the line, and hears it at once.
-    const many = Array.from({ length: 8 }, (_, n) => sent(id, 10 + n));
-    await later();
+    const many = Array.from({ length: 8 }, (_, n) => sent(id, 10 + n)), over: unknown[] = [];
+    for (const { answer } of many) void answer.then(said => over.push(said));
+    await vi.waitFor(() => expect(over).toHaveLength(2), 10_000);
     many.forEach(({ go }) => go());
     const answers = await Promise.all(many.map(({ answer }) => answer));
     expect(answers.map(([status]) => status).sort()).toEqual([200, 200, 200, 200, 200, 200, 503, 503]);
@@ -501,10 +504,10 @@ describe("the addresses that others send to", () => {
     await changeSource(site, id, { enabled: false });
     expect(await tell(await answerHook("github", id, signed(body, secret)))).toEqual([200, { notes: 0, skipped: "This source is switched off in FrondSight." }]);
     await changeSource(site, id, { enabled: true });
-    let skipped = 0;
-    for (let i = 0; i < 310; i++) if ((await (await answerHook("github", id, signed("{}", secret))).json()).skipped) skipped++;
-    expect(skipped).toBeGreaterThan(0);
-    expect(skipped).toBeLessThan(11);
+    let sent = 0, held: string | undefined; const began = Date.now();
+    while (!held && sent < 3_000) { held = (await (await answerHook("github", id, signed("{}", secret))).json()).skipped; sent++; }
+    // While we send, more may be sent: two a second. A slow machine gets further before it is told to wait.
+    expect(held).toBe("More messages came in than one site can send."); expect(sent).toBeGreaterThan(300); expect(sent).toBeLessThanOrEqual(301 + Math.ceil((Date.now() - began) / 500));
   });
   it("take what cannot be read, and give no note for it", async () => {
     const { id, secret } = await github(), { id: tools } = await addSource(site, "posts", {}, person), { secret: key } = await connectionOf(site, tools);

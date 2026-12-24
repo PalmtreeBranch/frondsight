@@ -12,11 +12,15 @@ If your signup form already stores campaign tags in your own database, map those
 
 ## Channels
 
-Every visit lands in one of these: Direct, Organic search, Paid search, Organic social, Paid social, AI assistants, Email, Referral, Partner or Other campaign.
+Every visit lands in one of these: Direct, Organic search, Paid search, Organic social, Paid social, Display, AI assistants, Email, Referral, Partner or Other campaign.
 
-Campaign tags count more than the referring site, because they say what you sent or paid for. Sign-in and payment pages that people pass through, such as Google sign-in, Stripe or BankID, are never the source of a visit. A visit ends after 30 minutes without activity. Clicking another campaign link starts a new one, so that click gets its credit.
+Campaign tags count more than the referring site, because they say what you sent or paid for. Sign-in and payment pages that people pass through, such as Google sign-in, Stripe or BankID, are never the source of a visit. A visit ends after 30 minutes without activity. Clicking another campaign link starts a new one, so that click gets its credit. A link inside your own site does not, [whatever tags it has](tracking.md#campaign-tags).
 
 Ads count as paid without any tags. Google, Microsoft, TikTok, LinkedIn, X, Reddit, Snapchat and Yandex put a mark of their own on the links in their ads, and FrondSight reads which mark it is. Where an ad account is set to leave the mark out, only a tag helps. Google's ads on YouTube and on other websites carry the same mark as the ones in its search, so all of them count as Paid search. Facebook, Instagram and Pinterest mark ordinary posts as well. An ad there needs a tag that says it is one.
+
+Display holds banners: links with the medium `display` or `banner`, and with `cpm` when the source is no search engine. When a social network showed them, they are Paid social.
+
+Partner holds the links that others spread for you: those with the medium `partner` or `affiliate`, and those that say only [`?via=anna`](tracking.md#campaign-tags).
 
 For what only you know, such as a podcast you sponsor, add a rule under **Sources → Channel rules**: when the campaign source is `podcast-x`, count it as Podcast. Rules are tried from the top, and they sort earlier visits again too.
 
@@ -127,6 +131,9 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 ## Read the numbers right
 
 - Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday's visit is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
+- Within that day, an account gets the source of the first visit from the same browser and network. Two people with the same browser behind one address can be taken for one, so one may get the credit of the other. The page of the account says so. Once two of them signed in on the same day, each account keeps the visit in which that happened. A day begins and ends at midnight UTC.
+- A yes takes along the visit in which it is given, and none before it. An ad of the morning gets no credit for the signup of the afternoon when the yes came in between.
+- After a yes, a browser keeps the id for each host by itself. Where the website and the app have hosts of their own, [name both](tracking.md#one-visitor-on-several-domains), or the ad that brought somebody to the one gets no credit for the signup on the other.
 - What was done by people without a recorded visit stands in a row of its own, "No known visit". That is normal for customers from before the script was there. The question mark beside it says what else can be behind it.
 - Payments that name no account count as later payments, and the page says how much that is.
 - Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).

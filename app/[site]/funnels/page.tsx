@@ -9,6 +9,7 @@ import { RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { Part } from "@/components/app/part";
 import { Delta, Page, ui } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { count, percent, span } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
@@ -19,7 +20,7 @@ import { entityNoun, listFunnels, runBefore, runFunnel, SMALL_BASE, stepLabel, t
 export const metadata: Metadata = { title: "Funnels" };
 export default async function Funnels({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { address, site, range, member, query } = await openPage(params, searchParams), funnels = await listFunnels(site.id), nouns = plural(site.account_noun), now = new Date();
-  const add = member.role === "admin" ? <LinkButton href={carry(`/${site.id}/funnels/new`, query)}>New funnel</LinkButton> : null;
+  const add = can(member.role, "manage") ? <LinkButton href={carry(`/${site.id}/funnels/new`, query)}>New funnel</LinkButton> : null;
   if (!funnels.length) return <Page title="Funnels"><EmptyState icon={<Icon icon={FilterIcon} size={20} />} title="No funnels yet" description={`A funnel shows how many ${nouns} get through your onboarding or checkout, and which ones stopped at each step.${add ? " FrondSight suggests the first ones from your own events." : ""}`} action={add} /></Page>;
   const { filters, bar, any } = await narrowed(site, member, query, "funnels");
   return <Page title="Funnels" actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{add}</>}>

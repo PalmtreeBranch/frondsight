@@ -12,7 +12,7 @@ const isPlain = (error: unknown): error is Error => error instanceof Error && er
 
 /** Notes from a build, a script or an assistant. One, or a list of up to 100. The same key again changes nothing. */
 export async function POST(request: Request) {
-  const site = await siteForKey(request.headers, "write");
+  const site = await siteForKey(request.headers, "write", "notes");
   if (!site) return noKey("write", request);
   if (!limits.spend.allow(limitKey(site))) return json({ error: "Too many requests. Send several notes in one list." }, 429, { "retry-after": "10" });
   const text = await readBody(request, 1_000_000);

@@ -1,10 +1,12 @@
 import { goalIn } from "@/lib/aim.ts";
 import { json } from "@/lib/api/http.ts";
-import { getRule, matches } from "@/lib/alerts/rules.ts";
+import { getRule, looksAtAccounts, matches } from "@/lib/alerts/rules.ts";
+import { askedOf, listSent, OTHERS, RESULTS } from "@/lib/alerts/sent.ts";
+import { can } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { Busy, Gate } from "@/lib/core/gate.ts";
-import type { Site } from "@/lib/core/sites.ts";
+import { plural, type Site } from "@/lib/core/sites.ts";
 import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
@@ -17,6 +19,7 @@ import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel
 import { DIMENSIONS, type Filters, type Subject } from "@/lib/query/filters.ts";
 import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
+import { placesNamed } from "@/lib/places/credit.ts";
 import { choiceRows, listRows, outcomes } from "@/lib/query/outcomes.ts";
 import { newcomers, newIn, newRows } from "@/lib/query/newcomers.ts";
 import { periodOf } from "@/lib/query/period.ts";
@@ -49,7 +52,7 @@ const askedFor = (site: Site, range: Range, query: Query, filters: Filters) => l
 /** Tables with a line for each account, lead or change. */
 const SINGLY = new Set(["lead_list", "changes", "stopped", "event_accounts", "accounts", "newcomers"]);
 /** Tables of how things are now, whatever the period says. */
-const NOW = new Set(["accounts", "alert", "retention"]);
+const NOW = new Set(["accounts", "alert", "retention", "sent"]);
 
 /** What each table is made of, as its page is, so that both follow the same filters. An alert has conditions of its own. */
 const SUBJECTS: Partial<Record<string, Subject>> = { sources: "money", breakdown: "money", leads: "money", lead_list: "money", revenue: "money", recurring: "accounts", changes: "accounts", stopped: "funnels", events: "events", event: "events", event_accounts: "events", accounts: "accounts", newcomers: "money", retention: "accounts" };
@@ -63,8 +66,9 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   async breakdown(site, range, query, filters, viewer) {
     const by = isBreakdownKey(query.by) ? query.by : "page", goal = goalIn(query.goal, site.aim), limit = 50_000, [rows, links, recurring] = await Promise.all([
       "choose" in query ? choiceRows(site, range, by, { filters, limit, results: true, goal, viewer }) : outcomes(site, range, { by: [by], filters, goal }).then(({ by: lists }) => listRows(site, range, by, { filters, limit, viewer, brought: lists.get(by) })), linkNames(site.id), hasSubscriptions(site.id)]);
-    const own = by === "page" ? { name: "Page", extra: "Views" } : by === "event" ? { name: "Event", extra: "Times" } : { name: by === "whole_link" ? "" : DIMENSIONS[by].label, extra: null };
-    return toCsv([...called(by, own.name), "Visitors", ...(own.extra ? [own.extra] : []), "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), "Payments", `Revenue ${site.currency}`],
+    // A table has no other place for it, and the licence of the file of places ends on a table without it.
+    const { places_from = [] } = by === "region" || by === "city" ? await placesNamed() : {}, own = by === "page" ? { name: "Page", extra: "Views" } : by === "event" ? { name: "Event", extra: "Times" } : { name: by === "whole_link" ? "" : DIMENSIONS[by].label, extra: null };
+    return toCsv([...called(by, [own.name, ...places_from].join(", ")), "Visitors", ...(own.extra ? [own.extra] : []), "Leads", ...(goal ? [goal] : []), "New accounts", "New paying", ...(recurring ? [`New recurring revenue a month ${site.currency}`] : []), "Payments", `Revenue ${site.currency}`],
       rows.map(({ value, visitors, extra, brought }) => [...(by === "event" && value !== UNKNOWN ? [value] : nameOf(by, value, links)), visitors, ...(own.extra ? [extra ?? 0] : []), brought!.leads, ...(goal ? [brought!.goals] : []), brought!.signups, brought!.customers, ...(recurring ? [cents(brought!.recurring)] : []), brought!.payments, brought!.revenue]));
   },
   async leads(site, range, query, filters) {
@@ -94,6 +98,7 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   async alert(site, _, query) {
     const rule = await getRule(site.id, query.id);
     if (!rule) throw new Missing("This alert no longer exists.");
+    if (!looksAtAccounts(rule)) throw new Missing(`This alert is about what happens, so there is no list of ${plural(site.account_noun)} that match.`);
     const rows = await matches(site.id, rule, 50_000), keys = keysOf(rows);
     return toCsv(["Id", "Since", "Over the limit since", "Last seen", "Channel", ...keys], rows.map(row => [row.account_id, row.since, row.due, row.last_seen_at, row.channel, ...keys.map(key => row.props[key])]));
   },
@@ -133,6 +138,12 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
     const { people } = await newcomers(site, range, asked, filters), rows = await newRows(site, people), keys = keysOf(rows.map(row => ({ props: row.known?.props ?? {} })));
     return toCsv(["Id", "User, when there is no account", asked.what === "paid" ? "Paid first" : "Signed up", "Counts for", "Last seen", `Revenue ${site.currency}`, "Channel", ...keys], rows.map(row => [row.account, row.user, new Date(row.at), Math.round(row.part * 1000) / 1000, row.known?.last_seen_at ?? null, cents(row.revenue), row.channel, ...keys.map(key => row.known?.props[key])]));
   },
+  /** A line for each message and place. Whose address it went to, and what went wrong there, is for those who can change it. */
+  async sent(site, _, query, _filters, viewer) {
+    const all = !!viewer.role && can(viewer.role, "manage"), asked = askedOf(query), { rows } = await listSent(site, { ...asked, limit: 20_000 });
+    return toCsv(["When", "Alert or summary", "Subject", "Text", "Id", "Where to", "Result", "Arrived", "Why not"], rows.flatMap(({ at, kind, rule, account, words, places }) => places.filter(place => !asked.result || place.state === asked.result).map(place =>
+      [at, rule?.name ?? OTHERS[kind] ?? kind, words?.subject, words && [words.body.map(part => part.text).join(""), ...words.lines].filter(Boolean).join("\n"), account, all ? place.name : place.sort, RESULTS[place.state], place.state === "sent" ? place.at : null, all ? place.why : null])));
+  },
 };
 
 /**
@@ -170,7 +181,7 @@ const inTurn = (site: Site, gone: AbortSignal, make: () => Promise<string>) => n
 });
 
 export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async (site, member) => {
-  const { searchParams } = new URL(request.url), query: Query = Object.fromEntries(searchParams), viewer = memberView(member.role);
+  const { searchParams } = new URL(request.url), query: Query = Object.fromEntries(searchParams), viewer = memberView(member.role, member.all);
   if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
   // What the page cannot follow it says there, and its table leaves it out as well.
   const range = await periodOf(site, query), of = NOW.has(query.report) ? isoDate(new Date(), site.timezone) : `${isoDate(range.from, site.timezone)}-to-${isoDate(new Date(range.to.getTime() - 1), site.timezone)}`, subject = SUBJECTS[query.report], asked = subject ? (await filtersIn(site, subject, viewer, searchParams)).filters : {}, hidden = SINGLY.has(query.report) ? notSingly(asked) : null;

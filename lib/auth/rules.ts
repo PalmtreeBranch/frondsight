@@ -18,6 +18,7 @@ export function checkPassword(value: unknown): string {
 export function ownPath(value: unknown): string | undefined {
   const path = String(value ?? "");
   if (!path.startsWith("/") || path.length > 4_000) return undefined;
-  try { const url = new URL(path, "http://own.invalid"); return url.origin === "http://own.invalid" ? url.pathname + url.search : undefined; } catch { return undefined; }
+  // "/a/..//b.example" is a path here, and once it is written out its beginning is the name of a host.
+  try { const url = new URL(path, "http://own.invalid"); return url.origin === "http://own.invalid" && !url.pathname.startsWith("//") ? url.pathname + url.search : undefined; } catch { return undefined; }
 }
 export const signInPath = (from: string | null | undefined) => { const path = ownPath(from); return path && path !== "/" ? `/login?next=${encodeURIComponent(path)}` : "/login"; };

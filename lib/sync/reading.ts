@@ -23,7 +23,7 @@ export interface Source extends Placed {
 /** How many events are new, and how many subscriptions and leads are new or have changed. */
 export interface News { events: number; subscriptions: number; leads: number }
 /** One read of one database. `news` grows with every page, so it is right for one that stops as well. */
-export interface Reading { reader: Reader; site: Site; source: Source; warnings: Set<string>; news: News; growth: Growth; /** Whether it had its share and others come first. It then stops at the end of a page. */ enough(): boolean }
+export interface Reading { reader: Reader; site: Site; source: Source; warnings: Set<string>; news: News; growth: Growth; /** The accounts come from a table of people, so each of them is a user. */ people: boolean; /** Whether it had its share and others come first. It then stops at the end of a page. */ enough(): boolean }
 
 /** The mapping was changed or removed while it was being read. Whoever changed it starts a new read. */
 export class Changed extends Error {}

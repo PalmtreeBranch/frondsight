@@ -1,6 +1,6 @@
 # Share the numbers of a site
 
-A link shows the overview of one site to people without an account, such as investors, partners or a client. They can choose the period and look at the chart. They cannot change anything, and the page leads nowhere else.
+A link shows the overview of one site to people without an account, such as investors, partners or a client. They can choose the period and look at the chart. They cannot change anything, and the page leads nowhere else. Somebody who should see all reports of a site gets [an account for that site alone](people.md#all-sites-or-some-of-them).
 
 **Settings, Sharing, "Make the link"** asks for:
 
@@ -23,6 +23,7 @@ Paths of pages and names of events stand there as they are. If a path on your si
 - **End** takes effect at once and for good. The page then says the same as one that never existed.
 - The numbers are up to a minute old, and the same for everybody with the link.
 - The list says how often a link was opened, and when that last happened. It does not say by whom.
+- A link belongs to whoever made it. When they are removed, the question before that lists it, and you choose whether it goes on.
 - Search engines are told not to list the page, and it cannot be shown inside another website. A widget can.
 - When the trial or the plan of a hosted workspace ends, its links stop as well. They work again when it goes on.
 

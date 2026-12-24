@@ -1,0 +1,15 @@
+/* The tile of a site. Where it stands and how large it is comes with the class from ui. */
+.letter[data-small], .picture[data-small] { width: 16px; height: 16px; border-radius: 5px; font-size: 10px; }
+
+.letter[data-tone] { background: var(--tile); color: var(--surface); }
+.letter[data-tone="0"] { --tile: var(--tone-teal); }
+.letter[data-tone="1"] { --tile: var(--tone-orchid); }
+.letter[data-tone="2"] { --tile: var(--tone-amber); }
+.letter[data-tone="3"] { --tile: var(--tone-sky); }
+.letter[data-tone="4"] { --tile: var(--tone-rose); }
+.letter[data-tone="5"] { --tile: var(--tone-green); }
+.letter[data-tone="6"] { --tile: var(--tone-violet); }
+/* Most pictures are made for a light tab. A dark one on nothing would be gone at night. */
+.picture.picture { position: relative; overflow: hidden; background: var(--neutral-0); }
+.picture > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.picture::after { position: absolute; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent); content: ""; inset: 0; }

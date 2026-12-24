@@ -13,6 +13,7 @@ It takes one server, one person and about an hour. One script does the work, `de
 | A message says that a disk is filling up | [Make room](#a-disk-is-filling-up) |
 | A message says that a backup is missing | [The backups do not work](#the-backups-do-not-work) |
 | Somebody saw data they should not have seen | [A breach](#a-breach) |
+| Certificates for names of customers do not come | [Names of customers](#names-of-customers) |
 | A customer asks for something | [When a customer writes](#when-a-customer-writes) |
 
 ## What you need
@@ -57,6 +58,8 @@ Signing up, a new password and every message to customers go by mail. After `SMT
 ```
 
 Look at three things: it did not land among the spam, the sender is the right one, and an answer goes to `SUPPORT_EMAIL`. If it lands among the spam, the domain of the sender has no SPF, DKIM or DMARC yet. The company that sends the mail says which lines to add to the domain.
+
+Most mails are alerts and summaries. The alerts of a workspace send up to 500 a day. The rest is counted, and comes in one mail for each person when the day is over.
 
 ## Stripe
 
@@ -149,8 +152,7 @@ What to do afterwards:
 - Write to everybody whom the script named. They signed up in the lost hours, or came to a workspace, and have to do it again. If one of them pays already, cancel that subscription in the Dashboard and [pay it back](#paying-somebody-back), because nothing here belongs to it any more.
 - `./service.sh billing check` asks Stripe about every plan that is here.
 - Addresses of databases and Stripe keys that customers changed in these hours are the old ones again. Their sources page says so when one does not work.
-- Payments, leads and what comes from databases are read again by themselves. Page views and what was sent with a key are not. A weekly summary can go out a second time.
-- If you have [erased a visitor](#erasing-a-visitor) by hand since that moment, do it again.
+- Payments, leads and what comes from databases are read again by themselves. Page views and what was sent with a key are not. A summary can go out a second time.
 
 A restore that was interrupted, by a lost connection or because the server went down, goes on with `./service.sh restore`. Until it has come to its end, nothing else opens the service, also not a restart of the server.
 
@@ -207,6 +209,34 @@ This puts in the one before again, in about a minute, and keeps all data. `start
 
 Every few weeks, run `./service.sh update all`. It also fetches new versions of the database and of Caddy, with what was repaired in them. Requests wait for up to half a minute then, and the address itself is away for a few seconds, so do it when few people are there. A new major version of Postgres never comes this way. The one in here gets repairs until November 2029.
 
+## Names of customers
+
+Customers can let the script come from a name of their own, such as `stats.example.com`. They make one DNS record that leads to your service, and Caddy gets a certificate for that name from Let's Encrypt. [Visits through your own domain](own-domain.md) is what they read about it. Under such a name nothing answers but the script and the way in for visits.
+
+Where their records lead stands in `OWN_DOMAIN_TARGET`, and without it, that is `DOMAIN`. **Choose it before the first customer does, because it can never change.** It stands in the DNS of every one of them. Best is a domain that you use for nothing else, such as `names.example.net`:
+
+- It has an `A` record that leads to this server, and no `AAAA` record, because Caddy answers on IPv4 only here.
+- It has the `CAA` record `0 issue "letsencrypt.org"`. It counts for every name that leads there. So nobody else can have certificates made for those names, and a customer whose own domain allows other companies only has one thing less to do.
+- Its DNS is not at Cloudflare. A customer who has their own domain there may get an error from Cloudflare instead of your service.
+- It is paid for years ahead and locked against a transfer. Whoever got hold of it could put a script of theirs on the sites of all your customers.
+
+With `OWN_DOMAIN_TARGET=off` nobody can add a name. Set that when something else than the Caddy from `deploy/hosted` stands in front, because then nobody would get the certificates.
+
+Let's Encrypt gives 300 certificates for new names within three hours. FrondSight orders no more than 200, at most 40 for one customer who pays and 10 for one who does not. The next one waits for its turn, and the page of the customer says so. Renewing one does not count.
+
+When a customer writes that their name does not work, `./service.sh workspaces stats.example.com` finds them, and `./service.sh workspace <id>` shows what stands on their page. It nearly always is their record. When several do not come, look here:
+
+- `docker compose logs caddy` says what Let's Encrypt answered.
+- Port 80 or 443 is closed from outside, or the name in `OWN_DOMAIN_TARGET` leads somewhere else.
+- [Let's Encrypt itself has a problem](https://letsencrypt.status.io). Then they come later by themselves.
+
+Four things to know before you change something:
+
+- **Never start Caddy anew while the app is away.** Caddy then asks FrondSight about each name again, and until there is an answer, the names do not work. `./service.sh` does it in the right order.
+- **The certificates are in no backup.** On a new server they come again by themselves, each when somebody visits, 300 within three hours. When you move with more names than that, copy the volume `caddy` to the new server first.
+- **When `APP_SECRET` changes**, the texts that customers have copied for [their own server](own-domain.md#through-your-own-site) hold a wrong key, and their visits are missing. Tell them to copy the text again.
+- **Update Caddy in January 2027.** Let's Encrypt begins with a new kind of certificate in February and asks everybody to have the newest program by then. `./service.sh update all` fetches it.
+
 ## Watching it
 
 The service looks after itself once an hour and writes to `SUPPORT_EMAIL`, at most once a day, when a disk is more than 70% or 85% full, when the last backup is older than 26 hours, when the storage no longer takes what the database writes, when some [small work](#small-work-in-the-background) fails again and again, and when something about a customer needs a person, such as a plan that was paid twice.
@@ -229,7 +259,10 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `bot-lists` | Fetches the addresses and keys that makers of bots publish, once a day. | The lists that came with the release go on, and fewer visits of bots can be confirmed. |
 | `bot-months` | Adds up what is older than 90 days by the month. | The table of visits of bots grows. |
 | `imports` | Reads the history of a site from DataFast or Google Analytics with the customer's key, makes the last sums of files that a page has sent, and deletes what was taken back. | Imports by key stand still. They go on where they stopped. |
-| `messages` | Sends alerts and summaries to chats, to programs of customers and to phones, and tries again what did not arrive. | They arrive by mail and in the one Slack channel only. |
+| `alerts` | Looks every ten seconds at what has just happened, for the alerts that somebody made about it, and writes the messages down. | Alerts about events, payments and trials do not go out. The ones of the last day follow when it is back. |
+| `messages` | Sends every alert and summary to its places, by mail, to chats, to programs of customers and to phones, and tries again what did not arrive. | Nothing goes out. What waits stands in the list of messages of each site. |
+| `mornings` | Sends the numbers of the day before to whoever wants them every morning, at the hour each of them chose. | Those messages do not go out. When it is back within four hours they follow, and otherwise they come the next morning. |
+| `names` | Looks where the names of customers lead, every minute while a new one waits for its record and once a day afterwards, and keeps their certificates new. | A new name gets ready only while somebody has its page open, and nobody hears of one that stopped working. |
 | `notes-feeds` | Asks the feeds that customers follow for something new, every hour, and those at GitHub and GitLab once a day. | No new releases or posts from feeds. |
 | `notes-gone` | Asks once a day whether the posts behind the notes of the last 30 days are still there. | A post that was deleted keeps its note until somebody opens it. |
 | `notes-new-sites` | Notes when another site sent visitors for the first time, once a day. | Those notes are missing. |
@@ -244,7 +277,10 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `search-revoke` | Tells Google that a permission has ended, when somebody disconnects or leaves. | The permission stays at Google until the person takes it back. |
 | `notes-words` | Looks for the domains and names of customers on Hacker News and Bluesky, every word once an hour. | No new mentions from there. |
 | `payments` | Reads payments and subscriptions from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. | Nothing new comes in from them. It goes on where it stopped. |
+| `icon` | Fetches the picture of each site from its first domain, as a browser does for its tabs. A new site is asked every day, one without a picture once a month after that, and one with a picture every three months. | New sites show the first letter of their name. |
 | `places` | Fetches the file from which regions and cities are read, once a month, from `download.db-ip.com`. | The one from before goes on, and more and more places are wrong. A server that never had one knows only countries. |
+| `brought` | Writes the country, the device and the browser of the visit that brought an account beside it, for accounts that do not have them yet. | Reports by country or device leave out older accounts. |
+| `users` | Makes an account of each user from before, on sites where people do not share accounts, with all they did. | Signups and customers from before are missing on such a site, until each of them comes back. |
 
 ### Something does not run
 
@@ -304,10 +340,11 @@ Reports get slow before anything else does, because the events of all customers 
 | What is known about them, as a person with an account | The page of their account shows most of it. `workspaces <email>` names the workspaces they are in, and `workspace <id>` their role and the agreement they accepted. Send it to that same address, within a month. |
 | Somebody who is no customer asks about their visits to a customer's site | Write to the admins of that workspace, and tell whoever asked to turn to them. Do not answer in their place, because the agreement promises that. |
 | One of their customers erased | An admin can do it on the page of the workspace, with the id of the user or the account. |
-| A visitor erased, with an id from the browser | See [below](#erasing-a-visitor). |
+| A visitor of theirs erased | The same, with the id that the visitor's browser has once they agreed to be recognised. Nobody else can be found. |
 | A new password | The sign-in page sends a link. If no mail arrives, `link <email>` prints one that works for an hour. Send it to that same address and to no other. |
-| They have lost their mailbox | Another admin can invite the new address. If there is none, and only after you are sure who it is: they make an account with the new address, and `admin <id> <email>` gives it the workspace. |
+| They have lost their mailbox | Another admin can invite the new address. If there is none, and only after you are sure who it is: they make an account with the new address, and `admin <id> <email>` gives it the workspace. If the old address owned it, `owner <id> <email>` hands it over, and then they can remove the old one themselves. |
 | The only admin has left the company | The same. The company has to ask, not the person who wants to get in. |
+| The owner of a workspace is gone, and other admins are there | Nobody but the owner can hand it over, so ask the same questions first. `owner <id> <email>` gives it to one of the other admins. All of them get a mail that says who had it and who has it now. |
 | Mails do not arrive | Your mail company keeps a list of addresses it no longer writes to. Take theirs off it. |
 | Somebody sends rubbish or worse | `suspend <id> <reason>` locks it at once and cancels the plan. The admins read the reason. `resume <id>` takes it back, but the plan stays cancelled until they take it up again. |
 
@@ -319,27 +356,11 @@ In the Dashboard, open the subscription, cancel it, and choose the refund in the
 
 When Stripe writes that a buyer wants their data deleted, Stripe has ended the plan by itself. The workspace is still here, and its data goes 60 days after the end of the plan. If they want it sooner, `close <id>`.
 
-### Erasing a visitor
-
-A visitor who said yes to being recognised has a lasting id in the browser, and may ask your customer to erase it. The customer sends you the id and the site:
-
-```bash
-docker compose exec -u postgres db psql -d frondsight
-```
-
-```sql
-delete from frondsight.events where site_id = '<site>' and visitor_id = 'p' || '<id>';
-delete from frondsight.leads where site_id = '<site>' and visitor_id = 'p' || '<id>';
-delete from frondsight.sessions where site_id = '<site>' and visitor_id = 'p' || '<id>';
-```
-
-Keep the id and the day on a list for as long as `BACKUP_DAYS` says. After a restore to an earlier moment, it has to be done again.
-
 ## A breach
 
 Somebody read, changed or took data that was not theirs, or may have. In this order:
 
-1. **Stop it.** `suspend <id>` closes one workspace, `docker compose stop caddy` everything. If a secret has leaked, change it where it was made: the key of the storage, of Stripe, of the mail server. Then `./service.sh start`. A new `APP_SECRET` signs everybody out, and customers have to connect their databases, Stripe and Slack again. A new `BACKUP_KEY` cannot open what is in the storage, so set `BACKUP_S3_FOLDER` to a new folder with it, and delete the old folder once you no longer need it.
+1. **Stop it.** `suspend <id>` closes one workspace, `docker compose stop caddy` everything. If a secret has leaked, change it where it was made: the key of the storage, of Stripe, of the mail server. Then `./service.sh start`. A new `APP_SECRET` signs everybody out, customers have to connect their databases, Stripe and Slack again, and those who send visits through [their own server](own-domain.md#through-your-own-site) have to copy the text for it again. A new `BACKUP_KEY` cannot open what is in the storage, so set `BACKUP_S3_FOLDER` to a new folder with it, and delete the old folder once you no longer need it.
 2. **Keep what shows it.** Save `docker compose logs` before anything is made anew, and make a copy of the disk if your server company offers one.
 3. **Find out how far it went.** Which workspaces, which kind of data, from when to when. `rehearse` with a moment from before shows what has been changed.
 4. **Tell the customers** it concerns, without undue delay, with what you know: what happened, whose data it is about and how much, what may follow from it, what you have done, what they should do, and whom to ask. What you do not know yet follows later. You promise this in the data processing agreement. They have 72 hours to tell their own authority, and these begin when they hear of it. `./service.sh announce <file>` writes to everybody, `./service.sh workspace <id>` names the admins of one.
@@ -352,6 +373,7 @@ Somebody read, changed or took data that was not theirs, or may have. In this or
 - [ ] `./service.sh rehearse` has worked, and you know how long it took.
 - [ ] `./service.sh views` has seen an update and missed nothing.
 - [ ] `./service.sh mail` has sent a message that did not land among the spam.
+- [ ] `OWN_DOMAIN_TARGET` names a domain that you will keep for good, and a name of a site of yours that leads there has become ready.
 - [ ] A service somewhere else asks for the two addresses of [Watching it](#watching-it), and has written to you when you stopped `web`.
 - [ ] Messages to `SUPPORT_EMAIL` reach a person every day, also when you are away.
 - [ ] You have signed up, bought a plan, changed it and cancelled it. Everything that only the Dashboard can set is set.
@@ -392,7 +414,6 @@ These can come later:
 - What the Digital Services Act of the European Union asks of a service of this kind and size.
 - Handing the contract to another company, events that nobody can help, and a price that stays while a plan runs. The terms say nothing about the first two.
 - Whether Annex III should name certificates and the guarded rooms of your server company, and a contact person by name.
-- Whether it is fast enough that a visitor with a lasting id is [erased by hand](#erasing-a-visitor).
 - What your country wants to read about you on the pages, and whether the court that the terms name is the right one.
 
 To change the words, change the files in `lib/legal`, and the date `CHANGED` in `lib/legal/texts.ts`. A test then names the new hash that has to go into `tests/legal.test.ts`. Tell all customers with `announce` at least 30 days before, and put the new version live on the day that you named, not earlier.

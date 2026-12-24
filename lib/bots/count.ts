@@ -1,5 +1,5 @@
 import { one, sql } from "../core/db.ts";
-import { hosted } from "../core/env.ts";
+import { hosted, sleeps } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { standing } from "../workspace/standing.ts";
 import type { Proof } from "./proof.ts";
@@ -148,8 +148,9 @@ export function untilStopped<T>(work: () => Promise<T>, instead: T): Promise<T> 
 /**
  * Resolves once everything that came so far is stored, or when the database has been away for a minute. A route calls
  * `after(() => written())`: Next waits for that when it stops, and for nothing else. With `now` it does not wait for its turn.
+ * It never does where the process sleeps after each answer, because every second that it stays awake costs money there.
  */
-export async function written(now = false): Promise<void> {
+export async function written(now = sleeps()): Promise<void> {
   const own = counter();
   // Only for those that are there now. With new ones coming all the time, nobody would ever get to the end.
   await Promise.all([...own.proving]);

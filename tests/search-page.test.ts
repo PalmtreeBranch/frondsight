@@ -46,7 +46,7 @@ const connections = () => sql("select site_id, kind from frondsight.outside");
 
 describe("the page for search terms", () => {
   it("offers to connect, leads to Google and back, and then shows what people typed", async () => {
-    const before = await page(); expect(before).toContain('href="/api/app/s1/search/connect"'); expect(before).toContain("Everybody in this workspace will see these search terms."); expect(await page(vic)).toContain("An admin can do that here."); expect(await page(vic)).not.toContain("search/connect");
+    const before = await page(); expect(before).toContain('href="/api/app/s1/search/connect"'); expect(before).toContain("Everybody who sees this site will see the search terms of example.com."); expect(await page(vic)).toContain("An editor or an admin can do that here."); expect(await page(vic)).not.toContain("search/connect");
     const { status, to } = await start(); expect(status).toBe(303); expect(to).toMatch(/^https:\/\/accounts\.google\.com\//); expect(new URL(to).searchParams.get("scope")).toBe("https://www.googleapis.com/auth/webmasters.readonly");
     const address = google.agree(to, "ann"); expect(await comeBack(address)).toBe("/s1/sources?view=search"); expect(await comeBack(address)).toBe("/");
     const shown = await page(); for (const word of ["acme pricing", "acme cost", "example.com with everything below it", "Connected by ann@example.com", "3.2", "Shown, but nobody clicked: 1", "how to plan"]) expect(shown, word).toContain(word);
@@ -104,11 +104,11 @@ describe("the permission at Google", () => {
   it("ends when whoever gave it leaves, and stays while another of their sites uses it", async () => {
     await makeSite("s2", { hostnames: ["example.com"] }); await signIn(); await signIn(ann, "s2"); const jo = await makeMember("jo@example.com"), [{ workspace_id }] = await sql<{ workspace_id: string }>("select workspace_id from frondsight.sites where id = 's1'");
     expect(await ann.run(() => endSearchConsole("s2"))).toMatchObject({ ok: true, told: expect.stringContaining("another site uses it") }); expect(await revoked()).toBe(0); expect(await connections()).toHaveLength(1);
-    await removePerson(jo.id, workspace_id, annId); expect(await connections()).toEqual([]); expect(await revoked()).toBe(1);
+    await sql("update frondsight.workspaces set owner_id = $1", [jo.id]); await removePerson(jo.id, workspace_id, annId); expect(await connections()).toEqual([]); expect(await revoked()).toBe(1);
   });
   it("ends with a place in a workspace, and with an account, of a service", async () => {
     off = hostedOn(); const [{ workspace_id }] = await sql<{ workspace_id: string }>("select workspace_id from frondsight.sites where id = 's1'"), jo = await makeMember("jo@example.com"); await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [workspace_id, jo.id]);
     await sql("insert into frondsight.outside (site_id, service, kind, secret_enc, settings, created_by) values ('s1', 'google_search', 'person', 'x', '{}', $1)", [annId]);
-    await removePerson(jo.id, workspace_id, annId); expect(await connections()).toEqual([]); expect(await sql("select 1 from frondsight.chores where id like 'revoke:%'")).toHaveLength(1); expect(typeof deleteAccount).toBe("function");
+    await sql("update frondsight.workspaces set owner_id = $1 where id = $2", [jo.id, workspace_id]); await removePerson(jo.id, workspace_id, annId); expect(await connections()).toEqual([]); expect(await sql("select 1 from frondsight.chores where id like 'revoke:%'")).toHaveLength(1); expect(typeof deleteAccount).toBe("function");
   });
 });

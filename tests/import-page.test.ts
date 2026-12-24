@@ -85,7 +85,7 @@ describe("who may bring something in", () => {
   it("is an admin of the site, with our own page", async () => {
     const { look } = await example(), wanted = { days: look.stretches, mark: look.mark }, begun = await ann.run(() => beginUpload("s1", "csv", wanted)); if (!begun.ok) throw new Error(begun.error);
     for (const call of [() => beginUpload("s1", "csv", wanted), () => finishUpload("s1", begun.id, 1), () => undoImport("s1", begun.id), () => countImport("s1", begun.id), () => goOnImport("s1", begun.id), () => lookAtTool("s1", "datafast", "x", ""), () => readTool("s1", "datafast", "x", "", wanted)]) expect(await vic.run(call as () => Promise<unknown>)).toMatchObject({ ok: false });
-    expect((await put(vic, begun.id, 0, "x")).status).toBe(403); expect(String(await vic.show(Imports, { site: "s1" }))).toContain("Only an admin can bring something in.");
+    expect((await put(vic, begun.id, 0, "x")).status).toBe(403); expect(String(await vic.show(Imports, { site: "s1" }))).toContain("Only an editor or an admin can do this.");
     expect((await put(ann, begun.id, 0, "x", { "sec-fetch-site": "cross-site" })).status).toBe(403); expect((await put(ann, begun.id, 0, "x", { "content-type": "text/plain" })).status).toBe(403);
     const other = await makeSite("s2", {}), eve = await signedIn(await makeMember("eve@example.com", "admin", other.workspace_id));
     expect((await put(eve, begun.id, 0, "x")).status).toBe(other.workspace_id === site.workspace_id ? 422 : 404); expect(await eve.run(() => undoImport("s2", begun.id))).toEqual({ ok: true }); expect(await listImports(site)).toHaveLength(1);

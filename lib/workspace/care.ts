@@ -1,5 +1,6 @@
 import { endSubscription, refreshSubscription, repairSubscriptions } from "../billing/billing.ts";
 import { AGREEMENT_YEARS, ALONE_DAYS, PAST_DUE_DAYS, TRIALS_MONTHS } from "../billing/plans.ts";
+import { botMonth } from "../bots/count.ts";
 import { sql, tx } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { mailReady, sendMail } from "../mail.ts";
@@ -69,6 +70,8 @@ async function due(row: WorkspaceRow, now: Date): Promise<[kind: string, period:
     const { month, events, bytes } = await usageOf(row.id, now), ceiling = ceilingIn(stands, row, month)!;
     if (events >= ceiling || bytes >= ceiling * EVENT_BYTES) list.push(["usage-full", `${month}/${ceiling}`]);
     else if (events >= limit * 0.8) list.push([events >= limit ? "usage-100" : "usage-80", `${month}/${limit}`]);
+    // Visits of bots have as much room again, beside the events.
+    if ((await botMonth(row.id, now)).used > limit) list.push(["bots-full", `${month}/${limit}`]);
   }
   return list;
 }
@@ -101,7 +104,8 @@ async function tidy(now: Date): Promise<void> {
     ["delete from frondsight.agreements where workspace_deleted_at < $1::timestamptz - $2::int * interval '1 year'", now, AGREEMENT_YEARS],
     ["delete from frondsight.operator_notes where sent_at < $1", later(now, -90)],
     // What a process had claimed when it died, with the id of a customer in its name. The holder is an id then, and a word for the dates in the same table.
-    ["delete from frondsight.leases where holder ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' and until < $1", later(now, -1)],
+    // The database set the end by its own clock, so that clock is asked. By another one, something that is still held could go.
+    ["delete from frondsight.leases where holder ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' and until < now() - interval '1 day'"],
     ["update frondsight.members m set alone_since = case when alone_since is null then $1::timestamptz end where (alone_since is null) <> exists (select 1 from frondsight.workspace_members p where p.member_id = m.id)", now],
   ];
   // A backup that is put back brings back what was deleted since, so this is known for as long as there is one.

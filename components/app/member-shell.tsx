@@ -23,6 +23,9 @@ export function useGo() {
   return (path: string) => { goesOn(); start(() => router.push(path)); };
 }
 
+/** The page that was shown last. Not a ref, because every site has a frame of its own, and so has a page without one. */
+let shown: string | undefined;
+
 /**
  * The frame around every page of somebody who is signed in, with a site at hand or without one: a way past the menu, a focus
  * that goes along to a new page, and what belongs to that person. An item without an address asks for help.
@@ -33,11 +36,13 @@ export function MemberShell({ skip, email, detail, entries = [], places, address
   /** Another address of this page is on its way. What is still to be seen of the old one steps back. */ busy?: boolean;
 }) {
   const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { hosted, support } = useService(), [, start] = useTransition(), [asking, setAsking] = useState(false);
-  const top = useRef<HTMLElement>(null), shown = useRef(pathname);
-  // The focus goes along to a new page, or the keyboard and a screen reader would still be on the one before.
+  const top = useRef<HTMLElement>(null);
+  // The focus goes along to a new page, or the keyboard and a screen reader would still be on the one before. A link to a part of a page shows that part.
   useEffect(() => {
-    toTop(top.current);
-    if (shown.current !== pathname) { shown.current = pathname; top.current?.focus({ preventScroll: true }); }
+    const part = document.getElementById(location.hash.slice(1));
+    if (part && part !== top.current) part.scrollIntoView(); else toTop(top.current);
+    if (shown !== undefined && shown !== pathname) top.current?.focus({ preventScroll: true });
+    shown = pathname;
   }, [pathname]);
 
   return <div className={ui.frame}>

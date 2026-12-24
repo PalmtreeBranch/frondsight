@@ -54,10 +54,13 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 | `list_events`, `get_event` | Event names, and one event over time and by property. |
 | `list_segments` | [Filters that somebody gave a name](filters.md#segments), which every report with filters takes. |
 | `list_funnels`, `suggest_funnels`, `run_funnel`, `explain_funnel` | [Funnels](funnels.md), saved or not, and what goes together with finishing one. |
-| `get_stuck_accounts`, `get_alerts` | Who stopped where, and what your alerts match right now. |
+| `get_stuck_accounts` | Who stopped where. |
+| `get_alerts`, `get_sent_messages` | [What each alert is about](alerts.md), how often it came, which accounts match right now, and every message that was sent. |
+| `draft_alert` | [Writes an alert for you](alerts.md#from-a-program), with its message and how often it would have come in the last 30 days. You get an address where you look at it and save it, and nothing is saved before. |
 | `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. |
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |
+| `get_domain` | [The names of your own](own-domain.md) that the script loads from: how each one stands, and the record it needs. |
 
 `range` is `30m`, `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `3m`, `6m`, `12m`, `week`, `month`, `year` or `all`. Or give `from` and `to`, as days such as `2026-12-01` or as moments with their time zone such as `2026-12-01T09:00:00Z`. A last day counts whole, and a last moment is the first that does not count. A report with figures from before compares with the period right before, and with `versus=year` with the same days a year earlier. `per=week` cuts a series into weeks, and `minute` (up to three hours), `hour` (up to two weeks), `day` and `month` work the same way. Ask for a report that does not exist, and the answer lists all of them with their settings.
 

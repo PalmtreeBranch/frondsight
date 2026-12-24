@@ -7,4 +7,4 @@ import { forMember } from "../../../access.ts";
 export const GET = (_: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async (site, member) => {
   const go = (location: string) => new Response(null, { status: 303, headers: { location, "cache-control": "no-store" } });
   try { return go(await beginSignIn(site.id, { member: member.id, session: await sessionText() })); } catch (error) { if (!isSearchProblem(error)) throw error; return go(`/${site.id}/sources?view=search&search=${error.why}`); }
-}, { role: "admin" });
+}, { right: "share" });

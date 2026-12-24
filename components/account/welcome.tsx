@@ -10,7 +10,7 @@ import { CompanyFields } from "./company-fields";
 import { DeclineButton } from "./decline";
 import { Help } from "./help";
 import { OtherAccount } from "./sign-out";
-import { asA, type Invited } from "./words.ts";
+import { forWhat, type Invited } from "./words.ts";
 
 /** The end of signing up: a password, and then either a company or a workspace that somebody asked them into. */
 export function Welcome({ token, email, me, begins, invitations, countries }: { token: string; email: string; /** Whoever is signed in already. */ me?: string; begins: Begins; invitations: Invited[]; countries: string[] }) {
@@ -21,8 +21,8 @@ export function Welcome({ token, email, me, begins, invitations, countries }: { 
     {me && <OtherAccount email={me} />}
     <input type="hidden" name="token" value={token} />
     {invitations.length > 0 && <fieldset className={styles.ways}><legend>How do you want to begin?</legend><div className={ui.group}>
-      {invitations.map(({ id, workspace, role, by }) => <div key={id} className={styles.way}>{way(id, id === invited?.id, `Join ${workspace}`, `${asA(role)}, invited by ${by}`)}<DeclineButton workspace={workspace} action={() => decline(id)} /></div>)}
-      <div className={styles.way}>{way("", !invited, "With a workspace of your own", "For your company, with you as its admin")}</div>
+      {invitations.map(({ id, workspace, ...asked }) => <div key={id} className={styles.way}>{way(id, id === invited?.id, `Join ${workspace}`, forWhat(asked))}<DeclineButton workspace={workspace} action={() => decline(id)} /></div>)}
+      <div className={styles.way}>{way("", !invited, "With a workspace of your own", "For your company, with you as its owner")}</div>
     </div></fieldset>}
     <Username email={email} /><NewPassword />
     {!invited && <CompanyFields countries={countries} begins={begins} />}

@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { cache, cacheSignal } from "react";
-import { prefsOf } from "./auth/prefs.ts";
+import { keepPref, prefsOf } from "./auth/prefs.ts";
 import { siteFor, type Insider } from "./auth/rights.ts";
 import { can } from "./auth/roles.ts";
 import { currentMember, requireMember } from "./auth/session.ts";
@@ -60,18 +60,20 @@ export const viewFor = cache(async (memberId: string, siteId: string): Promise<V
 export interface Opened { /** As the browser asked for it. */ address: string; member: Insider; site: Site; query: Query; range: Range & { /** What was filled in, for `rangeProps`. */ added: Added }; view: View }
 /**
  * Every page of a site starts here: somebody who is signed in, a site of theirs, and the search parameters. A site that they
- * may not see is not there. One whose workspace is locked leads to where that can be changed, unless `locked` is fine.
+ * may not see is not there. One whose workspace is locked leads to where that can be changed, unless `locked` is fine. A page
+ * that is not for every role asks `can(member.role, ...)` and shows `NotAllowed` in its place.
  */
-export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine"; role?: "admin" } = {}): Promise<Opened> {
+export async function openPage(params: Promise<{ site: string }>, searchParams?: Search, options: { locked?: "fine" } = {}): Promise<Opened> {
   const [{ site: id }, query, member] = await Promise.all([params, searchParams ?? (Promise.resolve({}) as Search), requireMember()]), render = cacheSignal(), address = (await headers()).get("x-path") ?? "";
   if (render && address) making(member.id, address, reader(), render);
-  const [found, view] = await Promise.all([siteFor(member.id, id, true), viewFor(member.id, id)]), { site, role } = found ?? notFound();
-  if (options.role === "admin" && role !== "admin") notFound();
+  const [found, view] = await Promise.all([siteFor(member.id, id, true), viewFor(member.id, id)]), { site, role, all } = found ?? notFound();
   if (options.locked !== "fine" && !(await standing(site.workspace_id)).reports) redirect(`/workspace/${site.workspace_id}`);
   if (hosted() && !limits.pages.allow(site.workspace_id)) throw new Busy();
+  // The start leads back to it. No page fails because that could not be written down.
+  if (member.last !== site.id) await keepPref(member.id, "last", site.id).catch(() => false);
   // A copy, because what is remembered comes in, and `narrowed` takes out what no longer exists.
   const own = { ...query }, added = withTime(own, view);
-  return { address, member: { ...member, role }, site, query: own, range: { ...(await periodOf(site, timeOf(own))), added }, view };
+  return { address, member: { ...member, role, all }, site, query: own, range: { ...(await periodOf(site, timeOf(own))), added }, view };
 }
 
 /** A list that comes after the figures of its page. */
@@ -103,7 +105,7 @@ export interface BarProps { siteId: string; subject: Subject; noun: string; acco
  * its numbers are those without it, and the bar says why.
  */
 export async function narrowed(site: Site, member: Insider, query: Query, subject: Subject): Promise<Asked & { viewer: Viewer; bar: BarProps; /** Whether any filter is followed. */ any: boolean }> {
-  const viewer = memberView(member.role), segments = await segmentsOf(site.id), segment = segments.find(({ id }) => id === text(query.segment)) ?? null;
+  const viewer = memberView(member.role, member.all), segments = await segmentsOf(site.id), segment = segments.find(({ id }) => id === text(query.segment)) ?? null;
   // Everybody is shown when somebody has deleted it since. The bar says so, and no link or download of the page may name it any more.
   if (!segment) delete query.segment;
   const asked = filtersFor(subject, viewer, query, segment?.filters), tests = testsOf(asked.filters);

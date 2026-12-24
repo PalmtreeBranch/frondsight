@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Face } from "@/components/app/face";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Page, ui } from "@/components/app/ui";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { clock, date, dateTime, duration, flag, money, several } from "@/lib/format.ts";
@@ -16,7 +17,7 @@ export const metadata: Metadata = { title: "Visit" };
 const KNOWN = { account: "Signed in", user: "Signed in", visitor: "On other days too, because they agreed to it", day: "On this day only" };
 
 export default async function VisitPage({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
-  const { site, member, query } = await openPage(params, searchParams), visit = await visitOf(site, memberView(member.role), (await params).id);
+  const { site, member, query } = await openPage(params, searchParams), visit = await visitOf(site, memberView(member.role, member.all), (await params).id);
   if (!visit) notFound();
   const now = Date.now(), length = lengthOf(visit, now), { tags } = visit, name = visit.account?.name ?? visit.name;
   const facts: [string, string | null][] = [["Channel", visit.channel], ["Site", visit.referrer], ["Source", tags.source], ["Medium", tags.medium], ["Campaign", tags.campaign], ["Content", tags.content], ["Term", tags.term], ["Host", visit.hostname], ["First page", visit.entry], ["Last page", visit.page],
@@ -37,6 +38,7 @@ export default async function VisitPage({ params, searchParams }: { params: Prom
         <section className={cx(ui.card, ui.stack)} aria-label="Facts"><h2 className={ui.cardTitle}>Facts</h2><dl className={ui.facts}>{facts.filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{key}</dt><dd className={ui.breakAll}>{value}</dd></div>)}</dl></section>
         {visit.others.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Other visits"><h2 className={ui.cardTitle}>{visit.known === "account" ? `Other visits of ${name}` : visit.known === "day" ? "Same browser and network, same day" : "Other visits of this visitor"}</h2>{visit.known === "day" && <p className={ui.hint}>They can be of several people.</p>}
           <ul className={ui.list}>{visit.others.map(other => <li key={other.id}><span className={ui.itemText}><Link className={ui.rowLink} href={carry(`/${site.id}/visits/${other.id}`, query)}>{dateTime(other.since, site.timezone)}</Link><span className={ui.cellSub}>{[other.source ?? other.channel, other.device].filter(Boolean).join(", ")}</span></span><span className={ui.muted}>{several(other.pages, "page")}</span></li>)}</ul></section>}
+        {visit.place && <PlacesCredit />}
       </div>
     </div>
   </Page>;

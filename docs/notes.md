@@ -10,7 +10,7 @@ Paste the link of a post on X, LinkedIn, Reddit, Bluesky, Mastodon, YouTube, Pro
 
 While the filter for personal data is on, a note cannot hold a mail address or a telephone number. Say what happened, and leave out who.
 
-Admins write, change, hide and delete notes. Viewers read them.
+Editors and admins write, change, hide and delete notes. Viewers read them. [People and roles](people.md) has the rest.
 
 ## What it brought
 
@@ -29,7 +29,7 @@ Under **Notes**, choose where they come from. The page shows the steps and the a
 | --- | --- |
 | GitHub, Gitea, Forgejo | Releases, commits on the main branch, and deployments if you like. You can take only commits that begin with `feat` or `fix`. |
 | GitLab | The same. GitLab 19 and later signs with a token of its own, which you paste into FrondSight. Older ones get a secret from here. |
-| A feed | New entries of an RSS, Atom or JSON feed. The address of a project at GitHub or GitLab gives its releases, and that of a channel on YouTube its videos. Asked every hour, and GitHub and GitLab once a day. |
+| A feed | New entries of an RSS, Atom or JSON feed. The address of a project at GitHub or GitLab gives its releases, and that of a channel on YouTube its videos. Asked every hour, and GitHub and GitLab once a day. On an install of your own, only an admin can enter the address of a feed in your own network. |
 | Hacker News, Bluesky | Posts that link to your site, or that hold up to three words of yours. Off until you switch it on. Your domain and the words are then sent to their search every hour. |
 | Links from elsewhere | An address of your own for IFTTT, F5Bot, Syften, KWatch, Octolens, AyeWatch or a script. This is the way for posts on X. |
 | New sites | The first time another site sends three visitors on one day. On from the start, asks nobody, and can be switched off. |

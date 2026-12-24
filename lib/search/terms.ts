@@ -74,13 +74,14 @@ export interface SearchAsk { by?: SearchList; filters?: Filters; /** Only what p
  * midnight in California. Throws a `SearchProblem` whose text is for the page.
  */
 export async function searchReport(site: Site, range: Range, { by = "query", filters = {}, term = null, now = new Date(), signal }: SearchAsk = {}): Promise<SearchReport> {
-  const { connection, property } = await openSearch(site), { groups: asked, left, nothing } = askable(filters, property), groups = term === null ? asked : narrowed(asked, { dimension: "query", operator: "equals", expression: term });
+  const { connection, property, later: out } = await openSearch(site), { groups: asked, left, nothing } = askable(filters, property), groups = term === null ? asked : narrowed(asked, { dimension: "query", operator: "equals", expression: term });
   const today = googleDay(now), oldest = oldestDay(today), day = (at: Date) => isoDate(at, site.timezone);
   const first = day(range.from), last = earlier(day(new Date(range.to.getTime() - 1)), today), from = later(first, oldest), compares = range.versus !== "none" && day(range.previousFrom) >= oldest;
   // With pages Google counts every page that it showed, and without them the site once. A total has to be counted like its rows.
   const byPage = by === "page" || groups.some(group => group.filters?.some(({ dimension }) => dimension === "page"));
   const report: SearchReport = { by, property: { siteUrl: property.siteUrl, name: nameOfProperty(property.siteUrl) }, asked: { from: first, to: last }, compared: null, until: null, rows: [], unclicked: [], rest: null, total: addUpLines([]), before: null, days: [], left, notes: [], at: null };
   if (left.length) report.notes.push(`Google cannot filter by ${list(left.map(key => filterLabel(key).toLowerCase()))}, so ${left.length > 1 ? "these filters do" : "this filter does"} not count here.`);
+  if (out.length) report.notes.push(`The terms of ${list(out)} are not in these numbers, because ${out.length > 1 ? "these domains were" : "this domain was"} added after Search Console was connected.`);
   if (first < oldest) report.notes.push(`Google keeps ${MONTHS} months, so these numbers begin on ${written(oldest)}.`);
   if (nothing || from > last) return report;
 

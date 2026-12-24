@@ -1,4 +1,4 @@
-import type { Role } from "../auth/rights.ts";
+import type { Role } from "../auth/roles.ts";
 import { mailKey, signInPath } from "../auth/rules.ts";
 import { INVITE_DAYS, LINK_HOURS, RESET_HOURS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
@@ -6,6 +6,7 @@ import { limits } from "../ingest/ratelimit.ts";
 import { mailReady, sendMail, type Mail } from "../mail.ts";
 import { supportEmail } from "../operator.ts";
 import { tellOperator } from "../operator-notes.ts";
+import { intoWhat, youDo } from "./words.ts";
 
 /**
  * Every mail about an account, and how it leaves. Each goes to one address. It begins with what this is, then says what to do,
@@ -54,12 +55,14 @@ export const changedMail = (next: string): Mail => ({
   lines: supportEmail() ? [{ text: `If it was not you who changed it, write to ${supportEmail()} at once.` }] : [],
   why: "You get this because this was the address of your account until now.",
 });
-export const invitationMail = (given: { by: string; workspace: string; role: Role; url: string }): Mail => ({
-  subject: "You are invited to a workspace on FrondSight", intro: `${address(given.by)} invites you to the workspace “${plain(given.workspace)}” on FrondSight, which shows how people use a website or an app.`,
+/** Whoever opens it does not know us, and what the sites and the workspace are called was typed by a customer. */
+export const invitationMail = (given: { by: string; workspace: string; /** Names of the sites that it opens, or null for every one. */ sites: string[] | null; role: Role; url: string }): Mail => ({
+  subject: given.sites?.length === 1 ? "You are invited to a site on FrondSight" : "You are invited to a workspace on FrondSight",
+  intro: `${address(given.by)} invites you to ${intoWhat(given.sites, given.workspace, name => `“${plain(name)}”`)} on FrondSight, which shows how people use a website or an app.`,
   lines: [
-    { text: given.role === "admin" ? "As an admin you can read every report of the workspace, and change its sites, its people and its plan." : "As a viewer you can read every report of the workspace." },
+    { text: youDo(given.role, given.sites) },
     { text: `The link works once, for ${INVITE_DAYS} days, and only for this address.` },
-    { text: "If you did not expect this, do nothing. You are not in the workspace until you accept." },
+    { text: "If you did not expect this, do nothing. You are not in until you accept." },
   ], link: { label: "Answer the invitation", url: given.url },
   why: `You get this because ${address(given.by)} gave us your address to invite you. It is deleted at once when you decline, and after ${INVITE_DAYS} days without an answer.`,
 });

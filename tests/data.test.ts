@@ -24,7 +24,7 @@ const people = async (state: "active" | "ended" = "active") => {
   const member = async (email: string, role: "admin" | "viewer", workspace: string) => { const made = await makeMember(email, role, workspace); await setPassword(made.id, "right horse battery"); return signedIn((await sql("select * from frondsight.members where id = $1", [made.id]))[0] as never); };
   return { id, ann: await member("ann@example.com", "admin", id), vic: await member("vic@example.com", "viewer", id), eve: await member("eve@example.com", "admin", await workspaceIn("active")), nobody: await signedIn() };
 };
-const no = (error: string) => ({ ok: false, error }), ONLY = no("Only an admin can do this."), GONE = no("This workspace no longer exists."), NO_SITE = no("This site no longer exists.");
+const no = (error: string) => ({ ok: false, error }), ONLY = no("Only an admin can do this. Ask ann@example.com."), GONE = no("This workspace no longer exists."), NO_SITE = no("This site no longer exists.");
 const file = (table: string, more = "") => `/api/app/s1/download?table=${table}${more}`, said = async (answer: Response) => [answer.status, answer.headers.get("content-type")?.startsWith("application/json") ? (await answer.json()).error : await answer.text()];
 
 /** The words on the Data tab, as this one sees them. */
@@ -67,7 +67,7 @@ for (const state of ["active", "ended"] as const) it(`hands out files to admins,
   expect(await ann.run(() => askDownload("s2", "links"))).toEqual({ ok: true });
   expect(await ann.run(() => askDownload("s2", "everything", "2027-01-01", ""))).toEqual({ ok: true }); const all = await ann.ask(GET, "/api/app/s2/download?table=everything&from=2027-01-01&to=2027-01-31", { site: "s2" });
   expect([all.status, all.headers.get("content-type"), all.headers.get("content-disposition")]).toEqual([200, "application/zip", 'attachment; filename="blog-2027-01-01-to-2027-01-31.zip"']); expect(Buffer.from(await all.bytes()).toString("latin1", 0, 2)).toBe("PK");
-  expect(await said(await vic.ask(GET, file("events"), { site: "s1" }))).toEqual([403, "Only an admin can do this."]); expect(await said(await nobody.ask(GET, file("events"), { site: "s1" }))).toEqual([401, "Sign in again."]);
+  expect(await said(await vic.ask(GET, file("events"), { site: "s1" }))).toEqual([403, ONLY.error]); expect(await said(await nobody.ask(GET, file("events"), { site: "s1" }))).toEqual([401, "Sign in again."]);
   const unknown = await said(await eve.ask(GET, "/api/app/nope/download?table=events", { site: "nope" })); expect(await said(await eve.ask(GET, file("events"), { site: "s1" }))).toEqual(unknown); expect(unknown).toEqual([404, "This site no longer exists."]);
   for (const [table, more, error] of [["secrets", "", "There is no such file."], ["", "", "There is no such file."], ["events", "&from=yesterday", "Write the days like 2027-03-31."], ["events", "&from=2027-01-02&to=2027-01-01", "The last day is before the first one. Choose them the other way round."]]) {
     expect(await said(await ann.ask(GET, file(table, more), { site: "s1" }))).toEqual([400, error]);
@@ -95,6 +95,13 @@ it("erases one customer or one person, and says when there is none", async () =>
   expect(await ann.run(() => erasePerson("s1", "user", "nobody"))).toEqual(no('There is no person with the id "nobody" on Shop. Write it the way your app sends it.')); expect(await ann.run(() => erasePerson("s1", "account", "u1"))).toEqual(no('There is no venue with the id "u1" on Shop. Write it the way your app sends it.'));
   for (const id of ["", "  ", null, "x".repeat(150)]) expect(await ann.run(() => erasePerson("s1", "user", id as string))).toEqual(no("Write the id, the way your app sends it."));
   expect(await sql("select 1 from frondsight.erased")).toEqual([]); expect(await ann.run(() => erasePerson("s1", "user", " u1\u200b"))).toEqual({ ok: true, events: 1 }); expect(await ann.run(() => erasePerson("s1", "account", "c1"))).toEqual({ ok: true, events: 0 }); expect(await sql("select id from frondsight.users")).toEqual([]);
+});
+it("erases a visitor by the id in their browser, and says which id that is", async () => {
+  const { ann, vic, eve } = await people("ended"), visitor_id = "p7b9d3c52-1111-4222-8333-abcdefabcdef", at = new Date(); await insert("sessions", { id: "00000000-0000-4000-8000-000000000001", site_id: "s1", visitor_id, started_at: at, last_at: at }); await insert("events", { site_id: "s1", ts: at, name: "$pageview", source: "browser", visitor_id });
+  expect(await eve.run(() => erasePerson("s1", "visitor", visitor_id))).toEqual(NO_SITE); expect(await vic.run(() => erasePerson("s1", "visitor", visitor_id))).toEqual(ONLY);
+  const take = "Take the one that the script keeps in the browser of somebody who agreed, as frondsight_id."; expect(await ann.run(() => erasePerson("s1", "visitor", "d0123456789abcdefghijk"))).toEqual(no(`This id lasts one day and can belong to several people. ${take}`)); expect(await ann.run(() => erasePerson("s1", "visitor", "u1"))).toEqual(no(`This is not the id of a visitor. ${take}`));
+  expect(await ann.run(() => erasePerson("s1", "visitor", "0b9d3c52-1111-4222-8333-abcdefabcdef"))).toEqual(no('There is no visitor with the id "0b9d3c52-1111-4222-8333-abcdefabcdef" on Shop. It stands in their browser as frondsight_id.'));
+  expect(await sql("select 1 from frondsight.erased")).toEqual([]); expect(await ann.run(() => erasePerson("s1", "visitor", ` ${visitor_id.slice(1)} `))).toEqual({ ok: true, events: 1 }); expect(await sql("select 1 from frondsight.sessions")).toEqual([]);
 });
 it("completes the details of the company, and shows what was accepted", async () => {
   const { id, ann, vic, eve } = await people("ended"), given = { company: "Acme AB", country: "Sweden", address: "Street 1", number: "" }, list = () => sql("select id, company, address, company_number, accepted_by from frondsight.agreements order by accepted_at");

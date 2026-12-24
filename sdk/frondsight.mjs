@@ -46,7 +46,7 @@ export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, 
   }
 
   return {
-    /** options: accountId, userId, props, revenue, currency, timestamp, id. Pass your own id to make a retry safe. */
+    /** options: accountId, userId, visit, props, revenue, currency, timestamp, id. One of the first three is required. Pass your own id to make a retry safe. */
     track(event, options = {}) {
       if (!enabled) return;
       if (waiting >= maxWaiting) { if (!full) report(new Error(`${maxWaiting} events are waiting to be sent. New ones are dropped until FrondSight answers.`)); full = true; return; }
@@ -59,7 +59,7 @@ export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, 
       if (queue.length >= flushAt) void flush();
       else if (!timer) { timer = setTimeout(flush, flushAfterMs); timer.unref?.(); }
     },
-    /** options: accountId, userId, accountProps, userProps, accountCreatedAt, attribution */
+    /** options: accountId, userId, accountProps, userProps, accountCreatedAt, attribution, visit. Resolves with the account, the user and the visit it was about. */
     identify(options) {
       if (!enabled) return Promise.resolve();
       try { return watch(post("/api/v1/identify", JSON.stringify(options))); } catch (error) { report(error); return Promise.resolve(); }

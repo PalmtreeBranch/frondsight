@@ -6,7 +6,7 @@ import { forMember } from "../../access.ts";
 
 /** What the page Live asks for every five seconds, and with `brief`, `history` or `today` something smaller less often. */
 export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async (site, member) => {
-  const search = new URL(request.url).searchParams, viewer = memberView(member.role), visit = search.get("visit");
+  const search = new URL(request.url).searchParams, viewer = memberView(member.role, member.all), visit = search.get("visit");
   if (search.has("brief")) return liveBrief(site);
   const { filters } = await filtersIn(site, "single", viewer, search);
   if (search.has("history")) return liveHistory(site, { filters });

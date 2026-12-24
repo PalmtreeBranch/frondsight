@@ -1,5 +1,5 @@
 import { one, sql, tx, type Queryable } from "../core/db.ts";
-import { hosted } from "../core/env.ts";
+import { hosted, sleeps } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { supportEmail } from "../operator.ts";
 import { ceilingIn, standing, type Standing } from "../workspace/standing.ts";
@@ -89,8 +89,8 @@ async function write() {
   meter.timer = meter.open.days.size ? soon() : undefined;
 }
 
-/** Resolves once everything counted so far is stored, or when the database has been away for a minute. A route that counts calls `after(() => written())`: Next waits for that when it stops, and for nothing else. With `now` it does not wait for the next round. */
-export async function written(now = false): Promise<void> {
+/** Resolves once everything counted so far is stored, or when the database has been away for a minute. A route that counts calls `after(() => written())`: Next waits for that when it stops, and for nothing else. With `now` it does not wait for the next round. Where the process sleeps after each answer it never does: every second that it stays awake costs money there. */
+export async function written(now = sleeps()): Promise<void> {
   const { open, writing } = meter, batches = [writing, open.days.size ? open : undefined].filter(batch => !!batch);
   for (const batch of batches) batch.awaited = true;
   meter.timer?.ref();

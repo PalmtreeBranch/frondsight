@@ -4,16 +4,17 @@ import { notFound } from "next/navigation";
 import { MetricBoard, type BoardMetric, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { Alert } from "@/components/arc/alert/alert";
 import { Badge } from "@/components/arc/badge/badge";
-import { Button } from "@/components/arc/button/button";
-import { RuleDialog, type RuleDraft } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { FunnelActions } from "@/components/app/funnel-actions";
 import { FunnelView } from "@/components/app/funnel-view";
+import { LinkButton } from "@/components/app/link-button";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Part } from "@/components/app/part";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
+import { can } from "@/lib/auth/roles.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, duration, percent, pointLabels, span } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
@@ -25,7 +26,6 @@ import { DIMENSIONS, type Dimension } from "@/lib/query/filters.ts";
 import { doneAfter, drivers, reachedStep, type Driver } from "@/lib/query/funnel-insights.ts";
 import { trend, type FunnelProgress } from "@/lib/query/funnel-math.ts";
 import { entityNoun, getFunnel, isSplit, runBefore, runFunnel, SMALL_BASE, SPLITS, stepLabel, stoppedAt, type Funnel, type FunnelResult } from "@/lib/query/funnels.ts";
-import { known } from "@/lib/query/known.ts";
 import { chartPeriod, slotsOf, type Range } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
 
@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /** An alert for whoever stops at this step from now on. It watches accounts, so it needs both steps to be about one. */
-function stuckRule(funnel: Funnel, step: number): RuleDraft {
+function stuckRule(funnel: Funnel, step: number) {
   const [{ label: _, ...after }, { label: __, ...until }] = [funnel.steps[step], funnel.steps[step + 1]];
   return { name: `Stopped after "${stepLabel(funnel.steps[step]).slice(0, 60)}"`, kind: "stuck", config: { after, until, hours: Math.min(2160, funnel.window_hours) } };
 }
@@ -78,20 +78,20 @@ function OverTime({ funnel, result, past, range, chosen, site, now: moment }: { 
 export default async function FunnelPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { address, site, range, query, member } = await openPage(params, searchParams), { id } = await params, funnel = await getFunnel(site.id, id);
   if (!funnel) notFound();
-  const now = new Date(), asked = text(query.by), by = isSplit(asked) ? asked : "channel", admin = member.role === "admin", owned = funnel.entity !== "visitor", path = `/${site.id}/funnels/${id}`;
+  const now = new Date(), asked = text(query.by), by = isSplit(asked) ? asked : "channel", editable = can(member.role, "manage"), owned = funnel.entity !== "visitor", path = `/${site.id}/funnels/${id}`;
   const { filters, bar, any } = await narrowed(site, member, query, "funnels"), hidden = notSingly(filters), [result, past, keys] = await Promise.all([runFunnel(site, funnel, range, by, now, filters), runBefore(site, funnel, range, now, filters), owned ? propKeys(site.id) : []]), { steps, entered, completed, small, segments, progress } = result;
   // Without a chosen step, the page opens on the step where most stopped.
   const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), worst = lost.indexOf(Math.max(...lost)), wanted = Number(text(query.step)), step = Number.isInteger(wanted) && wanted >= 1 && wanted < steps.length ? wanted - 1 : worst;
   const one = entityNoun(site, funnel), names: Names = { one, many: plural(one) }, noun = (n: number) => (n === 1 ? names.one : names.many);
   // Where nobody started who fits the filters, a drawing of zeros says less than what is in the way. Those of whom nobody knows whether they fit did start.
   const { silent } = result, blank = any && !entered, unsaid = allSilent(silent);
-  const watchable = admin && (funnel.entity === "account" || funnel.entity === "mixed") && funnel.steps[step].page === undefined && funnel.steps[step + 1]?.page === undefined;
-  const [stopped, events] = await Promise.all([owned && lost[step] && !hidden ? stoppedAt(site, funnel, progress, step, now, LISTED) : [], watchable ? known(site.id) : null]);
+  const watchable = editable && (funnel.entity === "account" || funnel.entity === "mixed") && funnel.steps[step].page === undefined && funnel.steps[step + 1]?.page === undefined;
+  const stopped = owned && lost[step] && !hidden ? await stoppedAt(site, funnel, progress, step, now, LISTED) : [];
   const listed = text(query.all) ? stopped : stopped.slice(0, 10), comparable = !small && past.entered >= SMALL_BASE, still = steps.reduce((sum, row) => sum + row.waiting, 0), splitLabel = by.startsWith("prop:") ? by.slice(5) : DIMENSIONS[by as Dimension].label;
 
   return <Page title={funnel.name} back={{ href: carry(`/${site.id}/funnels`, query), label: "Funnels" }}
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {names.many} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : !unsaid && `No ${names.many}${any ? " that fit your filters" : ""} started in this period. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
-    actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{admin && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
+    actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{editable && <FunnelActions siteId={site.id} id={id} name={funnel.name} copy={{ name: `${funnel.name}, copy`.slice(0, 80), entity: funnel.entity, ordering: funnel.ordering, window_hours: funnel.window_hours, steps: funnel.steps }} />}</>}>
     <FilterBar {...bar} />
     <UnknownAccounts silent={silent} noun={one} empty={blank} />
     {blank && <NothingFits site={site} range={range} query={query} path={path} filters={filters} none={`No ${names.many} started in this period.`} silent={silent} noun={one} />}
@@ -109,7 +109,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
 
     {entered > 0 && <div id="stopped"><Section title={`Stopped after "${steps[step].label}"`} hint={lost[step] ? `${count(lost[step])} ${noun(lost[step])} reached this step and not the next one${steps[step].waiting ? `. ${count(steps[step].waiting)} still ${steps[step].waiting === 1 ? "has" : "have"} time` : ""}.` : "Nobody stopped here in this period."}
       action={lost[step] > 0 && <div className={ui.row}>{owned && !hidden && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "stopped", id, step: String(step + 1), by: null })} />}
-        {events && <RuleDialog siteId={site.id} known={events} noun={site.account_noun} nouns={plural(site.account_noun)} draft={stuckRule(funnel, step)}><Button variant="secondary" size="sm">Tell me when this happens</Button></RuleDialog>}</div>}>
+        {watchable && <LinkButton variant="secondary" href={carry(`/${site.id}/alerts/new`, query, { draft: JSON.stringify(stuckRule(funnel, step)) })}>Tell me when this happens</LinkButton>}</div>}>
       {lost[step] > 0 && <div className={owned ? ui.split : undefined}>
         {owned && (hidden ? <p className={ui.card}>{hidden}</p> : <div className={ui.stack}><Table label={`Stopped after ${steps[step].label}`} head={[{ label: capital(names.one) }, { label: "Reached this step" }, { label: "Status" }, { label: "Last seen" }]}>
           {listed.map(row => <tr key={row.entity}>
@@ -130,6 +130,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
       {segments.length > 0 && <Table label="Funnel split" head={[{ label: splitLabel }, ...steps.map((row, i) => ({ label: `${i + 1}. ${row.label}`, num: true })), { label: "Finished", num: true }]}>
         {segments.map(segment => <tr key={segment.value}><td>{segment.value === "(none)" && by === "channel" ? "Unknown" : valueLabel(by, segment.value)}</td>{segment.counts.map((n, i) => <td key={i} className={ui.num}>{count(n)}</td>)}<td className={ui.num}>{segment.counts[0] >= SMALL_BASE ? percent(segment.counts[segment.counts.length - 1] / segment.counts[0]) : `${segment.counts[segment.counts.length - 1]} of ${segment.counts[0]}`}</td></tr>)}
       </Table>}
+      {segments.length > 0 && <PlacesCredit by={by} />}
     </Section>}
   </Page>;
 }

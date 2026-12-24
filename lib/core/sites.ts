@@ -6,21 +6,26 @@ import type { ChannelRule } from "../ingest/channel.ts";
 export interface Site {
   id: string; workspace_id: string; name: string; hostnames: string[]; timezone: string; currency: string; privacy_guard: boolean; signup_event: string;
   account_noun: string; account_label_prop: string | null; account_link_template: string | null; slack_webhook_enc: string | null;
-  stripe_secret_enc: string | null; alert_emails: string[]; weekly_summary: boolean; last_weekly_on: string | null; created_at: Date;
+  stripe_secret_enc: string | null; alert_emails: string[]; weekly_summary: boolean; last_weekly_on: string | null; monthly_summary: boolean; last_monthly_on: string | null; /** When the last summary went out, because nothing came in any more. */ summaries_ended_at: Date | null; created_at: Date;
   retention_months: number | null; setup_hidden: boolean; channel_rules: ChannelRule[]; /** A subscription that ended within so many days was a mistake, not a customer who left. */ short_days: number; /** Whether the first visits from another site give a note. */ new_sites: boolean; /** The figure the overview begins with, see lib/aim.ts. */ aim: string | null;
   /** Visits may be looked at one by one. */ single_visits: boolean;
   /** Whether accounts are rated by how likely they are to pay. Null is by itself, which means where accounts are not single people. */ score: boolean | null; own_accounts: boolean;
+  /** Several people share an account, see lib/ingest/person.ts. An admin has said so, or the opposite, and what arrives does not change it. */ accounts_fixed: boolean;
+  /** Further hosts whose visits count as one with this site's. */ joined: string[];
+  /** The ids that ad platforms put on a click are kept, for visitors who agreed. */ keep_click_ids: boolean;
   /** Pages, addresses, countries and hosts that are not counted. Only admins may read the addresses. */ left_out: LeftOut;
   /** Amounts in other currencies are counted in that of the site. */ convert: boolean;
   /** Set while the history is being sorted by rules that were changed. */
   unsorted_at: Date | null;
+  /** What the alerts of the site wait for, see lib/alerts/queue.ts. */ awaited: string[];
 }
 
 /**
  * The one way to read a site. A closed one, and every one of a closed workspace, is no longer there for anybody, so visits,
  * keys, connections, reads and alerts all end with it. With many customers nobody can switch the guard for visitors' data off.
  */
-const SITE = () => `select s.*, ${hosted() ? "true as privacy_guard, " : ""}(select coalesce(json_agg(json_build_object('id', r.id, 'field', r.field, 'op', r.op, 'value', r.value, 'channel', r.channel) order by r.position, r.created_at), '[]') from frondsight.channel_rules r where r.site_id = s.id) as channel_rules
+const SITE = () => `select s.*, ${hosted() ? "true as privacy_guard, " : ""}(select coalesce(json_agg(json_build_object('id', r.id, 'field', r.field, 'op', r.op, 'value', r.value, 'channel', r.channel) order by r.position, r.created_at), '[]') from frondsight.channel_rules r where r.site_id = s.id) as channel_rules,
+    array(select distinct a.name from frondsight.alert_rules r, unnest(r.awaits) as a (name) where r.site_id = s.id and r.enabled) as awaited
   from frondsight.sites s join frondsight.workspaces w on w.id = s.workspace_id where s.closed_at is null and w.closed_at is null`;
 
 // Pages and the API are built as two programs in one process, each with its own copy of this file. A change made on a page

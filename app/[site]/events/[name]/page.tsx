@@ -1,18 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Button } from "@/components/arc/button/button";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Skeleton } from "@/components/arc/skeleton/skeleton";
 import { MetricBoard, type BoardMetric } from "@/components/arc-pro/analytics/metric-board";
-import { RuleDialog } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
+import { EventAlert } from "@/components/app/event/alert";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Part } from "@/components/app/part";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
+import { can } from "@/lib/auth/roles.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, decimal, money, percent, pointLabels } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
@@ -22,7 +23,7 @@ import { fromAddress, narrowed, openPage, rangeProps, text, type Search } from "
 import { propKeys } from "@/lib/query/accounts.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
 import { eventAccounts, eventReport, latestEvents, silentEvents, splitEvent, splitLabel, splitsOf, whoOf, type EventTotals } from "@/lib/query/events.ts";
-import { known, knownProps } from "@/lib/query/known.ts";
+import { knownProps } from "@/lib/query/known.ts";
 import { chartPeriod } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
 
@@ -38,7 +39,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   if (!report) notFound();
   const { totals, previous, origins } = report, nouns = plural(site.account_noun), path = `/${site.id}/events/${encodeURIComponent(name)}`, human = humanEvent(name), now = Date.now(), people = who === "account" ? nouns : "visitors";
   const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins, noun: site.account_noun }), by = splits.find(split => split.value === text(query.by))?.value ?? splits[0].value;
-  const [names, silent] = await Promise.all([member.role === "admin" ? known(site.id) : null, silentEvents(site, range, filters, name)]), money$ = (value: number) => money(value, site.currency);
+  const silent = await silentEvents(site, range, filters, name), money$ = (value: number) => money(value, site.currency);
   const metrics: BoardMetric[] = [{ key: "count", label: "Times", unit: "count" }, ...(totals.accounts || previous.accounts ? [{ key: "accounts", label: capital(nouns), unit: "count" } as BoardMetric] : []), ...(totals.visitors || previous.visitors ? [{ key: "visitors", label: "Visitors", unit: "count" } as BoardMetric] : []), ...(totals.revenue || previous.revenue ? [{ key: "revenue", label: "Revenue", unit: "money" } as BoardMetric] : [])];
   const values = (row?: EventTotals): Record<string, number> => ({ count: row?.count ?? 0, accounts: row?.accounts ?? 0, visitors: row?.visitors ?? 0, revenue: row?.revenue ?? 0 });
   const nothing = !totals.count && <NothingFits site={site} range={range} query={query} path={path} filters={filters} of="events" event={name} none="It did not happen in this period. Choose a longer one to see more." silent={silent} />;
@@ -46,8 +47,8 @@ export default async function EventPage({ params, searchParams }: { params: Para
     lead={<span className={ui.row} style={{ gap: 4 }}><span className={ui.code}>{name}</span><CopyButton value={name} label="Copy name" iconOnly variant="plain" /><span>{origins.length > 0 && `Sent from ${origins.map(origin => PLACE[origin]).join(" and ")}. `}Last seen {ago(report.last, now).toLowerCase()}.</span></span>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />
       <LinkButton variant="secondary" href={carry(`/${site.id}/journeys`, query, { unit: who === "account" ? "account" : null, show: "events", start: name })}>See what follows</LinkButton>
-      {names && <LinkButton variant="secondary" href={carry(`/${site.id}/funnels/new`, query, { start: name })}>Make a funnel</LinkButton>}
-      {names && who === "account" && <RuleDialog siteId={site.id} known={names} noun={site.account_noun} nouns={nouns} draft={{ name: `Stopped after ${human.toLowerCase()}`.slice(0, 80), kind: "stuck", config: { after: { event: name }, until: { event: "" }, hours: 48 } }}><Button variant="secondary" size="sm">Make an alert</Button></RuleDialog>}</>}>
+      {can(member.role, "manage") && <LinkButton variant="secondary" href={carry(`/${site.id}/funnels/new`, query, { start: name })}>Make a funnel</LinkButton>}
+      <EventAlert site={site} role={member.role} name={name} query={query} /></>}>
     <FilterBar {...bar} />
     <UnknownAccounts silent={silent} noun="event" empty={!totals.count} />
     {any && nothing}
@@ -64,6 +65,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
           <td><span className={ui.share}><span className={ui.track} aria-hidden="true"><i style={{ width: `${(row.count / totals.count) * 100}%` }} /></span>{percent(row.count / totals.count)}</span></td><td className={ui.num}>{count(row.count)}</td><td className={ui.num}>{row.people ? count(row.people) : ""}</td>
         </tr>)}</Table>
         {split.values > 25 && !numbers && <p className={ui.hint}>The 25 most common of {count(split.values)} are shown. The file has {split.values > 5000 ? "the first 5,000" : "all of them"}.</p>}
+        <PlacesCredit by={by} />
       </Section>
       <div className={accounts.length ? ui.split : undefined}>
         <Section title="Latest" hint={hidden ? undefined : "As they came in, so you can check that everything arrives."}><div className={ui.card}>{hidden ?? <ul className={ui.timeline}>{latest.map(event => <li key={event.id} className={cx(ui.event, ui.dated)}>

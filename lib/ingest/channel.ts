@@ -1,6 +1,6 @@
 import { MARKS, tidyTag } from "../links.ts";
 
-export const CHANNELS = ["Direct", "Organic search", "Paid search", "Organic social", "Paid social", "AI assistants", "Email", "Referral", "Partner", "Other campaign"] as const;
+export const CHANNELS = ["Direct", "Organic search", "Paid search", "Organic social", "Paid social", "Display", "AI assistants", "Email", "Referral", "Partner", "Other campaign"] as const;
 
 const match = (host: string, list: string[]) => list.some(entry => host === entry || host.endsWith(`.${entry}`) || (entry.endsWith(".") && (host.startsWith(entry) || host.includes(`.${entry}`))));
 
@@ -18,6 +18,8 @@ const searchHost = (host: string) => GOOGLE.test(host) || match(host, SEARCH);
 
 /** What Google Analytics takes for a paid link, and a few words more. */
 const PAID = /^(?:(?:.*[^a-z])?cp[acmv](?:[^a-z].*)?|ppc|paid.*|retargeting|remarketing|display|banner|sponsored.*|ads?)$/;
+/** Paid for by how often it is shown. From a search engine or a social network that is one of their ads like any other. */
+const SHOWN = /^(?:.*[^a-z])?cpm(?:[^a-z].*)?$/;
 /** "facebook-ads" says who and that it was paid for. */
 const SOCIAL_SOURCE = /^(?:facebook|fb|instagram|ig|meta|linkedin|li|twitter|x|tiktok|reddit|youtube|yt|pinterest|threads|snapchat|bluesky|whatsapp|telegram|discord)([-_]?ads?)?$/;
 const SEARCH_SOURCE = /^(?:google|bing|duckduckgo|yahoo|yandex|baidu|ecosia|qwant|naver)([-_]?ads?)?$|^(adwords|microsoft[-_]?ads?)$/;
@@ -34,6 +36,7 @@ export function classify({ referrerHost, source, medium, campaign, clickId }: To
   const social = match(host, SOCIAL) || socialSource, search = searchSource || (searchHost(host) && !match(host, AI));
   const mark = clickId ? MARKS[clickId] : undefined;
   if (mark?.source) return mark.channel;
+  if (!social && (med === "display" || med === "banner" || (!search && SHOWN.test(med)))) return "Display";
   if (ads || PAID.test(med)) return social ? "Paid social" : /social/.test(med) ? "Paid social" : search || /search|cpc|ppc/.test(med) ? "Paid search" : "Other campaign";
   if (mark) return mark.channel;
   if (/^(e-?mail|newsletter)$/.test(med) || /^(e-?mail|newsletter)$/.test(src)) return "Email";

@@ -7,6 +7,7 @@ import { openShared } from "@/app/actions/shared";
 import { MetricBoard } from "@/components/arc-pro/analytics/metric-board";
 import { AuthForm } from "@/components/app/auth-form";
 import { RangePicker } from "@/components/app/controls";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { Bars, Page, Section, ui } from "@/components/app/ui";
 import { PasswordField } from "@/components/arc/password-field/password-field";
 import { SharedFrame } from "@/components/share/frame";
@@ -42,6 +43,6 @@ export default async function Shared({ params, searchParams }: { params: Params;
   return <SharedFrame><Page {...frame}>
     <MetricBoard label={shown.results.length ? "Visits and what they brought" : "Numbers"} metrics={shown.metrics} results={shown.results} aim={shown.aim} {...shown.board} period={{ ...chartPeriod(range, site.timezone), start: undefined }} currency={site.currency} />
     {shown.lists.length > 0 && <div className={ui.columns}>{shown.lists.map(({ title, rows }) => <Section key={title} title={title}><div className={ui.card}>{rows.length ? <Bars rows={rows} /> : <p className={ui.hint}>Nothing in this period.</p>}</div></Section>)}</div>}
-    {shown.lists.length > 0 && <p className={ui.hint}>The lists count visitors. What fewer than {FEWEST} of them share is left out.</p>}
+    {shown.lists.length > 0 && <p className={ui.hint}>The lists count visitors. What fewer than {FEWEST} of them share is left out.<PlacesCredit short /></p>}
   </Page></SharedFrame>;
 }

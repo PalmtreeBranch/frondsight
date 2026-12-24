@@ -1,13 +1,15 @@
 "use server";
 import { after } from "next/server";
 import { refresh } from "next/cache";
-import { openSite } from "@/lib/auth/access.ts";
+import { openSite, staysOutside } from "@/lib/auth/access.ts";
 import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
+import { onlyOutside } from "@/lib/core/outside.ts";
 import { encrypt } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
 import { connectStripe, disconnectStripe } from "@/lib/stripe/connect.ts";
 import { askProviderSoon, connectProvider, disconnectProvider, saveHookSecret } from "@/lib/payments/connect.ts";
+import { shopAt } from "@/lib/payments/woocommerce.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { askStripeSoon, readStripe, readStripeSoon } from "@/lib/stripe/run.ts";
 import { run, word } from "./run.ts";
@@ -15,7 +17,7 @@ import { run, word } from "./run.ts";
 /** The Stripe account that belongs to a site: what its own customers pay. A service reads it in the background, and starts nothing here. */
 
 export const linkStripe = async (siteId: string, form: FormData) => run(async () => {
-  const { site } = await openSite(siteId, "admin");
+  const { site } = await openSite(siteId, "share");
   await connectStripe(site.id, word(form.get("key"), 300));
   // Years of payments can take minutes, so they are read after the answer. The page shows how far it got.
   if (!hosted()) after(() => readStripeSoon(site.id).catch(error => console.error("[frondsight] first read from Stripe failed:", error.message)));
@@ -23,19 +25,19 @@ export const linkStripe = async (siteId: string, form: FormData) => run(async ()
 });
 /** `later` says that it is asked in the background. */
 export const askStripe = async (siteId: string) => run(async () => {
-  const { site } = await openSite(siteId, "admin");
+  const { site } = await openSite(siteId, "share");
   if (hosted()) { await askStripeSoon(site.id); refresh(); return { busy: false, later: true }; }
   const round = await readStripe(site.id, { forMs: 20_000 }); refresh();
   if (round.error) throw new Error(round.error);
   return { busy: !!round.skipped, later: false };
 });
-export const unlinkStripe = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }); await disconnectStripe(site.id); refresh(); });
+export const unlinkStripe = async (siteId: string) => run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }); await disconnectStripe(site.id); refresh(); });
 
 /** The secret of a webhook, for who wants payments the moment they happen. */
 export const saveStripe = async (siteId: string, form: FormData) => run(async () => {
-  const { site } = await openSite(siteId, "admin", { locked: "fine" }), secret = word(form.get("secret"), 200);
+  const { site } = await openSite(siteId, "share", { locked: "fine" }), secret = word(form.get("secret"), 200);
   // Taking the secret away goes without a plan, a new one does not.
-  if (secret) await openSite(siteId, "admin");
+  if (secret) await openSite(siteId, "share");
   if (secret && !secret.startsWith("whsec_")) throw new Error("The signing secret starts with whsec_. Copy it from the webhook in Stripe.");
   await sql("update frondsight.sites set stripe_secret_enc = $2 where id = $1", [site.id, secret ? encrypt(secret) : null]);
   // What was heard so far came from the former endpoint.
@@ -45,9 +47,12 @@ export const saveStripe = async (siteId: string, form: FormData) => run(async ()
 
 /** The other companies that take payments, such as Polar or Paddle. All of them are read in the background. */
 export const linkProvider = async (siteId: string, provider: string, form: FormData) => run(async () => {
-  const { member, site } = await openSite(siteId, "admin");
-  await connectProvider(site.id, provider, Object.fromEntries([...form].filter(([, value]) => typeof value === "string")), member.id, await requestOrigin()); refresh();
+  const { member, site } = await openSite(siteId, "share"), given = Object.fromEntries([...form].filter(([, value]) => typeof value === "string"));
+  // A shop of this kind alone stands where somebody says it does. All others are asked at the address of their company.
+  const shop = provider === "woocommerce" && staysOutside(member) && shopAt(word(given.shop, 500));
+  if (shop) await onlyOutside(new URL(shop).hostname);
+  await connectProvider(site.id, provider, given, member.id, await requestOrigin()); refresh();
 });
-export const askProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "admin"); await askProviderSoon(site.id, provider); refresh(); });
-export const unlinkProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "admin", { locked: "fine" }); await disconnectProvider(site.id, provider); refresh(); });
-export const saveProviderSecret = async (siteId: string, provider: string, form: FormData) => run(async () => { const { site } = await openSite(siteId, "admin"); await saveHookSecret(site.id, provider, word(form.get("secret"), 400)); refresh(); });
+export const askProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "share"); await askProviderSoon(site.id, provider); refresh(); });
+export const unlinkProvider = async (siteId: string, provider: string) => run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }); await disconnectProvider(site.id, provider); refresh(); });
+export const saveProviderSecret = async (siteId: string, provider: string, form: FormData) => run(async () => { const { site } = await openSite(siteId, "share"); await saveHookSecret(site.id, provider, word(form.get("secret"), 400)); refresh(); });
