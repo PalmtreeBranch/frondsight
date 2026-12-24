@@ -234,7 +234,7 @@ analytics.track("invoice_paid", {
 
 Connect the key of your provider's sandbox under **Settings → Payments**. A site that has no real payments yet allows that. Then open your website with `?utm_source=test` at the end of its address, and buy something there with one of the provider's test cards.
 
-Look under *Latest payments* on the page Revenue. The payment says which channel it came from, and with that address it is Other campaign. If it says Unknown, the checkout did not carry the visit, and the row of your provider under **Settings → Payments** says [what to do about it](payments.md#purchases-without-a-visit). At Stripe you see what it carried on the page of the payment, at its checkout session.
+Look under *Latest payments* on the page Revenue. The payment says which channel it came from, and with that address it is Other campaign. If it says "No known visit", the checkout did not carry the visit, and the row of your provider under **Settings → Payments** says [what to do about it](payments.md#purchases-without-a-visit). At Stripe you see what it carried on the page of the payment, at its checkout session.
 
 A visit on localhost is only counted with `data-local="true"` on the script tag. A browser that [you left out](tracking.md#leave-your-own-visits-out) is never counted.
 
