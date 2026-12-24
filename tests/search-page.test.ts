@@ -4,6 +4,7 @@ import { signedIn, type Browser } from "./signed-in.ts";
 import { fakeGoogle, type FakeGoogle, type Hit } from "./fake-google.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import Sources from "../app/[site]/sources/page.tsx";
+import VisitPage from "../app/[site]/visits/[id]/page.tsx";
 import { removePerson } from "../lib/accounts/people.ts";
 import { deleteAccount } from "../lib/accounts/account.ts";
 import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, letSearchOut, searchChoices } from "../app/actions/search.ts";
@@ -15,7 +16,9 @@ import { searchChores } from "../lib/chores/search.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { ANSWERS } from "../lib/docs/answers.ts";
+import { visitText } from "../lib/query/as-text.ts";
 import { reportByName } from "../lib/reports/registry.ts";
+import { memberView } from "../lib/share/view.ts";
 import { odd } from "./docs-fits.ts";
 
 const world = globalThis as unknown as { __frondsightOutside?: Outside; __frondsightKept?: unknown; __frondsightGoogle?: unknown };
@@ -47,6 +50,25 @@ const start = async (who = ann, site = "s1") => { const answer = await who.ask(c
 const comeBack = async (address: URL | string, who = ann) => { const answer: Response = await who.run(() => back(new Request(address))); expect(answer.status).toBe(303); expect(answer.headers.get("cache-control")).toBe("no-store"); return answer.headers.get("location"); };
 const signIn = async (who = ann, site = "s1") => comeBack(google.agree((await start(who, site)).to, "ann"), who);
 const connections = () => sql("select site_id, kind from frondsight.outside");
+
+describe("the page of a visit", () => {
+  const seen = async (origin: object = {}, entry = "/pricing", who = ann) => {
+    await sql("delete from frondsight.events; delete from frondsight.sessions"); const id = "0a1b2c3d-0000-4000-8000-000000000001", at = new Date(Date.now() - 3_600_000);
+    await insert("sessions", { id, site_id: "s1", visitor_id: "v", started_at: at, last_at: at, entry_path: entry, pageviews: 1, channel: "Organic search", referrer_host: "google.com", country: "SE", device: "Mobile", ...origin });
+    await insert("events", { site_id: "s1", session_id: id, name: "$pageview", source: "browser", path: entry, ts: at });
+    const html = String(await who.show(VisitPage, { site: "s1", id })).replaceAll("<!-- -->", ""), copy = await visitText((await siteById("s1"))!, memberView("admin", true), id), told = JSON.stringify(await reportByName("get_visit")!.run((await siteById("s1"))!, { visit_id: id })); expect(html).toContain("Step by step");
+    for (const other of [copy, told]) { expect(other).not.toContain("acme"); expect(other).not.toContain("typed"); } return html;
+  };
+  it("says what many people typed who came to the same page, for a visit from Google and no other", async () => {
+    google.hits.set(DOMAIN, [hit({ clicks: 30 }), hit({ term: "acme <b>cost</b>", clicks: 12 }), hit({ term: "acme rare", clicks: 9 })]); expect(await seen()).not.toContain("typed"); await signIn(); google.asked.length = 0;
+    const html = await seen(); expect(html).toContain("Google does not say what this person typed."); expect(html).toContain("acme pricing"); expect(html).toContain("acme &lt;b&gt;cost&lt;/b&gt;"); expect(html).not.toContain("acme rare"); expect(await seen({}, "/pricing", vic)).toContain("acme pricing");
+    expect(google.asked.length).toBeGreaterThan(0); expect(JSON.stringify(google.asked.map(({ body }) => body))).not.toMatch(/country|device/i);
+    for (const origin of [{ referrer_host: "bing.com" }, { referrer_host: null }, { utm_source: "google", utm_medium: "cpc" }]) expect(await seen(origin), JSON.stringify(origin)).not.toContain("typed"); expect(await seen({}, "/other")).not.toContain("typed");
+  });
+  it("shows the visit without them when Google does not answer", async () => {
+    google.hits.set(DOMAIN, [hit({ clicks: 30 })]); await signIn(); google.instead.push(...Array.from({ length: 5 }, () => ({ path: /query$/, give: { status: 503, body: {} } }))); expect(await seen()).not.toContain("typed");
+  });
+});
 
 describe("the page for search terms", () => {
   it("offers to connect, leads to Google and back, and then shows what people typed", async () => {

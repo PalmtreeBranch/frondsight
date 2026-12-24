@@ -27,6 +27,12 @@ At pages stand our own numbers: what visitors from Google's search brought who a
 
 An example: a page brought 700 euros, and in the same days it got four clicks for one term, one for a second and two for a third. They get 400, 100 and 200 euros. What no term can be named for stands in the last row, so the column adds up to what Google brought.
 
+## On a single visit
+
+Google does not say what one person typed. On a visit from Google's search, FrondSight shows up to three terms that brought the most people to the same page over the last 28 days, each with ten clicks or more. They go by the page alone. The day, the country and the device of the visit play no part, because with these a guess about many would become a statement about one. When there are too few clicks, nothing stands there.
+
+You see them on the page of the visit and nowhere else: they are not in *Copy as text*, in the API, in files or on shared pages.
+
 ## Why the numbers differ from yours
 
 - Google counts clicks, and FrondSight counts visits and visitors.

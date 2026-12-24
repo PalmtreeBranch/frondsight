@@ -148,6 +148,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **Conversion and Per visitor stand side by side** at the end of the second row, whatever the chart draws, and count from the first visit on. Pages per visitor is new in the first row. Rest on a figure to read what it means, click a day to keep all of its numbers open, and find ten rows in each list, a thousand in the full one.
 - One key chooses the period: **T** for today, **W** for 7 days, and more under **?**. A round arrow reads the numbers again. The theme can go back to following your system.
 - **What made a day unusual.** A day with far more or far fewer visitors than usual gets a mark on the overview, and its box says which source, page or country made it so. Any point of the chart opens the notes of its days.
+- **Search terms on a visit.** With Search Console connected, a visit from Google shows what people typed most often who came to the same page. It never claims to know what this person typed.
 - **Bots compared.** Tick companies, single bots or pages on the page Bots, and each gets a line of its own.
 - **More about bots for programs.** `get_bots` has the fetches over time and works for one page, `get_bot_pages` lists up to 1,000 pages and goes on, `save_bots` changes what is counted, and `get_plan` says how much of the month's room for bots is taken.
 
