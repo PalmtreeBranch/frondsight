@@ -397,7 +397,7 @@ export interface MoneyReport {
   timing: { days: number | null; visits: number | null; known: number; byVisits: { label: string; customers: number }[]; byDays: { label: string; customers: number }[] };
   /** What was paid in currencies that nobody can count into that of the site. Filters about the visit are not asked of it. */
   otherCurrencies: { currency: string; revenue: number }[];
-  recent: { id: number; ts: Date; account_id: string | null; name: string; revenue: number; source: string; channel: string | null; props: Record<string, unknown> | null }[];
+  recent: { id: number; ts: Date; account_id: string | null; name: string; revenue: number; /** What was paid, when it was converted. */ was: number | null; was_currency: string | null; source: string; channel: string | null; props: Record<string, unknown> | null }[];
   truncated: boolean;
 }
 
@@ -416,7 +416,7 @@ export async function moneyReport(site: Site, range: Range, options: { by?: Mone
   ]), { people, payments, customers, truncated } = loaded;
   // Only who paid is known here, so the latest payments are those of whoever has a part in the numbers above.
   const inside = visits ? payments.filter(payment => partOf(wonBy(people, payment), model, narrowed) > 0) : [], nameless = inside.some(({ who }) => !who);
-  const recent = await ask(site.id, `select e.id, e.ts, e.account_id, e.name, e.revenue::float8 as revenue, e.source, a.channel, a.props
+  const recent = await ask(site.id, `select e.id, e.ts, e.account_id, e.name, e.revenue::float8 as revenue, e.was::float8 as was, e.was_currency, e.source, a.channel, a.props
     from ${paidIn(latest, `e.currency = ${latest.add(site.currency)}${visits ? ` and (${PAYER} = any(${latest.add([...new Set(inside.flatMap(({ who }) => who ?? []))])}::text[])${nameless ? ` or ${PAYER} is null` : ""})` : ""}`)} order by e.ts desc, e.id desc limit 25`, latest.values);
   const names = Object.keys(MODELS) as Model[], rows = new Map<string, MoneyReport["rows"][number]>(), byPath = new Map<string, { steps: string[]; customers: number; revenue: number; days: number[] }>();
   const series = loaded.slots.map(({ at }) => ({ at, revenue: 0, fresh: 0, repeat: 0 }));
