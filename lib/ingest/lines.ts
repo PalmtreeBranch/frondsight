@@ -1,6 +1,7 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { json } from "../api/http.ts";
-import { hosted, numberEnv } from "../core/env.ts";
+import { poolSize } from "../core/db.ts";
+import { hosted } from "../core/env.ts";
 import { Busy, Gate, isBusy } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
 
@@ -51,7 +52,7 @@ const patiently = (until: number): Patience => async run => {
 };
 
 // The script has two addresses, one of them for sites that pass the visits on. This is one line for both.
-const PER_SITE = 1_000, IN_ALL = 5_000, open = () => ({ gate: new Gate({ each: 4, all: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), patience: MINUTE }), visitors: new Map<string, Promise<void>>(), sites: new Map<string, number>(), all: 0 });
+const PER_SITE = 1_000, IN_ALL = 5_000, open = () => ({ gate: new Gate({ each: 4, all: poolSize(), patience: MINUTE }), visitors: new Map<string, Promise<void>>(), sites: new Map<string, number>(), all: 0 });
 const hits = ((globalThis as unknown as { __frondsightHits?: ReturnType<typeof open> }).__frondsightHits ??= open());
 /**
  * The messages of one visitor go one after the other, as they came. A page says at the same moment that it was opened and who
