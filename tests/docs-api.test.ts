@@ -34,6 +34,7 @@ const NARROWED: Record<string, unknown>[] = [...[{ channel: "Email" }, { country
 const splits = (name: string): string[] => { const { enum: all, description = "" } = reportByName(name)!.input.properties.by ?? {}; return all ?? /one of ([\w, ]+), or /i.exec(description)?.[1].split(", ") ?? []; };
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
+  "get_live.eventsSince": "only with filters on a site with more than 5,000 visits a day",
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool",
   "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "draft_alert.traffic.usual": "after some weeks", "get_account.likely.couldBring": "once customers are a year old", "get_account.account.is_user": "in a version that comes",
   "get_domain.names.warning": "while something is in the way of a name",

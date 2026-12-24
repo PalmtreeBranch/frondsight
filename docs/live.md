@@ -6,7 +6,9 @@ A page that is only being read sends nothing. So a visitor counts as there for f
 
 ## The map
 
-Each dot is a place, and a larger one is several people. The dot pulses when somebody there does something. On the map, the arrow keys go from place to place. **Globe** shows the same on a ball, which you turn with the mouse, a finger or the arrow keys. The lists below have every figure as well.
+Each dot is a place, and a larger one is several people. The dot pulses when somebody there does something. On the map, the arrow keys go from place to place. **Globe** shows the same on a ball, which you turn with the mouse, a finger or the arrow keys. It turns by itself, and waits while you point at it. The lists below have every figure as well.
+
+On the globe everybody has a face, and below it stands what they did last: the page they are on, "Signed up" or "Paid EUR 29". Places close to each other share one group, and come apart when you go nearer. Choose a face to follow that visitor, or a country to see only the people there. Where [single visits](visits.md) are switched off, there are only dots.
 
 A visitor stands in the middle of their city or their region when more than 100,000 people live there, and otherwise in the middle of their country. Without [regions and cities](hosting.md#regions-and-cities) only the country is known.
 
@@ -14,7 +16,13 @@ A visitor stands in the middle of their city or their region when more than 100,
 
 One row for each visitor: the page they are on, where they came from, and how long they have been there. The names and faces are made up, because FrondSight does not know who anybody is. The same visitor keeps their name, and gets a new one the next day unless they [agreed to be recognised](tracking.md#returning-visitors). Whoever is signed in stands there with their account.
 
-Choose somebody to see everything they did in this visit, and to follow along.
+Choose somebody to see everything they did in this visit, and to follow along. Beside it stands how many visits they have made, as far as they were recognised.
+
+## Latest events
+
+The latest 40 events of the last 24 hours, from your website, your servers, a database and your payment company. On a busy site a signup is soon pushed out by the pages that others open, so **Signups** and **Payments** show these alone, and **Events** everything but pages.
+
+With a [filter](filters.md) you see what these visitors did. What a server or the payment company told counts as well, by where the account came from.
 
 ## Look at one part
 

@@ -35,7 +35,7 @@ export function People({ people, visitors, at, narrowed, onPick }: { people: Liv
 export function Person({ siteId, person, at, timezone, noun, onBack }: { siteId: string; person: LivePerson; at: string; timezone: string; noun: string; onBack: () => void }) {
   const search = useSearchParams(), here = Date.parse(at) - Date.parse(person.last) < 5 * 60_000, facts: [string, string][] = [
     [here ? "On" : "Left from", person.page ?? "No page"], ["Came", `${clock(person.since, timezone)}, ${cameFrom(person).toLowerCase()}`], ["Is in", person.place], ["Uses", [uses(person), person.os].filter(Boolean).join(", ")],
-    ["Pages", count(person.pages)], ["Events", count(person.events)], ...(here ? [] : [["Last seen", dateTime(person.last, timezone)] as [string, string]]),
+    ...(person.visits ? [["Visits", person.visits < 1_000 ? count(person.visits) : `${count(person.visits)} or more`] as [string, string]] : []), ["Pages", count(person.pages)], ["Events", count(person.events)], ...(here ? [] : [["Last seen", dateTime(person.last, timezone)] as [string, string]]),
   ];
   return <section className={cx(ui.card, ui.stack, ui.aside)} aria-label="Visitor">
     <div className={styles.alone}><Face look={person.look} size={48} /><div className={ui.headText}><h2 className={ui.cardTitle}>{person.account?.name ?? person.name}</h2><span className={ui.hint}>{here ? `Here for ${since(person.since, at) === "Just came" ? "less than a minute" : since(person.since, at)}` : "This visit is over"}</span></div></div>

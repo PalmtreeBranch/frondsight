@@ -9,7 +9,7 @@ import { setupState } from "../setup.ts";
 import type { Viewer } from "../share/view.ts";
 import { isLasting, visitorLook, visitorName, type Look } from "../visitor.ts";
 import { ask, askOne } from "./ask.ts";
-import { DIMENSIONS, filterSql, NONE, notExcluded, placeIn, testsOf, type FilterKey, type Filters } from "./filters.ts";
+import { DIMENSIONS, eventsIn, filterSql, meanwhile, NONE, notExcluded, placeIn, testsOf, type FilterKey, type Filters } from "./filters.ts";
 import { outcomes } from "./outcomes.ts";
 import { visitorsSql } from "./people.ts";
 import { periodOf } from "./period.ts";
@@ -24,6 +24,11 @@ export const PRESENT = "5 minutes";
 export const LISTED = 8, PEOPLE = 100, PLACES = 300, EVENTS = 40;
 /** Among how many of the latest visits it looks for those that pass a filter. */
 const LOOKED = 5_000;
+/** Which events the log shows. A signup or a payment would go under among the pages that are opened meanwhile, so each kind has its own latest ones. */
+export const LOGS = { all: "All", events: "Events", signups: "Signups", payments: "Payments" } as const;
+export type LogOf = keyof typeof LOGS;
+/** How many visits of one person are counted. */
+const VISITS = 1_000;
 const STEP = 15 * 60_000, HOURS = 8, PROPS = 6, LONG = 80;
 
 /** One row of a list. `key` is the filter that a click on it sets, and without one it cannot be clicked. */
@@ -37,6 +42,7 @@ export interface LivePerson {
   name: string; look: Look; /** They agreed to be recognised, so the name stays the same tomorrow. */ lasting: boolean;
   account: { id: string; name: string } | null; page: string | null; source: string | null; channel: string; country: string | null; place: string;
   device: string | null; browser: string | null; os: string | null; since: string; last: string; pages: number; /** What they did besides opening pages. */ events: number;
+  /** How many visits they have made by now, with this one, as far as they were recognised. Only of those who are here. */ visits?: number;
 }
 export interface LiveEvent {
   id: number; ts: string; name: string; source: string; path: string | null; country: string | null; device: string | null;
@@ -45,12 +51,12 @@ export interface LiveEvent {
 }
 export interface LiveNow extends LiveMoment {
   /** Visitors in each of the last 30 minutes, the oldest first. */ minutes: number[];
-  /** Null where visits may not be looked at one by one. */ people: LivePerson[] | null; events: LiveEvent[] | null;
+  /** Null where visits may not be looked at one by one. */ people: LivePerson[] | null; events: LiveEvent[] | null; /** Which events these are. */ log: LogOf; /** With filters it looks no further back than until here, on a site where a lot happens. Without it, it is 24 hours. */ since?: string;
   /** The visit that everything is narrowed to, also when it is over. */ visit?: LivePerson | null;
   /** They are not shown because the filters lead to a place where too few people live. */ few?: true;
 }
 /** What the page is narrowed to. A visit is known by its id and is no filter of the reports. */
-export interface LiveOnly { filters?: Filters; visit?: string | null }
+export interface LiveOnly { filters?: Filters; visit?: string | null; /** Which events are listed. It narrows nothing else. */ log?: LogOf }
 
 /** Counts for each moment in `here`, which holds one row for each visitor there. A tag says more about a source than the site that the click came from. */
 const LISTS = `select at, what, value, n from (
@@ -91,12 +97,12 @@ const isNarrow = ({ filters = {}, visit }: LiveOnly) => !!visit || testsOf(filte
 
 /** `s` is the row of a visit, `a` its account. Only the one property that names the account is read, because all of them can be a lot. */
 export const person = (label: string) => `s.id, s.visitor_id, s.account_id, a.props ->> ${label} as label, s.exit_path, s.channel, coalesce(s.utm_source, s.referrer_host) as source, s.country, s.region, s.city, s.device, s.browser, s.os, s.started_at, s.last_at, s.pageviews, s.custom_events`;
-export type PersonRow = Record<"id" | "visitor_id" | "channel" | "started_at" | "last_at", string> & Record<"account_id" | "label" | "exit_path" | "source" | "country" | "region" | "city" | "device" | "browser" | "os", string | null> & Record<"pageviews" | "custom_events", number>;
+export type PersonRow = Record<"id" | "visitor_id" | "channel" | "started_at" | "last_at", string> & Record<"account_id" | "label" | "exit_path" | "source" | "country" | "region" | "city" | "device" | "browser" | "os", string | null> & Record<"pageviews" | "custom_events", number> & { visits?: number };
 const accountOf = (site: Site, viewer: Viewer, id: string | null, label: string | null) => (id && viewer.accounts ? { id, name: accountName(site, id, site.account_label_prop ? { [site.account_label_prop]: label } : null) } : null);
 export const toPerson = (site: Site, viewer: Viewer, row: PersonRow): LivePerson => ({
   id: row.id, name: visitorName(row.visitor_id), look: visitorLook(row.visitor_id), lasting: isLasting(row.visitor_id), account: accountOf(site, viewer, row.account_id, row.label),
   page: row.exit_path, source: row.source, channel: row.channel, country: row.country, place: called(placeOf(row)), device: row.device, browser: row.browser, os: row.os,
-  since: iso(row.started_at), last: iso(row.last_at), pages: row.pageviews, events: row.custom_events,
+  since: iso(row.started_at), last: iso(row.last_at), pages: row.pageviews, events: row.custom_events, ...(row.visits === undefined ? {} : { visits: row.visits }),
 });
 
 /** Ids that only the provider knows say nothing to whoever reads along. */
@@ -112,16 +118,26 @@ export function toEvent(site: Site, viewer: Viewer, row: Record<string, any>): L
   };
 }
 
+/**
+ * Everything that happened in visit `s`: what the page sent, and what a server, a database or a payment company told of the account
+ * in the meantime. The filter "Event in the visit" goes by the same rule.
+ */
+export const happened = (viewer: Viewer, columns: string) => `(select ${columns} from frondsight.events e where e.session_id = s.id and e.site_id = s.site_id${viewer.accounts ? `
+  union all select ${columns} from frondsight.events e where ${meanwhile("e", "s")}` : ""})`;
+/** How many visits the person of visit `s` has made, by what they are known as there. */
+const soFar = (viewer: Viewer) => { const by = (column: string) => `(select count(*)::int from (select 1 from frondsight.sessions v where v.site_id = s.site_id and v.${column} = s.${column} limit ${VISITS}) v)`; return viewer.accounts ? `case when s.user_id is not null then ${by("user_id")} when s.account_id is not null then ${by("account_id")} else ${by("visitor_id")} end` : by("visitor_id"); };
+
 /** Whether visits may be looked at one by one: by whoever asks, and on this site at all. */
 export const mayFollow = (site: Site, viewer: Viewer) => viewer.visits && site.single_visits;
 /** Where few people live, whoever looks at a single visit from there could guess who it was. So a filter that leads to such a place shows sums only. */
 export const namesAll = (filters: Filters = {}) => testsOf(filters).every(({ key, test, values }) => (key !== "region" && key !== "city") || (test === "is" && values.every(value => value !== NONE && mayName(placeIn(key, value)))));
 /** What an answer depends on besides the site, so that nobody gets what was worked out for somebody who may see more. */
-const asked = (what: string, viewer: Viewer, only: LiveOnly = {}) => JSON.stringify([`live ${what}`, viewer.visits, viewer.accounts, viewer.money, testsOf(only.filters ?? {}).map(({ name, values }) => [name, values]), only.visit ?? null]);
+const asked = (what: string, viewer: Viewer, only: LiveOnly = {}) => JSON.stringify([`live ${what}`, viewer.visits, viewer.accounts, viewer.money, testsOf(only.filters ?? {}).map(({ name, values }) => [name, values]), only.visit ?? null, only.log ?? "all"]);
 
 /** Now. Everybody who looks at the same view within two seconds gets the same answer. */
 export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promise<LiveNow> => kept(site.id, asked("now", viewer, given), 2, async () => {
-  const only = { ...given, filters: await whom(site, viewer, given.filters ?? {}) };
+  // Whoever may not see money cannot ask for payments alone either.
+  const only = { ...given, filters: await whom(site, viewer, given.filters ?? {}) }, kind: LogOf = given.log === "payments" && !viewer.money ? "events" : given.log ?? "all";
   const may = mayFollow(site, viewer), follow = may && namesAll(only.filters), narrow = isNarrow(only), label = site.account_label_prop ?? "", here = new Params(), times = new Params(), log = new Params();
   // Of each visitor the visit that they are in, and only then the filters. The other way round somebody who went on to another page would still be on the first one.
   const site1 = here.add(site.id), present = `select now() as at, s.* from (select distinct on (s.visitor_id) s.* from frondsight.sessions s
@@ -129,24 +145,30 @@ export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promi
   const site2 = times.add(site.id), minutes = `select floor(extract(epoch from now() - e.ts) / 60)::int as ago, count(distinct e.visitor_id)::int as n from frondsight.events e
     ${narrow ? `join frondsight.sessions s on s.id = e.session_id and ${passed(times, site, only)}` : ""}
     where e.site_id = ${site2} and e.ts > now() - interval '30 minutes' and e.ts <= now() and e.source = 'browser' and e.visitor_id is not null and ${notExcluded("e")} group by 1`;
-  const site3 = log.add(site.id), name3 = log.add(label), columns = `e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.session_id, e.visitor_id, e.account_id, e.props, e.revenue, e.currency, a.props ->> ${name3} as label`, late = `e.ts <= now() + interval '1 minute' and ${notExcluded("e")} order by e.ts desc, e.id desc limit ${EVENTS}`, account = "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id";
-  // The latest events of some visits stand in the latest of these visits, since each of them ends with one. How far back it looks has an end, or a filter that hardly anybody matches goes through a whole day.
-  const events = narrow ? `with near as (select s.* from frondsight.sessions s where s.site_id = ${site3} and s.last_at > now() - interval '24 hours' order by s.last_at desc limit ${LOOKED}),
-      v as materialized (select s.id from near s where ${passed(log, site, only)} order by s.last_at desc limit ${EVENTS})
-      select ${columns} from v cross join lateral (select * from frondsight.events e where e.session_id = v.id and e.site_id = ${site3} order by e.ts desc, e.id desc limit ${EVENTS}) e ${account} where ${late}`
+  // How far back it looks has an end, or a filter that hardly anybody matches goes through a whole day of a large site.
+  const day = Date.now() - 24 * 3_600_000, far = follow && narrow && !only.visit ? await askOne<{ at: Date | null }>(site.id, "select (select s.last_at from frondsight.sessions s where s.site_id = $1 and s.last_at > $2 order by s.last_at desc offset $3 limit 1) as at", [site.id, new Date(day), LOOKED]) : undefined;
+  const site3 = log.add(site.id), name3 = log.add(label), columns = `e.id, e.ts, e.name, e.source, e.path, e.country, e.device, e.session_id, e.visitor_id, e.account_id, e.props, e.revenue, e.currency, a.props ->> ${name3} as label`, account = "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id";
+  const wanted = kind === "all" ? "true" : kind === "signups" ? `e.name = ${log.add(site.signup_event)}` : kind === "payments" ? "e.revenue is not null" : "e.name <> '$pageview'", from = new Date(Math.max(day, far?.at?.getTime() ?? 0)), late = `${wanted} and e.ts <= now() + interval '1 minute' and ${notExcluded("e")} order by e.ts desc, e.id desc limit ${EVENTS}`;
+  const events = only.visit ? `select ${columns} from frondsight.sessions s cross join lateral ${happened(viewer, "e.*")} e ${account} where s.last_at > now() - interval '24 hours' and ${passed(log, site, only)} and s.site_id = ${site3} and ${late}`
+    // An event without a visit passes as it does in every other report: by what its account took along.
+    : narrow ? `select ${columns} from ${eventsIn(log, site.id, from, new Date(day + 25 * 3_600_000), only.filters, ` ${account}`)} and e.site_id = ${site3} and ${late}`
+    // Pages are most of what happens, so the latest of everything else are found name by name, and not by going through the pages.
+    : kind === "events" ? `with recursive names as ((select name, 1 as n from frondsight.events where site_id = ${site3} order by name limit 1)
+      union all select (select e.name from frondsight.events e where e.site_id = ${site3} and e.name > names.name order by e.name limit 1), n + 1 from names where names.name is not null and n < 2000)
+      select ${columns} from names cross join lateral (select * from frondsight.events e where e.site_id = ${site3} and e.name = names.name and e.ts > now() - interval '24 hours' and e.ts <= now() + interval '1 minute' order by e.ts desc, e.id desc limit ${2 * EVENTS}) e ${account} where ${late}`
     : `select ${columns} from frondsight.events e ${account} where e.site_id = ${site3} and e.ts > now() - interval '24 hours' and ${late}`;
   const [now, bars, latest, picked] = await Promise.all([
     askOne<{ at: Date; visitors: number; counts: Count[]; spots: Spot[]; people: PersonRow[] | null }>(site.id, `with here as materialized (${present})
       select now() as at, (select count(*)::int from here) as visitors, ${all(LISTS)} as counts, ${all(SPOTS)} as spots,
-        ${follow ? all(`select ${person(here.add(label))} from here s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id order by s.last_at desc, s.id limit ${PEOPLE}`) : "null::json"} as people`, here.values),
+        ${follow ? all(`select ${person(here.add(label))}, ${soFar(viewer)} as visits from here s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id order by s.last_at desc, s.id limit ${PEOPLE}`) : "null::json"} as people`, here.values),
     ask<{ ago: number; n: number }>(site.id, minutes, times.values), follow ? ask(site.id, events, log.values) : null,
-    follow && only.visit ? askOne<PersonRow>(site.id, `select ${person("$3")} from frondsight.sessions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = $1 and s.id = $2 and ${notExcluded("s")}`, [site.id, only.visit, label]) : null,
+    follow && only.visit ? askOne<PersonRow>(site.id, `select ${person("$3")}, ${soFar(viewer)} as visits from frondsight.sessions s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id where s.site_id = $1 and s.id = $2 and ${notExcluded("s")}`, [site.id, only.visit, label]) : null,
   ]);
   const each = Array.from({ length: 30 }, () => 0);
   for (const row of bars) if (row.ago >= 0 && row.ago < 30) each[29 - row.ago] = row.n;
   return {
     at: iso(now!.at as unknown as string), visitors: now!.visitors, lists: lists(now!.counts), places: places(now!.spots), minutes: each,
-    people: now!.people?.map(row => toPerson(site, viewer, row)) ?? null, events: latest?.map(row => toEvent(site, viewer, row)) ?? null,
+    people: now!.people?.map(row => toPerson(site, viewer, row)) ?? null, events: latest?.map(row => toEvent(site, viewer, row)) ?? null, log: kind, ...(far?.at ? { since: iso(from as unknown as string) } : {}),
     ...(only.visit && follow ? { visit: picked ? toPerson(site, viewer, picked) : null } : {}), ...(may && !follow ? { few: true as const } : {}),
   };
 });

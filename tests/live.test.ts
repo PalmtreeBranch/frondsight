@@ -1,10 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { liveDots } from "../components/map/live-map.tsx";
-import { tell } from "../components/live/words.ts";
+import { groupsOf } from "../components/map/crowd.tsx";
+import { liveDots, standing } from "../components/map/live-map.tsx";
+import { doing, tell } from "../components/live/words.ts";
 import { forgetKept } from "../lib/core/kept.ts";
 import type { Site } from "../lib/core/sites.ts";
 import type { Filters } from "../lib/query/filters.ts";
-import { liveBrief, liveHistory, liveNow, liveToday, type LiveEvent, type LiveNow } from "../lib/query/live.ts";
+import { liveBrief, liveHistory, liveNow, liveToday, type LiveEvent, type LiveNow, type LivePerson, type LogOf } from "../lib/query/live.ts";
 import { getLive, getLiveHistory } from "../lib/reports/live.ts";
 import { keyView, memberView, shareView } from "../lib/share/view.ts";
 import { visitorName } from "../lib/visitor.ts";
@@ -21,7 +22,7 @@ async function visit(n: number, last: number, more: Record<string, unknown> = {}
   return row;
 }
 const event = (name: string, minutes: number, more: Record<string, unknown> = {}) => insert("events", { site_id: "s1", ts: ago(minutes), name, source: "browser", ...more });
-const now = (only: { filters?: Filters; visit?: string } = {}, viewer = me) => { forgetKept("s1"); return liveNow(site, viewer, only); };
+const now = (only: { filters?: Filters; visit?: string; log?: LogOf } = {}, viewer = me) => { forgetKept("s1"); return liveNow(site, viewer, only); };
 const list = (answer: Pick<LiveNow, "lists">, name: keyof LiveNow["lists"]) => answer.lists[name].map(row => [row.value, row.visitors]);
 
 beforeEach(async () => { await reset(); forgetKept("s1"); site = await makeSite(); });
@@ -123,6 +124,42 @@ describe("what happens", () => {
     const poor = (await now({}, { ...me, money: false })).events![0]; expect(poor).not.toHaveProperty("amount"); expect(JSON.stringify(poor)).not.toContain("10.5");
   });
 
+  it("shows signups, payments and everything but pages by themselves, however many pages were opened since", async () => {
+    await insert("accounts", { site_id: "s1", id: "org1" });
+    site = { ...site, signup_event: "signup" }; await event("signup", 90, { account_id: "org1" }); await event("invoice_paid", 80, { source: "stripe", account_id: "org1", revenue: 29, currency: "EUR" }); await event("import", 70); await event("refund", 60, { source: "stripe", account_id: "org1", revenue: -29, currency: "EUR" });
+    await event("signup", 26 * 60); await event("import", -30);
+    for (let n = 1; n <= 45; n++) await event("$pageview", n / 2, { path: `/${n}` });
+    const names = async (log?: LogOf, viewer = me, more = {}) => { const { events, log: said } = await now({ ...more, ...(log ? { log } : {}) }, viewer); expect(said).toBe(log === "payments" && !viewer.money ? "events" : log ?? "all"); return events!.map(row => row.name); };
+    expect(new Set(await names())).toEqual(new Set(["$pageview"])); expect(await names("events")).toEqual(["refund", "import", "invoice_paid", "signup"]); expect(await names("signups")).toEqual(["signup"]); expect(await names("payments")).toEqual(["refund", "invoice_paid"]);
+    // Whoever may not see money does not learn which of them were payments. Everything else on the page stays as it is.
+    expect(await names("payments", { ...me, money: false })).toEqual(["refund", "import", "invoice_paid", "signup"]); expect((await now({ log: "signups" })).visitors).toBe((await now()).visitors);
+    // The forty latest, also when one name has more than that.
+    for (let n = 1; n <= 50; n++) await event("click", n); expect(await names("events")).toEqual(Array(40).fill("click"));
+  });
+
+  it("keeps what a server or a payment company told when the page is narrowed, as far as it fits", async () => {
+    await insert("accounts", { site_id: "s1", id: "se", country: "SE", channel: "Direct" }); await insert("accounts", { site_id: "s1", id: "de", country: "DE", channel: "Direct" });
+    await visit(1, 5, { account_id: "se", exit_path: "/bill" }, 20); await visit(2, 6, { account_id: "de", country: "DE" }, 20);
+    const paid = (minutes: number, account: string, name = "invoice_paid") => event(name, minutes, { source: "stripe", account_id: account, revenue: 29, currency: "EUR" });
+    // One during the visit, and one that Stripe told ten minutes later.
+    await paid(8, "se"); await paid(2, "se", "checkout_paid"); await paid(3, "de"); await event("call", 4, { source: "server", account_id: "se" });
+    const names = async (only: Parameters<typeof now>[0]) => (await now(only)).events!.map(row => row.name);
+    expect(await names({ filters: { country: "SE" } })).toEqual(["checkout_paid", "call", "$pageview", "invoice_paid", "$pageview"]); expect(await names({ filters: { country: "SE" }, log: "payments" })).toEqual(["checkout_paid", "invoice_paid"]);
+    expect(await names({ filters: { country: "DE" }, log: "events" })).toEqual(["invoice_paid"]); expect(await names({ filters: { country: "FR" } })).toEqual([]);
+    // Of one visitor it shows what happened while they were there, and never what belongs to somebody else.
+    expect(await names({ visit: id(1) })).toEqual(["$pageview", "invoice_paid", "$pageview"]); expect(await names({ visit: id(2) })).toEqual(["$pageview", "$pageview"]);
+  });
+
+  it("says how many visits somebody has made, by what they are known as", async () => {
+    await insert("accounts", { site_id: "s1", id: "org1" });
+    // Two people of one account, one who agreed to be recognised, and one of today.
+    await visit(1, 1, { account_id: "org1", user_id: "jo" }); await visit(2, 400, { account_id: "org1", user_id: "jo", visitor_id: "dx" }); await visit(3, 900, { account_id: "org1", user_id: "al" });
+    await visit(4, 2, { visitor_id: "p1" }); await visit(5, 3_000, { visitor_id: "p1" }); await visit(6, 4_000, { visitor_id: "p1" }); await visit(7, 3); await visit(8, 4, { account_id: "org1", visitor_id: "dy" });
+    const visits = async (viewer = me) => Object.fromEntries((await now({}, viewer)).people!.map(person => [Number(person.id.slice(-2)), person.visits]));
+    expect(await visits()).toEqual({ 1: 2, 4: 3, 7: 1, 8: 4 }); expect(await visits({ ...me, accounts: false })).toEqual({ 1: 1, 4: 3, 7: 1, 8: 1 });
+    expect((await now({ visit: id(5) })).visit).toMatchObject({ id: id(5), visits: 3 });
+  });
+
   it("cuts long properties and shows six", async () => {
     await event("import", 1, { props: JSON.stringify({ ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`p${i}`, i])), p0: "x".repeat(500), p1: { deep: [1, 2] }, p2: null }) });
     const { props } = (await now()).events![0]; expect(Object.keys(props)).toHaveLength(6); expect(props.p0).toHaveLength(81); expect(props.p1).toBe("{\"deep\":[1,2]}"); expect(props.p2).toBe("null");
@@ -147,7 +184,10 @@ describe("places", () => {
     const started = performance.now(), answer = await now();
     expect([answer.visitors, answer.people!.length, answer.lists.page.length, answer.lists.page[0].visitors]).toEqual([5000, 100, 8, 125]);
     expect(answer.people!.every((person, i, all) => !i || person.last <= all[i - 1].last)).toBe(true);
-    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(performance.now() - started).toBeLessThan(3_000); expect(answer).not.toHaveProperty("since");
+    // With a filter it looks among the latest five thousand visits, and says so.
+    expect(await now({ filters: { country: "SE" } })).not.toHaveProperty("since"); await visit(1, 60); await visit(2, 70);
+    const { since, events } = await now({ filters: { country: "SE" } }); expect(Math.round((Date.now() - Date.parse(since!)) / MINUTE)).toBe(60); expect(events!.map(event => event.visit)).toEqual([id(1)]);
   });
 });
 
@@ -233,4 +273,29 @@ it("puts a dot where somebody is, and in the middle of the country when only tha
   const { dots, rows } = liveDots([{ ...place, name: "Stockholm, Sweden", lat: 59.3, lon: 18.1 }, { ...place, name: "Sweden", visitors: 1, last: "2026-12-23T10:01:00.000Z" }, { country: null, name: "Unknown place", visitors: 4, last: at }, { country: "ZZ", name: "ZZ", visitors: 1, last: at }], at);
   expect(dots).toHaveLength(2); expect(dots[0]).toMatchObject({ lon: 18.1, lat: 59.3, n: 2, said: "2 visitors", fresh: place.last }); expect(dots[1]).toMatchObject({ n: 1, said: "1 visitor" }); expect(dots[1]).not.toHaveProperty("fresh"); expect(dots[1].lat).toBeGreaterThan(55);
   expect(rows.find(row => row.country === "SE")).toEqual({ country: "SE", value: 3, said: "3 visitors" });
+});
+
+describe("faces on the globe", () => {
+  const look = { hue: 0, ears: 0, head: 0, cheeks: 0, eyes: 0, mouth: 0 }, at = "2027-03-14T12:00:00.000Z";
+  const person = (id: string, country: string | null, place: string, more: Partial<LivePerson> = {}): LivePerson => ({ id, name: `Name ${id}`, look, lasting: false, account: null, page: `/${id}`, source: null, channel: "Direct", country, place, device: null, browser: null, os: null, since: at, last: at, pages: 1, events: 0, ...more });
+  const did = (visit: string, name: string, seconds: number, more: Partial<LiveEvent> = {}): LiveEvent => ({ id: 1, ts: new Date(Date.parse(at) + seconds * 1000).toISOString(), name, source: "browser", path: null, country: null, device: null, visit, who: null, account: null, props: {}, ...more });
+
+  it("puts everybody at the dot of their place, and those too close together into one group until somebody goes nearer", () => {
+    const { dots } = liveDots([{ country: "SE", name: "Stockholm, Sweden", lat: 59.3, lon: 18.1, visitors: 5, last: at }, { country: "SE", name: "Uppsala, Sweden", lat: 59.9, lon: 17.6, visitors: 2, last: at }, { country: "US", name: "United States", visitors: 1, last: at }, { country: null, name: "Unknown place", visitors: 1, last: at }], at);
+    const people = standing([person("1", "SE", "Uppsala, Sweden"), person("2", "SE", "Stockholm, Sweden", { account: { id: "org", name: "Acme" } }), person("3", "US", "United States"), person("4", null, "Unknown place"), person("5", "SE", "Stockholm, Sweden")], one => one.page ?? undefined);
+    expect(people[1]).toEqual({ id: "2", at: "SE Stockholm, Sweden", look, name: "Acme", did: "/2" });
+    const said = (radius: number) => groupsOf(dots, people, radius).map(group => [group.dot.name, group.people.map(one => one.id).join(""), group.n]);
+    // The group stands where something happened last, and counts everybody there, also those who are not in the list of people.
+    expect(said(280)).toEqual([["Uppsala, Sweden", "125", 7], ["United States", "3", 1]]); expect(said(280 * 40)).toEqual([["Uppsala, Sweden", "1", 2], ["Stockholm, Sweden", "25", 5], ["United States", "3", 1]]);
+    expect(groupsOf([], people, 280)).toEqual([]); expect(groupsOf(dots, [], 280)).toEqual([]);
+  });
+
+  it("says below a face what they did last, and on a wall no page and no amount", () => {
+    const jo = person("1", "SE", "Sweden", { page: "/pricing" }), say = (events: LiveEvent[] | null, aloud = false) => doing(jo, events, "signup", aloud);
+    expect(say(null)).toBe("/pricing"); expect(say([did("1", "$pageview", 0, { path: "/pricing" })])).toBe("/pricing"); expect(say([did("2", "signup", 0)])).toBe("/pricing"); expect(say([did("1", "signup", 0)])).toBe("Signed up");
+    expect(say([did("1", "invoice_paid", 0, { amount: 29, currency: "EUR" })])).toBe("Paid EUR 29"); expect(say([did("1", "import_done", 0)])).toBe("Import done"); expect(say([did("1", "refund", 0, { amount: -29, currency: "EUR" })])).toBe("Refund");
+    // They have gone on to another page since.
+    expect(say([did("1", "signup", -60)])).toBe("/pricing"); expect(doing({ ...jo, page: null }, [], "signup")).toBeUndefined();
+    expect(say(null, true)).toBeUndefined(); expect(say([did("1", "$pageview", 0, { path: "/pricing" })], true)).toBeUndefined(); expect(say([did("1", "invoice_paid", -60, { amount: 29, currency: "EUR" })], true)).toBe("Paid"); expect(say([did("1", "signup", -180)], true)).toBeUndefined();
+  });
 });

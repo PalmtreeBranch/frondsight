@@ -2,7 +2,7 @@ import type { Site } from "../core/sites.ts";
 import { country } from "../format.ts";
 import { placesNamed } from "../places/credit.ts";
 import { ask } from "../query/ask.ts";
-import { liveHistory, liveNow, type LiveCount } from "../query/live.ts";
+import { liveHistory, liveNow, LOGS, type LiveCount, type LogOf } from "../query/live.ts";
 import { narrowBy, narrowedBy, object } from "./args.ts";
 import type { Report } from "./types.ts";
 
@@ -18,22 +18,22 @@ async function propsOf(site: Site, ids: string[]) {
 }
 
 export const getLive: Report = {
-  name: "get_live", title: "Right now", right: "read", input: object({ ...narrowBy("single") }),
+  name: "get_live", title: "Right now", right: "read", input: object({ log: { type: "string", enum: Object.keys(LOGS), description: "Which events are listed, and nothing else changes: all with the pages that were opened and the default, events without them, signups, or payments with refunds." }, ...narrowBy("single") }),
   description: "Who is on the site at this moment, which is whoever did something in the last five minutes: how many visitors, on which pages, where from, on what, who they are one by one, and the latest events of the last 24 hours. Names of visitors are made up. With filters only the visitors that match are counted and only what they did is listed.",
   output: {
     visitors: { type: "integer", description: "Visitors in the last five minutes." }, minutes: { type: "array", description: "Visitors in each of the last 30 minutes, the oldest first." },
     pages: counts("pages, by the one that somebody is on"), sources: counts("sites and campaigns that they came from"), channels: counts("channels"), countries: counts("countries, by their two letters"), devices: counts("kinds of device"), browsers: counts("browsers"),
     places: { type: "array", description: "Where they are, with the largest places first. Without lat and lon only the country is known." },
-    people: { type: "array", description: "Up to a hundred visitors, the latest first: the id of the visit, a made-up name, the account if they are signed in, and what is known of the visit. Null where visits may not be looked at one by one, and with a filter for a place where few people live." },
-    events: { type: "array", description: "The latest 40 events, from the website, from servers, from a database and from payments, with their properties. Null in the same cases." },
+    people: { type: "array", description: "Up to a hundred visitors, the latest first: the id of the visit, a made-up name, the account if they are signed in, how many visits they have made by now, up to 1,000, and what is known of this one. Null where visits may not be looked at one by one, and with a filter for a place where few people live." },
+    events: { type: "array", description: "The latest 40 events of the kind asked for, from the website, from servers, from a database and from payments, with their properties. Null in the same cases." },
   },
   async run(site, args, viewer) {
-    const { filters, note } = await narrowedBy(site, args, "single", viewer), now = await liveNow(site, viewer, { filters }), props = viewer.accounts ? await propsOf(site, [...new Set((now.events ?? []).flatMap(event => (event.account ? [event.account.id] : [])))]) : null;
+    const { filters, note } = await narrowedBy(site, args, "single", viewer), now = await liveNow(site, viewer, { filters, log: args.log as LogOf | undefined }), props = viewer.accounts ? await propsOf(site, [...new Set((now.events ?? []).flatMap(event => (event.account ? [event.account.id] : [])))]) : null;
     return {
       visitors: now.visitors, minutes: now.minutes, pages: rows("path", now.lists.page), sources: rows("source", now.lists.source), channels: rows("channel", now.lists.channel), countries: rows("country", now.lists.country), devices: rows("device", now.lists.device), browsers: rows("browser", now.lists.browser),
       places: now.places.slice(0, 50).map(({ last: _, ...place }) => place), ...(now.places.length ? await placesNamed() : {}), people: now.people?.map(({ look: _, ...person }) => person) ?? null,
       events: now.events?.map(({ account, visit, who, ...event }) => ({ ...event, visit, who, accountId: account?.id ?? null, accountProps: (account && props?.get(account.id)) ?? null })) ?? null,
-      ...note, ...(now.few ? { notListed: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}),
+      ...(now.since ? { eventsSince: now.since } : {}), ...note, ...(now.few ? { notListed: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}),
     };
   },
 };

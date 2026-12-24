@@ -8,7 +8,7 @@ import styles from "./map.module.css";
 
 export interface MapRow { country: string; value: number; /** What stands below the name: "412 visitors, 31%". */ said: string }
 /** Somebody who is there now, or several at the same place. */
-export interface MapDot { id: string; lon: number; lat: number; n: number; name: string; said?: string; /** The last thing done here, when that was a moment ago. A new one makes the dot pulse once. */ fresh?: string }
+export interface MapDot { id: string; /** The country it is in. */ code?: string; lon: number; lat: number; n: number; name: string; said?: string; /** The last thing done here, when that was a moment ago. A new one makes the dot pulse once. */ fresh?: string }
 interface View { x: number; y: number; near: number }
 const WORLD: View = { x: 0, y: 0, near: 1 }, NEAREST = 12;
 
@@ -82,7 +82,7 @@ export function CountryMap({ label, rows, dots = [], unit = "visitors", write = 
       <span id={describedBy} className={styles.unseen} role="status">{spot ? `${name}: ${said}` : ""}</span>
     </div>
     {tools && <div className={styles.foot}>
-      {sorted.length > 1 && <span className={styles.legend}>{write(sorted.at(-1)!.value)}<i aria-hidden="true" />{write(most)} {unit}</span>}
+      {sorted.length > 1 && <span className={styles.legend}>{write(sorted.at(-1)!.value)}<i aria-hidden="true" />{write(most)} {most === 1 ? unit.replace(/s$/, "") : unit}</span>}
       <span className={styles.tools}>
         <button type="button" className={styles.tool} aria-label="Zoom out" disabled={view.near === 1} onClick={() => near(1 / 1.8)}><Icon icon={MinusSignIcon} size={14} /></button>
         <button type="button" className={styles.tool} aria-label="Zoom in" disabled={view.near >= NEAREST} onClick={() => near(1.8)}><Icon icon={PlusSignIcon} size={14} /></button>
