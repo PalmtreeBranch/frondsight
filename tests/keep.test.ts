@@ -93,6 +93,16 @@ describe("what goes back", () => {
   it("leaves out what went back from a payment that is not counted here", async () => {
     expect(await read({ refunds: [back("r1", "gone", 9, 10)], disputes: [bank("d1", "gone", 9, 10)] })).toMatchObject({ refunds: 0, lone: ["gone", "gone"] }); expect(await rows()).toEqual([]);
   });
+  it("does not stay when a message told of it before its payment was looked at, and that one does not count", async () => {
+    // The payments of a new connection are being read page by page, and a message comes in between. The list with what went back is read last.
+    const only = { products: ["p1"], not: ["p2"], nameless: true }, pen = paid("pen", 20, { products: [{ id: "p2", name: "Pen" }] }), all = { refunds: [back("r1", "pen", 1, 10), back("r2", "o1", 1, 5)], disputes: [bank("d1", "pen", 1, 39)] };
+    await read({ payments: [pen] }, { past: true, only }); await hear(all, { past: true, only }); expect(await words()).toEqual(["d1:dispute -39 bank", "r1 -10", "r2 -5"]);
+    await read({ payments: [paid("o1", 10, { products: [{ id: "p1", name: "Pro" }] })] }, { past: true, only }); await read(all, { past: true, only }); expect(await words()).toEqual(["o1 49", "r2 -5"]);
+  });
+  it("waits for its payment when a page that was read brings other payments along with it", async () => {
+    await hear({ refunds: [back("r1", "o1", 2, 10)], disputes: [bank("d1", "o1", 1, 39)] }, { past: true }); await read({ payments: [paid("o2", 9)], refunds: [back("r1", "o1", 2, 10)], disputes: [bank("d1", "o1", 1, 39)] }, { past: true }); expect(await words()).toEqual(["o2 49", "r1 -10", "d1:dispute -39 bank"]);
+    await read({ payments: [paid("o1", 10)] }, { past: true }); expect(await words()).toEqual(["o1 49", "o2 49", "r1 -10", "d1:dispute -39 bank"]);
+  });
   it("is what a bank took, once that is lost, and never more than what is left", async () => {
     await read({ payments: [paid("o1", 30), paid("o2", 29)], refunds: [back("r1", "o1", 28, 20)], disputes: [bank("d1", "o1", 20, 49, "open")] }); expect(await words()).toEqual(["o1 49", "o2 49", "r1 -20"]);
     await hear({ disputes: [bank("d1", "o1", 20, 49)] }); expect(await words()).toEqual(["o1 49", "o2 49", "r1 -20", "d1:dispute -29 bank"]);

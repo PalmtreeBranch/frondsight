@@ -116,7 +116,7 @@ const failed = (name: string, { error, stopped }: Going): Help[] => (error && !s
 function stripeWebhook(site: Site, { state, at, tests }: StripeHook, connected: boolean, { now, minutes, origin }: Around): HookRow {
   const address = `${origin}/api/stripe/${site.id}`;
   return {
-    set: state !== "none", made: false, address, events: EVENTS, secret: null, ours: false, reachable: isPublic(origin), example: "whsec_…",
+    set: state !== "none", made: null, address, events: EVENTS, secret: null, ours: false, reachable: isPublic(origin), example: "whsec_…",
     said: state === "works" ? `It works. The last message came ${ago(at, now).toLowerCase()}.${tests ? " Test payments are left out, because they never count as revenue." : ""}` : state === "tested" ? "It works. Stripe has only sent test events so far, and those never count as revenue." : state === "silent" ? WAIT("Stripe") : null,
     intro: connected ? `Only needed when ${minutes === 1 ? "a minute" : `${minutes} minutes`} is too long to wait for a payment. Next to the key, nothing counts twice.` : "It tells of each payment the moment it happens, but of nothing from before, and of no subscriptions. The key above does both.",
     steps: [
@@ -159,11 +159,15 @@ function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: str
   };
 }
 
+/** How soon a message comes where we made the address for it over there. Nobody reaches an install on somebody's own computer, so there the messages wait until we ask. */
+const howSoon = (name: string, hook: ProviderState["hook"], reachable: boolean) => (hook === "made" ? `${name} says at once when somebody pays.` : hook !== "waits" ? null
+  : reachable ? `What ${name} has to say waits over there, and is fetched each time it is asked. Paste the key once more, and it tells us at once.` : `${name} cannot reach this address. What it has to say waits over there, and is fetched each time it is asked.`);
+
 function otherRow(state: ProviderState, around: Around): PaymentRow {
   const { site, now, minutes, origin, editable, paid: { [state.provider]: paid }, without: { [state.provider]: without } } = around, provider = providerBy(state.provider)!, { hook } = provider, going: Going = { ...state, waiting: asking(state.asked, state.ok, now) }, ends = !!state.until && state.until.getTime() - now < 2 * WEEK, address = hookAddress(origin, site.id, provider.id);
   // A message comes within seconds. So a payment that is newer than the last sign of life came without one.
   // Where the secret is made here, it is there from the start, and only a message shows that somebody has set up a webhook.
-  const set = state.hook === "set" && (!hook.ours || state.messages > 0), missing = set && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, broken = state.hook === "broken" && !hook.ours, some = chosen(provider.id, state, around);
+  const set = state.hook === "set" && (!hook.ours || state.messages > 0), missing = set && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, broken = state.hook === "broken" && !hook.ours, some = chosen(provider.id, state, around), made = howSoon(provider.name, state.hook, isPublic(origin));
   return {
     ...some, guide: guideOf(provider, state.test), shop: state.name, connected: true, key: true, badges: badgesOf(going, { test: state.test, ends, untried: !TRIED.includes(provider.id) }), said: said(going, paid, around), sandbox: state.test, every: everyOf(going),
     helps: [
@@ -177,9 +181,9 @@ function otherRow(state: ProviderState, around: Around): PaymentRow {
       ...(hosted() && SELDOM.includes(state.provider) && !state.stopped && ["none", "broken"].includes(state.hook) ? [`${provider.name} counts the questions of all our customers together, so it is asked every ${minutes} minutes only. With its webhook a payment is here at once.`] : []),
     ],
     hook: !editable ? null : {
-      set: set || broken, made: state.hook === "made", address, events: [...hook.events], secret: state.secret, ours: !!hook.ours, reachable: isPublic(origin), example: null, after: null,
+      set: set || broken, made, address, events: [...hook.events], secret: state.secret, ours: !!hook.ours, reachable: isPublic(origin), example: null, after: null,
       said: state.messages && now - state.heard.getTime() < WEEK ? `It works. The last message came ${ago(state.heard, now).toLowerCase()}.` : set && !missing ? (state.messages || now - state.heard.getTime() > WEEK ? WAIT(provider.name) : "Nothing has come yet. It speaks up with the next payment.") : null,
-      intro: state.hook === "made" ? null : `Only needed when ${minutes === 1 ? "a minute" : `${minutes} minutes`} is too long to wait for a payment. Next to the key, nothing counts twice.`,
+      intro: made ? null : `Only needed when ${minutes === 1 ? "a minute" : `${minutes} minutes`} is too long to wait for a payment. Next to the key, nothing counts twice.`,
       steps: hook.words(address, state.test),
     },
     reads: [{ label: "Payments", count: state.payments }, ...(without && !state.reading ? [bought(without)] : []), { label: "Refunds", count: state.refunds }, ...(provider.subscriptions === false ? [] : [subscribed(state)])],

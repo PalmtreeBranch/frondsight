@@ -127,6 +127,14 @@ describe("the row of a payment provider", () => {
     await sql("update frondsight.payment_connections set heard_at = now()"); expect(await said()).toMatch(/It works\. The last message came just now\./);
   });
 
+  it("does not promise that messages come at once where they wait over there until we ask", async () => {
+    const { tab } = await siteIn(), said = async () => (await tab("payments", "creem")).words; await other({ provider: "creem", key_enc: encrypt(`creem_${SECRET}`), secret_enc: encrypt("made-over-there"), counts: '{"hook": "wh_1"}' });
+    expect(await said()).toContain("Creem says at once when somebody pays."); await sql("update frondsight.payment_connections set settings = '{\"queue\": \"wh_1\"}'");
+    let words = await said(); expect(words).toContain("Creem cannot reach this address. What it has to say waits over there, and is fetched each time it is asked."); expect(words).not.toMatch(/at once when somebody pays|Set up a webhook|Paste the key once more/);
+    // It has moved to the internet since then, and a new key is all it takes.
+    process.env.PUBLIC_URL = "https://stats.example.com"; words = await said(); delete process.env.PUBLIC_URL; expect(words).toContain("What Creem has to say waits over there, and is fetched each time it is asked. Paste the key once more, and it tells us at once."); expect(words).not.toContain("cannot reach");
+  });
+
   it("names another site with the same account, to whoever may open that one", async () => {
     const { workspace, tab } = await siteIn("active"), also = async (over: Record<string, unknown> = {}) => { await other({ counts: '{"shop": "org_1"}', ...over }); };
     await makeSite("s2", { workspace_id: workspace, name: "Acme Shop" }); await also(); await also({ site_id: "s2" }); await link(); await link({ site_id: "s2" }); for (const site_id of ["s1", "s2"]) await paid("stripe", 3, { site_id });

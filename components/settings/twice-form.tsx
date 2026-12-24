@@ -13,7 +13,7 @@ import { Dialog, DialogClose, DialogContent } from "@/components/arc/dialog/dial
 import styles from "./twice.module.css";
 
 /** Payments that nobody but the shop itself tells of. */
-interface Alone { title: string; sum: string }
+interface Alone { title: string; text: string }
 
 /** Some payments count twice. Nothing changes until somebody says what they are. */
 export function CountOnce({ siteId, editable, title, text, payments, days, from, whose, providers, alone, children }: { siteId: string; editable: boolean; title: string; text: string; payments: string; days: number; from: string; whose: string; providers: string; alone: Alone | null; children: ReactNode }) {
@@ -28,7 +28,7 @@ export function CountOnce({ siteId, editable, title, text, payments, days, from,
       <DialogContent title={`Count only ${whose} payments?`} description={`What ${from} ${from.includes(" and ") ? "tell" : "tells"} still arrives with everything but its amount, because ${providers} ${providers.includes(" and ") ? "tell" : "tells"} of the same payment. You can count both again at any time.`} {...focus}>
         <div className={ui.form}>
           <Checkbox label={`Also take the amount off the ${payments} that ${payments === "1" ? "is" : "are"} here`} description={`And off those that are older than ${days} days and count twice as well.`} checked={past} onCheckedChange={on => setPast(on === true)} />
-          {alone && <Alert tone="info" title={alone.title}>{`${alone.sum ? `They came to ${alone.sum}, and` : "And"} ${providers} ${providers.includes(" and ") ? "do" : "does"} not know them. Those that are here stay as they are. Later ones like them, such as bank transfers, would not be counted any more.`}</Alert>}
+          {alone && <Alert tone="info" title={alone.title}>{alone.text}</Alert>}
           {error && <Alert tone="danger" title={error} />}
           <div className={ui.row}><Button loading={busy} onClick={() => act(() => countOnlyTheirs(siteId, past), () => { left(); setOpen(false); toast(`Only ${whose} payments count`); })}>Count only {whose}</Button><DialogClose asChild><Button variant="secondary" disabled={busy}>Cancel</Button></DialogClose></div>
         </div>
@@ -38,7 +38,7 @@ export function CountOnce({ siteId, editable, title, text, payments, days, from,
 }
 
 /** Somebody has said that only the provider's count, or has just taken that back. */
-export function CountedOnce({ siteId, editable, title, text, working, left, alone, days, providers }: { siteId: string; editable: boolean; title: string; text: string; /** What the background is doing. */ working: "off" | "back" | null; /** Earlier ones that still count twice. */ left: { payments: string; sum: string } | null; alone: Alone | null; days: number; providers: string }) {
+export function CountedOnce({ siteId, editable, title, text, working, left, alone, days }: { siteId: string; editable: boolean; title: string; text: string; /** What the background is doing. */ working: "off" | "back" | null; /** Earlier ones that still count twice. */ left: { payments: string; sum: string } | null; alone: Alone | null; days: number }) {
   const { busy, error, act } = useAct(), toast = useToast(), one = left?.payments === "1";
   useRefresh(working ? 3_000 : null);
   return <div className={ui.stack}>
@@ -46,7 +46,7 @@ export function CountedOnce({ siteId, editable, title, text, working, left, alon
       {editable && working !== "back" && <div className={ui.itemActions}><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => countBothAgain(siteId), () => toast("Your own payments count again"))}>Count both again</Button></div>}</div></div>
     {left && !working && <div className={styles.found}><Alert tone="warning" title={`${one ? "One earlier payment still counts" : `${left.payments} earlier payments still count`} twice`}>{left.sum ? `Revenue of the last ${days} days is ${left.sum} too high.` : null}</Alert>
       {editable && <div className={ui.row}><Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => countOnlyTheirs(siteId, true), () => toast(one ? "Its amount is taken off" : "Their amounts are taken off"))}>Take {one ? "its amount" : "their amounts"} off too</Button></div>}</div>}
-    {alone && <Alert tone="info" title={`${alone.title}, so nobody counts them`}>{`${alone.sum ? `They came to ${alone.sum} in the last ${days} days. ` : ""}To have such payments counted, count both again, and leave the amount out on your side for what is paid through ${providers}.`}</Alert>}
+    {alone && <Alert tone="info" title={alone.title}>{alone.text}</Alert>}
     {error && <Alert tone="danger" title={error} />}
   </div>;
 }

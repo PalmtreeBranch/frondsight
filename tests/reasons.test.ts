@@ -134,6 +134,12 @@ describe("what goes back", () => {
     await readAgain(); expect(await gone()).toEqual([[part.id, -29, "renewal", who.id], [open.id, -49, "renewal", who.id]]);
   });
 
+  it("is all of a payment that was for two invoices", async () => {
+    const { bill, who } = buyer(60), first = bill(60, "subscription_create"), { payment_intent } = first.payments.data[0].payment, second = bill(60, "subscription_create"); second.payments.data[0].payment.payment_intent = payment_intent;
+    const pays = charge(9800, iso(60), { currency: "usd", customer: who.id, payment_intent }), lost = shop.add("/v1/disputes", dispute(pays, 9800, iso(40))); shop.add("/v1/charges", pays); await connect(); await read();
+    expect((await lines()).map(({ key, amount }) => [key, amount])).toEqual([[first.id, 49], [second.id, 49], [lost.id, -98]]);
+  });
+
   it("comes by a webhook alone as well, and only for a payment that is here", async () => {
     const { bill, who } = buyer(60), first = { ...bare(bill(60, "subscription_create")), payment_intent: "pi_known" }, about = { object: "charge", id: "ch_1", currency: "usd", payment_intent: "pi_known" };
     await hook("invoice.paid", first, 60); const lost = dispute(about, 4900, iso(40)); expect(await hook("charge.dispute.closed", { ...lost, status: "under_review" }, 40)).toBe("ignored"); expect(await hook("charge.dispute.closed", lost, 5)).toBe("recorded");
