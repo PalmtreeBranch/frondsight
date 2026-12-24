@@ -39,7 +39,7 @@ export function NewSite({ foot, places, chosen, website = "", problem, money }: 
       <Input key="name" ref={name} label="Name" name="name" defaultValue={host.slice(0, 60)} placeholder="Acme" maxLength={60} required />
       <Input label="Domains" name="hostnames" defaultValue={host} placeholder="acme.com, acme.app" description="Subdomains are included. Leave it empty to accept any domain." autoCapitalize="none" spellCheck={false} />
       <TimeZone value={zone} />
-      <Input label="Currency" name="currency" defaultValue={unit} maxLength={3} autoCapitalize="characters" required />
+      <Input label="Currency" name="currency" defaultValue={unit} description="Payments in any other one are converted into it." maxLength={3} autoCapitalize="characters" required />
       <Input label="What is a customer called?" name="account_noun" defaultValue="account" description="Such as account, organization, workspace or venue." maxLength={24} required />
     </> : <>
       <Input key="website" ref={address} label="Your website" name="website" value={typed} onChange={event => setTyped(event.target.value)} description="For an app without one, choose Change and leave the domains empty." error={unknown ? wrong : undefined} placeholder="example.com" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} maxLength={2_000} required />

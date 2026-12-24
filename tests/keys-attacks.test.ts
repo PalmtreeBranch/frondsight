@@ -34,6 +34,21 @@ beforeEach(async () => {
 afterAll(stop);
 
 describe("a key for sums", () => {
+  it("reads no kind of payment and no amount in any report, also without renewals, with a goal and in another zone", async () => {
+    const key = await make(["read"]), whole = await make(["read", "money"]), ALL = "4321|7000|7177|177.5|11321|2500", SUM = new RegExp(ALL.replaceAll(".", "\\."));
+    const paid = (revenue: number, at: number, more: object) => insert("events", { site_id: "s1", ts: ago(at), name: revenue < 0 ? "refund" : "invoice_paid", source: "stripe", account_id: "secret-account", revenue, currency: "SEK", session_id: visit, ...more });
+    await paid(7000, 20, { props: { reason: "renewal", payment: "p1" } }); await paid(177.5, 15, { props: { reason: "upgrade" } }); await paid(2500, 10, { account_id: null, session_id: null }); await paid(900, 5, { currency: "NOK" });
+    await sql("update frondsight.sites set timezone = 'UTC' where id = 's1'");
+    for (const name of ["get_overview", "get_sources", "get_breakdown", "get_live", "get_live_history", "list_events", "get_alerts", "get_data_status", "get_retention", "get_journeys"]) for (const more of [{}, { renewals: "false" }, { timezone: "Asia/Tokyo" }, { goal: "order_placed" }, { by: "entry" }] as Record<string, string>[]) {
+      const [some, all] = [await ask(key, name, more), await ask(whole, name, more)], at = `${name} ${JSON.stringify(more)}`; expect(some.status, at).toBe(all.status); if (some.status !== 200) { expect(some.body, at).toEqual(all.body); continue; }
+      // The only words about it are the names of what is left out.
+      const { leftOut, ...rest } = some.body; expect(JSON.stringify(Array.isArray(some.body) ? some.body : rest), at).not.toMatch(SUM); expect(JSON.stringify(rest), at).not.toMatch(/renewal|upgrade|refund|payment|notCounted|leftOutUnlinked|NOK|secret-/i);
+      if (["get_overview", "get_sources"].includes(name)) expect(JSON.stringify(all.body), at).toMatch(SUM);
+    }
+    for (const name of ["get_payments", "get_revenue", "get_recurring", "get_payment_connections"]) { expect(await ask(key, name), name).toMatchObject({ status: 403, body: { code: "no_right" } }); expect((await ask(whole, name)).status, name).toBe(200); }
+    // Who may see customers and no single visits learns no more of a payment than what it was for and whose it is.
+    expect(JSON.stringify((await ask(whole, "get_payments")).body)).not.toContain(visit);
+  });
   it("does not learn who paid by asking for the event in another way", async () => {
     const [{ id: funnel }] = await sql<{ id: string }>("insert into frondsight.funnels (site_id, name, entity, steps) values ('s1', 'To payment', 'mixed', $1) returning id", [JSON.stringify(PAYING)]), key = await make(["read"]), whole = await make(["read", "money"]), steps = JSON.stringify(PAYING);
     const asked: [string, Record<string, string>, string][] = [

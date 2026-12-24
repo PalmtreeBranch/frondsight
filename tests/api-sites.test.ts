@@ -14,6 +14,7 @@ import { ANSWERS } from "../lib/docs/answers.ts";
 import { CHANGES } from "../lib/docs/changing.ts";
 import { PLACE_CHANGES, PLACES } from "../lib/docs/workspace.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
+import { forgetRates } from "../lib/money/rates.ts";
 import { everyChange, everyReport } from "../lib/reports/all.ts";
 import { placeChanges, placeReports } from "../lib/reports/manage.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
@@ -54,7 +55,7 @@ describe("what there is", () => {
 describe("a site by key", () => {
   it("is added once, tried first, and only by a key for every site", async () => {
     const before = await stored(); expect((await tell("create_site", { ...NEW, dry: true })).body).toEqual({ dry: true, would: "add", ...NEW }); expect(await stored()).toEqual(before);
-    const { status, body } = await tell("create_site", NEW); expect(status).toBe(200); expect(body.tag).toContain(`data-site="${body.id}"`); expect(await siteById(body.id, true)).toMatchObject({ name: "Shop", hostnames: ["shop.example.com"], currency: "SEK", workspace_id: ws });
+    const { status, body } = await tell("create_site", NEW); expect(status).toBe(200); expect(body.tag).toContain(`data-site="${body.id}"`); expect(await siteById(body.id, true)).toMatchObject({ name: "Shop", hostnames: ["shop.example.com"], currency: "SEK", convert: true, workspace_id: ws });
     expect(await tell("create_site", NEW)).toMatchObject({ status: 409, body: { code: "taken", known: [{ id: body.id, name: "Shop" }] } }); expect((await tell("create_site", { ...NEW, dry: true })).status).toBe(409);
     expect((await tell("create_site", { ...NEW, domains: ["b.example.com"] }, await make({ rights: ["manage"], sites: ["s1", "s2"] }))).body).toMatchObject({ code: "no_right" }); expect((await tell("create_site", NEW, await make({ rights: ["read"] }))).body).toMatchObject({ code: "no_right" });
     const both = await Promise.all([1, 2].map(() => tell("create_site", { ...NEW, domains: ["twice.example.com"] }))); expect(both.map(one => one.status).filter(status => status === 200).length).toBeGreaterThan(0);
@@ -79,11 +80,20 @@ describe("a site by key", () => {
   });
   it("is changed as far as it was sent, and its aim has to be one that exists", async () => {
     expect((await tell("change_site", { name: "New", dry: true }, key, "?site=s1")).body).toMatchObject({ dry: true, would: "change", changed: ["name"], name: "New" }); expect((await siteById("s1", true))!.name).toBe("Acme");
-    expect((await tell("change_site", { name: "New", domains: ["https://www.Example.com/x", "example.com"], aim: "signups" }, key, "?site=s1")).body).toEqual({ changed: ["name", "domains", "aim"], name: "New", domains: ["example.com"], timezone: "Europe/Stockholm", currency: "EUR", aim: "signups" });
+    expect((await tell("change_site", { name: "New", domains: ["https://www.Example.com/x", "example.com"], aim: "signups" }, key, "?site=s1")).body).toEqual({ changed: ["name", "domains", "aim"], name: "New", domains: ["example.com"], timezone: "Europe/Stockholm", currency: "EUR", convert: false, aim: "signups" });
     expect(await siteById("s1", true)).toMatchObject({ name: "New", hostnames: ["example.com"], aim: "signups", currency: "EUR" }); expect((await tell("change_site", { aim: "none" }, key, "?site=s1")).body.aim).toBeNull();
     expect((await tell("change_site", { aim: "fame" }, key, "?site=s1")).body).toMatchObject({ code: "wrong_value", field: "aim" }); expect((await tell("change_site", {}, key, "?site=s1")).status).toBe(400); expect((await tell("change_site", { name: "X" })).body).toMatchObject({ code: "which_site" });
     // Whoever made the key was made an editor since.
     await sql("update frondsight.workspace_members set role = 'viewer' where member_id = $1", [ann.person]); expect((await tell("change_site", { name: "X" }, key, "?site=s1")).body).toMatchObject({ code: "no_right" });
+  });
+  it("counts its amounts anew when a program chooses another currency, or that others are converted", async () => {
+    const day = inDays(-3); await sql("truncate frondsight.rates"); await sql("insert into frondsight.rates (day, currency, rate) select day, 'USD', 1.25 from generate_series($1::date, $2::date, '1 day') day", [inDays(-20), inDays(0)]); forgetRates();
+    const { id } = await insert("events", { site_id: "s1", ts: day, name: "invoice_paid", source: "server", revenue: 100, currency: "USD" }), counted = async () => { const [row] = await sql("select revenue, currency from frondsight.events where id = $1", [id]); return `${row.currency} ${Number(row.revenue)}`; }, ask = (body: object) => tell("change_site", body, key, "?site=s1");
+    expect((await ask({ convert: true, dry: true })).body).toMatchObject({ would: "change", changed: ["convert"], convert: true }); expect(await counted()).toBe("USD 100");
+    expect((await ask({ convert: true })).body).toMatchObject({ changed: ["convert"], currency: "EUR" }); expect(await counted()).toBe("EUR 80");
+    expect((await ask({ currency: "usd" })).body).toMatchObject({ changed: ["currency"], currency: "USD", convert: true }); expect(await counted()).toBe("USD 100");
+    expect((await ask({ currency: "EUR", convert: false })).body).toMatchObject({ changed: ["currency", "convert"] }); expect(await counted()).toBe("USD 100");
+    for (const [body, field] of [[{ convert: "yes" }, "convert"], [{ currency: "crowns" }, "currency"]] as const) expect((await ask(body)).body).toMatchObject({ code: "wrong_value", field });
   });
   it("is deleted when its name is written, for good on an install of your own", async () => {
     for (const confirm of ["acme", "", "Beta"]) expect((await tell("delete_site", { confirm }, key, "?site=s1")).body).toMatchObject({ code: "wrong_value", field: "confirm" });

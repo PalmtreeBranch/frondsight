@@ -19,3 +19,8 @@
 /* Without room for them they get a line of their own below it. */
 @container screen-main (max-width: 640px) { .stars { order: 1; width: 100%; overflow-x: auto; scrollbar-width: none; } }
 @media (prefers-reduced-motion: reduce) { .star { transition-duration: 0s; } }
+/* The list of keys: what each does, and the key at the end of its line. */
+.keys { display: grid; margin: 0; gap: 2px; }
+.keys > div { display: flex; min-height: 32px; align-items: center; justify-content: space-between; gap: 16px; }
+.keys dd { margin: 0; }
+.keys[data-off] { opacity: .5; }

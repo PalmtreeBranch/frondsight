@@ -50,9 +50,10 @@ export interface NewSite { name: string; hostnames: string[]; timezone: string; 
 export async function addSite(workspaceId: string, { name, hostnames, timezone, currency, noun = "account" }: NewSite, check?: (db: Queryable) => Promise<void>): Promise<string> {
   // The id stands on every page of the website, so with many customers it says nothing about them.
   const id = hosted() ? randomId(12) : `${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "site"}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
+  // A site of today converts what comes in another currency. Those from before keep what they were set to.
   await tx(async db => {
     await roomFor("sites", workspaceId, db); await check?.(db);
-    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months) values ($1, $2, $3, $4, $5, $6, $7, $8)", [id, workspaceId, name, hostnames, timezone, currency, noun, hosted() ? HISTORY_MONTHS : null]);
+    await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months, convert) values ($1, $2, $3, $4, $5, $6, $7, $8, true)", [id, workspaceId, name, hostnames, timezone, currency, noun, hosted() ? HISTORY_MONTHS : null]);
   });
   await runSoon(ICON, id);
   return id;

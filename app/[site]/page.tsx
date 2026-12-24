@@ -4,6 +4,7 @@ import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/bre
 import { GoalPicker, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
+import { MoneyApart } from "@/components/app/money-apart";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { SetupList } from "@/components/app/setup-list";
 import { Sorting } from "@/components/app/sorting";
@@ -24,7 +25,7 @@ import { accountTotals, allSilent, productTotals, silentAccounts } from "@/lib/q
 import { filterLabel } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import { boardOf, METRICS } from "@/lib/query/board.ts";
-import { broughtBy, choiceRows, outcomes } from "@/lib/query/outcomes.ts";
+import { broughtBy, choiceRows, outcomes, ratedOf, sinceText } from "@/lib/query/outcomes.ts";
 import { recurringTotals } from "@/lib/query/recurring.ts";
 import { webOverview } from "@/lib/query/web.ts";
 import { daysText } from "@/lib/history/plan.ts";
@@ -38,6 +39,8 @@ import { marks } from "@/lib/query/marks.ts";
 import { placesShown } from "@/lib/places/credit.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
 import { PlacesCredit } from "@/components/app/places-credit";
+import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
+import { withRenewals } from "@/lib/query/money.ts";
 import { readable } from "@/lib/core/website.ts";
 import { setupState } from "@/lib/setup.ts";
 import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
@@ -57,18 +60,18 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const [{ filters, bar, viewer, any: only }, own] = await Promise.all([narrowed(site, member, query, "money"), narrowed(site, member, query, "accounts")]), stands = any.account && !own.left.length, silent = only && stands ? await silentAccounts(site, own.filters) : null, unsaid = allSilent(silent);
   // The list of the open tab comes with the page: the first one, or what somebody had open the last time. The others are asked for when somebody opens them.
   const cards = cardsOf(!!credit).map(card => ({ ...card, open: (card.tabs.find(({ key }) => key === view.tabs?.[card.name]) ?? card.tabs[0]).key })), open = cards.map(card => card.open);
-  const write = (value: number) => money(Math.round(value), site.currency), brought = results.length ? broughtBy(site, range, { by: seen ? open : [], filters, goal }) : null;
-  const figures = Promise.all([
-    webOverview(site, range, filters), brought?.figures ?? null, results.length && held ? outcomes(site, before(range), { filters, goal }) : null,
+  const write = (value: number) => money(Math.round(value), site.currency), renewals = withRenewals(query), brought = results.length ? broughtBy(site, range, { by: seen ? open : [], filters, goal, renewals }) : null;
+  const none = [null, null] as const, figures = Promise.all([
+    webOverview(site, range, filters), brought?.figures.then(async came => [came, await ratedOf(site, range, { filters, goal, renewals }, came)] as const) ?? none, results.length && held ? outcomes(site, before(range), { filters, goal, renewals }).then(async came => [came, await ratedOf(site, before(range), { filters, goal, renewals }, came)] as const) : none,
     only ? stands ? accountTotals(site, range.from, range.to, own.filters) : null : productTotals(site, range.from, range.to), only ? stands ? accountTotals(site, range.previousFrom, range.previousTo, own.filters) : null : productTotals(site, range.previousFrom, range.previousTo),
     any.recurring && stands ? recurringTotals(site, range, own.filters) : null, known(site.id), whoCounted(site, range), marks(site, range, viewer),
   ]);
   // The lists take longest. They wait in line behind the figures, and each comes into its card when it is there.
-  const lists = seen ? open.map(key => later(page, choiceRows(site, range, key, { filters, limit: 6, results: results.length > 0, goal, brought: brought?.lists, viewer }))) : [];
-  const [web, came, past, product, earlier, recurring, names, counted, noted] = await figures;
+  const lists = seen ? open.map(key => later(page, choiceRows(site, range, key, { filters, limit: 11, results: results.length > 0, goal, renewals, brought: brought?.lists, viewer }))) : [];
+  const [web, [came, part], [past, pastPart], product, earlier, recurring, names, counted, noted] = await figures;
   const board = {
-    ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
-    tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
+    ...boardOf(range, web, came, past, { came: part, past: pastPart }), since: sinceText(part, web.totals.visitors, site.timezone), period: chartPeriod(range, site.timezone), currency: site.currency,
+    tools: <>{any.paid && (!renewals || !!came?.totals.repeat || !!past?.totals.repeat) && <WithoutRenewals on={!renewals} />}{names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />}</>,
     notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: noted, today: isoDate(new Date(), site.timezone) },
   }, shared = { siteId: site.id, results, aim, currency: site.currency, added: range.added };
   const posts = Object.fromEntries(NEXT_PLACES.map(({ place }) => [place, `${carry(`/${site.id}/sources`, query, { view: "links", place })}#builder`]));
@@ -76,22 +79,16 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {editable && !site.setup_hidden && stepsDone(any) < STEPS.length && <SetupList {...setup} compact />}
     {/* The page says at its end where places are from. */}
     <FilterBar {...bar} places={null} />
+    {!renewals && any.paid && <RenewalsNote aside={came?.aside} currency={site.currency} />}
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {seen && !only && !isOpenDemo(site.id) && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
-      figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: "Revenue", value: write(came.totals.revenue) }] : [])]} />}
-    {/* How things stand. What happened in the period is below, together with the visits it came from. */}
-    {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay cannot be told with {together.format(new Set(own.left.map(({ key, segment }) => `“${filterLabel(key, site.account_noun)}”${segment ? " of the segment" : ""}`)))}. {own.left[0].why}</p>}
-    <UnknownAccounts silent={silent} noun={site.account_noun} so="how many are active or pay cannot be told" />
-    {product && earlier && !unsaid && <Stats>
-      <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta range={range} value={product.active} previous={earlier.active} />} />
-      {recurring ? <><Stat label={`Paying ${nouns}`} value={count(recurring.totals.payers)} delta={<Delta range={range} value={recurring.totals.payers} previous={recurring.totals.openingPayers} before="At the start" />} /><Stat label="Recurring revenue a month" value={write(recurring.totals.closing)} delta={<Delta range={range} value={recurring.totals.closing} previous={recurring.totals.opening} before="At the start" format={write} />} /></>
-        : any.paid && <Stat label={`Paying ${nouns}`} value={count(product.paying)} delta={<Delta range={range} value={product.paying} previous={earlier.paying} />} />}
-    </Stats>}
+      figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: renewals ? "Revenue" : "Revenue without renewals", value: write(came.totals.revenue) }] : [])]} />}
     {seen && only && !web.totals.visitors && !Object.values(came?.totals ?? {}).some(Boolean) && <NothingFits site={site} range={range} query={query} path={`/${site.id}`} filters={filters} none="No visits in this period." />}
     {seen ? <>
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
         <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} remembers />
         {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
+        {any.paid && <MoneyApart site={site} range={range} member={member} filtered={only} />}
       </Section>
       <BreakdownGrid>
         {cards.map(({ open, ...card }, i) => <BreakdownCard key={card.name} {...shared} {...card} by={open} first={lists[i]} posts={card.name === "where" ? posts : undefined} />)}
@@ -100,8 +97,16 @@ export default async function Overview({ params, searchParams }: { params: Promi
       <PlacesCredit />
       {came?.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow, so the latest 50,000 are counted. Choose a shorter period for exact numbers.</p>}
     </> : <>
-      {results.length > 0 && <Section title="What happened"><NotedBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} /></Section>}
+      {results.length > 0 && <Section title="What happened"><NotedBoard {...board} label="What happened" metrics={results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint }))} />{any.paid && <MoneyApart site={site} range={range} member={member} filtered={only} />}</Section>}
       <p className={ui.hint}>Website visits show up here once <Link className={ui.link} href={carry(`/${site.id}/settings`, query, { tab: "install" })}>the script is on your site</Link>. Events from your servers and database already count.</p>
     </>}
+    {/* How things stand now comes last, because the first screen belongs to what happened. */}
+    {any.account && only && !stands && <p className={ui.hint}>How many {nouns} are active or pay cannot be told with {together.format(new Set(own.left.map(({ key, segment }) => `“${filterLabel(key, site.account_noun)}”${segment ? " of the segment" : ""}`)))}. {own.left[0].why}</p>}
+    <UnknownAccounts silent={silent} noun={site.account_noun} so="how many are active or pay cannot be told" />
+    {product && earlier && !unsaid && <Section title="As things stand"><Stats>
+      <Stat label={`Active ${nouns}`} value={count(product.active)} delta={<Delta range={range} value={product.active} previous={earlier.active} />} />
+      {recurring ? <><Stat label={`Paying ${nouns}`} value={count(recurring.totals.payers)} delta={<Delta range={range} value={recurring.totals.payers} previous={recurring.totals.openingPayers} before="At the start" />} /><Stat label="Recurring revenue a month" value={write(recurring.totals.closing)} delta={<Delta range={range} value={recurring.totals.closing} previous={recurring.totals.opening} before="At the start" format={write} />} /></>
+        : any.paid && <Stat label={`Paying ${nouns}`} value={count(product.paying)} delta={<Delta range={range} value={product.paying} previous={earlier.paying} />} />}
+    </Stats></Section>}
   </Page>;
 }

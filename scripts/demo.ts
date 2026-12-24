@@ -168,13 +168,13 @@ export function madeUp(now: Date, until = now) {
       // Two weeks for free from the day it goes live. After that every month, or a whole year at once for less.
       // No number at Stripe has a hyphen, so no page leads there to look for somebody who was made up.
       const yearly = chance(.16), interval = yearly ? "year" : "month", customerId = `cus_demo-${n}`, worth = () => plans[plan][interval] / (yearly ? 12 : 1);
-      const charge = (from: number, until: number) => { for (let t = from; t < horizon && t < until; t += (yearly ? 365 : 30) * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan][interval], props: { plan, interval, customer: customerId } }); };
+      const charge = (from: number, until: number, first: "new" | "renewal" | "change" = "new") => { for (let t = from; t < horizon && t < until; t += (yearly ? 365 : 30) * day) event(t, "invoice_paid", "stripe", { account, revenue: plans[plan][interval], props: { plan, interval, customer: customerId, reason: t === from ? first : "renewal" } }); };
       const trialEnds = at + 14 * day, stays = chance(.8 + good), over = Math.min(stays ? at + lifetime : trialEnds, lifetime < 14 * day ? trialEnds : Infinity), began = { id: `sub_demo${n}`, accountId: account, customerId, startedAt: new Date(at), trialEndsAt: new Date(trialEnds), props: { interval } };
       const facts: Fact[] = [{ at: began.startedAt, monthly: 0, plan, how: "start" }], tell = (when: number, monthly: number) => facts.push({ at: new Date(when), monthly, plan, how: "seen" });
       if (over > trialEnds) {
         tell(trialEnds, worth());
         const names = Object.keys(plans) as (keyof typeof plans)[], next = trialEnds + between(25, 110) * day, other = names[names.indexOf(plan) + (chance(.8) ? 1 : -1)];
-        if (!yearly && other && next < Math.min(over, now.getTime()) && chance(.4)) { charge(trialEnds, next); plan = other; tell(next, worth()); charge(next, over); }
+        if (!yearly && other && next < Math.min(over, now.getTime()) && chance(.4)) { const more = names.indexOf(other) > names.indexOf(plan); charge(trialEnds, next); plan = other; tell(next, worth()); charge(next, over, more ? "change" : "renewal"); }
         else charge(trialEnds, over);
         if (over < now.getTime()) tell(over, 0);
       }

@@ -1,11 +1,11 @@
 import { one, sql } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
-import { countAgain, TO_COUNT } from "../money/counted.ts";
+import { countAgain, FOREIGN, TO_COUNT } from "../money/counted.ts";
 import { fetchRates, ratesHere } from "../money/rates.ts";
 import type { Chore } from "./types.ts";
 
-/** On an install of your own the bank is asked only once somebody has switched on, for a site, that other currencies are converted. */
-export const ratesWanted = async (): Promise<boolean> => hosted() || !!(await one("select 1 from frondsight.sites where convert and closed_at is null limit 1"));
+/** On an install of your own the bank is asked only once a site that converts has an amount in another currency. Most sell in one, and then nothing is asked at all. */
+export const ratesWanted = async (): Promise<boolean> => hosted() || !!(await one(`select 1 from frondsight.sites s where s.convert and s.closed_at is null and ${FOREIGN} limit 1`));
 
 /** The rates of the European Central Bank, for the whole install. It looks twice an hour whether something is missing, and asks the bank once on each of its working days. */
 export const rates: Chore = {

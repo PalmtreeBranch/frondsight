@@ -18,6 +18,7 @@ import { chartPeriod, type Range, wholeDays } from "@/lib/query/range.ts";
 import { searchState } from "@/lib/search/connection.ts";
 import { isSearchProblem, SEARCH_SAID, type SearchWhy } from "@/lib/search/google.ts";
 import { isSearchList, SEARCH_LISTS, searchReport, type SearchNumbers, type SearchReport } from "@/lib/search/terms.ts";
+import { withRenewals } from "@/lib/query/money.ts";
 import { searchWorth, withWorth, type Worth } from "@/lib/search/worth.ts";
 import { ConnectSearch, SearchConnection } from "./connect";
 
@@ -65,7 +66,7 @@ export async function SearchTerms({ site, member, range: asked, query, filters, 
 
 interface Shown { report: SearchReport; query: Query; path: string; many: number; currency: string; worth?: ReturnType<typeof withWorth>; problem?: string | null }
 async function Earned({ site, range, filters, ...shown }: Shown & { site: Site; range: Range; filters: Filters }) {
-  const worth = await searchWorth(site, range, { filters }).catch(error => { if (!isSearchProblem(error)) throw error; return null; });
+  const worth = await searchWorth(site, range, { filters, renewals: withRenewals(shown.query) }).catch(error => { if (!isSearchProblem(error)) throw error; return null; });
   return <Rows {...shown} worth={worth && !worth.problem ? withWorth(shown.report, worth) : undefined} problem={worth?.problem} />;
 }
 function Rows({ report, query, path, many, currency, worth, problem }: Shown) {

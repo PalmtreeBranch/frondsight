@@ -11,6 +11,7 @@ import { Dialog, DialogContent } from "@/components/arc/dialog/dialog";
 import { Icon } from "@/components/arc/lib/icons";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
+import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { useAim, useQuery } from "@/components/app/controls";
 import { Download } from "@/components/app/download";
 import { useTitles } from "@/components/app/event-titles";
@@ -24,6 +25,7 @@ import type { Result } from "@/lib/aim.ts";
 import { count, money, percent, several, short } from "@/lib/format.ts";
 import { named as completed, type Added } from "@/lib/href.ts";
 import { flagOf, valueLabel } from "@/lib/labels.ts";
+import { DIRECT, NO_VISIT } from "@/lib/meanings.ts";
 import { nextPost } from "@/lib/next-post.ts";
 import { UNKNOWN } from "@/lib/query/attribution-math.ts";
 import { eventTitle, type Titles } from "@/lib/query/conditions.ts";
@@ -32,7 +34,7 @@ import type { Came, Coming } from "@/lib/page.ts";
 import type { ListRow } from "@/lib/query/outcomes.ts";
 import type { BreakdownKey } from "@/lib/query/web.ts";
 import { serviceLook } from "@/lib/services.ts";
-import { rateOf } from "./metric-board";
+import { rateOf, ratesOf } from "./metric-board";
 import styles from "./analytics.module.css";
 
 const EXTRA = { page: "Views", event: "Times" } as Record<string, string>;
@@ -52,8 +54,10 @@ const LOOKS = ["list", "map"] as const;
 export interface BreakdownTab { key: BreakdownKey; label: string }
 /** The order of a card and of its full list, as it is kept: the visitors, what the chart draws, another column, with `up` the other way round. */
 const RESULT = "result", UP = " up";
+/** So many rows stand in a card, and so many in the full list. */
+const SHOWN = 10, ALL = 1_000;
 /**
- * One question per card: five answers, each a filter for the whole page, and the full list one click away. Next to its
+ * One question per card: ten answers, each a filter for the whole page, and the full list one click away. Next to its
  * visitors, a row says what they brought. Which result that is follows the chart. The list of the tab `by` comes with the page,
  * a while after its figures. The page knows from `name` what somebody had open the last time. With `map`, countries can be seen
  * on a map as well, and whoever prefers that finds it again the next time.
@@ -74,7 +78,7 @@ function Card({ siteId, address = `/api/app/${siteId}/breakdown`, still = false,
   // In one order, because the page writes what it filled in into its address, which must not ask for the same list again.
   asked.sort();
   // A list that was left before it was there is asked for again when somebody comes back to its page.
-  const id = asked.toString(), own = mapped || tab !== brings || (!!came?.left && !coming && !pending), need = mapped ? 300 : 6;
+  const id = asked.toString(), own = mapped || tab !== brings || (!!came?.left && !coming && !pending), need = mapped ? 300 : SHOWN + 1;
   const read = async (limit: number, signal?: AbortSignal) => { const response = await fetch(`${address}?${id}&limit=${limit}`, { signal }); if (!response.ok) throw new Error(); return response.json() as Promise<ListRow[]>; };
   useEffect(() => {
     if (!own) return;
@@ -88,10 +92,10 @@ function Card({ siteId, address = `/api/app/${siteId}/breakdown`, still = false,
   if (state.rows && !state.old && before !== state.rows) setStood({ by: tab, mapped, rows: state.rows });
   const rows = sorted ? state.rows && [...state.rows].filter(row => brought(row, sorted)).sort((a, b) => brought(b, sorted) - brought(a, sorted) || b.visitors - a.visitors) : state.rows?.filter(row => row.visitors);
   // What is chosen stands in sight, however few come from there, in the place that it has anyway.
-  const named = search.getAll(tab), first5 = rows?.slice(0, 5), far = rows?.slice(5).filter(row => named.includes(row.value)).slice(0, 5) ?? [], top = far.length ? [...first5!.filter(row => named.includes(row.value)), ...first5!.filter(row => !named.includes(row.value))].slice(0, 5 - far.length) : first5, seen = far.length ? rows!.filter(row => top!.includes(row) || far.includes(row)) : first5;
-  const showAll = () => { setOpen(true); if (all.id !== id || !all.rows) { setAll({ id }); read(500).then(list => setAll({ id, rows: list }), () => setAll({ id, failed: true })); } };
+  const named = search.getAll(tab), leading = rows?.slice(0, SHOWN), far = rows?.slice(SHOWN).filter(row => named.includes(row.value)).slice(0, SHOWN) ?? [], top = far.length ? [...leading!.filter(row => named.includes(row.value)), ...leading!.filter(row => !named.includes(row.value))].slice(0, SHOWN - far.length) : leading, seen = far.length ? rows!.filter(row => top!.includes(row) || far.includes(row)) : leading;
+  const showAll = () => { setOpen(true); if (all.id !== id || !all.rows) { setAll({ id }); read(ALL).then(list => setAll({ id, rows: list }), () => setAll({ id, failed: true })); } };
   // The place among them that sends the most, where somebody writes post after post.
-  const label = tabs.find(item => item.key === tab)!.label, whole = (state.rows?.length ?? 0) > 0 && ((rows?.length ?? 0) > 5 || !!result), next = posts && !state.said ? state.rows?.flatMap(row => nextPost(tab, row.value) ?? []).find(({ place }) => posts[place]) : undefined;
+  const label = tabs.find(item => item.key === tab)!.label, whole = (state.rows?.length ?? 0) > 0 && ((rows?.length ?? 0) > SHOWN || !!result), next = posts && !state.said ? state.rows?.flatMap(row => nextPost(tab, row.value) ?? []).find(({ place }) => posts[place]) : undefined;
 
   return <section className={`${styles.card} ${styles.insight}`} aria-label={title} data-old={state.rows && state.old ? "" : undefined} style={result && { "--beside": `${beside(result)}px` } as CSSProperties}>
     <div className={styles.cardHead}>
@@ -103,7 +107,7 @@ function Card({ siteId, address = `/api/app/${siteId}/breakdown`, still = false,
       {result ? [{ label: "Visitors", on: !sorted, set: () => setOrder(null) }, { label: result.label, on: !!sorted, set: () => setOrder(RESULT) }].map(column => <button key={column.label} type="button" className={styles.colSort} aria-pressed={column.on} title={`${mapped ? "Shade" : "Sort"} by ${column.label.toLowerCase()}`} onClick={column.set}><span>{column.label}</span></button>) : <><span>Visitors</span><span>{EXTRA[tab] ?? "Share"}</span></>}
     </div>
     {mapped && !state.failed && !state.said ? <WorldView rows={rows ?? []} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} loading={!rows} title={title} result={result} sorted={!!sorted} currency={currency} still={still} one={one} />
-    : <Rows rows={seen} still={still} one={one} failed={state.failed} said={state.said} by={tab} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} result={result} sorted={!!sorted} currency={currency} />}
+    : <Rows rows={seen} still={still} one={one} failed={state.failed} said={state.said} by={tab} empty={sorted && state.rows?.length ? `No ${sorted.label.toLowerCase()} in this period.` : empty} results={results} result={result} sorted={!!sorted} currency={currency} />}
     {(whole || next) && <div className={styles.cardFeet}>{whole && <Button variant="ghost" size="sm" type="button" className={styles.cardFoot} aria-label={`Show all: ${title.toLowerCase()}`} onClick={showAll}>Show all</Button>}{next && <Link className={styles.cardNext} href={posts![next.place]}>Link for your next post on {next.name}</Link>}</div>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent title={title} description={still ? undefined : `Choose a row to filter the whole page by it. Another one ${one ? "takes its place" : "is added to it"}.`} className={styles.wideDialog}>
       <div className={styles.screen}><FullList list={all.id === id ? all : { id }} by={tab} label={label} empty={empty} results={results} result={result} order={order} onOrder={setOrder} currency={currency} href={siteId && `/api/app/${siteId}/export?${id}&report=breakdown`} still={still} one={one} onPick={() => setOpen(false)} /></div>
@@ -117,22 +121,28 @@ function usePick(by: BreakdownKey, one: boolean, onPick?: () => void) {
   return (value: string) => { const on = chosen.includes(value); return { on, /** Others are chosen, so this one does not count. */ out: !on && chosen.length > 0 && isDimension(by), does: on ? (chosen.length > 1 ? "Take this out of the filter" : "Remove this filter") : chosen.length && !one ? "Add this to the filter" : "Filter by this", pick: () => { onPick?.(); set({ [by]: on ? chosen.filter(item => item !== value) : one ? [value] : [...chosen, value].slice(-MOST_VALUES) }); } }; };
 }
 
-function Rows({ rows, still, one, failed, said, by, empty, result, sorted, currency }: { rows?: ListRow[]; still: boolean; one: boolean; failed?: boolean; said?: string; by: BreakdownKey; empty: string; result?: Result; sorted: boolean; currency: string }) {
+/** Both rates of a row, as in the boxes above the chart. One that nobody can know is null. */
+const rowRates = (row: ListRow, results: Result[], result?: Result) => ratesOf(results, result).map(rate => { const value = row.value === UNKNOWN ? null : rateOf(rate.of, { visitors: row.visitors, imported: row.imported ?? 0, [rate.of.key]: brought(row, rate.of) }); return { ...rate, value: value !== null && value < 0 ? null : value }; });
+const rateText = (unit: Result["unit"] | string, value: number, currency: string) => (unit === "money" ? money(Math.round(value * 100) / 100, currency) : percent(value, 1));
+
+function Rows({ rows, still, one, failed, said, by, empty, results, result, sorted, currency }: { results: Result[]; rows?: ListRow[]; still: boolean; one: boolean; failed?: boolean; said?: string; by: BreakdownKey; empty: string; result?: Result; sorted: boolean; currency: string }) {
   const titles = useTitles(), pick = usePick(by, one), size = (row: ListRow) => (sorted && result ? brought(row, result) : row.visitors), most = Math.max(...(rows ?? []).map(size), 0) || 1;
   if (failed || said) return <p className={styles.empty} role="alert">{said ?? "This list could not be read. Reload the page to try again."}</p>;
   return <ul className={styles.list} aria-busy={!rows}>
-    {!rows ? [46, 38, 42, 30, 34].map((width, i) => <li key={i}><div className={styles.listRow} data-still=""><span className={styles.ghost} style={{ width: `${width}%` }} />{!i && <span className={ui.unseen}>Loading…</span>}</div></li>) : !rows.length ? <li className={styles.empty}>{empty}</li> : rows.map(row => {
+    {!rows ? [46, 38, 42, 30, 34, 28, 36, 26, 32, 24].map((width, i) => <li key={i}><div className={styles.listRow} data-still=""><span className={styles.ghost} style={{ width: `${width}%` }} />{!i && <span className={ui.unseen}>Loading…</span>}</div></li>) : !rows.length ? <li className={styles.empty}>{empty}</li> : rows.map(row => {
       const { on, out, does, pick: choose } = pick(row.value), label = nameOf(by, row, titles), of = result && brought(row, result), whole = of !== undefined && (result!.unit === "money" ? money(Math.round(of), currency) : count(of));
+      // What there is no column for stands beside the pointer, and is read out with the row.
+      const more = [label, `${percent(row.share)} of visitors`, ...rowRates(row, results, result).flatMap(({ label: name, unit, value }) => (value === null ? [] : [`${name} ${rateText(unit, value, currency)}`]))].join(" · ").replaceAll(/(\w) (?=[\d-])/g, "$1\u00a0") + (row.value === UNKNOWN ? `. ${NO_VISIT}` : by === "channel" && row.value === "Direct" ? `. ${DIRECT}` : "");
       const inside = <>
         <span className={styles.bar} data-tone={sorted ? "bars" : undefined} style={{ transform: `scaleX(${Math.max(0, size(row) / most).toFixed(4)})` }} aria-hidden="true" />
         {markOf(by, row.value)}
-        <span className={styles.rowName} title={label}>{label}</span>
+        <span className={styles.rowName}>{label}</span>
         <span className={styles.rowValue}>{count(row.visitors)}</span>
         {of !== undefined ? <span className={styles.rowValue} data-result="" title={whole || undefined}>{!of ? <i>–</i> : result!.unit === "money" ? short(Math.abs(of) < 10 ? of : Math.round(of)) : whole}</span> : <span className={styles.delta}>{row.extra !== undefined ? count(row.extra) : percent(row.share)}</span>}
       </>;
       // Nobody can go into what came without a visit.
-      return <li key={row.value}>{still || row.value === UNKNOWN ? <div className={styles.listRow} data-still="">{inside}</div>
-        : <button type="button" className={styles.listRow} data-out={out ? "" : undefined} aria-current={on ? "true" : undefined} aria-label={`${label}: ${several(row.visitors, "visitor")}${whole ? `, ${result!.label.toLowerCase()} ${whole}` : ""}. ${does}`} onClick={choose}>{inside}</button>}</li>;
+      return <li key={row.value}><Tooltip content={more}>{still || row.value === UNKNOWN ? <div className={styles.listRow} data-still="">{inside}</div>
+        : <button type="button" className={styles.listRow} data-out={out ? "" : undefined} aria-current={on ? "true" : undefined} aria-label={`${label}: ${several(row.visitors, "visitor")}${whole ? `, ${result!.label.toLowerCase()} ${whole}` : ""}. ${does}`} onClick={choose}>{inside}</button>}</Tooltip></li>;
     })}
   </ul>;
 }
@@ -156,7 +166,7 @@ function FullList({ list, by, label, empty, results, result, order: kept, onOrde
   // What the chart shows stands first, so it is in sight on a phone as well.
   const columns: Column[] = [
     { key: "visitors", label: "Visitors", value: row => row.visitors, write: count },
-    ...(result ? [figure(result), { key: "rate", label: result.unit === "money" ? "Per visitor" : "Conversion", hint: `${result.label} for each visitor`, value: (row: ListRow) => { const rate = rateOf(result, { visitors: row.visitors, imported: row.imported ?? 0, [result.key]: brought(row, result) }); return !rate || rate < 0 || (result.unit === "count" && rate > 1) ? null : rate; }, write: (value: number) => (result.unit === "money" ? money(Math.round(value * 100) / 100, currency) : percent(value, 1)) }] : []),
+    ...(result ? [figure(result), ...ratesOf(results, result).map(({ key, label, unit, hint }) => ({ key, label, hint, value: (row: ListRow) => rowRates(row, results, result).find(rate => rate.key === key)!.value || null, write: (value: number) => rateText(unit, value, currency) }))] : []),
     EXTRA[by] ? { key: "extra", label: EXTRA[by], value: row => row.extra ?? null, write: count } : { key: "share", label: "Share", value: row => row.share, write: percent },
     ...results.filter(item => item !== result).map(figure),
   ];
@@ -171,7 +181,7 @@ function FullList({ list, by, label, empty, results, result, order: kept, onOrde
   const head = (key: string, name: string, hint?: string) => { const on = sort.key === key; return <button type="button" className={styles.sortButton} data-on={on ? "" : undefined} title={hint} onClick={() => setSort({ key, up: on ? !sort.up : key === "name" })}><span className={styles.thText}>{name}</span><span className={styles.sortIcon} aria-hidden="true"><Icon icon={on && sort.up ? ArrowUp02Icon : ArrowDown02Icon} size={14} /></span></button>; };
   const order = (key: string) => (sort.key === key ? (sort.up ? "ascending" : "descending") : undefined);
   return <div className={styles.fullList}>
-    <div className={styles.tableTools}><SearchField label={`Find in ${label.toLowerCase()}`} value={text} onValueChange={setText} /><span className={styles.tableCount}>{wanted ? `${count(rows.length)} of ${count(list.rows.length)}` : list.rows.length >= 500 ? "The 500 with the most visitors, and those that brought the most" : several(rows.length, "row")}</span>{href && <div className={styles.tableGet}><Download href={href} /></div>}</div>
+    <div className={styles.tableTools}><SearchField label={`Find in ${label.toLowerCase()}`} value={text} onValueChange={setText} /><span className={styles.tableCount}>{wanted ? `${count(rows.length)} of ${count(list.rows.length)}` : list.rows.length >= ALL ? "The 1,000 with the most visitors, and those that brought the most" : several(rows.length, "row")}</span>{href && <div className={styles.tableGet}><Download href={href} /></div>}</div>
     {!rows.length ? <p className={styles.empty}>{wanted ? "Nothing here is called that." : empty}</p> : <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={label}><table className={styles.table}>
       <thead><tr><th scope="col" className={styles.colName} aria-sort={order("name")}>{head("name", label)}</th>{columns.map(column => <th key={column.key} scope="col" aria-sort={order(column.key)}>{head(column.key, column.label, column.hint)}</th>)}</tr></thead>
       <tbody>{rows.map(row => {

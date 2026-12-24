@@ -29,6 +29,6 @@ export default async function Revenue({ params, searchParams }: { params: Promis
   return <Page title="Revenue" lead={view === "payments" ? "Payments minus refunds, and the visits that led to them." : "What customers pay every month, and how that changes."} actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback={first} value={view} options={VIEWS} /></div>
     <FilterBar {...bar} />
-    {view === "payments" ? <Payments site={site} range={range} query={query} filters={filters} /> : <Recurring site={site} range={range} query={query} filters={filters} editable={can(member.role, "manage")} />}
+    {view === "payments" ? <Payments member={member} site={site} range={range} query={query} filters={filters} /> : <Recurring site={site} range={range} query={query} filters={filters} editable={can(member.role, "manage")} />}
   </Page>;
 }

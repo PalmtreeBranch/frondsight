@@ -4,7 +4,11 @@ What works the same way on every page with numbers.
 
 ## The overview
 
-The boxes at the top say how things stand. Below them are the figures of the period, in two rows: visits, and [what came of them](figures.md#what-came-of-visits). Click a box in the first row to draw it as the line. Click one in the second row to see it as bars below the line and as a column in every list.
+The boxes at the top are the figures of the period, in two rows: visits, and [what came of them](figures.md#what-came-of-visits). Click a box in the first row to draw it as the line. Click one in the second row to see it as bars below the line and as a column in every list. How things stand now, such as active accounts and recurring revenue, is at the end of the page.
+
+Two rates stand at the end of the second row: **Conversion**, how many out of a hundred visitors did it, and **Per visitor**, what each was worth. Both are always there, and each can be drawn as the line. They count from the first visit on, so sales from before the script was on the site do not make them look better than they are. The box then says since when.
+
+Rest on a point of the chart to read its numbers, and click it to keep them open: every figure of that day with the one before beside it, a button to look at that day alone, and one to write a note.
 
 **Count an event** adds something of yours to the second row, such as `demo_booked`. **Settings → Site** says which figure the overview begins with.
 
@@ -17,7 +21,9 @@ Choose one at the top right, from the last 30 minutes and the last 24 hours to t
 - **Last 30 minutes** shows each minute and renews itself.
 - **Last 3 months**, 6 and 12 months begin with the first day of a month and count the month that goes on.
 - A star puts a period beside the button, up to five of them.
-- Drag across a chart to look at a part of it. A double click opens one month, one day or one hour. **Reset period** leads back.
+- Drag across a chart to look at a part of it. A click opens the numbers of one month, one day or one hour, and **Only this day** leads there. So does a double click. **Reset period** leads back.
+- One key is enough on every page of a site: **T** today, **Y** yesterday, **W** 7 days, **M** 30 days, **Q** 90 days, **A** all time, **N** the last 30 minutes. **C** compares, **F** filters, **L** opens Live and **?** shows the whole list, where you can also switch them off.
+- The round arrow reads the numbers again and leaves everything else as it is. A page that was open for a while says how old its numbers are, and reads them anew when you come back to it.
 - An address can name moments too: `?from=2026-12-01T09:00Z&to=2026-12-01T11:00Z`. The time needs its zone. What stands in `to` does not count any more.
 
 **Compare with** in the same menu holds everything against the period before, the same days a year ago, or nothing. Below the choice stands which days those are. A period that still goes on is held against as much of the earlier one. At noon on the 10th, this month is compared with the first nine and a half days of last month.
@@ -46,7 +52,7 @@ The filters and the period stand in the address of the page. Bookmark it, or sen
 
 ## Lists
 
-A card shows the first five rows. **Show all** opens the full list, with a field to find something in it. The two headings above the numbers sort a card by visitors or by what those visitors brought.
+A card shows the first ten rows. Rest on one to see its share of the visitors and both of its rates. **Show all** opens the full list, with a field to find something in it. The two headings above the numbers sort a card by visitors or by what those visitors brought.
 
 **Places** can be a list or a map. It is called **Countries** where [regions and cities](hosting.md#regions-and-cities) are not switched on.
 

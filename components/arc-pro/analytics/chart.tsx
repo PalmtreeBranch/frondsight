@@ -2,8 +2,9 @@
 
 /* Arc Pro component. Licensed separately from the rest of this repository. See components/arc-pro/LICENSE.md. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Button } from "@/components/arc/button/button";
 import { motionTokensV2 as motionTokens } from "@/components/arc/lib/motion-tokens";
 import { Marks } from "@/components/app/chart-marks";
 import type { Mark } from "@/components/app/series-math.ts";
@@ -104,10 +105,13 @@ export function smoothParts(pts: [number, number][]): string[] {
   return parts;
 }
 
-export interface ChartPoint { label: string; long: string; value: number; /** Missing where the earlier period was over already. */ previous?: number }
+export interface ChartPoint { label: string; long: string; value: number; /** Nobody can know it here. It is drawn at the bottom and said to be unknown. */ unknown?: boolean; /** Missing where the earlier period was over already. */ previous?: number }
 
 /** What stands as bars beneath the line, on a scale of its own. The parts of a bar stack from the bottom up, and what is less than nothing hangs down. */
 export interface ChartBars { label: string; unit: Metric["unit"]; format: (value: number) => string; axis: (value: number) => string; parts: string[]; points: { total: number; parts: number[]; previous?: number }[] }
+
+/** A line in the box of a point. `brief` ones stand beside the pointer as well, because the picture does not show them. */
+export interface Fact { key: string; label: string; value: string; /** Null when nothing is known of the time before. */ was: string | null; brief: boolean }
 
 const W = 1000;
 const H = 240;
@@ -143,15 +147,17 @@ function barPaths(bars: ChartBars, width: number) {
 
 /**
  * The main chart: an area for the current period and a dashed line for the earlier one, which `before` names. Hover or arrow keys inspect a
- * point; dragging across the plot (or Shift with the arrows, then Enter) selects some to zoom into, and a double click (or Enter
- * alone) opens the one, where `opens` says so. The line is dotted from
+ * point; dragging across the plot (or Shift with the arrows, then Enter) selects some to zoom into, and a click (or Enter alone)
+ * opens a box with all `facts` of the point, which stays until it is closed, so that a picture can be taken. From there, or with a
+ * double click, the page goes to that point alone, where `only` says so. The line is dotted from
  * the point `openFrom`, where the numbers can still change. `bars` stand beneath it in a band of their own, so that neither
- * needs a second axis, and `about` says in words what the two make together at a point.
+ * needs a second axis.
  */
-export function MainChart({ points, metric, bars, about, compare, before, viewKey, openFrom, onZoom, opens, marks, onMark }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; about?: (index: number) => string | null; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** What a double click does, when it does anything. */ opens?: string; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
+export function MainChart({ points, metric, bars, facts, compare, before, viewKey, openFrom, onZoom, only, onNote, marks, onMark }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; facts?: (index: number) => Fact[]; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** The button that leads to one point alone, when that is possible. */ only?: string; onNote?: (index: number) => void; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const [held, setHeld] = useState<number | null>(null), box = useRef<HTMLDivElement>(null), whole = useRef<HTMLDivElement>(null);
   const dragging = useRef(false), began = useRef(0);
   const plotRef = useRef<HTMLDivElement>(null);
   const descId = useId();
@@ -166,7 +172,17 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
 
   // A new view clears the inspected point. Adjusting state during render rather than in an effect.
   const [lastKey, setLastKey] = useState(viewKey);
-  if (lastKey !== viewKey) { setLastKey(viewKey); setActive(null); setDrag(null); }
+  if (lastKey !== viewKey) { setLastKey(viewKey); setActive(null); setDrag(null); setHeld(null); }
+  const close = useCallback(() => { setHeld(null); plotRef.current?.focus({ preventScroll: true }); }, []);
+  // On a phone it stands below the chart, which may be out of sight.
+  useEffect(() => { if (held !== null) box.current?.scrollIntoView({ block: "nearest" }); }, [held]);
+  // A click beside the chart closes the box. Within it, a click on another point opens the box of that one.
+  useEffect(() => {
+    if (held === null) return;
+    const beside = (event: PointerEvent) => { if (!whole.current?.contains(event.target as Node)) setHeld(null); };
+    document.addEventListener("pointerdown", beside);
+    return () => document.removeEventListener("pointerdown", beside);
+  }, [held]);
 
   const chart = useMemo(() => {
     const values = points.flatMap(p => (compare && p.previous !== undefined ? [p.value, p.previous] : [p.value]));
@@ -203,14 +219,16 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
     if (!dragging.current) return;
     dragging.current = false;
     // Two points that lie far apart are meant as well. Close together it may have been a hand that shook.
-    if (drag && (Math.abs(drag.to - drag.from) >= 2 || (drag.to !== drag.from && Math.abs(event.clientX - began.current) >= 24))) { onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)); setActive(null); }
+    if (drag && (Math.abs(drag.to - drag.from) >= 2 || (drag.to !== drag.from && Math.abs(event.clientX - began.current) >= 24))) { onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)); setActive(null); setHeld(null); }
+    // A second click on the point closes its box again.
+    else if (facts) { const i = indexAt(event.clientX); setHeld(held === i ? null : i); }
     setDrag(null);
   };
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const last = points.length - 1;
     if (event.key === "Enter" && drag && drag.to !== drag.from) { event.preventDefault(); onZoom(Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)); setDrag(null); return; }
-    if (event.key === "Enter" && opens && active !== null) { event.preventDefault(); onZoom(active, active); return; }
-    if (event.key === "Escape" && (drag || active !== null)) { event.preventDefault(); event.stopPropagation(); setDrag(null); setActive(null); return; }
+    if (event.key === "Enter" && facts && active !== null) { event.preventDefault(); const at = active; setHeld(at); requestAnimationFrame(() => box.current?.querySelector("button")?.focus({ preventScroll: true })); return; }
+    if (event.key === "Escape" && (drag || active !== null || held !== null)) { event.preventDefault(); event.stopPropagation(); setDrag(null); setActive(null); setHeld(null); return; }
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const from = active ?? last;
@@ -220,28 +238,29 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
     setActive(next);
   };
 
-  const focus = active === null ? null : points[active];
+  // While a box is open the pointer moves over the chart without another one beside it.
+  const spot = held !== null && held < points.length ? held : active, focus = spot === null ? null : points[spot];
   // About one date label per 120px, so labels never collide on narrow frames.
   const labelCount = Math.max(2, Math.min(7, Math.floor(plotWidth / 120)));
   const labelEvery = Math.max(1, Math.ceil(points.length / labelCount));
   const left = (i: number) => (chart.x(i) / W) * 100;
   const rescale = reduce ? instant : motionTokens.spring.smooth;
-  const was = compare ? focus?.previous : undefined, delta = focus && was ? ((focus.value - was) / was) * 100 : 0;
-  const bar = active === null ? undefined : bars?.points[active], barWas = compare ? bar?.previous : undefined, open = active !== null && active >= (openFrom ?? points.length), more = active === null ? null : about?.(active);
+  const was = compare ? focus?.previous : undefined, delta = focus && !focus.unknown && was ? ((focus.value - was) / was) * 100 : 0;
+  const bar = spot === null ? undefined : bars?.points[spot], barWas = compare ? bar?.previous : undefined, open = spot !== null && spot >= (openFrom ?? points.length), told = spot === null ? [] : facts?.(spot) ?? [], more = told.filter(fact => fact.brief), earlier = told.some(fact => fact.was !== null);
   /** With more than one part, each that is something gets a line, and the whole comes last. */
   const split = bars && bar && bars.parts.length > 1 ? bars.parts.flatMap((label, k) => (bar.parts[k] ? [{ label, k, value: bar.parts[k] }] : [])) : [];
 
-  return <div className={styles.plot} data-bars={bars ? "" : undefined} data-marks={marks?.length ? "" : undefined}>
+  return <div ref={whole} className={styles.plot} data-bars={bars ? "" : undefined} data-marks={marks?.length ? "" : undefined}>
     {marks?.length && onMark ? <Marks marks={marks} points={points} width={plotWidth} left={i => (left(i) / 100) * plotWidth} onMark={onMark} /> : null}
     <div className={styles.yAxes} aria-hidden="true">
       <div className={styles.yAxis}>{[...chart.scale.ticks].reverse().map(t => <span key={t}>{metric.axis(t)}</span>)}</div>
       {band && <div className={styles.yBars}>{band.ticks.map(tick => <span key={tick.value} style={{ top: `${tick.top}%` }}>{bars!.axis(tick.value)}</span>)}</div>}
     </div>
     <div ref={plotRef} className={styles.chartArea} tabIndex={0} role="img" aria-describedby={descId}
-      aria-label={`${metric.label}${bars ? ` and ${bars.label.toLowerCase()}` : ""} over time. Arrow keys inspect a point${opens ? " and Enter opens it" : ""}; hold Shift to select a range, then Enter to zoom.`}
+      aria-label={`${metric.label}${bars ? ` and ${bars.label.toLowerCase()}` : ""} over time. Arrow keys inspect a point${facts ? " and Enter opens all of its numbers" : ""}; hold Shift to select a range, then Enter to zoom.`}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { dragging.current = false; setDrag(null); }}
       onPointerLeave={event => { if (event.pointerType === "mouse" && !dragging.current) setActive(null); }}
-      onDoubleClick={event => { if (opens) { const i = indexAt(event.clientX); setActive(null); onZoom(i, i); } }}
+      onDoubleClick={event => { if (only) { const i = indexAt(event.clientX); setActive(null); setHeld(null); onZoom(i, i); } }}
       onKeyDown={onKey} onBlur={() => { setActive(null); setDrag(null); }}>
       <div className={styles.linePlot}>
         <div className={styles.grid} aria-hidden="true">{chart.scale.ticks.map(t => <span key={t} />)}</div>
@@ -257,8 +276,8 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
           </motion.svg>
         </AnimatePresence>
         {points.length === 1 && <span className={styles.dot} style={{ left: "50%", top: `${(chart.y(points[0].value) / H) * 100}%` }} aria-hidden="true" />}
-        {was !== undefined && <span className={styles.dotPrevious} style={{ left: `${left(active!)}%`, top: `${(chart.y(was) / H) * 100}%` }} aria-hidden="true" />}
-        {focus && <span className={styles.dot} style={{ left: `${left(active!)}%`, top: `${(chart.y(focus.value) / H) * 100}%` }} aria-hidden="true" />}
+        {was !== undefined && <span className={styles.dotPrevious} style={{ left: `${left(spot!)}%`, top: `${(chart.y(was) / H) * 100}%` }} aria-hidden="true" />}
+        {focus && <span className={styles.dot} style={{ left: `${left(spot!)}%`, top: `${(chart.y(focus.value) / H) * 100}%` }} aria-hidden="true" />}
       </div>
       {band && <div className={styles.barPlot} aria-hidden="true">
         <span className={styles.barTop} /><span className={styles.barZero} style={{ top: `${band.zero}%` }} />
@@ -269,21 +288,30 @@ export function MainChart({ points, metric, bars, about, compare, before, viewKe
       </div>}
       {drag && drag.from !== drag.to && <span className={styles.selection} style={{ left: `${left(Math.min(drag.from, drag.to))}%`, width: `${left(Math.max(drag.from, drag.to)) - left(Math.min(drag.from, drag.to))}%` }} aria-hidden="true" />}
       {focus && <>
-        <span className={styles.crosshair} style={{ left: `${left(active!)}%` }} aria-hidden="true" />
-        <div className={styles.tooltip} data-side={left(active!) > 55 ? "left" : "right"} style={{ left: `${left(active!)}%` }}>
+        <span className={styles.crosshair} style={{ left: `${left(spot!)}%` }} aria-hidden="true" />
+        {held === null && <div className={styles.tooltip} data-side={left(spot!) > 55 ? "left" : "right"} style={{ left: `${left(spot!)}%` }}>
           <span className={styles.tooltipDate}>{focus.long}{open && ", not over yet"}</span>
-          <span className={styles.tooltipRow}><i className={styles.swatch} />{metric.label}<b>{metric.format(focus.value)}</b></span>
+          <span className={styles.tooltipRow}><i className={styles.swatch} />{metric.label}<b>{focus.unknown ? "–" : metric.format(focus.value)}</b></span>
           {was !== undefined && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} />{before}<b>{metric.format(was)}</b></span>}
           {was !== undefined && was > 0 && metric.unit !== "percent" && <span className={styles.tooltipDelta} data-good={delta >= 0 !== !!metric.lowerIsBetter ? "" : undefined}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}% on the {before.toLowerCase()}</span>}
           {split.map(part => <span key={part.k} className={styles.tooltipRow}><i className={styles.barSwatch} data-part={part.k} />{part.label}<b>{bars!.format(part.value)}</b></span>)}
           {bar && split.length !== 1 && <span className={styles.tooltipRow}>{split.length ? <i className={styles.barSwatch} data-part="none" /> : <i className={styles.barSwatch} data-part={0} />}{bars!.label}<b>{bars!.format(bar.total)}</b></span>}
           {barWas !== undefined && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} data-mark="" />{before}<b>{bars!.format(barWas)}</b></span>}
-          {more && <span className={styles.tooltipDate}>{more}</span>}
-          {opens && <span className={styles.tooltipHint}>{opens}</span>}
-        </div>
+          {more.map(fact => <span key={fact.key} className={styles.tooltipRow}><i className={styles.swatchNone} />{fact.label}<b>{fact.value}</b></span>)}
+          {facts && <span className={styles.tooltipHint}>Click to keep this open</span>}
+        </div>}
       </>}
-      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${open ? ", not over yet" : ""}: ${bars ? `${metric.label} ` : ""}${metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}${bar ? `. ${bars!.label} ${bars!.format(bar.total)}${barWas !== undefined ? `, ${before.toLowerCase()} ${bars!.format(barWas)}` : ""}` : ""}${more ? `. ${more}` : ""}` : ""}</span>
+      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${open ? ", not over yet" : ""}: ${bars ? `${metric.label} ` : ""}${focus.unknown ? "not known" : metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}${bar ? `. ${bars!.label} ${bars!.format(bar.total)}${barWas !== undefined ? `, ${before.toLowerCase()} ${bars!.format(barWas)}` : ""}` : ""}${more.map(fact => `. ${fact.label} ${fact.value}`).join("")}` : ""}</span>
     </div>
+    {held !== null && focus && <div className={styles.dayLayer}><div ref={box} className={styles.dayBox} role="group" aria-label={focus.long} data-side={left(held) > 55 ? "left" : "right"} style={{ "--at": `${left(held)}%` } as CSSProperties} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
+      <div className={styles.dayHead}><strong>{focus.long}{open && ", not over yet"}</strong></div>
+      <table className={styles.dayFacts}>{earlier && <thead><tr><td /><th scope="col">Now</th><th scope="col">{before}</th></tr></thead>}<tbody>{told.map(fact => <tr key={fact.key}><th scope="row">{fact.label}</th><td>{fact.value}</td>{earlier && <td>{fact.was ?? "–"}</td>}</tr>)}</tbody></table>
+      <div className={styles.dayFoot}>
+        {only && <Button size="sm" variant="secondary" onClick={() => { const at = held; setHeld(null); setActive(null); onZoom(at, at); }}>{only}</Button>}
+        {onNote && <Button size="sm" variant="ghost" onClick={() => onNote(held)}>Add a note</Button>}
+        <Button size="sm" variant="ghost" onClick={close}>Close</Button>
+      </div>
+    </div></div>}
     <div className={styles.xAxis} aria-hidden="true">
       {points.map((p, i) => {
         if (i % labelEvery !== 0 && i !== points.length - 1) return null;

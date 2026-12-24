@@ -1,0 +1,2 @@
+.switch { min-height: 32px; gap: 10px; color: var(--text-secondary); font-size: var(--v2-text-body, 12.5px); white-space: nowrap; }
+.switch[data-state="checked"] { color: var(--foreground); }

@@ -40,7 +40,9 @@ function SwapText({ text }: { text: string }) {
   </AnimatePresence>;
 }
 
-export function DialogContent({ title, description, children, className, onPointerDownOutside, onEscapeKeyDown, ...props }: DialogContentProps) {
+const focused = () => { const at = typeof document === "undefined" ? null : document.activeElement; return at instanceof HTMLElement && at !== document.body ? at : null; };
+
+export function DialogContent({ title, description, children, className, onPointerDownOutside, onEscapeKeyDown, onCloseAutoFocus, ...props }: DialogContentProps) {
   const open = useContext(OpenContext);
   const reduced = useReducedMotion();
   // When the open state last changed. Radix waits for the click before treating a press as outside, and a press on the trigger
@@ -56,6 +58,14 @@ export function DialogContent({ title, description, children, className, onPoint
     onEscapeKeyDown?.(event);
     if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]') || works()) event.preventDefault();
   };
+  // Radix gives the focus back to the trigger alone. A dialog that something else opened would leave it nowhere, and the keyboard with it.
+  // It is looked up while the dialog is drawn, because a field in it that wants the focus has it before any effect runs.
+  const [before, setBefore] = useState(() => ({ open, at: open === false ? null : focused() }));
+  if (before.open !== open) setBefore({ open, at: open === false ? before.at : focused() });
+  const goBack: DialogContentProps["onCloseAutoFocus"] = event => {
+    onCloseAutoFocus?.(event);
+    if (!event.defaultPrevented && before.at?.isConnected) { event.preventDefault(); before.at.focus({ preventScroll: true }); }
+  };
   // While a button in it works, the dialog stays. Once closed it could no longer say that this went wrong.
   const box = useRef<HTMLDivElement>(null), works = () => !!box.current?.querySelector('button[aria-busy="true"]');
   const classes = [styles.content, className].filter(Boolean).join(" ");
@@ -66,13 +76,13 @@ export function DialogContent({ title, description, children, className, onPoint
   // Under a bare Radix root the open state is unknown here, so CSS keyframes keyed off data-state animate the layers instead.
   if (open === null) return <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay className={`${styles.overlay} ${styles.keyframes}`}/>
-    <DialogPrimitive.Content {...props} onPointerDownOutside={pressOutside} onEscapeKeyDown={pressEscape} className={`${classes} ${styles.keyframes}`}>{inner}</DialogPrimitive.Content>
+    <DialogPrimitive.Content {...props} onPointerDownOutside={pressOutside} onEscapeKeyDown={pressEscape} onCloseAutoFocus={goBack} className={`${classes} ${styles.keyframes}`}>{inner}</DialogPrimitive.Content>
   </DialogPrimitive.Portal>;
   // The overlay fades while the dialog rises 8px and scales up on a spring. Closing is shorter and quieter, and starts from wherever the entrance is.
   return <AnimatePresence>
     {open && <DialogPrimitive.Portal key="dialog" forceMount>
       <DialogPrimitive.Overlay asChild forceMount><motion.div className={styles.overlay} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: reduced ? fade : leave }} transition={reduced ? fade : { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}/></DialogPrimitive.Overlay>
-      <DialogPrimitive.Content {...props} onPointerDownOutside={pressOutside} onEscapeKeyDown={pressEscape} asChild forceMount>
+      <DialogPrimitive.Content {...props} onPointerDownOutside={pressOutside} onEscapeKeyDown={pressEscape} onCloseAutoFocus={goBack} asChild forceMount>
         <motion.div className={classes} initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reduced ? { opacity: 0, transition: fade } : { opacity: 0, y: 4, scale: .98, transition: leave }} transition={reduced ? fade : { default: motionTokens.spring.smooth, opacity: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.enter] } }}>{inner}</motion.div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>}

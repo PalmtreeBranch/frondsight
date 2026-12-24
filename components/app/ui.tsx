@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { count, percent } from "@/lib/format.ts";
+import { count, moved, percent } from "@/lib/format.ts";
 import { VERSUS, type Range } from "@/lib/query/range.ts";
 import beside from "./names.module.css";
 import styles from "./ui.module.css";
@@ -34,7 +34,7 @@ export function Delta({ range, value, previous, before = VERSUS[range.versus], l
   if (range.versus === "none") return null;
   const difference = value - previous;
   if (Math.abs(difference) < (share ? .0005 : 1e-9)) return <span className={styles.delta}>No change</span>;
-  const written = share ? `${Math.abs(difference * 100).toFixed(1)} points` : previous >= 30 && Math.abs(difference) < previous * 10 ? percent(Math.abs(difference) / previous) : format(Math.abs(difference));
+  const written = share ? `${Math.abs(difference * 100).toFixed(1)} points` : previous >= 30 && Math.abs(difference) < previous * 10 ? moved(Math.abs(difference) / previous) : format(Math.abs(difference));
   return <span className={styles.delta} data-tone={difference > 0 !== !!lowerIsBetter ? "good" : "bad"} title={`${before}: ${share ? percent(previous, 1) : format(previous)}`}>{difference > 0 ? "+" : "−"}{written}</span>;
 }
 

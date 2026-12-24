@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
 import { ADDS, mayAddSite, openSite, openWorkspace, refusedText, sitesFor, workspacesFor } from "@/lib/auth/access.ts";
+import { keepPref } from "@/lib/auth/prefs.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { sql, type Queryable } from "@/lib/core/db.ts";
@@ -18,6 +19,7 @@ import { NO_WEBSITE, readable, websiteOf } from "@/lib/core/website.ts";
 import { carry } from "@/lib/href.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { joinDomains } from "@/lib/ingest/joined.ts";
+import { amountsOf } from "@/lib/money/counted.ts";
 import * as funnels from "@/lib/funnels.ts";
 import { addSite, currencyOf, endSite, hostnamesOf, siteName, storeSite, timezoneOf } from "@/lib/workspace/sites.ts";
 import { idOf, run, word, type Result } from "./run.ts";
@@ -90,6 +92,13 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   }, db => shared(form.get("shares"), site.id, db) ?? Promise.resolve());
   refresh();
 });
+/** How much a change of the currency would count anew, for the question that stands before it. Nobody is asked about a currency that does not exist. */
+export const countedAnew = async (siteId: string, code?: string) => run(async () => { const { site } = await openSite(siteId, "manage"); if (code !== undefined) currencyOf(code); return { amounts: await amountsOf(site.id) }; });
+
+/** Shows a site in another currency, or in its own with the others converted, from the sentence that says what is missing. */
+export const countIn = async (siteId: string, code: string) => run(async () => { const { site } = await openSite(siteId, "manage"); await storeSite(site, { currency: currencyOf(code), convert: true }); refresh(); });
+/** Somebody was asked whether the site should show what it sells in, and wants it to stay. They are not asked again. */
+export const keepCurrency = async (siteId: string) => run(async () => { const { site, member } = await openSite(siteId, "manage"); await keepPref(member.id, `currency:${site.id}`, site.currency); refresh(); });
 
 /** Subscriptions that ended within so many days are a mistake or a test, and not a customer who left. */
 export const leaveOutShort = async (id: string, days: number) => run(async () => {

@@ -233,19 +233,21 @@ describe("the rate for a day", () => {
 });
 
 describe("the chore", () => {
+  const paidIn = (site: string, currency: string) => sql("insert into frondsight.events (site_id, ts, name, source, revenue, currency) values ($1, now(), 'paid', 'server', 49, $2)", [site, currency]);
   const run = () => chore.run(null, { state: {}, now: at("2026-12-23T09:00:00Z"), signal: AbortSignal.timeout(20_000) });
   it("calls whoever waits for the first rates, and nobody afterwards", async () => {
-    await bank([[FIRST, { USD: "1.1789" }], ...daysOf("2026-09-01", "2026-12-22")]); await makeSite("s1", { convert: true }); const put = () => sql("insert into frondsight.chores (id, site_id, next_at) values ('money', 's1', '2100-01-01') on conflict (id, coalesce(site_id, '')) do update set next_at = excluded.next_at");
+    await bank([[FIRST, { USD: "1.1789" }], ...daysOf("2026-09-01", "2026-12-22")]); await makeSite("s1", { convert: true }); await paidIn("s1", "USD"); const put = () => sql("insert into frondsight.chores (id, site_id, next_at) values ('money', 's1', '2100-01-01') on conflict (id, coalesce(site_id, '')) do update set next_at = excluded.next_at");
     const due = async () => (await sql("select next_at < '2100-01-01' as due from frondsight.chores where id = 'money'"))[0].due;
     await put(); await run(); expect(await due()).toBe(true);
     await put(); await run(); expect(await due()).toBe(false);
   });
   it("asks nobody on an install of your own until somebody wants it", async () => {
     const seen = await bank([[FIRST, { USD: "1.1789" }], ...daysOf("2026-09-01", "2026-12-22")]);
-    await makeSite("s1"); await run();
-    await makeSite("gone", { convert: true, closed_at: new Date() }); await run();
+    await makeSite("s1"); await paidIn("s1", "USD"); await run();
+    await makeSite("gone", { convert: true, closed_at: new Date() }); await paidIn("gone", "USD"); await run();
+    await makeSite("s2", { convert: true, currency: "EUR" }); await paidIn("s2", "EUR"); await run();
     expect(seen.asked).toEqual([]);
-    await makeSite("s2", { convert: true }); await run();
+    await paidIn("s2", "USD"); await run();
     expect(seen.asked).toEqual([SHORT, LONG]);
     expect(chore).toMatchObject({ outside: true, sites: null });
   });

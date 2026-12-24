@@ -12,7 +12,7 @@ const EVENT: Fields = { event: group("As it is shown now, or as it would be with
 const SAVED: Fields = { funnel: group("As it is kept, or as it would be with `dry`.", { id: sometimes(text("Its id. A new one that was only tried has none.")), name: text("Its name."), ...FUNNEL, ordering: text("`sequential` when the order of the steps matters, and `any` when it does not."), steps: list("The steps, first to last.", STEP), off: yes("Whether it is switched off.") }) };
 const PRICING = { id: ID, name: "Pricing to payment", counts: "mixed", ordering: "sequential", window_hours: 720, steps: STEPS, off: false };
 const NOTES = "[Notes](../notes.md)", NOTE: Fields = { id: number("Its id."), day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("What it is, such as `release`."), text: text("What it says."), link: sometimes(text("Where it leads.")) }, GIVEN = { link: "https://example.com/changes", id: 12, day: "2026-12-24", at: "2026-12-24T09:30:00.000Z", kind: "release" };
-const SETTINGS: Fields = { name: text("Its name."), domains: list("Its domains.", "text"), timezone: text("Its time zone."), currency: text("Its currency."), aim: maybe(text("What it is there for.")) };
+const SETTINGS: Fields = { name: text("Its name."), domains: list("Its domains.", "text"), timezone: text("Its time zone."), currency: text("Its currency."), convert: yes("Whether amounts in others are converted into it. When not, they are in no sum."), aim: maybe(text("What it is there for.")) };
 const PROGRAM = "../payments.md#from-a-program", DID: Fields = { did: sometimes(text("What was done, in words.")), dry: DRY, would: sometimes(text("With `dry`, what would be done, in words.")) };
 export const CHANGES: Record<string, Changing> = {
   save_alert: {
@@ -82,8 +82,8 @@ export const CHANGES: Record<string, Changing> = {
     answer: { deleted: group("The note that went, or would go with `dry`.", NOTE), hidden: sometimes(yes("True when an assistant did it. Somebody can bring it back on the page of all notes.")), dry: DRY }, given: { deleted: { ...GIVEN, text: "Version 2.4" } },
   },
   change_site: {
-    about: "Changes the name, the domains, the time zone, the currency or the aim of a site.", more: "`domains` replaces the whole list, so send the old ones along. [list_sites](list_sites.md) has them.", send: { domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm" },
-    answer: { changed: list("Which of them are another one now.", "text"), ...SETTINGS, dry: DRY, would: sometimes(text("With `dry`: `change` or `nothing`.")) }, given: { changed: ["domains"], name: "Acme", domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm", currency: "EUR", aim: null },
+    about: "Changes the name, domains, time zone, currency or aim of a site, and whether it converts other currencies.", more: "`domains` replaces the whole list, so send the old ones along. [list_sites](list_sites.md) has them.", send: { domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm" },
+    answer: { changed: list("Which of them are another one now.", "text"), ...SETTINGS, dry: DRY, would: sometimes(text("With `dry`: `change` or `nothing`.")) }, given: { changed: ["domains"], name: "Acme", domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm", currency: "EUR", convert: true, aim: null },
   },
   delete_site: {
     about: "Deletes a site with everything that was counted there.", more: "It works also while a plan has ended. A key for this needs a right of its own.", send: { confirm: "Acme" },

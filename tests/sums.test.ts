@@ -30,7 +30,7 @@ import { expectCounted } from "./recount.ts";
 const NOW = new Date("2026-12-22T12:00:00Z"), MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR, KEY = "rk_live_working1234567890", quick = (key: string) => stripeClient(key, async () => {});
 
 /** One line of the books. Amounts are whole cents in here, so nothing is lost while they are added up. */
-interface Row { /** Who else but the books says so. */ by?: "server" | "sync"; /** Whose money it is. Null for a guest. */ who: string | null; at: number; cents: number; currency: string; /** For what went back: when it had come in. That day's rate counts. */ of?: number }
+interface Row { /** Who else but the books says so. */ by?: "server" | "sync"; /** Whose money it is. Null for a guest. */ who: string | null; at: number; cents: number; currency: string; /** For what went back: when it had come in. That day's rate counts. */ of?: number; /** Which payment of a subscription it is, as the provider says it. Of anything else nobody says that. */ said?: "new" | "renewal" }
 
 /** What a euro was worth on a day, in thousandths of the other currency. It is another number on every day, so whoever takes the wrong one is seen. */
 const RATES: Record<string, (day: string) => number> = { USD: day => 1_000 + Number(day.slice(5, 7)) * 10 + Number(day.slice(8)), SEK: day => 10_000 + Number(day.slice(5, 7)) * 100 + Number(day.slice(8)) * 10 };
@@ -52,7 +52,7 @@ function plain(all: Row[], begin: number, end: number, convert: boolean, came: M
     if (row.at < begin || row.at >= end) continue;
     const cents = worth(row, convert); if (cents === null) { add(others, row.currency, row.cents); continue; }
     sum.revenue += cents; if (!row.who) sum.unlinked += cents; else { add(accounts, row.who, cents); if (cents > 0) payers.add(row.who); }
-    if (cents < 0) sum.refunds += cents; else if (row.who && row.at === first.get(row.who)) sum.fresh += cents; else sum.repeat += cents;
+    if (cents < 0) sum.refunds += cents; else if (row.said ? row.said === "new" : row.who && row.at === first.get(row.who)) sum.fresh += cents; else sum.repeat += cents;
     add(channels, (row.who && came.get(row.who)) || "(unknown)", cents);
   }
   return { ...sum, payers: payers.size, others, channels, accounts };
@@ -93,8 +93,8 @@ function yearOf(seed: number, stripe: FakeStripe) {
     if (way > 0 && way < 3) { const at = row.at + whole(0, 90) * 1_000; copies.push({ by: "sync", who: row.who, at, cents: row.cents, currency: row.currency }); table.push({ id, number: sure || some(.5) ? number : null, account: row.who, cents: row.cents, currency: row.currency, paid_at: iso(at) }); }
   }
   /** Writes a payment into the books, and now and then what went back of it. */
-  function enter(who: string | null, at: number, sum: number, currency: string, number: string, { sure = false, back, lost }: { sure?: boolean; back?: (cents: number, at: number) => string; lost?: (at: number) => void }) {
-    const row: Row = { who, at, cents: sum, currency }; books.push(row); own(row, number, sure);
+  function enter(who: string | null, at: number, sum: number, currency: string, number: string, { sure = false, said, back, lost }: { sure?: boolean; said?: Row["said"]; back?: (cents: number, at: number) => string; lost?: (at: number) => void }) {
+    const row: Row = { who, at, cents: sum, currency, said }; books.push(row); own(row, number, sure);
     const later = at + whole(1, 20) * DAY; if (later > NOW.getTime() - 2 * DAY) return;
     if (back && some(.2)) { const part = some(.4) ? sum : whole(1, sum); const no = back(part, later), gone: Row = { who, at: later, cents: -part, currency, of: at }; books.push(gone); own(gone, no, true); }
     else if (lost && some(.12)) { lost(later); books.push({ who, at: later, cents: -sum, currency, of: at }); }
@@ -111,8 +111,8 @@ function yearOf(seed: number, stripe: FakeStripe) {
       const paid = some(.2) ? whole(200, sum) : sum, first = paid > 600 && some(.2) ? whole(200, paid - 200) : paid, parts: [number, number][] = first < paid ? [[first, sec(when - 2 * DAY)], [paid - first, sec(when)]] : [[paid, sec(when)]];
       const bill = shop.billed(of, paid, sec(when), n || trial ? "subscription_cycle" : "subscription_create", parts, currency.toLowerCase());
       // The shop knows an invoice and not in how many parts it was paid. So it tells of the whole one, by its number.
-      if (parts.length > 1) { for (const [part, then] of parts) books.push({ who: who.who, at: then * 1_000, cents: part, currency }); own({ who: who.who, at: when, cents: paid, currency }, bill.id, true); }
-      else enter(who.who, when, paid, currency, bill.id, at(shop.chargeOf(bill)));
+      if (parts.length > 1) { for (const [part, then] of parts) books.push({ who: who.who, at: then * 1_000, cents: part, currency, said: n ? "renewal" : "new" }); own({ who: who.who, at: when, cents: paid, currency }, bill.id, true); }
+      else enter(who.who, when, paid, currency, bill.id, { ...at(shop.chargeOf(bill)), said: n ? "renewal" : "new" });
     }
   };
   const bought = (who: { made: any; who: string } | null, when: number, reference: string | null, form = false) => {
@@ -131,6 +131,7 @@ function yearOf(seed: number, stripe: FakeStripe) {
     page.payments.push({ ...nobody, id, customer: who.customer, at: new Date(when), amount: sum / 100, currency, reason: null, subscription: null, products: [{ id: "p1", name: "Handbook" }], checkout: null, test: false, ...(card ? { stripe: { ids: provider === "woocommerce" ? [card.payment_intent] : [] } } : {}), ...more });
     // Whoever orders in a shop on WooCommerce without signing up is an order there, and not a person.
     enter(who.who ?? (provider === "woocommerce" ? customerOf(provider, `order_${id}`) : null), when, sum, currency, id, {
+      said: more.reason === "new" || more.reason === "renewal" ? more.reason : undefined,
       back: (part, then) => { const no = numbers[provider](); page.refunds.push({ id: no, at: new Date(then), amount: part / 100, currency, payment: id, customer: who.customer, state: "done", test: false }); if (card) shop.gave(card, part, sec(then)); return no; },
       // The bank takes it back from whoever took the card.
       lost: then => { taken.add(id); if (card) lose(card, then); else page.disputes.push({ id: numbers[provider](), at: new Date(then), amount: sum / 100, currency, payment: id, customer: who.customer, state: "lost", test: false }); },

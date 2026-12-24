@@ -13,7 +13,7 @@ Three fields are worth a look on the first day: the time zone, the currency and 
 | Name | Stands in the menu, in messages and on pages that you share. Rename a site whenever you like. Its id stays, so the script on your website goes on as before. |
 | Domains | Where visits may come from, each with everything below it: `example.com` lets `app.example.com` in as well. Visits from elsewhere are ignored. Leave it empty to accept any. |
 | Time zone | When a day begins. Past days are cut anew as well. |
-| Currency | In what every amount is added up. Payments in another one stand apart until you switch on **Count other currencies as well** ([how it converts](payments.md#several-currencies)). |
+| Currency | In what every amount is added up. Payments in another one are converted into it, unless you switch off **Count other currencies as well** ([how it converts](payments.md#several-currencies)). |
 | What is a customer called? | Company, team, shop, member. The menu and the reports use your word. |
 | Do several people share one account? | Found out by itself, until you choose. Where nobody shares one, [each user is an account](server.md#accounts-and-users). |
 | Signup event | The event that you send when somebody signs up. It gives an account its first day and ties it to the visit before. Change it before the first signups arrive, because it holds for those that come after. |
