@@ -59,7 +59,7 @@ export const asCustomer = (text: string) => inShop(async shop => {
   if ((await shop.query("select 1 from pg_roles where rolname = 'frondsight_reader'")).rowCount) await shop.query(`alter role frondsight_reader password '${PASSWORD}'`);
 });
 
-/** Six tables with what the made-up product did, taken from its reports. */
+/** Six tables with what the made-up product did, taken from its reports. A customer of the demo has a number that Stripe never gives, so that no link leads there. In this shop's Stripe it is one that could be real, or nobody would be known by it. */
 const makeShop = (from: string) => inShop(async shop => {
   await shop.query(`
     create table teams (id text primary key, name text not null, email text not null, plan text not null, country text, team_size text, stripe_customer_id text, created_at timestamptz not null, updated_at timestamptz not null);
@@ -72,11 +72,11 @@ const makeShop = (from: string) => inShop(async shop => {
     create index on teams (updated_at); create index on calls (answered_at); create index on bookings (created_at); create index on subscriptions (updated_at)`);
   const add = async (table: string, query: string) => { const [{ rows }] = await sql(`select coalesce(json_agg(x), '[]')::text as rows from (${query}) x`, [from]); await shop.query(`insert into ${table} select * from json_populate_recordset(null::${table}, $1)`, [rows]); };
   await add("teams", `select a.id, 'Restaurant ' || row_number() over (order by a.created_at) as name, 'hello' || row_number() over (order by a.created_at) || '@example.com' as email, a.props ->> 'plan' as plan, a.props ->> 'country' as country, a.props ->> 'team_size' as team_size,
-    (select min(s.customer_id) from frondsight.subscriptions s where s.site_id = $1 and s.account_id = a.id) as stripe_customer_id, a.created_at, greatest(a.created_at, a.last_seen_at) as updated_at from frondsight.accounts a where a.site_id = $1`);
+    (select replace(min(s.customer_id), '-', '') from frondsight.subscriptions s where s.site_id = $1 and s.account_id = a.id) as stripe_customer_id, a.created_at, greatest(a.created_at, a.last_seen_at) as updated_at from frondsight.accounts a where a.site_id = $1`);
   await add("users", "select id, account_id as team_id, 'person' || row_number() over (order by first_seen_at) || '@example.com' as email, first_seen_at as created_at from frondsight.users where site_id = $1");
   await add("calls", "select row_number() over (order by ts, id) as id, account_id as team_id, props ->> 'outcome' as outcome, (props ->> 'minutes')::int as minutes, ts as answered_at from frondsight.events where site_id = $1 and name = 'call_answered'");
   await add("bookings", "select row_number() over (order by ts, id) as id, account_id as team_id, ts as created_at from frondsight.events where site_id = $1 and name = 'booking_created'");
-  await add("subscriptions", `select id, account_id as team_id, customer_id as stripe_customer_id, plan, props ->> 'interval' as billing_interval, round(monthly * case props ->> 'interval' when 'year' then 1200 else 100 end)::int as price_cents,
+  await add("subscriptions", `select id, account_id as team_id, replace(customer_id, '-', '') as stripe_customer_id, plan, props ->> 'interval' as billing_interval, round(monthly * case props ->> 'interval' when 'year' then 1200 else 100 end)::int as price_cents,
     case status when 'trial' then 'trialing' when 'late' then 'past_due' when 'ended' then 'canceled' else 'active' end as status, started_at, trial_ends_at, canceled_at, ends_at, ended_at, greatest(started_at, canceled_at, ended_at) as updated_at from frondsight.subscriptions where site_id = $1`);
   await add("payments", `select 'in_demo' || row_number() over (order by e.ts, e.id) as id, e.account_id as team_id, (select s.id from frondsight.subscriptions s where s.site_id = $1 and s.customer_id = e.props ->> 'customer' and s.started_at <= e.ts order by s.started_at desc limit 1) as subscription_id,
     e.props ->> 'plan' as plan, round(e.revenue * 100)::int as amount_cents, lower(e.currency) as currency, e.ts as paid_at from frondsight.events e where e.site_id = $1 and e.name = 'invoice_paid'`);
