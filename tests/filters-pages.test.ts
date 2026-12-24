@@ -9,6 +9,7 @@ import { eventAccounts, eventList, eventReport, latestEvents, silentEvents, spli
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
 import { runBefore, runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
 import { whyNot, type FilterKey, type Filters, type Subject } from "../lib/query/filters.ts";
+import { boughtIn } from "../lib/query/buyers.ts";
 import { journeys } from "../lib/query/journeys.ts";
 import { leadReport } from "../lib/query/leads.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
@@ -214,6 +215,7 @@ describe("the reports for programs", () => {
     get_stuck_accounts: ["funnels", { ...FUNNEL, counts: "account", step: 1 }, ({ total }) => total, async (filters, range) => (await runFunnel(world.site, { ...SHAPE, entity: "account" }, range, undefined, new Date(), filters)).progress.filter(({ reached }) => reached === 1).length],
     list_accounts: ["accounts", {}, ({ total, counts }) => [total, counts], async filters => { const [{ total }, counts] = await Promise.all([listAccounts(world.site, { filters }), accountCounts(world.site, filters)]); return [total, counts]; }],
     get_sources: ["money", { limit: 200 }, ({ totals, rows }) => [totals.visitors, totals.revenue, rows.length], async (filters, range) => { const { totals, rows } = await sourceReport(world.site, range, { filters }); return [totals.visitors, two(totals.revenue), rows.length]; }],
+    get_buyers: ["money", {}, ({ visitors, customers, revenue, where, time }) => [visitors, customers, revenue, where.rows.length + where.tooFewToTell.length, time.customers], async (filters, range) => { const { totals, rows } = await sourceReport(world.site, range, { filters }), { buyers } = await boughtIn(world.site, range, filters); return [totals.visitors, two(totals.customers), two(totals.revenue), rows.filter(row => !row.value.startsWith("(")).length, buyers.length]; }],
     get_leads: ["money", {}, ({ totals, before }) => [totals.leads, before.leads], async (filters, range) => { const { totals, previous } = await leadReport(world.site, range, { filters }); return [two(totals.leads), two(previous.leads)]; }],
     get_revenue: ["money", {}, ({ totals, previous, untold = 0 }) => [totals.revenue, totals.payers, previous.revenue, untold], async (filters, range) => { const { totals, previous, untold } = await moneyReport(world.site, range, { filters }); return [two(totals.revenue), totals.payers, two(previous.revenue), two(untold)]; }],
     get_recurring: ["accounts", {}, ({ totals, before }) => [totals.monthly, totals.paying, before.monthly], async (filters, range) => { const { totals, previous } = await recurringReport(world.site, range, { filters }); return [two(totals.closing), two(totals.payers), two(previous.closing)]; }],

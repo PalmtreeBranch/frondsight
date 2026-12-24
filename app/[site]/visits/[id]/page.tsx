@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Face } from "@/components/app/face";
+import { ChanceOf } from "@/components/app/likely";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Page, ui } from "@/components/app/ui";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
@@ -36,6 +37,8 @@ export default async function VisitPage({ params, searchParams }: { params: Prom
       </section>
       <div className={cx(ui.stack, ui.aside)}>
         <section className={cx(ui.card, ui.stack)} aria-label="Facts"><h2 className={ui.cardTitle}>Facts</h2><dl className={ui.facts}>{facts.filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{key}</dt><dd className={ui.breakAll}>{value}</dd></div>)}</dl></section>
+        {visit.chance && <section className={cx(ui.card, ui.stack)} aria-label="Likely to pay"><h2 className={ui.cardTitle}>Likely to pay</h2><ChanceOf chance={visit.chance} currency={site.currency} />
+          <ul className={ui.list}>{visit.chance.signs.map(sign => <li key={sign}>{sign}</li>)}</ul>{!visit.chance.score && <p className={ui.hint}>It goes by the channel and the number of pages, and says nothing about the person.</p>}</section>}
         {visit.others.length > 0 && <section className={cx(ui.card, ui.stack)} aria-label="Other visits"><h2 className={ui.cardTitle}>{visit.known === "account" ? `Other visits of ${name}` : visit.known === "day" ? "Same browser and network, same day" : "Other visits of this visitor"}</h2>{visit.known === "day" && <p className={ui.hint}>They can be of several people.</p>}
           <ul className={ui.list}>{visit.others.map(other => <li key={other.id}><span className={ui.itemText}><Link className={ui.rowLink} href={carry(`/${site.id}/visits/${other.id}`, query)}>{dateTime(other.since, site.timezone)}</Link><span className={ui.cellSub}>{[other.source ?? other.channel, other.device].filter(Boolean).join(", ")}</span></span><span className={ui.muted}>{several(other.pages, "page")}</span></li>)}</ul></section>}
         {visit.place && <PlacesCredit />}

@@ -4,6 +4,7 @@ import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { moneyReport, sourceReport } from "../lib/query/attribution.ts";
 import { boughtIn, doneBefore, onlyDates, originsOf, peakOf, takenOf } from "../lib/query/buyers.ts";
+import { chanceOf, chancesOf, learnVisits, type VisitsLearned } from "../lib/insights/chances.ts";
 import { journeys } from "../lib/query/journeys.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { reports } from "../lib/reports/registry.ts";
@@ -111,5 +112,31 @@ describe("the way to something", () => {
     const ask = (args: object): Promise<any> => reports.find(({ name }) => name === "get_journeys")!.run(site, { from: "2026-12-01", to: "2026-12-19", end: "invoice_paid", ...args });
     expect((await ask({ unit: "account" })).paths).toEqual([{ steps: ["/", "/pricing", "Invoice paid"], count: 1 }]);
     const none = await ask({}); expect(none.total).toBe(0); expect(none.why).toBe("Invoice paid comes from your payment provider, so it belongs to no visit. Ask with unit account."); await expect(ask({ start: "/" })).rejects.toThrow("not both");
+  });
+});
+
+describe("how likely a visitor without an account is to pay", () => {
+  const learned: VisitsLearned = { day: "2026-12-20", visits: 2_000, won: 20, customers: 18, rows: [["Email", 1, 100, 1], ["Email", 4, 100, 9], ["Direct", 1, 1_500, 4], ["Direct", 4, 260, 4], ["Podcast", 1, 40, 2]] };
+  it("goes by visits like this one, and says nothing where too little is known", () => {
+    expect(chanceOf(learned, { channel: "Email", pages: 5 }, 100)).toEqual({ score: null, name: "Much likelier than usual", signs: ["Of 1,000 visits with the channel Email and 4 pages or more, 90 led to a customer within 30 days. Of all visits 10."], couldBring: 9 });
+    expect(chanceOf(learned, { channel: "Direct", pages: 1 }, 100)).toBeNull();
+    // Forty visits are too few to go by, and one page says nothing.
+    expect(chanceOf(learned, { channel: "Podcast", pages: 1 }, 100)).toBeNull();
+    expect(chanceOf(learned, { channel: "Podcast", pages: 9 }, null)).toMatchObject({ signs: [expect.stringContaining("Of 1,000 visits with 4 pages or more, 36")], couldBring: null });
+    expect(chanceOf({ ...learned, customers: 9 }, { channel: "Email", pages: 5 }, 100)).toBeNull(); expect(chanceOf({ ...learned, visits: 999 }, { channel: "Email", pages: 5 }, 100)).toBeNull(); expect(chanceOf(null, { channel: "Email", pages: 5 }, 100)).toBeNull();
+  });
+  it("learns only from visits before the account, and long enough ago", async () => {
+    const site = await makeSite(), signs = { aid: "a", uid: "ann" };
+    await visit(site, "ann", "2026-11-01T10:00Z", "/"); await visit(site, "ann", "2026-11-02T10:00Z", "/signup", signs); await pays(site, "a", "2026-11-05T10:00Z", 50); await visit(site, "ann", "2026-11-10T10:00Z", "/", signs);
+    await visit(site, "bo", "2026-11-03T10:00Z"); await visit(site, "cy", "2026-12-10T10:00Z");
+    await sql("update frondsight.accounts set created_at = '2026-11-02T10:00Z', first_seen_at = '2026-11-02T10:00Z'");
+    expect(await learnVisits(site, "2026-12-20", NOW)).toMatchObject({ visits: 3, won: 2, customers: 1 });
+  });
+  it("is told to nobody who may not see accounts and money, and nowhere it is switched off", async () => {
+    const site = await makeSite("s1", { score: true }), people = [{ id: "v", channel: "Email", pages: 5, account: null }];
+    await sql("insert into frondsight.chores (id, site_id, next_at, state) values ('scores', $1, now(), $2)", [site.id, JSON.stringify({ day: learned.day, visits: learned })]);
+    expect([...(await chancesOf(site, { accounts: true, money: true }, people)).keys()]).toEqual(["v"]);
+    for (const viewer of [{ accounts: false, money: true }, { accounts: true, money: false }]) expect((await chancesOf(site, viewer, people)).size).toBe(0);
+    expect((await chancesOf({ ...site, score: false } as Site, { accounts: true, money: true }, people)).size).toBe(0);
   });
 });

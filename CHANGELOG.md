@@ -78,6 +78,9 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A chart by the hour shows the night in which the clocks change as it was, with 25 hours or with 23.
 - An alert no longer comes twice for the same account when old events were deleted in between.
 - A server for running FrondSight as a service gets ready by itself from one file, and `./service.sh setup` asks for the rest and tries each answer at once. Until you let strangers in, the public pages say that the service is being set up. `./service.sh ready` says what is still missing. [Running it as a service](docs/service.md#the-first-start) has the steps.
+- **A page about buyers.** It shows where the people who pay come from, what they did before, when they pay, how long they take, who comes back and who may be next. Assistants and programs ask `get_buyers`. See [What makes people pay](docs/buyers.md).
+- **The way to something.** Journeys can end at a page or an event and show the steps before it, in the app and with `end` in `get_journeys`.
+- **How likely somebody is to pay stands beside their visit too,** on Visits and Live, with what they could bring. Visitors without an account get a word only where enough earlier visits like theirs were followed.
 
 ## 0.2.0
 

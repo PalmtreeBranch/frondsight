@@ -1,5 +1,6 @@
 import { isUuid, Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { chancesOf } from "../insights/chances.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { placeOf } from "../places/show.ts";
 import type { Viewer } from "../share/view.ts";
@@ -49,7 +50,8 @@ export async function listVisits(site: Site, viewer: Viewer, range: { from: Date
   const params = new Params(), from = params.add(range.from), label = params.add(site.account_label_prop ?? ""), tests = [notExcluded("s"), ...filterSql(params, site.id, filters, "s", from)].join(" and ");
   const rows = await ask<VisitRow>(site.id, `with page as materialized (select s.* from (select s.* from frondsight.sessions s where ${near(params, from)} order by ${NEWEST} limit ${LOOKED}) s where ${tests} order by ${NEWEST} limit ${limit + 1})
     select ${person(label)}, ${beside(site, viewer, params)} from page s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id order by ${NEWEST}`, params.values);
-  const visits = rows.slice(0, limit).map(row => toVisit(site, viewer, row));
+  const visits = rows.slice(0, limit).map(row => toVisit(site, viewer, row)), chances = await chancesOf(site, viewer, visits);
+  for (const visit of visits) { const chance = chances.get(visit.id); if (chance) visit.chance = chance; }
   if (rows.length > limit) return { visits, next: visits[visits.length - 1].id };
   const rest = new Params(), end = await askOne<{ id: string; at: Date }>(site.id, `select s.id, s.started_at as at from frondsight.sessions s where ${near(rest, rest.add(range.from))} order by ${NEWEST} offset ${LOOKED - 1} limit 1`, rest.values);
   return end ? { visits, next: end.id, until: end.at.toISOString() } : { visits, next: null };
@@ -81,8 +83,9 @@ export async function visitOf(site: Site, viewer: Viewer, id: string): Promise<W
   ]);
   const shown = events.slice(0, ENTRIES), told = (event: Record<string, any>): StoryEntry => ({ at: event.ts, name: event.name, title: humanEvent(event.name), source: event.source, path: event.path, to: event.props?.to ?? null, lead: event.name === "lead" ? event.props?.kind ?? null : null, amount: event.revenue === null ? null : Number(event.revenue), currency: event.currency, renewal: event.props?.reason === "renewal" });
   const entries = shown.map(told), open = openTimes(entries, row.last_at);
+  const chance = (await chancesOf(site, viewer, [visit])).get(visit.id);
   return {
-    ...visit, user, known, cut: events.length > ENTRIES, referrer: row.referrer_host, hostname: row.hostname, tags: { source: row.utm_source, medium: row.utm_medium, campaign: row.utm_campaign, content: row.utm_content, term: row.utm_term },
+    ...visit, ...(chance ? { chance } : {}), user, known, cut: events.length > ENTRIES, referrer: row.referrer_host, hostname: row.hostname, tags: { source: row.utm_source, medium: row.utm_medium, campaign: row.utm_campaign, content: row.utm_content, term: row.utm_term },
     others: others.map(other => toPerson(site, viewer, other)),
     entries: shown.map((event, i) => { const { ts, name, source, path, props, amount, currency } = toEvent(site, viewer, { ...event, session_id: id, visitor_id: null, account_id: null, label: null }); return { id: event.id, at: ts, name, title: name === "$pageview" ? path ?? "/" : humanEvent(name), path, source, props, ...(viewer.money ? { amount, currency } : {}), open: open[i] === null ? null : Math.round(open[i]!) }; }),
     story: tell({ startedAt: row.started_at, lastAt: row.last_at, channel: row.channel, source: row.utm_source, referrer: row.referrer_host, campaign: row.utm_campaign, device: row.device, account: visit.account?.name ?? null, user, customer: life.some(event => event.before), entries, later: { by: known, visits: later?.visits ?? 0, last: later?.last ?? null, entries: life.filter(event => !event.before).map(told) } }, { site, viewer, place: placeOf(row) }),

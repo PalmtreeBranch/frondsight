@@ -1,4 +1,4 @@
-import { likelyOf, ratingOf } from "../insights/shown.ts";
+import { likelyFor, likelyOf, ratingOf } from "../insights/shown.ts";
 import type { Site } from "../core/sites.ts";
 import { isUuid, sql } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
@@ -200,7 +200,7 @@ const every: Report[] = [
   },
   {
     name: "get_visits", title: "Single visits", input: object({ account_id: { type: "string", description: "Only visits of this account." }, after: { type: "string", description: "The value of next in the answer before, for older visits." }, limit: { type: "integer", minimum: 1, maximum: 100, description: "Default 25." }, ...RANGE, ...narrowBy("single") }),
-    description: "Single visits, the latest first: a made-up name or the account, where they came from, the first and the last page, what they did, and what the account has paid. Use filters to find visits, for example by page, or by event for anything that happened during the visit, also when a server told of it. The filter reached finds the visits of everybody who ever did something. Names change every day, so the same visitor has another one tomorrow, unless they signed in or agreed to be recognised.",
+    description: "Single visits, the latest first: a made-up name or the account, where they came from, the first and the last page, what they did, and what the account has paid. chance is there where something is known about how likely they are to pay: with a step from 1 to 5 for an account, and only a word for a visitor without one, by what came of earlier visits like theirs. Use filters to find visits, for example by page, or by event for anything that happened during the visit, also when a server told of it. The filter reached finds the visits of everybody who ever did something. Names change every day, so the same visitor has another one tomorrow, unless they signed in or agreed to be recognised.",
     async run(site, args) {
       const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "single", FULL), { visits, next, until, few } = await listVisits(site, FULL, range, filters, { after: args.after && String(args.after), account: args.account_id && String(args.account_id), limit: limitOf(args.limit, 25, 100) });
       if (!visits) throw new Error(NO_VISITS);
@@ -285,13 +285,14 @@ const every: Report[] = [
   ...alertReports.map((report): Report => ({ ...report, everybody: "An alert has conditions of its own.", run: (site, args) => report.run(site, args, FULL) })),
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue", "likely"] }, page: { type: "integer", minimum: 1 }, ...narrowBy("accounts") }),
-    description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. Filters about a visit go by the first visit of an account. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little.",
+    description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. Filters about a visit go by the first visit of an account. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little. signs is what speaks for it and against it, and couldBring the average that such an account brought in its first year, times the share of them that paid.",
     async run(site, args) {
       const allowed = { status: ["all", "active", "quiet", "inactive", "excluded"], sort: ["last_seen", "created", "events", "revenue", "likely"] };
       const pick = (key: "status" | "sort") => (allowed[key].includes(args[key]) ? args[key] : undefined);
       const { filters, note } = await narrowedBy(site, args, "accounts", FULL), hidden = notSingly(filters);
       const [list, counts, unknown] = await Promise.all([listAccounts(site, { search: args.search && String(args.search), status: pick("status"), sort: pick("sort"), page: limitOf(args.page, 1, 10_000), filters }), accountCounts(site, filters), notKnown(site, filters)]);
-      return { ...await gapOf(site, back(30)), ...note, ...unknown, ...await nothingFits(site, back(30), filters, "accounts", !counts.all), ...notListed(hidden), counts, total: list.total, accounts: single(hidden, list.rows.map(({ total: _, score, ...row }: any) => ({ ...row, likely: score }))) };
+      const why = await likelyFor(site, hidden ? null : await ratingOf(site), list.rows.filter(row => row.score !== null).map(row => row.id));
+      return { ...await gapOf(site, back(30)), ...note, ...unknown, ...await nothingFits(site, back(30), filters, "accounts", !counts.all), ...notListed(hidden), counts, total: list.total, accounts: single(hidden, list.rows.map(({ total: _, score, ...row }: any) => { const known = why.get(row.id); return { ...row, likely: score, signs: known?.signs.map(({ text }) => text) ?? [], couldBring: known?.couldBring ?? null }; })) };
     },
   },
   {
