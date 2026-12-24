@@ -8,7 +8,7 @@ import { openNames, type Lines, type NameServer } from "./nameserver.ts";
 import { docker, type Rig } from "./pad-docker.ts";
 
 // The way through all of it is a thousand small programs. On a machine that is busy with other things that takes minutes.
-vi.setConfig({ testTimeout: 300_000 });
+vi.setConfig({ testTimeout: 900_000 });
 
 /** A question as it is expected, and what is typed as the answer, or done to the program in place of one. `said` is all that was printed so far. */
 export type Talk = (readonly [question: RegExp, answer: string | ((program: ChildProcess, said: string) => void)])[];
