@@ -39,6 +39,12 @@ it("says without renewals what nobody is linked to, in every report that leaves 
   }
 });
 
+it("puts an amount on the day of the zone that a program asked for", async () => {
+  const site = await makeSite("s1", { timezone: "UTC" }), late = new Date(Date.now() - 3 * DAY), days = async (name: string, timezone: string) => ((await reportByName(name)!.run(site, { range: "7d", per: "day", timezone })) as any).series.filter((point: any) => point.revenue).map((point: any) => point.at.slice(0, 10)); late.setUTCHours(20, 0, 0, 0);
+  await insert("accounts", { site_id: "s1", id: "a" }); await pay("a", late, 77);
+  for (const name of ["get_overview", "get_revenue"]) { expect(await days(name, "UTC"), name).toEqual([late.toISOString().slice(0, 10)]); expect(await days(name, "Asia/Tokyo"), name).toEqual([new Date(+late + DAY).toISOString().slice(0, 10)]); }
+});
+
 describe("rates from the first visit on", () => {
   it.each([["7d", "hour"], ["30d", "day"], ["90d", "week"], ["12m", "month"], ["all", undefined], ["month", "week"]] as const)("belong to the same points as the rest, %s by %s", async (key, per) => {
     const site = await makeSite("s1", { timezone: "Europe/Stockholm" }), now = new Date("2026-04-02T10:30:00Z");
