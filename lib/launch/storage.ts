@@ -51,7 +51,8 @@ function apart(here: Date, there: string | undefined): string {
   return !(minutes > 0) ? "is wrong" : `is ${minutes > 120 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`} off`;
 }
 function refused({ endpoint, bucket, region }: Storage, { status, headers, body }: Reply, now: Date): Trouble {
-  const code = tag(body, "Code"), wanted = tag(body, "Region") || String(headers["x-amz-bucket-region"] ?? ""), other = wanted && wanted !== region ? wanted : undefined, said = quoted(tag(body, "Message") || code || `status ${status}`);
+  // Its answer goes into .env, and into the address that is asked next. So it only counts when it can be a region.
+  const code = tag(body, "Code"), wanted = tag(body, "Region") || String(headers["x-amz-bucket-region"] ?? ""), other = /^[\w-]{1,60}$/.test(wanted) && wanted !== region ? wanted : undefined, said = quoted(tag(body, "Message") || code || `status ${status}`);
   const words = (text: string): Trouble => ({ text, spoken: true, code, region: other });
   if (other) return words(`The bucket "${bucket}" lies in the region ${other}, and not in ${region}. Take the address of the storage for that region as well.`);
   switch (code) {

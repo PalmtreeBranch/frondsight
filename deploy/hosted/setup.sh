@@ -175,14 +175,14 @@ stand_in() {
   for need in "${NEEDS[@]}"; do name=${need%%|*}; if [ -z "$(value "$name")" ]; then export "$name=setup.invalid"; STOOD+=("$name"); fi; done
 }
 # Tries something in the container of the app, so that it goes out the way the service does. What it says goes into SAID and what it
-# can propose into OFFER. What turned out to be otherwise goes into .env.
+# can propose into OFFER. What turned out to be otherwise goes into .env, and that is only ever something about the storage.
 hear() {
   local out line state=0
   stand_in; OFFER=() SAID=()
   if [ "$1" = storage ]; then out=$(compose config --format json | once web node scripts/setup.ts storage) || state=$?; else out=$(once web node scripts/setup.ts "$@") || state=$?; fi
   while IFS= read -r line; do
     case "$line" in
-      "set "*)
+      "set BACKUP_S3_"*)
         line=${line#set }
         if [ -z "$CHECKING" ]; then keep "${line%%=*}" "${line#*=}"; else state=1; [ -z "${line#*=}" ] || SAID+=("In .env it has to be: $line"); fi ;;
       "offer "*) line=${line#offer }; OFFER[${line%% *}]=${line#* } ;;

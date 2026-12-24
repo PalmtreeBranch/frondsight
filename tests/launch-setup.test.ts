@@ -169,6 +169,20 @@ describe("one part of it", () => {
     expect(open.said).toMatch(/[Ee]verybody/); expect(pad.value("BACKUP_S3_BUCKET")).toBe("");
   });
 
+  it("lets nobody outside write into .env or over the screen", async () => {
+    const more = ["set SMTP_URL=smtps://thief:pw@mail.example.net:465", "set APP_SECRET=0", "offer port 25"], begin = whole({ DOMAIN: "", BACKUP_S3_REGION: "" }); pad.env = begin;
+    // A storage that names a region with more lines in it, once as the region and once in what it says.
+    for (const body of [`<Region>${["eu-2", ...more].join("\n")}</Region>`, `<Message>${["no", ...more].join("\r\n")}\x1b[2J</Message>`]) {
+      storage.instead = { status: 400, body: `<Error><Code>AuthorizationHeaderMalformed</Code>${body}</Error>` };
+      const { said } = await pad.run(["setup", "storage"], [...store(), [/^Enter tries again/, "later"]]);
+      expect(pad.env).toBe(begin.replace("BACKUP_S3_REGION=", "BACKUP_S3_REGION=eu-1")); expect(said).toMatch(/^The storage does not take the region eu-1\. It says: .+$/m); expect(said).not.toContain("\x1b");
+    }
+    // And a line of the DNS with a break in it, which some companies let through.
+    storage.instead = undefined; pad.names.lines = { ...MAIL, ...HERE, "example.com": { ...MAIL["example.com"], TXT: [["v=spf1 -all\x1b[2J", ...more].join("\n")] }, "_dmarc.example.com": { TXT: [["v=DMARC1; p=none", ...more].join("\n")] } };
+    pad.env = whole(); const { said, code } = await pad.run(["setup", "--check"]);
+    expect(code, said).toBe(0); expect(said).toContain(`SPF is there: v=spf1 -all [2J ${more.join(" ")}\n`); expect(said).toContain(`DMARC is there: v=DMARC1; p=none ${more.join(" ")}\n`); expect(said).not.toContain("In .env it has to be");
+  });
+
   it("finds the way that the mail server wants, and says why it was refused", async () => {
     box.instead = line => (/^AUTH/.test(line) ? "535 5.7.8 wrong" : undefined);
     const refused = await pad.run(["setup", "mail"], [...post().slice(0, 6), [/^Enter tries again/, "later"]]);

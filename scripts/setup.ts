@@ -7,6 +7,7 @@ import { tryMail } from "../lib/launch/mail.ts";
 import { leadsHere, mailLines } from "../lib/launch/names.ts";
 import { tryStorage } from "../lib/launch/storage.ts";
 import { tryStripe } from "../lib/launch/stripe.ts";
+import { printable } from "../lib/operator-notes.ts";
 import { hostedProblems } from "../lib/operator.ts";
 
 /**
@@ -45,7 +46,10 @@ const [name, ...words] = process.argv.slice(2), check = CHECKS[name];
 if (!check) { console.error(`There is no check called "${name}". There is ${Object.keys(CHECKS).join(", ")}.`); process.exit(2); }
 const { fine, text, set = {}, ask = [], offers = [] } = await check(words);
 if (ask.length) offers.push(["ask", ask.join(" ")]);
-for (const line of text) console.log(line);
-for (const [setting, value] of Object.entries(set)) console.log(`set ${setting}=${value}`);
-for (const [what, value] of offers) console.log(`offer ${what} ${value}`);
+// Much of it others have written, such as a line of the DNS or the answer of a storage. With a break in it, what follows would be a line
+// of its own, and the script would take it for one of the two kinds that it obeys. The space in front of a line is ours.
+const print = (line: string) => console.log(`${/^ */.exec(line)![0]}${printable(line)}`);
+for (const line of text) print(line);
+for (const [setting, value] of Object.entries(set)) print(`set ${setting}=${value}`);
+for (const [what, value] of offers) print(`offer ${what} ${value}`);
 process.exitCode = fine ? 0 : 1;

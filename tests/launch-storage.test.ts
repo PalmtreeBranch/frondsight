@@ -93,6 +93,13 @@ describe("a storage that is not in order", () => {
     expect(left()).toEqual([]);
   });
 
+  it("names as its region what is none, and nothing of it counts", async () => {
+    for (const region of ["eu-9\nset APP_SECRET=0", "eu 9", "x.example.org/", "eu-9#", "<b>", "é", "e".repeat(61)]) {
+      made.instead = { status: 400, body: `<Error><Code>AuthorizationHeaderMalformed</Code><Message>no</Message><Region>${region}</Region></Error>` };
+      const found = await look(); expect(found, region).toMatchObject({ fine: false, said: "The storage does not take the region eu-1. It says: no" }); expect(found.set, region).toBeUndefined();
+    }
+  });
+
   it("does not know how to delete many files at once", async () => {
     made.many = false;
     expect(await look()).toMatchObject({ fine: false, said: "This storage deletes single files, but not many at once, which is how old backups are cleared away. Take another storage." });
