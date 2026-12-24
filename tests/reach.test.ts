@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { chooseMetaAds, connectMetaAds, endMetaAds, readMetaAds } from "../app/actions/ads.ts";
 import { addNoteSource, lookAtFeed } from "../app/actions/notes.ts";
 import { linkProvider } from "../app/actions/payments.ts";
+import { changeMember } from "../app/actions/people.ts";
 import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, searchChoices, takeInSearch } from "../app/actions/search.ts";
 import { acceptHost } from "../app/actions/site.ts";
 import { deleteSource, lookAtSource, saveSource, testSource } from "../app/actions/sources.ts";
@@ -167,6 +168,13 @@ describe("the Google account of whoever connected Search Console", () => {
     const answer = await ann.ask(begin, "/api/app/s1/search/connect", { site: "s1" }), home = "frondsight.workspaces where id = (select workspace_id from frondsight.sites where id = 's1')", kept = async () => (await sql("select site_id from frondsight.outside")).length;
     let led: string | null = ""; expect(await whileItWaits(async () => { led = (await ann.run(() => back(new Request(google.agree(answer.headers.get("location")!, "ann"))))).headers.get("location"); }, home, `delete from frondsight.workspace_members where member_id = '${annId}'`)).toBe("done"); expect(led).toBe("/"); expect(await kept()).toBe(0);
     expect(await whileItWaits(async () => { const said = await max.run(() => connectSearchWithKey("s1", JSON.stringify({ type: "service_account", client_email: ROBOT, private_key: pair.privateKey, private_key_id: "0a1b2c", token_uri: "https://oauth2.googleapis.com/token" }))); if (!said.ok) throw new Error(said.error); }, home, "update frondsight.workspace_members set role = 'viewer' where member_id = (select id from frondsight.members where email = 'max@example.com')")).toContain("Only an editor or an admin can do this."); expect(await kept()).toBe(0);
+  });
+  it("ends at the sites that they lose, and nowhere else", async () => {
+    const home = (await siteById("s1"))!.workspace_id, now = (role: string, ...sites: string[]) => kim.run(() => changeMember(home, annId, { role: role as "editor", sites }, [])), at = async () => (await sql("select o.site_id, split_part(m.email, '@', 1) as by from frondsight.outside o join frondsight.members m on m.id = o.created_by order by 1")).map(row => `${row.site_id} ${row.by}`);
+    for (const site of ["s1", "s2"]) await connect(ann, site); expect(await now("editor", "s1", "s2")).toMatchObject({ ok: true }); expect(await at()).toEqual(["s1 ann", "s2 ann"]);
+    expect(await now("editor", "s1")).toMatchObject({ ok: true }); expect(await at()).toEqual(["s1 ann"]); expect(await terms(vic)).toContain("shop hours");
+    // What somebody else connected there has nothing to do with them.
+    await connect(max, "s1"); await now("editor", "s2"); expect(await at()).toEqual(["s1 max"]);
   });
   it("takes a domain in that came later when they say so, and nobody else can", async () => {
     // One that is there before they connect is named to them.

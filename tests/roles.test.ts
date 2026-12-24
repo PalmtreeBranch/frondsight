@@ -283,6 +283,13 @@ describe("changing the place of somebody else", () => {
     await removePerson(ann.id, workspace, sam.id, [await idOf("All"), await idOf("Some"), await idOf("Rows")]);
     expect(await sql("select name, rights, sites from frondsight.api_keys order by name")).toEqual([{ name: "All", rights: ["read"], sites: ["one", "two"] }, { name: "Some", rights: ["send"], sites: ["two"] }]);
   });
+  it("leaves nothing here in the name of whoever goes, and touches nothing that they made elsewhere", async () => {
+    const { workspace, other, ann } = await acme(), sam = await placed("sam@example.com", "admin", workspace), link = (id: string, site: string, more = {}) => insert("shares", { id, site_id: site, kind: "page", name: id, shows: ["web"], created_by: sam.id, ...more }); await makeMember("sam@example.com", "editor", other);
+    const far = await createKey("far", "Far", "write", sam.id); await insert("api_keys", { workspace_id: other, name: "All there", kind: "token", prefix: "t", hash: "t1", rights: ["read"], created_by: sam.id }); await link("far-link", "far"); await insert("note_sources", { site_id: "far", kind: "github", settings: { name: "far/shop" }, created_by: sam.id });
+    // Nobody is asked about a link or a key that is over, nor about a feed.
+    await link("over", "one", { expires_at: new Date(Date.now() - 1) }); await insert("note_sources", { site_id: "one", kind: "feed", settings: { url: "https://example.com/feed" }, created_by: sam.id }); await createKey("two", "Over", "write", sam.id); await sql("update frondsight.api_keys set expires_at = now() - interval '1 minute' where name = 'Over'");
+    expect((await removePerson(ann.id, workspace, sam.id)).ended).toEqual([]); expect(await stored()).toEqual({ Far: "sam", "All there": "sam", "far-link": "sam", "Notes far": "sam", over: "ann", "Notes one": "ann" }); expect(await opens(far, "write")).toBe("far");
+  });
   it("ends their messages about the sites that they lose, and no others", async () => {
     const { workspace, ann } = await acme(), sam = await placed("sam@example.com", "viewer", workspace), rule = (site: string, to: object) => insert("alert_rules", { site_id: site, name: "Quiet", kind: "quiet", config: {}, to_whom: to }), alerts = async () => (await sql("select site_id, to_whom from frondsight.alert_rules order by created_at, id")).map(row => [row.site_id, row.to_whom]);
     for (const id of ["one", "two"]) await sql("update frondsight.sites set alert_emails = '{sam@example.com,ann@example.com}' where id = $1", [id]); for (const id of ["one", "two"]) await siteById(id, true);

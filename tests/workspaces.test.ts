@@ -293,7 +293,9 @@ describe("the sites of a service", () => {
   it("are deleted at once on an install of one's own, which decides itself how long it keeps what", async () => {
     off(); off = () => {}; const jo = await signedIn(await makeMember()), id = (await add(jo)).slice(1); expect(id).toMatch(/^acme-shop-[a-z0-9]{4}$/); expect(await siteById(id)).toMatchObject({ retention_months: null });
     expect(await jo.run(() => saveSite(id, form({ name: "Shop", currency: "SEK", retention_months: "60" })))).toEqual({ ok: true }); expect(await siteById(id)).toMatchObject({ retention_months: 60, privacy_guard: false });
-    expect(await jo.run(() => deleteSite(id, "Shop"))).toBe("/"); expect(await count("sites")).toBe(0);
+    // It leaves the lists of people as well. Whoever was in for this one alone keeps it in theirs, because an empty list must never come to mean every site.
+    await makeSite("s2"); for (const [email, only] of [["pat@example.com", [id]], ["sam@example.com", [id, "s2"]]] as const) await makeMember(email, "viewer", undefined, [...only]); const lists = async () => (await sql("select p.only_sites from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.only_sites is not null order by m.email")).map(row => row.only_sites);
+    expect(await jo.run(() => deleteSite(id, "Shop"))).toBe("/"); expect(await count("sites")).toBe(1); expect(await lists()).toEqual([[id], ["s2"]]);
   });
   it("say when something is full, whatever is added", async () => {
     const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)), spend = "Day,Campaign,Campaign ID,Amount\n2026-12-01,New,1200000001,5", steps = [{ event: "a" }, { event: "b" }]; jo.finishes = false; await makeSite("s1", { workspace_id: id });
