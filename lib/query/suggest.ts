@@ -2,6 +2,7 @@ import { plural, type Site } from "../core/sites.ts";
 import { hiddenEvents, titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
+import { median } from "./funnel-math.ts";
 import type { FunnelDraft } from "./funnels.ts";
 import { WINDOWS } from "./windows.ts";
 import type { Known } from "./known.ts";
@@ -22,7 +23,9 @@ export function usualOrder(rows: First[], start: string, end?: string, most = 5)
   const chain: { name: string; people: Map<string, number> }[] = [{ name: start, people: begun }];
   const least = Math.max(3, begun.size * .02), goal = end === undefined ? undefined : first.get(end);
   const leads = (people: Map<string, number>) => { let both = 0, before = 0; for (const [account, at] of goal!) { const was = people.get(account); if (was !== undefined) { both++; if (was < at) before++; } } return both >= goal!.size * .5 && before >= both * .7; };
-  const rest = [...first].filter(([name, people]) => name !== start && name !== end && people.size >= least && (!goal || leads(people))).sort((a, b) => b[1].size - a[1].size);
+  // Of two that equally many did, the sooner goes first. Else the way in which the database hands them over would decide.
+  const usually = (people: Map<string, number>) => median([...people].flatMap(([account, at]) => { const from = begun.get(account); return from === undefined ? [] : at - from; })) ?? Infinity;
+  const rest = [...first].filter(([name, people]) => name !== start && name !== end && people.size >= least && (!goal || leads(people))).sort((a, b) => b[1].size - a[1].size || usually(a[1]) - usually(b[1]));
   if (goal && goal.size >= least) rest.push([end!, goal]);
   for (const [name, people] of rest) {
     const last = chain[chain.length - 1].people, went = new Map<string, number>();

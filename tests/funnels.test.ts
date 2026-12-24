@@ -158,6 +158,8 @@ describe("suggested funnels", () => {
     expect(usualOrder([...first(["signup", "setup"], 100, [1, .8]), ...Array.from({ length: 60 }, (_, n) => ({ account: `org${n}`, name: "twin", at: HOUR + 50 }))], "signup").events).toEqual(["signup", "setup"]);
     expect(usualOrder([...first(["signup"], 100, [1]), { account: "org1", name: "rare", at: HOUR }], "signup").events).toEqual(["signup"]);
     expect(usualOrder([], "signup")).toEqual({ events: [], hours: 0 });
+    // Two that equally many did stand in the order of time, whichever the database names first.
+    const same = first(["signup", "seen", "made"], 12, [1, 1, 1]); for (const rows of [same, [...same].reverse()]) expect(usualOrder(rows, "signup").events).toEqual(["signup", "seen", "made"]);
   });
   it("end with the first payment, and leave out what comes after it", () => {
     const rows = [...first(["signup", "setup", "paid", "monthly_report", "export"], 100, [1, .8, .3, .28, .25])];
