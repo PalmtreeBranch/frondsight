@@ -8,6 +8,7 @@ import { toCsv } from "../lib/csv.ts";
 import { recordLeads } from "../lib/ingest/leads.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { saveSubscription } from "../lib/ingest/subscriptions.ts";
+import { isoDate } from "../lib/query/range.ts";
 
 vi.mock("../lib/csv.ts", async original => { const real = await original<typeof import("../lib/csv.ts")>(); return { ...real, toCsv: vi.fn(real.toCsv) }; });
 
@@ -35,7 +36,7 @@ const signup = (site: Site) => recordServerEvents(site, [{ event: "signup_comple
 
 it("gives every table of the dashboard as a file", async () => {
   const { site, funnel, rule } = await shop(); await signup(site);
-  for (const query of ["sources", "leads", "leads&by=kind", "lead_list", "revenue", "recurring", "changes", `alert&id=${rule}`, `stopped&id=${funnel}&step=1`, "events", "event&name=order&by=prop:size", "event_accounts&name=order", "accounts", "newcomers&new=signed_up", "newcomers&new=paid", "sources&by=whole_link", "breakdown&by=service"]) {
+  for (const query of ["sources", "leads", "leads&by=kind", "lead_list", "revenue", "recurring", "changes", `alert&id=${rule}`, `stopped&id=${funnel}&step=1`, "events", "event&name=order&by=prop:size", "event_accounts&name=order", "accounts", "newcomers&new=signed_up", "newcomers&new=paid", "sources&by=whole_link", "breakdown&by=service", "retention"]) {
     const { status, name, text } = await get(`report=${query}&range=30d`);
     expect(status, query).toBe(200);
     expect(name, query).toMatch(new RegExp(`^attachment; filename="${query.split("&")[0]}-(\\d{4}-\\d\\d-\\d\\d-to-)?\\d{4}-\\d\\d-\\d\\d\\.csv"$`));
@@ -52,6 +53,17 @@ it("writes recurring revenue the way the page shows it, and nothing a spreadshee
   expect(columns).toBe("When,Id,Customer in Stripe,What,Plan before,Plan after,A month before SEK,A month after SEK");
   expect(latest).toMatch(/,a,,Upgraded,Starter,'=Pro,100,300$/);
   expect(first).toMatch(/,a,,New,,Starter,0,100$/);
+});
+
+it("writes the groups of the page about retention as it is set, and leaves out what nobody can know yet", async () => {
+  const { site } = await shop(); await signup(site);
+  const [head, first, ...others] = rowsOf((await get("report=retention&range=2020-01-01")).text), day = new Date(ago(19).getTime() - (ago(19).getUTCDay() + 6) % 7 * 86_400_000);
+  expect(head).toBe(`Started,Accounts,${Array.from({ length: 12 }, (_, week) => `Week ${week}`).join(",")},Not over yet`); expect(others).toEqual([]);
+  const cells = first.split(","), age = cells.findIndex((cell, i) => i > 1 && cell === "") - 3; expect(cells).toHaveLength(15); expect(Math.abs(Date.parse(cells[0]) - day.getTime())).toBeLessThan(2 * 86_400_000);
+  expect([cells[1], cells[2]]).toEqual(["1", "1"]); expect(age).toBeGreaterThanOrEqual(2); expect(age).toBeLessThanOrEqual(3); expect(cells.slice(3 + age, 14).every(cell => cell === "")).toBe(true); expect(cells[14]).toBe(`Week ${age}`);
+  expect(rowsOf((await get("report=retention&entity=user&period=month&start=order")).text)[0]).toMatch(/^Started,Users,Month 0,/); expect(rowsOf((await get("report=retention&channel=Direct")).text)).toHaveLength(1);
+  // These are of now, whatever the page is set to.
+  expect((await get("report=retention&range=custom&from=2020-01-01&to=2020-02-01")).name).toBe(`attachment; filename="retention-${isoDate(new Date(), site.timezone)}.csv"`);
 });
 
 it("writes leads with what became of them, each on a line of its own too", async () => {
@@ -117,7 +129,7 @@ describe("on a service", () => {
     });
     for (const answer of both) expect(rowsOf(await (await answer).text())).toHaveLength(4_001);
   });
-  it("keeps a table until it is fetched, and only the next one of the same workspace waits for that", async () => {
+  it("keeps a table until it is fetched, and at first only the next one of the same workspace waits for that", async () => {
     const first = await ask(jo, "s1"), second = ask(jo, "s1"); expect(await waits(second)).toBe(true);
     expect(rowsOf(await (await ask(sam, "s2")).text())).toHaveLength(4_001); expect(await waits(second)).toBe(true); await first.text(); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
   });
@@ -128,18 +140,30 @@ describe("on a service", () => {
   });
   it("goes on when somebody closes the page, before, while or after their table is made", async () => {
     const [before, during, after] = [new AbortController(), new AbortController(), new AbortController()], said = vi.spyOn(console, "error").mockImplementation(() => {});
-    const held = await ask(jo, "s1", after.signal), waiting = ask(jo, "s1", before.signal); expect(await waits(waiting)).toBe(true); before.abort(); after.abort(); expect((await waiting).status).toBe(500); await held.body!.cancel().catch(() => {});
+    const held = await ask(jo, "s1", after.signal), waiting = ask(jo, "s1", before.signal); expect(await waits(waiting)).toBe(true); before.abort(); expect((await waiting).status).toBe(499); after.abort(); await held.body!.cancel().catch(() => {});
     const making = ask(jo, "s1", during.signal); setTimeout(() => during.abort(), 5); await making; expect((await (await ask(sam, "s2")).text()).length).toBeGreaterThan(130_000); expect(said).not.toHaveBeenCalled(); said.mockRestore();
   });
   it("keeps no place for who only asks whether there is a file", async () => {
     // Next answers HEAD with this too, and lets go of the body.
     await (await ask(jo, "s1")).body!.cancel(); expect((await (await ask(jo, "s1")).text()).length).toBeGreaterThan(130_000);
   });
-  it("keeps it for ten minutes, and then the download fails instead of ending half way", async () => {
+  it("goes on after a minute with the next one, while the first is still fetched", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const slow = (await ask(jo, "s1")).body!.getReader(), second = ask(jo, "s1"); await slow.read();
-    expect(await waits(second)).toBe(true); await vi.advanceTimersByTimeAsync(115_000); expect(await waits(second)).toBe(true); await vi.advanceTimersByTimeAsync(5_000); expect((await second).status).toBe(503);
-    await vi.advanceTimersByTimeAsync(475_000); expect((await slow.read()).done).toBe(false); const third = ask(jo, "s1"); expect(await waits(third)).toBe(true);
-    await vi.advanceTimersByTimeAsync(5_000); expect(rowsOf(await (await third).text())).toHaveLength(4_001); await expect((async () => { while (!(await slow.read()).done); })()).rejects.toThrow("Nobody fetched this table in time.");
+    await vi.advanceTimersByTimeAsync(59_000); expect(await waits(second)).toBe(true); await vi.advanceTimersByTimeAsync(1_000); expect(rowsOf(await (await second).text())).toHaveLength(4_001);
+    // The slow one is none the worse for it.
+    await vi.advanceTimersByTimeAsync(500_000); expect((await slow.read()).done).toBe(false); await expect((async () => { while (!(await slow.read()).done); })()).resolves.toBeUndefined();
+  });
+  it("keeps it for ten minutes, and then the download fails instead of ending half way", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const slow = (await ask(jo, "s1")).body!.getReader(); await slow.read();
+    await vi.advanceTimersByTimeAsync(595_000); expect((await slow.read()).done).toBe(false); await vi.advanceTimersByTimeAsync(5_000);
+    await expect((async () => { while (!(await slow.read()).done); })()).rejects.toThrow("Nobody fetched this table in time.");
+  });
+  it("keeps two of one workspace, and tells whoever has waited for three minutes to come back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const one = await ask(jo, "s1"), second = ask(jo, "s1"); expect(await waits(second)).toBe(true); await vi.advanceTimersByTimeAsync(60_000); const two = await second, third = ask(jo, "s1"), fourth = ask(jo, "s1"); expect(await waits(third)).toBe(true);
+    // The minute of the second is over as well. There is still no room for a third.
+    await vi.advanceTimersByTimeAsync(175_000); expect(await waits(third)).toBe(true); expect(await waits(fourth)).toBe(true); expect(rowsOf(await (await ask(sam, "s2")).text())).toHaveLength(4_001);
+    await vi.advanceTimersByTimeAsync(5_000); expect([(await third).status, (await fourth).status]).toEqual([503, 503]);
+    const fifth = ask(jo, "s1"); expect(await waits(fifth)).toBe(true); await one.text(); expect(rowsOf(await (await fifth).text())).toHaveLength(4_001); await two.text();
   });
   it("forgets a table as soon as it is fetched", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); const left = async () => { await (await ask(jo, "s1")).text(); return vi.getTimerCount(); };

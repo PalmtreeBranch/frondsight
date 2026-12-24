@@ -15,6 +15,16 @@ export interface RetentionQuery {
   mode: "on" | "after";
 }
 
+const COHORTS: Record<Period, number> = { day: 14, week: 12, month: 12 };
+/** What the page about retention is asked for in its address. Its file reads the same. `start` and `back` are the names of events, "created" or "$any". */
+export function cohortsAsked(query: Record<string, string | string[] | undefined>): { asked: RetentionQuery; start: string; back: string } {
+  const said = (name: string) => { const value = query[name]; return typeof value === "string" && value ? value : null; };
+  const entity = said("entity") === "user" ? "user" : "account", period = (["day", "month"] as const).find(one => one === said("period")) ?? "week", back = said("back") ?? "$any";
+  // A user has no date on which it was created.
+  const wanted = said("start") ?? "created", start = entity === "user" && wanted === "created" ? "$any" : wanted;
+  return { asked: { entity, period, cohorts: COHORTS[period], start: start === "created" ? "created" : start === "$any" ? "first" : { event: start }, back: back === "$any" ? "any" : { event: back }, mode: said("mode") === "after" ? "after" : "on" }, start, back };
+}
+
 export interface Cohort { start: string; size: number; counts: (number | null)[]; partial: number | null }
 export interface RetentionResult { cohorts: Cohort[]; average: (number | null)[]; bases: number[]; total: number }
 

@@ -9,6 +9,7 @@ What you chose stands above the report in words. Click it to change it. It goes 
 - `/blog/*` is every page below `/blog`.
 - What nobody knows can be chosen too, such as "Unknown country".
 - In the lists of the overview, a click on a row filters by it, and a click on a second row adds that one.
+- **Download as CSV** beside a table gives all of its rows, with the filters and the period that are set.
 
 On top of the menu stand filters that are ready to use, such as "Customers", "From ads" and "On a phone". One press sets them, and another takes them away. Each is there only when your site has something for it.
 

@@ -3,7 +3,7 @@ import { json } from "@/lib/api/http.ts";
 import { getRule, matches } from "@/lib/alerts/rules.ts";
 import { sql } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { Gate, isBusy } from "@/lib/core/gate.ts";
+import { Busy, Gate } from "@/lib/core/gate.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
@@ -23,6 +23,7 @@ import { periodOf } from "@/lib/query/period.ts";
 import { isoDate, type Range } from "@/lib/query/range.ts";
 import { KINDS, lossRate, type Kind } from "@/lib/query/recurring-math.ts";
 import { hasSubscriptions, isRecurringBy, recurringReport } from "@/lib/query/recurring.ts";
+import { cohortsAsked, retention } from "@/lib/query/retention.ts";
 import { notSingly } from "@/lib/query/singly.ts";
 import { isBreakdownKey } from "@/lib/query/web.ts";
 import { linkParts, readLink } from "@/lib/query/whole-link.ts";
@@ -48,10 +49,10 @@ const askedFor = (site: Site, range: Range, query: Query, filters: Filters) => l
 /** Tables with a line for each account, lead or change. */
 const SINGLY = new Set(["lead_list", "changes", "stopped", "event_accounts", "accounts", "newcomers"]);
 /** Tables of how things are now, whatever the period says. */
-const NOW = new Set(["accounts", "alert"]);
+const NOW = new Set(["accounts", "alert", "retention"]);
 
 /** What each table is made of, as its page is, so that both follow the same filters. An alert has conditions of its own. */
-const SUBJECTS: Partial<Record<string, Subject>> = { sources: "money", breakdown: "money", leads: "money", lead_list: "money", revenue: "money", recurring: "accounts", changes: "accounts", stopped: "funnels", events: "events", event: "events", event_accounts: "events", accounts: "accounts", newcomers: "money" };
+const SUBJECTS: Partial<Record<string, Subject>> = { sources: "money", breakdown: "money", leads: "money", lead_list: "money", revenue: "money", recurring: "accounts", changes: "accounts", stopped: "funnels", events: "events", event: "events", event_accounts: "events", accounts: "accounts", newcomers: "money", retention: "accounts" };
 
 /** The tables of the dashboard, whole and as they are filtered on screen. */
 const tables: Record<string, (site: Site, range: Range, query: Query, filters: Filters, viewer: Viewer) => Promise<string>> = {
@@ -102,6 +103,11 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
     const now = new Date(), { progress } = await runFunnel(site, funnel, range, undefined, now, filters), rows = await stoppedAt(site, funnel, progress, step, now, 50_000), keys = keysOf(rows);
     return toCsv(["Id", ...(funnel.entity === "account" ? [] : ["Account"]), "Reached this step", "Time to finish ends", "Still has time", "Last seen", "Channel", ...keys], rows.map(row => [row.entity, ...(funnel.entity === "account" ? [] : [row.accountId]), row.since, row.deadline, row.waiting ? "yes" : "no", row.lastSeen, row.channel, ...keys.map(key => row.props[key])]));
   },
+  async retention(site, _, query, filters) {
+    const { asked } = cohortsAsked(query), { cohorts } = await retention(site, asked, filters), name = asked.period.charAt(0).toUpperCase() + asked.period.slice(1);
+    // Empty is what nobody can know yet. The period that is still running can only go up.
+    return toCsv(["Started", asked.entity === "user" ? "Users" : "Accounts", ...Array.from({ length: asked.cohorts }, (_, k) => `${name} ${k}`), "Not over yet"], cohorts.map(cohort => [cohort.start, cohort.size, ...cohort.counts, cohort.partial === null ? null : `${name} ${cohort.partial}`]));
+  },
   async events(site, range, query, filters) {
     const rows = pickEvents((await eventList(site, range, filters)).rows, query);
     const held = range.versus !== "none";
@@ -131,46 +137,51 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
 
 /**
  * A table can take a gigabyte of memory while it is made, so a service makes one at a time. Then it is kept until somebody
- * has fetched it, on however slow a line. That holds up nobody but the next table of the same workspace: there is room for
- * eight, for ten minutes each.
+ * has fetched it, on however slow a line, for ten minutes at most. There is room for eight, two of them of one workspace.
+ * The next one of the same workspace begins as soon as the one before is fetched, or after a minute, so whoever is next
+ * never waits for a slow line. After three minutes in line it is over, and the reader hears that there is a lot going on.
  */
-const turns = { each: 1, line: 5, lineAll: 50, patience: 120_000 }, making = new Gate({ ...turns, all: 1 }), keeping = new Gate({ ...turns, all: 8 });
-const HELD = 600_000, PIECE = 65_536, LARGEST = 64 * 2 ** 20;
+const first = new Gate({ each: 1, all: 8, line: 5, lineAll: 50 }), keeping = new Gate({ each: 2, all: 8 }), making = new Gate({ each: 1, all: 1 });
+const PATIENCE = 180_000, SLOW = 60_000, HELD = 600_000, PIECE = 65_536, LARGEST = 64 * 2 ** 20;
 const inTurn = (site: Site, gone: AbortSignal, make: () => Promise<string>) => new Promise<ReadableStream>((answer, fail) => {
-  keeping.run(site.workspace_id, async () => {
-    const bytes = await making.run(site.workspace_id, async () => {
-      // Whoever closed the page needs no table any more, whether they waited for their turn or for the table.
-      gone.throwIfAborted(); const text = await make(); gone.throwIfAborted();
+  const workspace = site.workspace_id, late = new AbortController(), over = setTimeout(() => late.abort(new Busy()), PATIENCE).unref(), signal = AbortSignal.any([gone, late.signal]);
+  first.run(workspace, () => new Promise<void>((next, broke) => void keeping.run(workspace, async () => {
+    const bytes = await making.run(workspace, async () => {
+      clearTimeout(over); const text = await make();
+      // Whoever closed the page needs no table any more.
+      gone.throwIfAborted();
       if (Buffer.byteLength(text) > LARGEST) throw new TooLarge("This table is too large for one file. Choose a shorter period or a filter.");
       return new TextEncoder().encode(text);
-    });
+    }, signal);
+    const slow = setTimeout(next, SLOW).unref();
     await new Promise<void>(done => {
-      let at = 0, late: NodeJS.Timeout;
-      const end = () => { clearTimeout(late); done(); };
+      let at = 0, kept: NodeJS.Timeout;
+      const end = () => { clearTimeout(kept); done(); };
       gone.addEventListener("abort", end);
       answer(new ReadableStream({
         // The download fails then. Half a table that looks like a whole one would be worse.
-        start(file) { late = setTimeout(() => { file.error(new Error("Nobody fetched this table in time.")); done(); }, HELD).unref(); },
+        start(file) { kept = setTimeout(() => { file.error(new Error("Nobody fetched this table in time.")); done(); }, HELD).unref(); },
         pull(file) { if (at < bytes.length) file.enqueue(bytes.subarray(at, (at += PIECE))); else { file.close(); end(); } },
         cancel: end,
       }));
     });
-  }).catch(fail);
+    clearTimeout(slow);
+  }, signal).then(next, broke)), signal).catch(fail).finally(() => clearTimeout(over));
 });
 
 export const GET = (request: Request, { params }: { params: Promise<{ site: string }> }) => forMember(params, async (site, member) => {
   const { searchParams } = new URL(request.url), query: Query = Object.fromEntries(searchParams), viewer = memberView(member.role);
   if (!Object.hasOwn(tables, query.report ?? "")) return json({ error: "There is no such table." }, 404);
   // What the page cannot follow it says there, and its table leaves it out as well.
-  const range = await periodOf(site, query), last = isoDate(new Date(range.to.getTime() - 1), site.timezone), subject = SUBJECTS[query.report], asked = subject ? (await filtersIn(site, subject, viewer, searchParams)).filters : {}, hidden = SINGLY.has(query.report) ? notSingly(asked) : null;
+  const range = await periodOf(site, query), of = NOW.has(query.report) ? isoDate(new Date(), site.timezone) : `${isoDate(range.from, site.timezone)}-to-${isoDate(new Date(range.to.getTime() - 1), site.timezone)}`, subject = SUBJECTS[query.report], asked = subject ? (await filtersIn(site, subject, viewer, searchParams)).filters : {}, hidden = SINGLY.has(query.report) ? notSingly(asked) : null;
   if (hidden) return json({ error: hidden }, 403);
   const make = async () => tables[query.report](site, range, query, await whom(site, viewer, asked), viewer);
   try {
-    return new Response(hosted() ? await inTurn(site, request.signal, make) : await make(), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${NOW.has(query.report) ? "" : `${isoDate(range.from, site.timezone)}-to-`}${last}.csv"`, "cache-control": "no-store" } });
+    return new Response(hosted() ? await inTurn(site, request.signal, make) : await make(), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${query.report}-${of}.csv"`, "cache-control": "no-store" } });
   } catch (error) {
-    if (busyText(error)) throw error;
+    if (busyText(error) || error === request.signal.reason) throw error;
     if (error instanceof Missing) return json({ error: error.message }, error.status);
-    if (error !== request.signal.reason) console.error("[frondsight] export failed:", error);
+    console.error("[frondsight] export failed:", error);
     return json({ error: `The table could not be made. ${whereToTurn()}` }, 500);
   }
 }, { reader: request });
