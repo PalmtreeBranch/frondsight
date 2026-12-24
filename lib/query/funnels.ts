@@ -66,7 +66,7 @@ export const SPLITS = (Object.keys(DIMENSIONS) as Dimension[]).filter(key => key
 export const isSplit = (value: unknown): value is Split => typeof value === "string" && ((SPLITS as string[]).includes(value) || /^prop:.{1,64}$/.test(value));
 
 /** Which of these events no browser sends, with who sends them. Their latest 300 decide, so that a name with millions of them is no work. */
-async function sentElsewhere(siteId: string, names: string[]): Promise<Map<string, string>> {
+export async function sentElsewhere(siteId: string, names: string[]): Promise<Map<string, string>> {
   const rows = names.length ? await ask<{ name: string; source: string }>(siteId, `select n.name, (array_agg(e.source order by e.ts desc))[1] as source from unnest($2::text[]) n(name)
     cross join lateral (select source, visitor_id, ts from frondsight.events where site_id = $1 and name = n.name order by ts desc limit 300) e group by n.name having bool_and(e.visitor_id is null)`, [siteId, names]) : [];
   return new Map(rows.map(row => [row.name, row.source]));

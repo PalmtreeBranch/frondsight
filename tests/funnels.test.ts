@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
+import { at, from, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
 import { beyondVisitors } from "../lib/query/conditions.ts";
 import { doneAfter, drivers, reachedStep } from "../lib/query/funnel-insights.ts";
@@ -221,6 +221,15 @@ describe("suggested funnels", () => {
     const site = await makeSite(), names = ["uploaded", "shared", "invited", "exported"];
     for (let i = 0; i < 4; i++) await recordServerEvents(site, names.map((event, n) => ({ event, accountId: `org${i}`, timestamp: new Date(Date.now() - (90 - n * 5) * HOUR).toISOString() })).reverse());
     expect((await suggestFunnels(site, await known(site.id)))[0].draft).toMatchObject({ name: "Uploaded to exported", steps: names.map(event => ({ event })) });
+  });
+  it("count visitors only up to something that a visitor does", async () => {
+    const site = await makeSite(), ago = (hours: number) => new Date(Date.now() - hours * HOUR), last = async () => (await suggestFunnels(site, await known(site.id))).at(-1);
+    for (let i = 0; i < 3; i++) await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/" }, from(`5.5.5.${i}`), ago(3));
+    // Stripe tells most of all that a subscription began, and never which visitor that was.
+    for (let i = 0; i < 6; i++) await insert("events", { site_id: site.id, account_id: `org${i}`, name: "subscription_started", source: "stripe", ts: ago(2) });
+    for (let i = 0; i < 3; i++) await insert("events", { site_id: site.id, account_id: `org${i}`, name: "invoice_paid", source: "stripe", revenue: 19, currency: "EUR", ts: ago(2) });
+    expect(await last()).toMatchObject({ key: "payment" });
+    await recordBrowserHit(site, { n: "price_opened", u: "https://x.se/" }, from("5.5.5.1"), ago(2.9)); expect(await last()).toMatchObject({ key: "goal", draft: { entity: "visitor", steps: [{ page: "/*" }, { event: "price_opened" }] } });
   });
 });
 

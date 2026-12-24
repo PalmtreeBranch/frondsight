@@ -1,7 +1,7 @@
 import { plural, type Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
-import type { FunnelDraft } from "./funnels.ts";
+import { sentElsewhere, type FunnelDraft } from "./funnels.ts";
 import { WINDOWS } from "./windows.ts";
 import type { Known } from "./known.ts";
 
@@ -74,8 +74,9 @@ export async function suggestFunnels(site: Site, known: Known): Promise<Suggesti
     key: "payment", text: "The whole way, from a first visit to the first payment.",
     draft: { name: "Visit to first payment", entity: "mixed", ordering: "sequential", window_hours: 2160, steps: [{ page: "/*", label: "Visited the website" }, ...(signup ? [{ event: signup }] : []), { event: paid.name }] },
   });
-  const other = known.events.find(name => name !== start && name !== paid?.name);
-  if (visited && !signup && other) found.push({
+  // What only a server or a payment provider tells names no visitor, and a funnel that counts visitors would end there with 0.
+  const others = visited && !signup ? known.events.filter(name => name !== start && name !== paid?.name).slice(0, 20) : [], untold = await sentElsewhere(site.id, others), other = others.find(name => !untold.has(name));
+  if (other) found.push({
     key: "goal", text: "How many visitors do the thing you count most often.",
     draft: { name: `Visit to ${label(other)}`, entity: "visitor", ordering: "sequential", window_hours: 24, steps: [{ page: "/*", label: "Visited the website" }, ...(prices ? [{ page: prices, label: "Looked at the prices" }] : []), { event: other }] },
   });
