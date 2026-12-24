@@ -246,4 +246,13 @@ describe("over the network", () => {
     await analytics.lead({ id: "7", kind: "someone@example.com" }); expect(problems).toEqual([expect.stringMatching(/kind must be/)]);
     await analytics.lead(undefined as any); expect(problems).toHaveLength(2); await createFrondSight({ url: "", key: "", onError: error => problems.push(error.message) }).lead({ kind: "Call" }); expect(problems).toHaveLength(2);
   });
+  it("has an id for what it sends also where crypto is not around, as in Node 18", async () => {
+    const bodies: any[] = [], problems: string[] = []; vi.stubGlobal("crypto", undefined);
+    try {
+      const analytics = createFrondSight({ url: "http://localhost", key: "k", onError: error => problems.push(error.message), fetch: (async (_: string, init: RequestInit) => { bodies.push(JSON.parse(init.body as string)); return Response.json({ accepted: 1 }); }) as typeof fetch });
+      analytics.track("order_placed", { accountId: "org_1" }); await analytics.lead({ kind: "Call" }); await analytics.flush();
+    } finally { vi.unstubAllGlobals(); }
+    const ids = bodies.flatMap(body => body.events ?? [body]).map(({ id }) => id); expect(problems).toEqual([]); expect(ids).toHaveLength(2); expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
 });

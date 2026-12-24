@@ -16,6 +16,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **Links with `?via=anna` are links of partners.** Without a medium, their visits stand in the channel Partner from now on. `?source=` names a source as well, after `utm_source`, `ref` and `via`.
 - **A tagged link inside your own site begins no new visit**, also where your site keeps its referrer to itself. Until now such a banner took the credit from the ad that brought the visitor.
 - **Assistants that open a page for somebody are no visitors.** Some name themselves in a way that was not recognised, among them Perplexity-User, Claude-User and Google-InspectionTool. They count under Bots only, as the others do. Apps on Android, which were taken for bots, count now.
+- **A year in an address stays.** The script wrote `/2026/12/24/care-for-ropes` as `/:id/12/24/care-for-ropes`, as if the year were the number of an order. From now on the page stands under its own address, as in the visits of bots.
 - **The first page of an app with addresses such as `/app#/orders` counts once.** Its router adds `#/` to `/app` by itself, and until now that counted as a second view.
 - FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.
 - Filters can leave out, look for a part of a word, and take several values. The chips above a report say so and can be changed.

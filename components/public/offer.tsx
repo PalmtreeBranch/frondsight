@@ -3,6 +3,7 @@ import { LinkButton } from "@/components/app/link-button";
 import { cx, ui } from "@/components/app/ui";
 import { plans } from "@/lib/billing/plans.ts";
 import { count } from "@/lib/format.ts";
+import { hasCustomers } from "@/lib/launch/own.ts";
 import { facts } from "@/lib/legal/facts.ts";
 import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
 import styles from "./offer.module.css";
@@ -27,7 +28,7 @@ export function Offer({ heading: Heading, id, title, lead, more }: { heading: "h
 export async function Start({ beside }: { beside?: boolean }) {
   const { trial, price } = facts(), email = supportEmail(), note = [trial, beside ? "" : price].filter(Boolean).join(" ");
   if (await signedIn()) return <div className={styles.start}><LinkButton plain size="md" href="/">Open FrondSight</LinkButton></div>;
-  if (!signupOpen()) return <p className={styles.note}>You cannot sign up here yet.{email && <> Write to <a href={`mailto:${email}`}>{email}</a>, and you hear when you can.</>}</p>;
+  if (!signupOpen()) return <p className={styles.note}>{(await hasCustomers()) ? "Nobody new can sign up here at the moment." : "You cannot sign up here yet."}{email && <> Write to <a href={`mailto:${email}`}>{email}</a>, and you hear when you can.</>}</p>;
   return <div className={styles.start}>
     <LinkButton plain size="md" href="/signup">{trial ? "Start a free trial" : "Create an account"}</LinkButton>
     {note && <p className={styles.note}>{note}</p>}

@@ -42,6 +42,8 @@
 .code { font-family: var(--font-code); font-size: .92em; overflow-wrap: anywhere; }
 .link { color: var(--link-accent); text-decoration: none; }
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Among other words the color alone does not tell a link. */
+p .link, label .link, .bullets .link, .numbered .link { text-decoration: underline; text-underline-offset: 3px; }
 
 .card { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 20px; background: var(--surface); }
 .flush { padding: 0; overflow: hidden; }
