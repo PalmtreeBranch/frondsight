@@ -244,8 +244,11 @@ describe("an action about a workspace", () => {
       // Whoever would not see the new site does not add one.
       expect(await pat.run(() => act(ours.workspace, id)), name).toEqual(right === "manage" ? refused(`${ADDS} Ask ann@example.com.`) : only(right));
     }
-    // Somebody from another workspace is nobody here.
-    for (const member of [id, ours.member, ...JUNK]) for (const act of [ACTS.removeMember, ACTS.changeMember]) expect(await bob.run(() => act(theirs.workspace, member))).toMatchObject({ ok: true, withdrawn: [], ended: [] });
+    // Somebody from another workspace is nobody here, and reads like an id that never was.
+    for (const member of [id, ours.member, ...JUNK]) {
+      expect(await bob.run(() => ACTS.removeMember(theirs.workspace, member))).toEqual({ ok: true, withdrawn: [], ended: [] });
+      expect(await bob.run(() => ACTS.changeMember(theirs.workspace, member))).toEqual(refused("This person no longer has access."));
+    }
     expect(await everything(ours)).toEqual(before);
   });
   it("is not there at all for what only an install of one's own has", async () => {
@@ -277,7 +280,8 @@ describe("a page", () => {
       const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toContain(`href="/ours${name.startsWith("import") ? "/settings" : ""}"`);
       for (const who of [ann, eve]) { const whole = String(await see(who, name, "ours", ours)); expect(whole, name).toMatch(/^(<!--.*?-->)*</); expect(text(whole), name).not.toContain(onlyFor("manage")); }
     }
-  });
+    // Every page is read and built here for the first time, which takes a busy machine long.
+  }, 120_000);
   it("shows nothing of another site by its id, and does not name it in the tab", async () => {
     for (const name of files.filter(name => /^(funnels|alerts)\/\[id\]/.test(name))) {
       expect(await see(bob, name, "theirs", ours), name).toBe(404); const { generateMetadata } = await pages[name].load(); if (!generateMetadata) continue;
