@@ -102,6 +102,11 @@ describe("a visit and Live", () => {
     expect((await visitOf(await site(), memberView("viewer"), id))!.entries.map(entry => entry.payer)).toEqual([undefined, payer]); expect((await liveNow(await site(), memberView("viewer"))).events!.map(event => event.payer)).toEqual([payer, undefined]);
     const html = await ann.show(Visit, { site: "s1", id }); expect(new Set(away(html))).toEqual(new Set([payer.page])); expect(text(html)).toMatch(/Who paid Open in Stripe Recognised Signed in/);
   });
+  it("name each by its number where the account paid as several customers, and lead to all of them", async () => {
+    await joined("other"); for (const customer_id of ["cus_2", "creem:cust_9"]) await insert("stripe_customers", { site_id: "s1", customer_id, account_id: "acme" });
+    const several = await ann.show(Visit, { site: "s1", id }); expect(text(several)).toMatch(/Who paid Creem cust_9 Stripe cus_1 Stripe cus_2 Recognised/); expect(several).toContain('aria-label="Open in Stripe: customer cus_2"');
+    await insert("stripe_customers", { site_id: "s1", customer_id: "cus_3", account_id: "acme" }); const html = await ann.show(Visit, { site: "s1", id }); expect(text(html)).toMatch(/Who paid (\S+ \S+ ){3}All of them Recognised/); expect(html).toMatch(/href="\/s1\/accounts\/acme\?range=30d"[^>]*>All of them/);
+  });
   it("do not call somebody signed in who only paid", async () => {
     for (const number of ["buyer_0123456789ab", "cus_1", "polar:p1"]) { await sql("update frondsight.accounts set id = $1 where site_id = 's1'", [number]); for (const table of ["sessions", "events"]) await sql(`update frondsight.${table} set account_id = $1 where site_id = 's1'`, [number]); expect(text(await ann.show(Visit, { site: "s1", id })), number).toContain("Recognised By their payment"); }
   });
