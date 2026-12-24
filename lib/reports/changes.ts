@@ -1,10 +1,11 @@
 import type { Site } from "../core/sites.ts";
 import { alertChanges } from "./alerts.ts";
+import { eventChanges } from "./events.ts";
 import { segmentChanges } from "./segments.ts";
 import type { By, Change } from "./types.ts";
 
 /** Everything that a program can change, once. `POST /api/v1/changes/<name>` takes this list. */
-export const changes: Change[] = [...alertChanges, ...segmentChanges];
+export const changes: Change[] = [...alertChanges, ...segmentChanges, ...eventChanges];
 export const changeByName = (name: string) => changes.find(change => change.name === name);
 
 /**

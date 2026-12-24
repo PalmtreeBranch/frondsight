@@ -9,6 +9,7 @@ import * as apps from "../app/actions/apps.ts";
 import { setUp, signIn, signOut } from "../app/actions/auth.ts";
 import * as bots from "../app/actions/bots.ts";
 import * as delivery from "../app/actions/delivery.ts";
+import * as event from "../app/actions/event.ts";
 import * as growth from "../app/actions/growth.ts";
 import * as hooks from "../app/actions/hooks.ts";
 import * as imports from "../app/actions/imports.ts";
@@ -138,13 +139,14 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   addOwnName: site => names.addOwnName(site, "taken.acme.com"), checkOwnName: site => names.checkOwnName(site, "stats.acme.com"), removeOwnName: site => names.removeOwnName(site, "stats.acme.com"), testPath: site => names.testPath(site, "nginx", ""),
   makeWidget: site => shares.makeWidget(site, { name: "x", look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }), shareSite: site => shares.shareSite(site, { name: "Board", money: true, password: "", ends: "never" }), endSharing: site => shares.endSharing(site, "a"),
   saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), takeInSearch: site => search.takeInSearch(site, ["example.com"]), endSearchConsole: site => search.endSearchConsole(site),
+  renameEvent: site => event.renameEvent(site, "signup", { title: "Taken", note: "", color: null }), hideEvent: site => event.hideEvent(site, "signup", true), aimAtEvent: site => event.aimAtEvent(site, "signup"),
   saveSegment: (site, of) => segments.saveSegment(site, { name: "Taken", filters: { device: "Mobile" }, on: of.segment }), editSegment: (site, of) => segments.editSegment(site, of.segment, { name: "Taken" }), shiftSegment: (site, of) => segments.shiftSegment(site, of.segment, 1), removeSegment: (site, of) => segments.removeSegment(site, of.segment),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
 };
 /** What each of them needs. Whoever adds an action decides it here once more. */
 const NEEDS: Record<Right, string[]> = {
   read: [], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
-  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment"],
+  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment", "renameEvent", "hideEvent", "aimAtEvent"],
   share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "saveProviderSecret",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "endSearchConsole"],
   export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: ["createKey", "deleteKey"], plan: [],
@@ -157,7 +159,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts, names, segments].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts, names, segments, event].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, for whoever is in for another site, for a viewer, or for somebody who is not signed in", async () => {
     const pat = await beside(), before = await everything(ours); expect(Object.values(NEEDS).flat().sort()).toEqual(Object.keys(ACTIONS).sort());

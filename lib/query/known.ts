@@ -1,3 +1,4 @@
+import { hiddenEvents } from "../event-names.ts";
 import { ask } from "./ask.ts";
 
 /**
@@ -25,11 +26,11 @@ export const sentNames = async (siteId: string): Promise<string[]> => (await ask
 
 export interface Known { events: string[]; pages: string[]; /** How often each of them was seen lately. */ counts: Record<string, number> }
 
-/** Names to choose from in editors: every event, and the pages viewed most among the latest fifty thousand views. */
+/** Names to choose from in editors: every event that nobody hid, and the pages viewed most among the latest fifty thousand views. */
 export async function known(siteId: string): Promise<Known> {
-  const [names, pages] = await Promise.all([eventNames(siteId), ask<{ path: string; count: number }>(siteId, "select path, count(*) as count from (select path from frondsight.events where site_id = $1 and name = '$pageview' order by ts desc limit 50000) e where path is not null group by 1 order by 2 desc, 1 limit 200", [siteId])]);
+  const [names, hidden, pages] = await Promise.all([eventNames(siteId), hiddenEvents(siteId), ask<{ path: string; count: number }>(siteId, "select path, count(*) as count from (select path from frondsight.events where site_id = $1 and name = '$pageview' order by ts desc limit 50000) e where path is not null group by 1 order by 2 desc, 1 limit 200", [siteId])]);
   const events = names.filter(row => !row.name.startsWith("$"));
-  return { events: events.map(row => row.name), pages: pages.map(row => row.path), counts: Object.fromEntries([...events.map(row => [row.name, row.count]), ...pages.map(row => [row.path, row.count])]) };
+  return { events: events.filter(row => !hidden.has(row.name)).map(row => row.name), pages: pages.map(row => row.path), counts: Object.fromEntries([...events.map(row => [row.name, row.count]), ...pages.map(row => [row.path, row.count])]) };
 }
 
 export interface KnownProp { key: string; values: { value: string; count: number }[] }

@@ -15,6 +15,8 @@ import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/
 import { busyText } from "@/lib/query/busy.ts";
 import { isModel, MODELS, UNKNOWN, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
+import { hiddenEvents, titles } from "@/lib/event-names.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import { eventAccounts, eventList, isEventBy, pickEvents, splitEvent, splitLabel, splitName, whoOf } from "@/lib/query/events.ts";
 import { DIMENSIONS, type Filters, type Subject } from "@/lib/query/filters.ts";
 import { getFunnel, runFunnel, stoppedAt } from "@/lib/query/funnels.ts";
@@ -116,9 +118,9 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
     return toCsv(["Started", asked.entity === "user" ? "Users" : "Accounts", ...Array.from({ length: asked.cohorts }, (_, k) => `${name} ${k}`), "Not over yet"], cohorts.map(cohort => [cohort.start, cohort.size, ...cohort.counts, cohort.partial === null ? null : `${name} ${cohort.partial}`]));
   },
   async events(site, range, query, filters) {
-    const rows = pickEvents((await eventList(site, range, filters)).rows, query);
+    const [found, hidden, named] = await Promise.all([eventList(site, range, filters), hiddenEvents(site.id), titles(site.id)]), rows = pickEvents(found.rows.filter(row => !hidden.has(row.name)), query, named);
     const held = range.versus !== "none";
-    return toCsv(["Event", "Sent from", "Times", ...(held ? [range.versus === "year" ? "Times a year before" : "Times before"] : []), "Accounts", "Visitors", "Last seen"], rows.map(row => [row.name, row.origins.map(origin => ORIGINS[origin]).join(", "), row.count, ...(held ? [row.previous] : []), row.accounts, row.visitors, row.last]));
+    return toCsv(["Event", "Sent from", "Times", ...(held ? [range.versus === "year" ? "Times a year before" : "Times before"] : []), "Accounts", "Visitors", "Last seen", "Called", `Revenue ${site.currency}`], rows.map(row => [row.name, row.origins.map(origin => ORIGINS[origin]).join(", "), row.count, ...(held ? [row.previous] : []), row.accounts, row.visitors, row.last, eventTitle(row.name, named), row.revenue]));
   },
   async event(site, range, query, filters) {
     if (!query.name || !isEventBy(query.by)) throw new Missing("Choose an event, and what to split it by.");

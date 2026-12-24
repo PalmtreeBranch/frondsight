@@ -19,7 +19,8 @@ import { listNotes } from "../notes/store.ts";
 import { KINDS as NOTE_KINDS } from "../notes/types.ts";
 import { unusual } from "../query/unusual.ts";
 import { accountLeads, isLeadBy, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type LeadRow } from "../query/leads.ts";
-import { eventAccounts, eventReport, isEventBy, latestEvents, silentEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
+import { eventAccounts, eventList, eventProps, eventReport, everybody, shareOf, isEventBy, latestEvents, silentEvents, splitEvent, splitLabel, splitsOf, whoOf } from "../query/events.ts";
+import { NO_EVENT, nameOfEvent, titles } from "../event-names.ts";
 import { eventNames, known, knownProps } from "../query/known.ts";
 import { blank, listRows, outcomes, type Outcome, type OutcomePoint } from "../query/outcomes.ts";
 import { nobody, visitorsBy } from "../query/returning.ts";
@@ -38,13 +39,14 @@ import { suggestFunnels } from "../query/suggest.ts";
 import { isBreakdownKey, webOverview } from "../query/web.ts";
 import { whom } from "../query/whom.ts";
 import { listSources } from "../sync/status.ts";
-import { parseCondition } from "../query/conditions.ts";
+import { eventTitle, parseCondition } from "../query/conditions.ts";
 import { keyView } from "../share/view.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { alertReports } from "./alerts.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unknownIn } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
+import { calledIn } from "./events.ts";
 import { listSegments } from "./segments.ts";
 import type { LivePerson } from "../query/live.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
@@ -216,21 +218,31 @@ const every: Report[] = [
   },
   { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },
   {
-    name: "list_events", title: "Event names", description: "Every event name that has been recorded, with how often it came in the last 90 days and when it last happened. Use it before building a question around an event.", input: object({}), everybody: "It lists the names that there are.",
-    run: site => eventNames(site.id),
+    name: "list_events", title: "Events", input: object({ hidden: { type: "boolean", description: "Also those that somebody hid. Default false." }, ...COMPARED, ...narrowBy("events") }),
+    description: "Every event with its name and the title that people here gave it. Without any setting it is a plain list of all names, with count, how often each came in the last 90 days, and last. With a period, filters or hidden it says for each how often it came (times, and before in the period before), how many accounts and visitors did it, shareOfVisitors of everybody who came, shareOfActive of the accounts that did anything, and the revenue that these events carry. A share is null where there are fewer than 30 to compare with. Use it before building a question around an event.",
+    async run(site, args) {
+      const called = await calledIn(site.id), open = <T extends { hidden?: true }>(rows: T[]) => rows.filter(row => args.hidden === true || !row.hidden);
+      if (!Object.keys(args).length) return open((await eventNames(site.id)).map(({ name, ...row }) => ({ ...called(name), ...row })));
+      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "events", FULL), [{ rows }, all, silent] = await Promise.all([eventList(site, range, filters), everybody(site, range, filters), silentEvents(site, range, filters)]);
+      return {
+        currency: site.currency, period: said(range), ...note, ...unknownIn(silent, "event"), ...await nothingFits(site, range, filters, "events", !rows.length), visitors: all.visitors, activeAccounts: all.accounts,
+        events: open(rows.map(row => ({ ...called(row.name), times: row.count, ...held(range, { before: row.previous }), accounts: row.accounts, visitors: row.visitors, shareOfVisitors: row.visitors ? shareOf(row.visitors, all.visitors) : null, shareOfActive: row.accounts && row.activity ? shareOf(row.accounts, all.accounts) : null, revenue: row.revenue, last: row.last, sentFrom: row.origins.map(origin => ORIGINS[origin]) }))),
+      };
+    },
   },
   { ...listSegments, run: (site, args) => listSegments.run(site, args, FULL) },
   {
-    name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CHARTED, ...narrowBy("events") }, ["event"]),
-    description: "One event in a period: how often, by how many accounts and visitors, over time, what it came with, who did it most, and the latest five as they came in. numbers sums up a property that is a number. properties lists what else it can be split by.",
+    name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 1_000, description: "How many values of the split to list. Default 25." }, ...CHARTED, ...narrowBy("events") }, ["event"]),
+    description: "One event in a period: how often, by how many accounts and visitors, over time, what it came with, who did it most, and the latest five as they came in. shareOfVisitors and shareOfActive hold those who did it against everybody who came and against the accounts that did anything. cameWith has every property of its latest 20,000 at once, each with its five most common values. rows splits it by one thing, with up to 1,000 values, and numbers sums up a property that is a number. properties lists what else it can be split by. Use range=all for everything that is kept.",
     async run(site, args) {
       const name = String(args.event ?? ""), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "events", FULL), hidden = notSingly(filters), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
-      if (!report) throw new Error("No event has that name. list_events gives the names there are.");
+      if (!report) throw new Error(NO_EVENT);
       if (args.by && !isEventBy(args.by)) throw new Error("by must be channel, page, country, device or origin, or prop: or account: and the name of a property.");
       const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins: report.origins, noun: site.account_noun }), by = args.by || splits[0].value;
-      const [split, accounts, latest, silent] = await Promise.all([splitEvent(site, range, name, by, who, limitOf(args.limit, 25, 200), filters), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 5, filters), silentEvents(site, range, filters, name)]);
+      const [called, all, everything, split, accounts, latest, silent] = await Promise.all([nameOfEvent(site.id, name), everybody(site, range, filters), eventProps(site, range, name, who, filters), splitEvent(site, range, name, by, who, limitOf(args.limit, 25, 1_000), filters), who === "account" && !hidden ? eventAccounts(site, range, name, 10, filters) : [], hidden ? [] : latestEvents(site, range, name, 5, filters), silentEvents(site, range, filters, name)]);
       return {
-        event: name, sentFrom: report.origins.map(origin => ORIGINS[origin]), first: report.first, last: report.last, period: said(range), ...note, ...unknownIn(silent, "event"), ...await nothingFits(site, range, filters, "events", !report.totals.count, name), totals: report.totals, ...held(range, { before: report.previous }), per: range.bucket, series: report.points,
+        event: name, title: eventTitle(name, await titles(site.id)), ...(called.note ? { note: called.note } : {}), ...(called.hidden ? { hidden: true } : {}), sentFrom: report.origins.map(origin => ORIGINS[origin]), first: report.first, last: report.last, period: said(range), ...note, ...unknownIn(silent, "event"), ...await nothingFits(site, range, filters, "events", !report.totals.count, name), totals: report.totals, shareOfVisitors: report.totals.visitors ? shareOf(report.totals.visitors, all.visitors) : null, shareOfActive: report.totals.accounts && report.activity ? shareOf(report.totals.accounts, all.accounts) : null, ...held(range, { before: report.previous }), per: range.bucket, series: report.points,
+        cameWith: everything.props.map(({ key, given, values, top }) => ({ property: key, times: given, values, top: top.map(({ value, count, people }) => ({ value, times: count, [who === "account" ? "accounts" : "visitors"]: people })) })), ...(everything.more ? { cameWithReadFrom: `the latest ${everything.read} events` } : {}),
         by, ...(split.numbers ? { numbers: split.numbers } : {}), values: split.values, rows: split.rows.map(row => ({ value: splitLabel(by, row.value), times: row.count, [who === "account" ? "accounts" : "visitors"]: row.people })), properties: splits.map(item => item.value),
         ...notListed(hidden), most: single(hidden, accounts.map(({ id, count, last }) => ({ account: id, times: count, last }))), latest: single(hidden, latest.map(({ ts, source, path, account_id, props, revenue, currency }) => ({ ts, from: source, ...(account_id ? { account: account_id } : {}), ...(path ? { path } : {}), ...(revenue === null ? {} : { revenue, currency }), props }))), open: linkTo(site, `/events/${encodeURIComponent(name)}`),
       };
@@ -431,7 +443,9 @@ export const reports = every.map((report): Report => ({ ...report, run: async (s
   if (!report.input.properties.filters && (stray || asksFilters(args))) refuse(report);
   if (stray) throw new Error(`${stray} is a filter. Write it as {"filters":{"${stray}":"…"}}, or over HTTP as filter.${stray}=…`);
   if (!report.input.properties.range) return report.run(site, args);
-  const answer = await report.run(site, args) as object; return { ...await gapOf(site, await rangeOf(site, args)), ...answer };
+  const answer = await report.run(site, args) as object;
+  // A plain list has no place for a word about its days.
+  return Array.isArray(answer) ? answer : { ...await gapOf(site, await rangeOf(site, args)), ...answer };
 } }));
 
 export const reportByName = (name: string) => reports.find(report => report.name === name);

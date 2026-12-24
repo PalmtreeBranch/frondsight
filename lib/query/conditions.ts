@@ -39,8 +39,13 @@ export function parseCondition(input: unknown): Condition {
   return condition;
 }
 
-export function conditionLabel({ page, event }: Condition): string {
-  if (!page) return humanEvent(event ?? "");
+/** What a site calls its events, by the name that is stored. `titles()` of `lib/event-names.ts` gives them. */
+export type Titles = Record<string, string>;
+/** An event as it is shown: by the name that somebody gave it, or else in words. */
+export const eventTitle = (name: string, titles?: Titles): string => (titles && Object.hasOwn(titles, name) ? titles[name] : humanEvent(name));
+
+export function conditionLabel({ page, event }: Condition, titles?: Titles): string {
+  if (!page) return eventTitle(event ?? "", titles);
   if (page === "/*" || page === "*") return "Visited any page";
   return page.endsWith("/*") ? `Viewed a page under ${page.slice(0, -2)}` : `Viewed ${page}`;
 }
