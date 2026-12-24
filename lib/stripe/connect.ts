@@ -101,14 +101,15 @@ async function connect(site: Site, key: string, stripe: StripeClient, old: Old |
   const needed = RIGHTS.filter(right => missing.includes(right.id) && !SPARE.includes(right.id)).map(right => right.name);
   if (needed.length) throw new Error(`The key may not read ${new Intl.ListFormat("en").format(needed)} yet. Open it in Stripe, set ${needed.length === 1 ? "that" : "those"} to Read, and connect again with the same key.`);
 
+  const products = tries[RIGHTS.findIndex(right => right.id === "product_read")], sold = (products.status === "fulfilled" && newlySold({}, onOffer(listOf(products.value?.data), site.privacy_guard))) || {};
   // A new key for the same account goes on where the old one stopped. One for another account starts at the beginning, and a person says what becomes of the payments before that.
-  const held = await lastPaid(siteId, "stripe"), ours = (!before || before.test === test) && held.length > 0 && await knowsOne(held, ({ key }) => knows(stripe, key));
+  // Stripe does not say whose a key is. A payment that is here gives it away, and where none is, a product: whoever chose some that nobody has bought yet does not lose that choice with the next key.
+  const held = await lastPaid(siteId, "stripe"), ours = (!before || before.test === test) && (held.length ? await knowsOne(held, ({ key }) => knows(stripe, key)) : !!before && Object.keys(sold).some(id => id.startsWith("prod_") && Object.hasOwn(before.sold, id)));
   const same = !!before && ours, others = held.length > 0 && !ours && !test && !before?.test, drop = others && old === "drop";
   if (others && (!old || dry)) return { others: await paidSoFar(siteId, "stripe"), mixes: false };
   if (dry) return;
   // What it could not read before is read now, and with that comes everything after it.
-  const more = same && before!.without.some(right => !missing.includes(right)), products = tries[RIGHTS.findIndex(right => right.id === "product_read")];
-  const sold = (products.status === "fulfilled" && newlySold({}, onOffer(listOf(products.value?.data), site.privacy_guard))) || {};
+  const more = same && before!.without.some(right => !missing.includes(right));
   await storing(site, async db => {
     // Whoever reads or stores a payment holds this row first, and everything else after it. In another order they would wait for each other.
     const now = (await db.query("select * from frondsight.stripe_connections where site_id = $1 for update", [siteId])).rows[0] as Connection | undefined;

@@ -128,6 +128,12 @@ describe("the list of products", () => {
     expect(await choice()).toMatchObject({ all: true, products: [{ name: "Tea" }] });
   }, 60_000);
 
+  it("keeps the choice with the next key of the account, also where nobody has bought anything yet", async () => {
+    product("prod_a", "Basic"); product("prod_b", "Pro"); product("tea", "Tea"); await connect(); await tick(["Basic"]); await read(); await connectStripe("s1", "rk_live_another1234567890", quick); expect(await choice()).toMatchObject({ all: false }); await read(); expect((await stripeState("s1"))!.error).toBeNull();
+    // Two accounts can make up the same number for a product. One that Stripe gave is there only once.
+    await opened(); product("tea", "Tea"); product("prod_c", "Cup"); await connectStripe("s1", KEY, quick); expect(await choice()).toMatchObject({ all: true, products: [{ name: "Cup" }, { name: "Tea" }] });
+  }, 60_000);
+
   it("leaves out what was made for a single sale, and what cannot be told apart goes by its name", async () => {
     const { buys, book, people } = filled(), made = (id: string, name: string) => price(3000, { product: product(id, name, { active: false }).id }); await connect(); await tick(["Handbook"], { nameless: false }); await read();
     const single = buys(null, 8, [[made("prod_single", "Order 1234"), 3000]]), again = buys(null, 7, [[made("prod_book_2", "Handbook"), 3000]]), tea = buys(null, 6, [[made("prod_course_2", "Course"), 3000]]); expect(book && people).toBeTruthy();
