@@ -2,6 +2,8 @@
 .names :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: inset -1px 0 0 var(--border-subtle); }
 .names tbody tr[data-current] td:first-child { background: color-mix(in oklab, var(--accent-soft), var(--surface)); }
 @container screen-main (max-width: 640px) {
-  .names :is(th, td):first-child { max-width: 46cqi; min-width: 0; padding-right: 10px; white-space: normal; }
+  .names :is(th, td):first-child { max-width: max(46cqi, 168px); min-width: 0; padding-right: 10px; white-space: normal; }
+  /* A whole link brings its tags along, which are many words. In a table this wide a column has only the room it is given. */
+  .names:has(td:first-child small) :is(th, td):first-child { min-width: max(52cqi, 168px); max-width: max(52cqi, 168px); }
   .names td:first-child * { max-width: 100%; }
 }

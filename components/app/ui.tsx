@@ -39,8 +39,10 @@ export function Delta({ range, value, previous, before = VERSUS[range.versus], l
 }
 
 export function Stats({ children }: { children: ReactNode }) { return <dl className={styles.stats}>{children}</dl>; }
+/** A note of two lines does not break between a currency and its number. */
+const unbroken = (note: ReactNode) => (typeof note === "string" ? note.replace(/\b([A-Z]{3}) (?=\d)/g, "$1\u00a0") : note);
 export function Stat({ label, value, delta, note }: { label: string; value: ReactNode; delta?: ReactNode; note?: ReactNode }) {
-  return <div className={styles.stat}><dt>{label}</dt><dd><span className={styles.statValue}>{value}</span>{delta}</dd>{note && <dd className={styles.statNote}>{note}</dd>}</div>;
+  return <div className={styles.stat}><dt>{label}</dt><dd><span className={styles.statValue}>{value}</span>{delta}</dd>{note && <dd className={styles.statNote}>{unbroken(note)}</dd>}</div>;
 }
 
 export interface Head { label: string; num?: boolean; /** Where a click on the heading goes, to sort by it. With `chosen` it picks the column instead. */ href?: string; sorted?: boolean; chosen?: boolean; /** The table and its order, to have it that way the next time as well (lib/remember.ts). Null for the usual order. */ keep?: [table: string, sort: string | null] }

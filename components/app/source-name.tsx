@@ -19,13 +19,16 @@ export function tagWords(link: WholeLink): string {
   return said ? said[0].toUpperCase() + said.slice(1) : "No campaign tags";
 }
 
+/** Where a long host does not fit, it breaks before a dot and not before its last letter. */
+const atDots = (words: string) => words.split(/(?=\.\p{L})/u).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
+
 /** The first cell of a row in a report that is split by where people came from, or by something else that `valueLabel` knows. `href` narrows the page to it. */
 export function SourceName({ by, value, names, href, next, tick, children }: { by: string; value: string; /** Of saved links. */ names?: Record<string, string>; href?: string | null; /** Whether it can be drawn over time, inside of `LineTicks`. */ tick?: boolean; /** Where the link for the next post is made, in the first row of a place. */ next?: string; /** What stands behind the name. */ children?: ReactNode }) {
   const label = valueLabel(by, value, names), link = by === "whole_link" ? readLink(value) : null, words = link ? link.entry ?? "Unknown page" : label, nothing = value === NONE || value === UNKNOWN, marked = (by === "service" || by === "referrer" || by === "utm_source") && !nothing;
   return <span className={styles.name}>
     {tick && <LineTick value={value} name={label} />}
     {marked && <ServiceMark look={serviceLook(value)} />}
-    <span className={styles.words}>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${label}`}>{words}</Link> : <span className={cx(nothing && ui.muted, styles.still)} title={words}>{words}</span>}{link && <small title={tagWords(link)}>{tagWords(link)}</small>}
+    <span className={styles.words}>{href ? <Link className={cx(ui.rowLink, ui.truncate)} href={href} scroll={false} title={`Narrow to ${label}`}>{atDots(words)}</Link> : <span className={cx(nothing && ui.muted, styles.still)} title={words}>{atDots(words)}</span>}{link && <small title={tagWords(link)}>{tagWords(link)}</small>}
       {next && <Link className={styles.next} href={next} aria-label={`Link for your next post on ${nextPost(by as SourceBy, value)?.name}`}>Link for your next post</Link>}</span>
     {children}
   </span>;
