@@ -157,7 +157,7 @@ describe("a connected app", () => {
     expect((await ask("initialize", { protocolVersion: "2025-06-18" })).instructions).toContain("those sites that whoever connected this may open"); const listed = JSON.stringify(await ask("tools/call", { name: "list_sites", arguments: {} })); expect(listed).toContain("Site three"); expect(listed).not.toContain("Site two");
     expect(JSON.stringify(await ask("tools/call", { name: "get_overview", arguments: { site: "two" } }))).not.toContain("Site two");
     // One of the two is taken from them: the app for it reads nothing, and the other one what is left.
-    await change(workspace, sam, "viewer", ["one"]); expect(await seen(single)).toBeUndefined(); expect(await seen(all)).toEqual({ sites: ["one"], every: true, part: true }); expect((await listApps("three")).length).toBe(0); expect((await listApps("one")).length).toBe(1);
+    await change(workspace, sam, "viewer", ["one"]); expect(await seen(single)).toBeUndefined(); expect(await seen(all)).toEqual({ sites: ["one"], every: true, part: true }); expect((await listApps({ site: "three" })).length).toBe(0); expect((await listApps({ site: "one" })).length).toBe(1);
     await change(workspace, sam, "viewer"); expect(await seen(all)).toEqual({ sites: ["one", "two", "three"], every: true, part: false });
   });
 });
@@ -315,7 +315,7 @@ describe("somebody who leaves", () => {
     expect(await leave(sam.id, workspace, later)).toEqual({ workspace: "Acme" }); expect(box.letters).toEqual([]); await answered();
     expect(await stored()).toEqual({ "Link one": "ann", "Widget one": "ann", "Hook one": "ann", "Notes one": "ann", "Link two": "ann", "Widget two": "ann", "Hook two": "ann", "Notes two": "ann" });
     expect(box.letters.map(letter => [letter.to, letter.headers.subject])).toEqual([[["ann@example.com"], 'sam@example.com has left "Acme"'], [["kim@example.com"], 'sam@example.com has left "Acme"']]);
-    const { text } = box.letters[0]; expect(text).toContain("4 keys of theirs ended, so whatever used them is refused from now on."); expect(text).toContain("Key “write one”, Site one, never used. It ended."); expect(text).toContain("https://stats.example.com/one/settings?tab=install");
+    const { text } = box.letters[0]; expect(text).toContain("4 keys of theirs ended, so whatever used them is refused from now on."); expect(text).toContain("Key “write one”, Site one, never used. It ended."); expect(text).toContain("https://stats.example.com/one/settings?tab=api");
     expect(text).toContain("Link “Link one”, Site one, not opened yet. It goes on in the name of ann@example.com."); expect(text).toContain("https://stats.example.com/one/settings?tab=sharing"); expect(text).toContain("Address “Hook one” at hooks.example.com"); expect(text).not.toContain("secret/path"); expect(text).toContain(`https://stats.example.com/workspace/${workspace}?tab=people`);
     expect(kim.id).toBeDefined();
   });

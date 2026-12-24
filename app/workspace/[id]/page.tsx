@@ -8,6 +8,7 @@ import { Mailto } from "@/components/app/mailto";
 import { Notice } from "@/components/app/notice";
 import { PlanBanner } from "@/components/app/plan-banner";
 import { Page, ui } from "@/components/app/ui";
+import { KeysSection } from "@/components/settings/api";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { DataSection } from "@/components/workspace/data";
 import { PeopleSection } from "@/components/workspace/people";
@@ -28,7 +29,7 @@ import { standing } from "@/lib/workspace/standing.ts";
 export const dynamic = "force-dynamic";
 /** An install of one's own has no such page, and does not use the word in the title of one that is not there either. */
 export const generateMetadata = (): Metadata => (hosted() ? { title: "Workspace" } : {});
-const TABS = [{ value: "plan", label: "Plan", show: PlanSection }, { value: "people", label: "People", show: PeopleSection }, { value: "data", label: "Data", show: DataSection }];
+const TABS = [{ value: "plan", label: "Plan", show: PlanSection }, { value: "people", label: "People", show: PeopleSection }, { value: "keys", label: "Keys and apps", show: KeysSection }, { value: "data", label: "Data", show: DataSection }];
 
 /** What belongs to a workspace and to none of its sites. It also opens while the workspace is locked, because the way out of that is here. */
 export default async function WorkspacePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Search }) {

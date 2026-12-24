@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { listApps } from "../lib/auth/oauth.ts";
 import { readdirSync } from "node:fs";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -371,7 +372,7 @@ describe("the account page", () => {
     await sql("update frondsight.oauth_grants set turn = 0 where client_id = 'Never finished'"); await sql("update frondsight.oauth_grants set refresh_expires_at = now() where client_id = 'Run out'");
     const page = await accountPage(jo.id);
     expect(page).toMatchObject({ email: "jo@example.com", workspaces: [{ id: jo.workspace, role: "admin", only_admin: true }, { id: other, name: "Second", role: "admin", only_admin: false }], invitations: [], alone: null });
-    expect(page.apps.map(app => [app.name, app.site, app.workspace]).sort()).toEqual([["All of it", null, "Second"], ["Mine", "Shop", "Acme"]]);
+    expect((await listApps({ member: jo.id })).map(app => [app.name, app.sites?.[0] ?? null, app.workspace_id]).sort()).toEqual([["All of it", null, other], ["Mine", "s1", jo.workspace]]);
     expect(await mailsTo({ id: jo.id, email: "jo@example.com" })).toMatchObject([{ id: "s1", name: "Shop", workspace: "Acme" }]);
   });
   it("tells somebody who is in no workspace any more when the account goes", async () => {

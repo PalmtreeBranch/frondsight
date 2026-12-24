@@ -8,7 +8,7 @@ import { answerMcp } from "@/lib/reports/mcp.ts";
 /** Where Claude and other MCP clients ask. Every message brings a key or a token of its own and no cookie is read, so any origin may call. */
 export async function POST(request: Request) {
   const reader = await readerFor(request.headers);
-  if (!reader) return open(noKey("read", request, challenge(await requestOrigin(), request.headers.has("authorization"))));
+  if (!reader) return open(noKey(request, challenge(await requestOrigin(), request.headers.has("authorization"))));
   const text = await readBody(request, 200_000), body = text === null ? undefined : parse(text), items = Array.isArray(body) ? body.slice(0, 20) : [body];
   // Each question in a batch counts, or twenty reports would cost as much as one.
   if (!limits.reports.allow(reader.key, Math.max(1, items.length))) return open(json({ error: "Too many requests." }, 429, { "retry-after": "10" }));

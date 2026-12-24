@@ -39,7 +39,7 @@ import { isBreakdownKey, webOverview } from "../query/web.ts";
 import { whom } from "../query/whom.ts";
 import { listSources } from "../sync/status.ts";
 import { parseCondition } from "../query/conditions.ts";
-import { keyView } from "../share/view.ts";
+import { keyView, type Viewer } from "../share/view.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { alertReports } from "./alerts.ts";
@@ -47,6 +47,7 @@ import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unkno
 import { getLive, getLiveHistory } from "./live.ts";
 import { listSegments } from "./segments.ts";
 import type { LivePerson } from "../query/live.ts";
+import { aboutMoney } from "../query/meaning.ts";
 import { listVisits, visitOf } from "../query/visits.ts";
 import { domainReport, namesStatus } from "../domain/report.ts";
 
@@ -57,7 +58,7 @@ import { domainReport, namesStatus } from "../domain/report.ts";
 export interface Report {
   name: string; title: string; description: string; input: { type: "object"; properties: Record<string, any>; required?: string[]; additionalProperties: false };
   /** Why it knows no filters, for a report without that setting. */ everybody?: string;
-  run(site: Site, args: Record<string, any>): Promise<unknown>;
+  run(site: Site, args: Record<string, any>, viewer: Viewer): Promise<unknown>;
 }
 
 const RANGE = {
@@ -88,7 +89,7 @@ const byHour = async (site: Site, args: Record<string, any>) => wholeHours(await
 const said = (range: Range) => ({ from: range.from.toISOString(), to: range.to.toISOString(), comparedWith: range.versus === "none" ? null : { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
 /** Figures of the period it is compared with. Without one they are left out, because zeros would say that nothing happened then. */
 const held = <T extends object>(range: Range, figures: T): Partial<T> => (range.versus === "none" ? {} : figures);
-/** Every key of today reads everything. */
+/** Whoever says nothing about who is asking is a program of this install itself, such as the one that writes the reference. What comes from outside goes through `reportFor` in rights.ts. */
 const FULL = keyView(["read", "visits", "money"]);
 /** Says when something is missing from a period, which happens only on a service, and while visits from before still have to be sorted into other channels. */
 const gapOf = async (site: Site, range: Parameters<typeof gapText>[1]) => { const gap = gapText(await refusedDays(site.workspace_id), range), sorting = sortingText(site); return { ...(gap && { gap }), ...(sorting && { sorting }) }; };
@@ -172,10 +173,10 @@ const every: Report[] = [
   {
     name: "get_overview", title: "Overview", input: object({ ...CREDIT, ...GOAL, ...CHARTED, ...narrowBy("money") }),
     description: `Totals for a period and the one before it. web is visitors, visits, page views and bounce rate. results is what the visits brought: ${RESULTS}. product is the same for the whole business, with accounts that were active. With filters it holds only how many of the accounts that fit were active, signed up and paid, or nothing, and productLeftOut says why, when an account does not keep what a filter asks. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again. imported says how many of the visitors are sums of another tool from before. Nobody knows what those did, so leave them out of a rate. visitorsBy says how many visitors came for the first time (new) and how many had been here before (returning). unknown are those who neither signed in nor agreed to be recognised, and the three add up to visitors. ${RATES}`,
-    async run(site, args) {
-      const range = await rangeOf(site, args), { filters, any, note } = await narrowedBy(site, args, "money", FULL), options = { filters, goal: goalOf(args.goal), model: modelOf(args.credit) };
+    async run(site, args, viewer) {
+      const range = await rangeOf(site, args), { filters, any, note } = await narrowedBy(site, args, "money", viewer), options = { filters, goal: goalOf(args.goal), model: modelOf(args.credit) };
       // How the accounts stand goes by what an account keeps. With a filter about anything else it is left out, because the numbers of everybody would look like those of the few.
-      const own = alsoFor("accounts", FULL, filters), [left] = own.left, theirs = left ? {} : await whom(site, FULL, own.filters), stood = async (from: Date, to: Date) => (!any ? productTotals(site, from, to) : left ? null : accountTotals(site, from, to, theirs));
+      const own = alsoFor("accounts", viewer, filters), [left] = own.left, theirs = left ? {} : await whom(site, viewer, own.filters), stood = async (from: Date, to: Date) => (!any ? productTotals(site, from, to) : left ? null : accountTotals(site, from, to, theirs));
       const [web, comers, came, past, product, earlier, unknown] = await Promise.all([webOverview(site, range, filters), visitorsBy(site, range, filters), outcomes(site, range, options), range.versus === "none" ? null : outcomes(site, before(range), options), stood(range.from, range.to), stood(range.previousFrom, range.previousTo), left ? {} : notKnown(site, theirs)]);
       const figures = ({ goals, fresh, repeat, ...rest }: OutcomePoint, { visitors, imported }: { visitors: number; imported: number }) => ({ ...tidy({ ...rest, ...(options.goal ? { goals } : {}), firstPayments: fresh, laterPayments: repeat }), ...perVisitor({ ...rest, goals }, visitors - imported, !!options.goal) });
       return {
@@ -187,19 +188,19 @@ const every: Report[] = [
   {
     name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS), "whole_link"], description: "whole_link is the first page together with its campaign tags." }, limit: { type: "integer", minimum: 1, maximum: MOST_ROWS, description: "Default 25." }, ...CREDIT, ...GOAL, ...RANGE, ...narrowBy("money") }, ["by"]),
     description: `Visitors split by page, event, channel, service such as Google or ChatGPT, referring site, campaign, host, country, region, city, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. ${RATES} The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit. imported is the part of the visitors that another tool counted before.`,
-    async run(site, args) {
+    async run(site, args, viewer) {
       const { by } = args;
       if (!isBreakdownKey(by)) throw new Error(`by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}, whole_link.`);
-      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "money", FULL), goal = goalOf(args.goal), found = await outcomes(site, range, { by: [by], filters, goal, model: modelOf(args.credit) });
-      const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, MOST_ROWS), brought: found.by.get(by), viewer: FULL });
+      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "money", viewer), goal = goalOf(args.goal), found = await outcomes(site, range, { by: [by], filters, goal, model: modelOf(args.credit) });
+      const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, MOST_ROWS), brought: found.by.get(by), viewer });
       return { currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, value, ...row }) => { const { goals, ...rest } = brought!; return { ...named(by, value, {}), ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }), ...perVisitor(brought!, row.visitors - (row.imported ?? 0), !!goal) }; }) };
     },
   },
   {
     name: "get_visits", title: "Single visits", input: object({ account_id: { type: "string", description: "Only visits of this account." }, after: { type: "string", description: "The value of next in the answer before, for older visits." }, limit: { type: "integer", minimum: 1, maximum: 100, description: "Default 25." }, ...RANGE, ...narrowBy("single") }),
     description: "Single visits, the latest first: a made-up name or the account, where they came from, the first and the last page, what they did, and what the account has paid. Use filters to find visits, for example by page, or by event for anything that happened during the visit, also when a server told of it. The filter reached finds the visits of everybody who ever did something. Names change every day, so the same visitor has another one tomorrow, unless they signed in or agreed to be recognised.",
-    async run(site, args) {
-      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "single", FULL), { visits, next, until, few } = await listVisits(site, FULL, range, filters, { after: args.after && String(args.after), account: args.account_id && String(args.account_id), limit: limitOf(args.limit, 25, 100) });
+    async run(site, args, viewer) {
+      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "single", viewer), { visits, next, until, few } = await listVisits(site, viewer, range, filters, { after: args.after && String(args.after), account: args.account_id && String(args.account_id), limit: limitOf(args.limit, 25, 100) });
       if (!visits) throw new Error(NO_VISITS);
       return { period: said(range), ...note, ...await nothingFits(site, range, filters, "visitors", !visits.length && !few && !until && !args.after && !args.account_id), visits: visits.map(plain), ...(visits.length ? await placesNamed() : {}), next, ...(until ? { lookedBackTo: until } : {}), ...(few ? { note: "Too few people live there to show visits one by one. Choose the country, or a larger place." } : {}) };
     },
@@ -207,24 +208,24 @@ const every: Report[] = [
   {
     name: "get_visit", title: "One visit", input: object({ visit_id: { type: "string", description: "The id of a visit, from get_visits or get_live." } }, ["visit_id"]), everybody: "It is about one visit.",
     description: "One visit from its first page on: what happened in a few sentences, every page with how long it was open in seconds, every event with its properties, where it came from, and up to 20 other visits of the same visitor or account. known says by what they were recognised. With day the other visits can be of several people behind one connection.",
-    async run(site, args) {
+    async run(site, args, viewer) {
       if (!site.single_visits) throw new Error(NO_VISITS);
-      const visit = await visitOf(site, FULL, String(args.visit_id));
+      const visit = await visitOf(site, viewer, String(args.visit_id));
       if (!visit) throw new Error("No visit has that id.");
       return { ...plain(visit), story: visit.story.join(" "), others: visit.others.map(plain), ...(visit.place ? await placesNamed() : {}) };
     },
   },
-  { ...getLive, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, FULL) as object }) }, { ...getLiveHistory, run: async (site, args) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, FULL) as object }) },
+  { ...getLive, run: async (site, args, viewer) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, viewer) as object }) }, { ...getLiveHistory, run: async (site, args, viewer) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, viewer) as object }) },
   {
     name: "list_events", title: "Event names", description: "Every event name that has been recorded, with how often it came in the last 90 days and when it last happened. Use it before building a question around an event.", input: object({}), everybody: "It lists the names that there are.",
-    run: site => eventNames(site.id),
+    run: async (site, _args, viewer) => (await eventNames(site.id)).filter(({ name }) => viewer.money || !aboutMoney(name)),
   },
-  { ...listSegments, run: (site, args) => listSegments.run(site, args, FULL) },
+  { ...listSegments, run: (site, args, viewer) => listSegments.run(site, args, viewer) },
   {
     name: "get_event", title: "One event", input: object({ event: { type: "string", description: "The name as list_events gives it." }, by: { type: "string", description: `Split by channel, page, country, device or origin, by a property of the event such as "prop:plan", or by one of the account such as "account:plan". Left out: its first property.` }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...CHARTED, ...narrowBy("events") }, ["event"]),
     description: "One event in a period: how often, by how many accounts and visitors, over time, what it came with, who did it most, and the latest five as they came in. numbers sums up a property that is a number. properties lists what else it can be split by.",
-    async run(site, args) {
-      const name = String(args.event ?? ""), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "events", FULL), hidden = notSingly(filters), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
+    async run(site, args, viewer) {
+      const name = String(args.event ?? ""), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "events", viewer), hidden = notSingly(filters), [report, who, props, theirs] = await Promise.all([eventReport(site, range, name, filters), whoOf(site.id, name), knownProps(site.id, name), propKeys(site.id)]);
       if (!report) throw new Error("No event has that name. list_events gives the names there are.");
       if (args.by && !isEventBy(args.by)) throw new Error("by must be channel, page, country, device or origin, or prop: or account: and the name of a property.");
       const splits = splitsOf({ props: props.map(prop => prop.key), accountProps: who === "account" ? theirs : [], origins: report.origins, noun: site.account_noun }), by = args.by || splits[0].value;
@@ -251,17 +252,17 @@ const every: Report[] = [
   {
     name: "run_funnel", title: "Run a funnel", input: object({ ...FUNNEL, by: { type: "string", description: `Split by one of ${SPLITS.join(", ")}, or an account property such as "prop:plan".` }, ...COMPARED, ...narrowBy("funnels") }),
     description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. Filters about a visit go by the visit in which the first step happened. before holds the counts of the period before, seen after the same time. When small is true, quote the counts and not the percentages. open is a page where a person can see it, and save it when it is new.",
-    async run(site, args) {
+    async run(site, args, viewer) {
       if (args.by && !isSplit(args.by)) throw new Error(`by must be one of ${SPLITS.join(", ")}, or prop: and the name of a property.`);
-      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), [{ progress: _, silent, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now, filters), runBefore(site, funnel, range, now, filters)]);
+      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", viewer), now = new Date(), [{ progress: _, silent, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now, filters), runBefore(site, funnel, range, now, filters)]);
       return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...(args.by === "region" || args.by === "city" ? await placesNamed() : {}), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !result.entered), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
     },
   },
   {
     name: "explain_funnel", title: "Why a funnel loses people", input: object({ ...FUNNEL, step: { type: "integer", minimum: 1, description: "Look at those who stopped after this step, counted from 1. Left out: the step where most stopped." }, ...RANGE, ...narrowBy("funnels") }),
     description: "What those who finished a funnel have in common, compared with those who did not, and what those who stopped after a step did instead. It shows what goes together with finishing and never proves a cause, so say it that way. thin means there are too few to compare.",
-    async run(site, args) {
-      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), { progress, steps, entered, completed, silent } = await runFunnel(site, funnel, range, undefined, now, filters);
+    async run(site, args, viewer) {
+      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", viewer), now = new Date(), { progress, steps, entered, completed, silent } = await runFunnel(site, funnel, range, undefined, now, filters);
       const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), step = args.step === undefined ? lost.indexOf(Math.max(...lost)) : Number(args.step) - 1;
       if (!(Number.isInteger(step) && step >= 0 && step < lost.length)) throw new Error(`step must be between 1 and ${lost.length}.`);
       const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true), 10)]);
@@ -272,21 +273,21 @@ const every: Report[] = [
   {
     name: "get_stuck_accounts", title: "Stuck accounts", input: object({ ...FUNNEL, step: { type: "integer", minimum: 1, description: "The last step they did, counted from 1." }, limit: { type: "integer", minimum: 1, maximum: 200 }, ...RANGE, ...narrowBy("funnels") }, ["step"]),
     description: "The accounts that did one funnel step and not the next, newest first. total counts all of them, and waiting those that still have time.",
-    async run(site, args) {
-      const funnel = await funnelOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), hidden = notSingly(filters), step = Number(args.step), now = new Date();
+    async run(site, args, viewer) {
+      const funnel = await funnelOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", viewer), hidden = notSingly(filters), step = Number(args.step), now = new Date();
       if (!(Number.isInteger(step) && step >= 1 && step < funnel.steps.length)) throw new Error(`step must be between 1 and ${funnel.steps.length - 1}.`);
       const range = await rangeOf(site, args), { progress, entered, silent } = await runFunnel(site, funnel, range, undefined, now, filters), stopped = progress.filter(entry => entry.reached === step);
       return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
     },
   },
-  ...alertReports.map((report): Report => ({ ...report, run: (site, args) => report.run(site, args, FULL) })),
+  ...alertReports.map((report): Report => ({ ...report, run: (site, args, viewer) => report.run(site, args, viewer) })),
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue", "likely"] }, page: { type: "integer", minimum: 1 }, ...narrowBy("accounts") }),
     description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. Filters about a visit go by the first visit of an account. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little.",
-    async run(site, args) {
+    async run(site, args, viewer) {
       const allowed = { status: ["all", "active", "quiet", "inactive", "excluded"], sort: ["last_seen", "created", "events", "revenue", "likely"] };
       const pick = (key: "status" | "sort") => (allowed[key].includes(args[key]) ? args[key] : undefined);
-      const { filters, note } = await narrowedBy(site, args, "accounts", FULL), hidden = notSingly(filters);
+      const { filters, note } = await narrowedBy(site, args, "accounts", viewer), hidden = notSingly(filters);
       const [list, counts, unknown] = await Promise.all([listAccounts(site, { search: args.search && String(args.search), status: pick("status"), sort: pick("sort"), page: limitOf(args.page, 1, 10_000), filters }), accountCounts(site, filters), notKnown(site, filters)]);
       return { ...await gapOf(site, back(30)), ...note, ...unknown, ...await nothingFits(site, back(30), filters, "accounts", !counts.all), ...notListed(hidden), counts, total: list.total, accounts: single(hidden, list.rows.map(({ total: _, score, ...row }: any) => ({ ...row, likely: score }))) };
     },
@@ -304,22 +305,22 @@ const every: Report[] = [
   {
     name: "get_sources", title: "Sources", input: object({ by: { type: "string", enum: Object.keys(SOURCE_BY), description: "Default channel. whole_link is the first page together with its campaign tags, and link means the campaign links saved in FrondSight." }, ...CREDIT, ...GOAL, limit: { type: "integer", minimum: 1, maximum: MOST_ROWS, description: "Default 50." }, ...RANGE, ...narrowBy("money") }),
     description: `Where visitors came from, and how many leads, signups, new paying accounts and how much revenue each source led to, with ad spend when it is known. ads holds what was spent and the revenue credited to the channels it was spent on. Use filters to go into one source, for example by utm_campaign with the filter channel Paid search. Signups and customers can be fractions when credit is shared. ${RATES} known says how complete this is: of how many new accounts and new customers a visit is known. It is missing with filters about a visit, because then everybody who is left has one.`,
-    async run(site, args) {
+    async run(site, args, viewer) {
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isSourceBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`);
-      const { filters, note } = await narrowedBy(site, args, "money", FULL), [{ rows, totals, direct, truncated, known, lines: _, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters, known: true }), by === "link" ? linkNames(site.id) : {}]);
+      const { filters, note } = await narrowedBy(site, args, "money", viewer), [{ rows, totals, direct, truncated, known, lines: _, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters, known: true }), by === "link" ? linkNames(site.id) : {}]);
       return { ...tidy({ ...rest, currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...(known ? { known: { newAccounts: seenFigures(known.signups), newCustomers: seenFigures(known.customers) } } : {}), ...await nothingFits(site, range, filters, "visitors", !rows.length), visitorsWithoutSource: direct, truncated }), totals: { ...tidy(totals), ...perVisitor(totals, totals.visitors, !!rest.goal) }, rows: rows.slice(0, limitOf(args.limit, 50, MOST_ROWS)).map(({ value, ...row }) => ({ ...named(by, value, names), ...tidy(row), ...perVisitor(row, row.visitors, !!rest.goal) })) };
     },
   },
   {
     name: "get_leads", title: "Leads", input: object({ by: { type: "string", description: `One of ${[...Object.keys(SOURCE_BY), ...Object.keys(LEAD_BY)].join(", ")}, or a detail that leads came with such as "prop:plan". Default channel.` }, kind: { type: "string", description: 'Only leads of this kind, such as "Demo request".' }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest leads to list. Default 20." }, ...COMPARED, ...narrowBy("money") }),
     description: "Everyone who sent a form, booked a demo or tapped a phone number in a period, and what became of them by today: accounts that signed up, customers, and what those paid and pay a month, for each source, kind or status. ads holds what was spent and how many leads the channels it was spent on brought. daysToCustomer is the usual time from asking to paying. alreadyCustomers counts leads from somebody who paid before, which are not new customers. details lists what else leads can be split by. (unknown) is a lead without a recorded visit.",
-    async run(site, args) {
+    async run(site, args, viewer) {
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isLeadBy(by)) throw new Error(`by must be one of ${[...Object.keys(SOURCE_BY), ...Object.keys(LEAD_BY)].join(", ")}, or prop: and the name of a detail.`);
       const kinds = await leadKinds(site.id), kind = args.kind ? kindKey(String(args.kind)) : null;
       if (kind && !kinds.some(item => item.key === kind)) throw new Error(kinds.length ? `No leads go by that name. There are ${kinds.map(item => item.label).join(", ")}.` : "No leads have been recorded yet.");
-      const { filters, note } = await narrowedBy(site, args, "money", FULL), hidden = notSingly(filters), [report, names, details] = await Promise.all([leadReport(site, range, { by, kind, model: modelOf(args.credit), filters }), by === "link" ? linkNames(site.id) : Object.fromEntries(kinds.map(item => [item.key, item.label])), leadKeys(site.id)]);
+      const { filters, note } = await narrowedBy(site, args, "money", viewer), hidden = notSingly(filters), [report, names, details] = await Promise.all([leadReport(site, range, { by, kind, model: modelOf(args.credit), filters }), by === "link" ? linkNames(site.id) : Object.fromEntries(kinds.map(item => [item.key, item.label])), leadKeys(site.id)]);
       const figures = ({ days, already, ...rest }: typeof report.totals) => ({ ...rest, daysToCustomer: days, alreadyCustomers: already });
       return tidy({
         by, credit: report.model, currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...await nothingFits(site, range, filters, "visitors", !report.rows.length), totals: figures(report.totals), ...held(range, { before: figures(report.previous) }), kinds: kinds.map(({ label, count }) => ({ kind: label, everRecorded: count })), details,
@@ -332,20 +333,20 @@ const every: Report[] = [
   {
     name: "get_revenue", title: "Revenue", input: object({ by: { type: "string", description: `One of ${Object.keys(SOURCE_BY).join(", ")}, or an account property such as "prop:plan". Default channel.` }, ...CREDIT, ...COMPARED, ...narrowBy("money") }),
     description: "Revenue and what led to it: totals with first and later payments, revenue per source under every way to give credit, the most common paths of visits before a first payment, and how long that took. Refunds are subtracted. Amounts in other currencies are converted by the European Central Bank's last rate before their day where the site's settings say so. Where not, only the site's own currency is added up and the others are listed separately. (unknown) is money without a recorded visit behind it, and unlinked the part of it from payments that name no account. With filters about a visit such money is left out, because nobody knows whether it fits, and untold is how much that is.",
-    async run(site, args) {
+    async run(site, args, viewer) {
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isMoneyBy(by)) throw new Error(`by must be one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: and the name of a property.`);
-      const { filters, any, note } = await narrowedBy(site, args, "money", FULL), hidden = notSingly(filters), [{ rows, series: _, recent, previous, untold, ...rest }, names] = await Promise.all([moneyReport(site, range, { by, model: modelOf(args.credit), filters }), by === "link" ? linkNames(site.id) : {}]);
+      const { filters, any, note } = await narrowedBy(site, args, "money", viewer), hidden = notSingly(filters), [{ rows, series: _, recent, previous, untold, ...rest }, names] = await Promise.all([moneyReport(site, range, { by, model: modelOf(args.credit), filters }), by === "link" ? linkNames(site.id) : {}]);
       return tidy({ ...rest, ...(any ? { untold } : {}), ...held(range, { previous }), currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), ...notListed(hidden), rows: rows.slice(0, 50).map(({ value, ...row }) => ({ ...named(by, value, names), ...row })), latestPayments: single(hidden, recent.slice(0, 10).map(({ ts, account_id, name, revenue, channel }) => ({ ts, account_id, name, revenue, channel }))) });
     },
   },
   {
     name: "get_recurring", title: "Recurring revenue", input: object({ by: { type: "string", description: `Split by plan, by something a subscription comes with such as "sub:interval", by one of ${Object.keys(SOURCE_BY).join(", ")}, or by an account property such as "prop:seller". Default plan.` }, ...CREDIT, limit: { type: "integer", minimum: 1, maximum: 200, description: "How many of the latest changes to list. Default 20." }, ...COMPARED, ...narrowBy("accounts") }),
     description: "What subscriptions bring in a month, and how that changed in a period: new customers, those who came back, upgraded, downgraded and left (moves, each with the number of customers and the change in amount a month), the same for every plan, source or property, trials that went on to pay, what is known to come (trials that end, subscriptions that end, late payments) and the latest changes. Counted per customer and day, so switching plans is not leaving. Free subscriptions and trials are worth nothing. perCustomer says what an average customer pays before leaving, and is missing while too few have left to say. The words behind sub: are listed in subscriptionDetails.",
-    async run(site, args) {
+    async run(site, args, viewer) {
       const by = args.by || "plan", range = await rangeOf(site, args);
       if (!isRecurringBy(by)) throw new Error(`by must be plan, one of ${Object.keys(SOURCE_BY).join(", ")}, or prop: or sub: and the name of a property.`);
-      const { filters, note } = await narrowedBy(site, args, "accounts", FULL), hidden = notSingly(filters), [report, names, details, unknown] = await Promise.all([recurringReport(site, range, { by, model: modelOf(args.credit), limit: limitOf(args.limit, 20, 200), filters }), by === "link" ? linkNames(site.id) : {}, subscriptionKeys(site.id), notKnown(site, filters)]), { totals, left } = report, life = lifetime(totals);
+      const { filters, note } = await narrowedBy(site, args, "accounts", viewer), hidden = notSingly(filters), [report, names, details, unknown] = await Promise.all([recurringReport(site, range, { by, model: modelOf(args.credit), limit: limitOf(args.limit, 20, 200), filters }), by === "link" ? linkNames(site.id) : {}, subscriptionKeys(site.id), notKnown(site, filters)]), { totals, left } = report, life = lifetime(totals);
       return tidy({
         currency: site.currency, period: said(range), ...await estimatedFor(by), ...note, ...unknown, ...await nothingFits(site, range, filters, "accounts", !report.rows.length), ...notListed(hidden), totals: { ...recurringFigures(totals), perPayingCustomer: average(totals), aYear: totals.closing * 12, ...(life ? { perCustomer: { months: life.months, pays: life.value } } : {}) }, ...held(range, { before: recurringFigures(report.previous) }),
         by, rows: report.rows.slice(0, 50).map(({ value, figures }) => ({ ...named(by, value, names), ...recurringFigures(figures) })), subscriptionDetails: details,
@@ -358,9 +359,9 @@ const every: Report[] = [
   {
     name: "get_retention", title: "Retention", input: object({ entity: { type: "string", enum: ["account", "user"] }, period: { type: "string", enum: ["day", "week", "month"] }, cohorts: { type: "integer", minimum: 2, maximum: 24 }, start_event: { type: "string", description: "Cohorts start at the first time this happened. Left out: account creation, or a user's first event." }, return_event: { type: "string", description: "What counts as coming back. Left out: any event." }, mode: { type: "string", enum: ["on", "after"] }, ...narrowBy("accounts") }),
     description: "Cohorts by period, and how many came back in each later period. partial marks the period that is still running. Filters about a visit go by the first visit of an account.",
-    async run(site, args) {
+    async run(site, args, viewer) {
       const entity = args.entity === "user" ? "user" : "account", period: Period = ["day", "week", "month"].includes(args.period) ? args.period : "week", cohorts = limitOf(args.cohorts, 8, 24);
-      const { filters, note } = await narrowedBy(site, args, "accounts", FULL);
+      const { filters, note } = await narrowedBy(site, args, "accounts", viewer);
       const span = back(cohorts * { day: 1, week: 7, month: 31 }[period]), found = await retention(site, { entity, period, cohorts, start: args.start_event ? parseCondition({ event: args.start_event }) : "created", back: args.return_event ? parseCondition({ event: args.return_event }) : "any", mode: args.mode === "after" ? "after" : "on" }, filters);
       return { ...await gapOf(site, span), ...note, ...await notKnown(site, filters), ...await nothingFits(site, span, filters, "accounts", !found.cohorts.length), ...found };
     },
@@ -368,8 +369,8 @@ const every: Report[] = [
   {
     name: "get_journeys", title: "Journeys", input: object({ unit: { type: "string", enum: ["session", "account"] }, show: { type: "string", enum: ["pages", "events", "both"] }, start: { type: "string", description: "Begin at this page or event." }, depth: { type: "integer", minimum: 3, maximum: 6 }, ...RANGE, ...narrowBy("visits") }),
     description: "The most common orders in which pages or events follow each other, per visit or per account. For accounts, filters about a visit go by their first visit.",
-    async run(site, args) {
-      const range = await rangeOf(site, args), unit = args.unit === "account" ? "account" : "session", { filters, note } = await narrowedBy(site, args, unit === "account" ? "accounts" : "visits", FULL), result = await journeys(site, range, { unit, show: ["pages", "events", "both"].includes(args.show) ? args.show : "pages", start: args.start && String(args.start), depth: limitOf(args.depth, 4, 6) }, filters);
+    async run(site, args, viewer) {
+      const range = await rangeOf(site, args), unit = args.unit === "account" ? "account" : "session", { filters, note } = await narrowedBy(site, args, unit === "account" ? "accounts" : "visits", viewer), result = await journeys(site, range, { unit, show: ["pages", "events", "both"].includes(args.show) ? args.show : "pages", start: args.start && String(args.start), depth: limitOf(args.depth, 4, 6) }, filters);
       return { period: said(range), ...note, ...(unit === "account" ? await notKnown(site, filters) : {}), ...await nothingFits(site, range, filters, unit === "account" ? "accounts" : "visitors", !result.total), total: result.total, paths: result.paths, links: result.links.slice(0, 40).map(({ source, target, value }) => ({ from: result.nodes.find(node => node.id === source)?.label, to: result.nodes.find(node => node.id === target)?.label, value })) };
     },
   },
@@ -401,7 +402,7 @@ const every: Report[] = [
     async run(site, args) {
       const range = await rangeOf(site, args), from = isoDate(range.from, site.timezone), to = isoDate(new Date(range.to.getTime() - 1), site.timezone);
       const [{ notes, next }, strange] = await Promise.all([listNotes(site, { from, to, limit: limitOf(args.limit, 50, 200), ...(args.kind ? { kinds: [args.kind] } : {}), ...(args.search ? { text: String(args.search) } : {}) }, keyView(["read"])), from === to ? unusual(site, from) : null]);
-      return { period: { from, to }, ...(from === to ? { unusual: strange?.text ?? null } : {}), notes: notes.map(({ day, at, kind, text, link, service, source, word }) => ({ day, ...(at ? { at } : {}), kind, text, ...(link ? { link, where: service } : {}), ...(source ? { from: source } : {}), ...(word ? { found_by: word } : {}) })), ...(next ? { more: true } : {}) };
+      return { period: { from, to }, ...(from === to ? { unusual: strange?.text ?? null } : {}), notes: notes.map(({ id, day, at, kind, text, link, service, source, word }) => ({ id, day, ...(at ? { at } : {}), kind, text, ...(link ? { link, where: service } : {}), ...(source ? { from: source } : {}), ...(word ? { found_by: word } : {}) })), ...(next ? { more: true } : {}) };
     },
   },
   {
@@ -426,12 +427,12 @@ const refuse = ({ name, everybody = "" }: Report) => { throw new Error(`${name} 
 /** A filter that somebody wrote among the settings, as in ?country=SE. Nothing reads it there, so the answer would be about everybody, too. */
 const astray = ({ input }: Report, args: object) => Object.keys(args).find(key => !Object.hasOwn(input.properties, key) && isFilterName(key));
 /** Every report of a period says from which of its days something is missing. */
-export const reports = every.map((report): Report => ({ ...report, run: async (site, args) => {
+export const reports = every.map((report) => ({ ...report, run: async (site: Site, args: Record<string, any>, viewer: Viewer = FULL): Promise<unknown> => {
   const stray = astray(report, args);
   if (!report.input.properties.filters && (stray || asksFilters(args))) refuse(report);
   if (stray) throw new Error(`${stray} is a filter. Write it as {"filters":{"${stray}":"…"}}, or over HTTP as filter.${stray}=…`);
-  if (!report.input.properties.range) return report.run(site, args);
-  const answer = await report.run(site, args) as object; return { ...await gapOf(site, await rangeOf(site, args)), ...answer };
+  if (!report.input.properties.range) return report.run(site, args, viewer);
+  const answer = await report.run(site, args, viewer) as object; return { ...await gapOf(site, await rangeOf(site, args)), ...answer };
 } }));
 
 export const reportByName = (name: string) => reports.find(report => report.name === name);

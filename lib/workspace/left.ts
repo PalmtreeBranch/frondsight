@@ -40,7 +40,7 @@ export async function leftIn(db: Queryable, workspaceId: string, by: string | nu
     add(key.by, {
       id: key.id, kind: "key", name: `Key “${key.name}”`, sites: ids, rights: key.rights ? key.rights.filter(isRight) : key.kind === "token" ? [] : [...OLD_KEYS[key.kind]], madeWith: above(key).find(up => up.by === key.by && !up.over)?.id ?? null,
       about: [ids ? named(ids.map(called)) : "every site", when(key.at, "last used", "never used"), more && `with ${several(more, "key")} made with it`].filter(Boolean).join(", "),
-      href: key.kind === "token" ? `/workspace/${workspaceId}?tab=keys` : page(key.site_id!, `settings?tab=${key.kind === "read" ? "claude" : "install"}`),
+      href: key.kind === "token" ? `/workspace/${workspaceId}?tab=keys` : page(key.site_id!, "settings?tab=api"),
     });
   }
   const share: Right[] = ["share"], other = (row: Row, kind: LeftKind, name: string, path: string, about: string) => add(row.by, { id: row.id, kind, name, about: `${called(row.site_id)}, ${about}`, href: page(row.site_id, path), sites: [row.site_id], rights: share, madeWith: null });
@@ -74,7 +74,7 @@ export async function settle(db: Queryable, workspaceId: string, person: string,
   // A key does what its maker may do, and whoever has it in their name from now on may do more. Whoever goes still knows the key, so it gets no more out of that than it could do before.
   for (const key of withTheirs(all, kept)) {
     const had = does(key, before);
-    if (had) await db.query("update frondsight.api_keys set created_by = $3, rights = case when $4 then rights else $5::text[] end, sites = case when kind = 'token' then $6::text[] end where id = $1 and created_by = $2", [key.id, person, to, had.rights.length === key.rights.length, had.rights, had.sites]);
+    if (had) await db.query("update frondsight.api_keys set created_by = $3, rights = case when $4 then rights else $5::text[] end, sites = case when kind = 'token' then $6::text[] else sites end where id = $1 and created_by = $2", [key.id, person, to, had.rights.length === key.rights.length, had.rights, had.sites]);
   }
   if (!next) {
     // Whoever got a new day for a key that is over would open it for somebody who is gone. The rest that nobody was asked about, a link that is over or a feed, does nothing for them.

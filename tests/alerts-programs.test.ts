@@ -153,7 +153,7 @@ describe("changing alerts from a program", () => {
   });
   it("needs a key that may do everything a server may, for that site", async () => {
     const other = await makeSite("s2", { workspace_id: site.workspace_id }), id = await saveRule(site, { name: "Mine", kind: "payment", config: { which: "all" } }), theirs = await createKey(other.id, "Server", "write"), save = { id, name: "Taken" };
-    for (const key of [null, "fs_write_nothing", await createKey("s1", "Reader", "read"), await createKey("s1", "Bots", "write", undefined, undefined, "bots")]) expect((await send("save_alert", save, key)).status).toBe(401);
+    for (const key of [null, "fs_write_nothing", await createKey("s1", "Reader", "read"), await createKey("s1", "Bots", "write", undefined, undefined, "bots")]) expect((await send("save_alert", save, key)).status, String(key)).toBe(key && key !== "fs_write_nothing" ? 403 : 401);
     for (const name of ["save_alert", "switch_alert", "delete_alert"]) expect((await send(name, { ...save, ...(name === "switch_alert" ? { on: false } : {}) }, theirs)).body.error, name).toBe("No alert has that id."); expect((await send("delete_alert", { name: "Mine" }, theirs)).body.error).toBe('No alert is called "Mine".'); expect(await listRules("s1")).toMatchObject([{ name: "Mine", enabled: true }]);
   });
   it("is turned away while a plan has ended, and when it asks without end", async () => {
@@ -169,6 +169,6 @@ describe("changing alerts from a program", () => {
 describe("what programs are told about alerts", () => {
   it("has a sentence for every field", () => {
     for (const one of [...changes, ...reports.filter(report => /alert|sent/.test(report.name))]) { expect(one.description, one.name).toMatch(/\.$/); for (const [name, field] of Object.entries(one.input.properties)) expect((field as { description?: string }).description, `${one.name} ${name}`).toMatch(/[.)]$/); }
-    expect(changes.filter(change => change.destroys).map(change => change.name)).toEqual(["delete_alert", "delete_segment"]); expect(changes.filter(change => reports.some(report => report.name === change.name))).toEqual([]);
+    expect(changes.filter(change => change.destroys).map(change => change.name)).toEqual(["delete_alert", "delete_segment", "delete_note"]); expect(changes.filter(change => reports.some(report => report.name === change.name))).toEqual([]);
   });
 });

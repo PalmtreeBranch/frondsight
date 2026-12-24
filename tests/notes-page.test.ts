@@ -110,7 +110,7 @@ describe("a program sends notes", () => {
     for (const [body, status] of [["{", 400], ["7", 400], [[], 400], [Array.from({ length: 101 }, () => ({ text: "x" })), 400], [[null], 400], ["x".repeat(1_000_001), 413]] as const) expect((await ann.run(() => send(key, body)))[0]).toBe(status);
   });
   it("needs a key that may write", async () => {
-    for (const no of [null, "fs_write_nothing", await createKey("s1", "Reader", "read")]) expect((await ann.run(() => send(no, { text: "x" })))[0]).toBe(401);
+    for (const [no, status] of [[null, 401], ["fs_write_nothing", 401], [await createKey("s1", "Reader", "read"), 403]] as const) expect((await ann.run(() => send(no, { text: "x" })))[0]).toBe(status);
     expect(await all()).toEqual([]);
   });
   it("is turned away while the workspace is suspended", async () => {

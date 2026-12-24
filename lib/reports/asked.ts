@@ -1,10 +1,12 @@
 import { json } from "../api/http.ts";
+import type { Right } from "../auth/roles.ts";
 import { isBusy } from "../core/gate.ts";
 import type { Site } from "../core/sites.ts";
 import { whileWaited } from "../core/waits.ts";
 import { isLost } from "../ingest/lines.ts";
 import { isOurs, publicMessage } from "./mcp.ts";
 import type { Report } from "./registry.ts";
+import { reportFor } from "./rights.ts";
 
 /**
  * The settings of a report as they stand in an address, where everything is text and every filter is a setting of its own:
@@ -22,8 +24,8 @@ export function askedIn(search: URLSearchParams, report: Report): Record<string,
 }
 
 /** What a program gets for it, whoever asks: the numbers, or what was wrong with the settings. When it went wrong on this side the status says so, and the same question can be asked again. When `signal` ends, nobody waits for it any more, and it is given up. */
-export async function answerTo(report: Report, site: Site, search: URLSearchParams, signal: AbortSignal): Promise<Response> {
-  try { return json(await whileWaited(signal, () => report.run(site, askedIn(search, report)))); } catch (error) {
+export async function answerTo(report: Report, site: Site, search: URLSearchParams, signal: AbortSignal, rights: readonly Right[]): Promise<Response> {
+  try { return json(await whileWaited(signal, () => reportFor(report, site, askedIn(search, report), rights))); } catch (error) {
     // Nobody reads this answer.
     if (signal.aborted) return new Response(null, { status: 499 });
     const body = { error: publicMessage(error) };

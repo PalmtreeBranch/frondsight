@@ -1,3 +1,6 @@
+import { openKey, Refused, siteOf, type Opened } from "../auth/keys.ts";
+import { RIGHTS, type Right } from "../auth/roles.ts";
+import type { Site } from "../core/sites.ts";
 import { guardedIp } from "../ingest/client.ts";
 import { addressGroup, limits } from "../ingest/ratelimit.ts";
 
@@ -22,9 +25,28 @@ export const json = (body: unknown, status = 200, headers: HeadersInit = {}) => 
 export const callerOf = (request: Request) => addressGroup(guardedIp(request.headers));
 export const parse = (text: string): any => { try { return JSON.parse(text); } catch { return undefined; } };
 /** Wrong keys are slowed down per address. The keys are far too long to guess, but every try costs a look in the database. */
-export function noKey(kind: string, request: Request, signIn?: string): Response {
+export function noKey(request: Request, signIn?: string): Response {
   if (request.headers.has("authorization") && !limits.badKey.allow(callerOf(request))) return json({ error: "Too many tries with a wrong key." }, 429, { "retry-after": "60" });
-  return json({ error: `${signIn ? "Sign in, or send" : "Send"} a ${kind} key: "Authorization: Bearer fs_${kind}_...". Keys are made under Settings.` }, 401, { "www-authenticate": signIn ?? "Bearer" });
+  return json({ error: `${signIn ? "Sign in, or send" : "Send"} a key: "Authorization: Bearer fs_...". You make one under Settings, ${KEYS_TAB}. One that was revoked, that ended, or whose maker is gone opens nothing.`, code: "no_key" }, 401, { "www-authenticate": signIn ?? "Bearer" });
+}
+/** What the tab with the keys is called, for every sentence that leads there. */
+const KEYS_TAB = "API and assistants";
+/** A key that is good, for something else. */
+export const noRight = ({ named }: Pick<Opened, "named">, right: Right): string => (named.includes(right) ? `Whoever made this key may no longer do this: ${RIGHTS[right].label.toLowerCase()}. Somebody who may can take the key over under Settings, ${KEYS_TAB}.`
+  : `This key was not made for this. Tick "${RIGHTS[right].label}" for it under Settings, ${KEYS_TAB}.`);
+
+/**
+ * The first line of every route for programs: the site that is asked about and what the key may do there, or the answer that
+ * says why it gets nothing. `may` lets a key in that has the right by another name. With `loose` a key for one site does not
+ * look at ?site=, because the route has a use of its own for it.
+ */
+export async function forKey(request: Request, right: Right, { may, loose }: { may?: (opened: Opened) => boolean; loose?: boolean } = {}): Promise<{ site: Site; opened: Opened } | Response> {
+  const opened = await openKey(request.headers);
+  // The token of a connected app is good for the address of the assistants, and nowhere else.
+  if (opened?.kind !== "key") return noKey(request);
+  if (!opened.rights.includes(right) && !may?.(opened)) return json({ error: noRight(opened, right), code: "no_right" }, 403);
+  try { return { site: await siteOf(opened, loose && opened.reach?.length === 1 ? null : new URL(request.url).searchParams.get("site")), opened }; }
+  catch (error) { if (!(error instanceof Refused)) throw error; return opened.reach?.length === 1 && error.code === "unknown_site" && !new URL(request.url).searchParams.get("site") ? noKey(request) : json({ error: error.message, code: error.code, ...(error.known ? { known: error.known } : {}) }, error.status); }
 }
 
 const OPEN = { "access-control-allow-origin": "*", "access-control-expose-headers": "www-authenticate, retry-after" };

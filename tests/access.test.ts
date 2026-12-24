@@ -6,6 +6,7 @@ import { from, hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspa
 import * as ads from "../app/actions/ads.ts";
 import * as alerts from "../app/actions/alerts.ts";
 import * as apps from "../app/actions/apps.ts";
+import * as keys from "../app/actions/keys.ts";
 import { setUp, signIn, signOut } from "../app/actions/auth.ts";
 import * as bots from "../app/actions/bots.ts";
 import * as delivery from "../app/actions/delivery.ts";
@@ -119,7 +120,6 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   rateAccounts: site => sites.rateAccounts(site, true), showVisits: site => sites.showVisits(site, false), saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), joinHosts: site => sites.joinHosts(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
   saveFunnel: (site, of) => sites.saveFunnel(site, of.funnel, { name: "Taken", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "a" }, { event: "b" }] }), deleteFunnel: (site, of) => sites.deleteFunnel(site, of.funnel),
   setExcluded: site => sites.setExcluded(site, "acme", true), saveRule: (site, of) => alerts.saveRule(site, quiet, of.rule), toggleRule: (site, of) => alerts.toggleRule(site, of.rule, false), deleteRule: (site, of) => alerts.deleteRule(site, of.rule), testRule: site => alerts.testRule(site, quiet), sendAgain: (site, of) => alerts.sendAgain(site, Number(of.sent)),
-  createKey: site => sites.createKey(site, "Taken", "read"), deleteKey: (site, of) => sites.deleteKey(site, of.key),
   lookAtSource: (site, of) => sources.lookAtSource(site, of.source, "SOURCE_MAIN_URL"), testSource: site => sources.testSource(site, input), saveSource: (site, of) => sources.saveSource(site, of.source, input), syncNow: (site, of) => sources.syncNow(site, of.source), toggleSource: (site, of) => sources.toggleSource(site, of.source, false), deleteSource: (site, of) => sources.deleteSource(site, of.source, true),
   linkStripe: site => payments.linkStripe(site, form({ key: "rk_live_short" })), askStripe: site => payments.askStripe(site), saveStripe: site => payments.saveStripe(site, form({ secret: "whsec_taken" })), unlinkStripe: site => payments.unlinkStripe(site),
   saveDelivery: site => delivery.saveDelivery(site, form({ emails: "bob@example.com" })), sendTest: site => delivery.sendTest(site),
@@ -147,7 +147,7 @@ const NEEDS: Record<Right, string[]> = {
   manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment"],
   share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "saveProviderSecret",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "endSearchConsole"],
-  export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: ["createKey", "deleteKey"], plan: [],
+  export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: [], plan: [],
 };
 const neededFor = (name: string) => (Object.keys(NEEDS) as Right[]).find(right => NEEDS[right].includes(name))!;
 
@@ -201,11 +201,11 @@ describe("an action about a site", () => {
   });
   it("says for an id of somebody else's what it says for one that never was", async () => {
     const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, sent: "123456789", key: ours.workspace, source: ours.workspace, link: ours.workspace, segment: ours.workspace };
-    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "sendAgain", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
+    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "sendAgain", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
   });
   it("is not upset by nonsense where an id belongs", async () => {
     const before = await everything(ours);
-    for (const junk of JUNK) for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) {
+    for (const junk of JUNK) for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) {
       // Without an id these two make a new one.
       if (!junk && ["saveFunnel", "saveRule"].includes(name)) continue;
       const said = await call(ann, name, "ours", { ...ours, funnel: junk, rule: junk, key: junk, source: junk, link: junk, segment: junk }); if (typeof said === "object") expect(said.error ?? "", `${name} ${junk}`).toMatch(/^$|no longer exists\.$|^This segment was deleted\.$/);
@@ -213,7 +213,7 @@ describe("an action about a site", () => {
     expect(await everything(ours)).toEqual(before);
   });
   it("still works while the workspace is locked where it takes something away, and nowhere else", async () => {
-    await lock(ours); const open = ["deleteKey", "toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite", "endMetaAds", "endSharing", "endSearchConsole", "checkOwnName", "removeOwnName"];
+    await lock(ours); const open = ["toggleSource", "deleteSource", "unlinkStripe", "unlinkProvider", "eraseAccount", "deleteSite", "askDownload", "erasePerson", "removeSite", "endMetaAds", "endSharing", "endSearchConsole", "checkOwnName", "removeOwnName"];
     for (const name of Object.keys(ACTIONS)) {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));
@@ -260,6 +260,21 @@ describe("an action about a workspace", () => {
     for (const who of [ann, bob, nobody]) for (const act of [() => people.addMember({ email: "new@example.com", role: "viewer", sites: null }), () => people.resetPassword(ours.member)]) expect(await who.run(act)).toEqual(refused("This install does not offer that."));
     expect((await sql("select count(*) as n from frondsight.members"))[0].n).toBe(4);
   });
+  it("touches no key and no app of somebody else, whatever is sent", async () => {
+    const { id } = await makeMember("vic@example.com", "viewer", null), before = await everything(ours), wanted = { name: "Taken", rights: ["read"], sites: null } as never;
+    const ACTS: Record<keyof typeof keys, (workspace: string, key: string) => unknown> = { makeKey: workspace => keys.makeKey(workspace, wanted), changeKey: (workspace, key) => keys.changeKey(workspace, key, wanted), renewKey: (workspace, key) => keys.renewKey(workspace, key, "now"), revokeKey: keys.revokeKey, takeOverKey: keys.takeOverKey };
+    expect(Object.keys(ACTS).sort()).toEqual(Object.keys(keys).sort()); expect(Object.keys(apps).sort()).toEqual(["allowApp", "changeApp", "disconnectApp"]);
+    for (const [name, act] of Object.entries(ACTS)) {
+      for (const workspace of [ours.workspace, id, ...JUNK.filter(Boolean)]) expect(await bob.run(() => act(workspace, ours.key)), name).toEqual(refused(noWorkspace)); expect(await nobody.run(() => act(ours.workspace, ours.key)), name).toBe("/login");
+      if (name === "makeKey") continue;
+      // The key of somebody else reads like one that never was: for whoever is in another workspace, for a viewer and for an editor here.
+      for (const key of [ours.key, GONE, ...JUNK]) { expect(await bob.run(() => act(theirs.workspace, key)), name).toEqual(refused("This key no longer exists.")); if (name !== "takeOverKey") for (const who of [vic, eve]) expect(await who.run(() => act(ours.workspace, key)), name).toEqual(refused("This key no longer exists.")); }
+    }
+    for (const who of [ann, eve, bob]) for (const app of [theirs.app, GONE, ...JUNK]) if (who !== bob) expect(await who.run(() => apps.changeApp(app, { sites: null, rights: ["read"] }))).toEqual(refused("This app is no longer connected."));
+    expect(await everything(ours)).toEqual(before);
+    // Ending one is possible at any time, and nothing else is while the workspace is locked.
+    await lock(ours); for (const name of ["makeKey", "changeKey", "renewKey", "takeOverKey"] as const) expect(await ann.run(() => ACTS[name](ours.workspace, ours.key)), name).toEqual(refused(/^The trial of this workspace has ended\./)); expect(await ann.run(() => keys.revokeKey(ours.workspace, ours.key))).toEqual({ ok: true });
+  });
   it("ends the connection of an app for whoever made it, and for an admin of its workspace", async () => {
     const left = async () => (await sql("select id from frondsight.oauth_grants order by id")).map(({ id }) => id), { id } = await makeMember("vic@example.com", "viewer", null), end = (who: Browser, grant: string) => who.run(() => apps.disconnectApp(grant)), all = [ours.app, theirs.app].sort();
     for (const who of [bob, vic, eve]) expect(await end(who, ours.app)).toEqual({ ok: true }); for (const junk of JUNK) await end(ann, junk); expect(await end(nobody, ours.app)).toBe("/login"); expect(await left()).toEqual(all);
@@ -303,9 +318,9 @@ describe("a page", () => {
     expect(there).toBeGreaterThan(15);
   });
   it("does not tell whoever is in for some sites who else did something there", async () => {
-    const who = await busy(ours), tabs = ["site", "install", "database", "stripe", "exclusions", "bots", "sharing", "claude", "notifications"], { default: Page } = await pages["settings/page.tsx"].load();
+    const who = await busy(ours), tabs = ["site", "install", "database", "stripe", "exclusions", "bots", "sharing", "api", "notifications"], { default: Page } = await pages["settings/page.tsx"].load();
     // To show that all of it is there: whoever is in for every site reads who wrote the note.
-    expect(named(await see(vic, "notes/page.tsx", "ours", ours))).toEqual(["eve"]); expect(named(await vic.show(Page, { site: "ours" }, { tab: "install" }))).toEqual(["eve"]);
+    expect(named(await see(vic, "notes/page.tsx", "ours", ours))).toEqual(["eve"]); expect(named(await ann.show(Page, { site: "ours" }, { tab: "api" }))).toContain("eve");
     for (const me of ["cleo", "pam"] as const) {
       // An editor chooses who gets the messages of a site and of an alert, among those who may open it.
       for (const name of files) { const shown = await see(who[me], name, "ours", ours), others = named(shown).filter(name => name !== me); expect(shown, name).toMatch(/^(<!--.*?-->)*</); if (me === "pam" && name.startsWith("alerts/")) expect(["ann", "cleo", "eve", "vic"], name).toEqual(expect.arrayContaining(others)); else expect(others, `${me} at ${name}`).toEqual([]); }
@@ -340,7 +355,7 @@ describe("a page", () => {
     const site = await open(eve, "site"); expect(site).toContain("Save changes"); expect(site).toContain("Delete this site"); expect(text(site)).toContain(told); expect(site).not.toContain(">Delete site<"); expect(site).not.toContain('name="retention_months"'); expect(text(site)).toContain("Keep visits and events"); expect(await open(ann, "site")).toContain(">Delete site<");
     for (const tab of ["database", "stripe", "exclusions", "bots", "sharing", "notifications"]) expect(text(await open(eve, tab)), tab).not.toMatch(/Only an |has to do this/);
     // Apps and keys of others are for whoever manages keys.
-    expect(await open(eve, "claude")).toContain("The apps that you connected."); expect(await open(ann, "claude")).toContain("You see all of them.");
+    expect(await open(eve, "api")).toContain("The apps that you connected."); expect(await open(ann, "claude")).toContain("You see all of them.");
   });
   it("starts with a site that can be read", async () => {
     const start = async (who: Browser) => who.show((await import("../app/page.tsx")).default); expect([await start(ann), await start(vic), await start(bob)]).toEqual(["/ours", "/ours", "/theirs"]); expect(await start(eve)).toBe("/ours"); expect(await start(nobody)).toContain('href="/login"');
@@ -394,7 +409,7 @@ describe("an address that takes a key", () => {
     const open = async () => {
       const taken: string[] = []; for (const name of names) {
         const route = await import(/* @vite-ignore */ `${folder}${name}`), method = route.POST ? "POST" : "GET", init = { method, headers: { authorization: `Bearer ${keys[reads.includes(name) ? "read" : "write"]}`, "content-type": "application/json" }, ...(method === "POST" ? { body: "{}" } : {}) };
-        if ((await nobody.run(() => route[method](new Request(`https://stats.example.com/api/${name.replace("/route.ts", "")}`, init), { params: Promise.resolve({ name: "get_overview" }) }))).status !== 401) taken.push(name);
+        if (![401, 403].includes((await nobody.run(() => route[method](new Request(`https://stats.example.com/api/${name.replace("/route.ts", "")}`, init), { params: Promise.resolve({ name: "get_overview" }) }))).status)) taken.push(name);
       }
       return taken;
     };

@@ -10,7 +10,6 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
 import { ADDS, mayAddSite, openSite, openWorkspace, outOfLists, refusedText, workspacesFor } from "@/lib/auth/access.ts";
-import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { sql, tx, type Queryable } from "@/lib/core/db.ts";
@@ -192,12 +191,3 @@ export async function eraseAccount(siteId: string, accountId: string) {
   return result;
 }
 
-/* Keys */
-
-export const createKey = async (siteId: string, name: string, kind: KeyKind) => run(async () => {
-  const { member, site } = await openSite(siteId, "keys");
-  if (kind !== "read" && kind !== "write") throw new Error("Choose what the key may do.");
-  const key = await tx(async db => { await roomFor("keys", site.id, db); return newKey(site.id, word(name, 60), kind, member.id, db); }); refresh();
-  return { key };
-});
-export const deleteKey = async (siteId: string, id: string) => run(async () => { const { site } = await openSite(siteId, "keys", { locked: "fine" }); await sql("delete from frondsight.api_keys where site_id = $1 and id = $2", [site.id, idOf(id)]); refresh(); });
