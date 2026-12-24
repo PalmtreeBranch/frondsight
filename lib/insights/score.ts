@@ -1,3 +1,4 @@
+import { about } from "./about.ts";
 import { Params, sql } from "../core/db.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { count, date } from "../format.ts";
@@ -32,7 +33,7 @@ const DAY = 86_400_000, BEGAN = "coalesce(a.created_at, a.first_seen_at)";
 const MOST = 50_000, AT_ONCE = 2_000;
 
 /** When an account paid first, or first had a subscription that costs something: the moment it became a customer, as on Revenue. In any currency. */
-const paidSql = (site: Pick<Site, "short_days">, siteId: string, account: string) => `least(
+export const paidSql = (site: Pick<Site, "short_days">, siteId: string, account: string) => `least(
   (select min(e.ts) from frondsight.events e where e.site_id = ${siteId} and e.account_id = ${account} and e.revenue > 0),
   (select min(c.at) from frondsight.subscriptions b join frondsight.subscription_changes c on c.site_id = b.site_id and c.subscription_id = b.id
     where b.site_id = ${siteId} and b.account_id = ${account} and c.monthly > 0 and c.how <> 'planned' and c.at <= now() and not coalesce(b.status = 'ended' and b.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)))`;
@@ -182,8 +183,7 @@ export async function firstYear(site: Site, now = new Date()): Promise<number | 
   for (const { won: at, payments } of (await boughtBy(site, won.map(([who]) => who), now)).values()) for (const payment of payments) if (payment.at < at + 365 * DAY) sum += payment.revenue;
   return sum / won.length;
 }
-/** Two digits, because more would be a promise: 1,234 is about 1,200. */
-export const about = (amount: number): number => { if (!(amount > 0)) return 0; const size = 10 ** (Math.floor(Math.log10(amount)) - 1); return Number((Math.round(amount / size) * size).toPrecision(2)); };
+export { about };
 /** What an account at this step could bring in its first year: the share that paid at this step, times what a customer brings. Null while nobody knows. */
 export function couldBring(weights: Pick<Weights, "tried">, score: number, year: number | null): number | null {
   if (year === null || !(year > 0)) return null;

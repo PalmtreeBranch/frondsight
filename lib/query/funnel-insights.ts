@@ -49,7 +49,7 @@ export async function doneAfter(site: Site, funnel: Pick<FunnelShape, "entity" |
 }
 
 export interface Driver { kind: "event" | "channel" | "prop"; name: string; value?: string; people: number; finished: number; others: number; othersFinished: number }
-export interface Drivers { /** Too few finished or stopped to compare. */ thin: boolean; up: Driver[]; down: Driver[]; /** How long everybody was watched. */ hours: number }
+export interface Drivers { /** Too few finished or stopped to compare. */ thin: boolean; up: Driver[]; down: Driver[]; /** How long everybody was watched. */ hours: number; /** Every page and event that enough people did and enough did not, also those that make no difference. `score` is how far apart they are, see `apart`. */ each: (Driver & { step: Condition; score: number })[] }
 
 /**
  * What those who finished have in common. What people did is compared over the same time for everybody: from the first step
@@ -60,12 +60,13 @@ export async function drivers(site: Site, funnel: FunnelShape, progress: FunnelP
   const total = funnel.steps.length, windowMs = funnel.window_hours * 3_600_000, finished = (entry: FunnelProgress) => entry.reached === total;
   const decided = progress.filter(entry => finished(entry) || !isWaiting(entry, windowMs, now)).sort((a, b) => b.entered - a.entered).slice(0, SAMPLE * 2);
   const took = decided.filter(finished).map(entry => entry.times[total - 1] - entry.entered).sort((a, b) => a - b), watched = Math.max(60_000, took[took.length >> 2] ?? 0), hours = watched / 3_600_000;
-  if (took.length < LEAST || decided.length - took.length < LEAST) return { thin: true, up: [], down: [], hours };
+  if (took.length < LEAST || decided.length - took.length < LEAST) return { thin: true, up: [], down: [], hours, each: [] };
   const still = decided.filter(entry => !finished(entry) || entry.times[total - 1] - entry.entered > watched), won = still.filter(finished).length, [accounts, visitors] = ids(funnel.entity, still.map(entry => entry.entity));
-  const found: { driver: Driver; score: number }[] = [];
-  const add = (driver: Pick<Driver, "kind" | "name" | "value">, people: number, done: number, all: number, allDone: number) => {
-    const score = people >= LEAST && all - people >= LEAST ? apart(done, people, allDone, all) : 0;
-    if (Math.abs(score) >= 3) found.push({ driver: { ...driver, people, finished: done, others: all - people, othersFinished: allDone - done }, score });
+  const found: { driver: Driver; score: number }[] = [], each: Drivers["each"] = [];
+  const add = (driver: Pick<Driver, "kind" | "name" | "value">, people: number, done: number, all: number, allDone: number, step?: Condition) => {
+    const enough = people >= LEAST && all - people >= LEAST, score = enough ? apart(done, people, allDone, all) : 0, whole = { ...driver, people, finished: done, others: all - people, othersFinished: allDone - done };
+    if (enough && step) each.push({ ...whole, step, score });
+    if (Math.abs(score) >= 3) found.push({ driver: whole, score });
   };
   const [events, facts] = await Promise.all([
     ask<{ name: string; path: string | null; people: number; done: number }>(site.id, `
@@ -79,10 +80,10 @@ export async function drivers(site: Site, funnel: FunnelShape, progress: FunnelP
         union all select p.key, p.value, count(*), count(*) filter (where won) from t, jsonb_each_text(t.props) p where p.value is not null group by 1, 2) f where f.people >= $4::int`, [site.id, ids(funnel.entity, decided.map(entry => entry.entity))[0], decided.map(finished), LEAST]),
   ]);
   const [called, hidden] = await Promise.all([titles(site.id), hiddenEvents(site.id)]);
-  for (const row of events) if (!hidden.has(row.name) && (row.path !== null || !row.name.startsWith("$")) && !funnel.steps.some(step => covers(step, row.name, row.path))) add({ kind: "event", name: conditionLabel(row.path !== null ? { page: row.path } : { event: row.name }, called) }, row.people, row.done, still.length, won);
+  for (const row of events) if (!hidden.has(row.name) && (row.path !== null || !row.name.startsWith("$")) && !funnel.steps.some(step => covers(step, row.name, row.path))) { const step: Condition = row.path !== null ? { page: row.path } : { event: row.name }; add({ kind: "event", name: conditionLabel(step, called) }, row.people, row.done, still.length, won, step); }
   for (const row of facts) add({ kind: row.key === null ? "channel" : "prop", name: row.key ?? "Channel", value: row.value }, row.people, row.done, row.all, row.won);
   found.sort((a, b) => Math.abs(b.score) - Math.abs(a.score));
-  return { thin: false, hours, up: found.filter(({ score }) => score > 0).slice(0, 5).map(({ driver }) => driver), down: found.filter(({ score }) => score < 0).slice(0, 5).map(({ driver }) => driver) };
+  return { thin: false, hours, each, up: found.filter(({ score }) => score > 0).slice(0, 5).map(({ driver }) => driver), down: found.filter(({ score }) => score < 0).slice(0, 5).map(({ driver }) => driver) };
 }
 
 /** Where a step's people are looked for next: the moment each of them reached it. For one that must not happen it is that of the last thing they did. */

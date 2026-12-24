@@ -25,7 +25,7 @@ const FILTERS = { name: "filters", in: "query", style: "form", explode: true, de
 /** The settings of a report. A list of steps goes along as JSON, everything else as it is. */
 function parameters({ name: report, input }: Report): Json[] {
   return Object.entries(input.properties as Record<string, Json>).map(([name, { description = ANSWERS[report].settings?.[name], ...schema }]) => (name === "filters" ? { $ref: "#/components/parameters/filters" } : {
-    name, in: "query", ...(input.required?.includes(name) && { required: true }), ...(description ? { description } : {}), ...(schema.type === "array" ? { content: { "application/json": { schema } } } : { schema }),
+    name, in: "query", ...(input.required?.includes(name) && { required: true }), ...(description ? { description } : {}), ...((schema as { items?: { enum?: string[] } }).items?.enum ? { schema, style: "form", explode: false } : schema.type === "array" ? { content: { "application/json": { schema } } } : { schema }),
   }));
 }
 const failures = (...statuses: number[]) => Object.fromEntries(statuses.map(status => [status, { $ref: `#/components/responses/${status}` }]));

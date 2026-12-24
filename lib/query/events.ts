@@ -194,12 +194,12 @@ export function eventAccounts(site: Site, range: Range, name: string, limit: num
   left join frondsight.accounts a on a.site_id = ${own} and a.id = x.id order by x.count desc, x.last desc, x.id`, params.values);
 }
 
-export interface LatestEvent { id: number; ts: Date; source: string; path: string | null; account_id: string | null; account_props: Record<string, unknown> | null; props: Record<string, unknown>; revenue: number | null; currency: string | null }
+export interface LatestEvent { id: number; ts: Date; source: string; path: string | null; account_id: string | null; session_id: string | null; user_id: string | null; account_props: Record<string, unknown> | null; props: Record<string, unknown>; revenue: number | null; currency: string | null }
 
 /** The newest ones as they came in, to see whether what a site sends arrives whole. */
 export function latestEvents(site: Site, range: Range, name: string, limit = 20, filters: Filters = {}): Promise<LatestEvent[]> {
   const params = new Params(), own = params.add(site.id);
   return ask<LatestEvent>(site.id, `
-  select x.*, a.props as account_props from (select e.id, e.ts, e.source, e.path, e.account_id, e.props, e.revenue, e.currency from ${which(params, site, range, filters, name)} order by e.ts desc, e.id desc limit ${params.add(limit)}) x
+  select x.*, a.props as account_props from (select e.id, e.ts, e.source, e.path, e.account_id, e.session_id, e.user_id, e.props, e.revenue, e.currency from ${which(params, site, range, filters, name)} order by e.ts desc, e.id desc limit ${params.add(limit)}) x
   left join frondsight.accounts a on a.site_id = ${own} and a.id = x.account_id order by x.ts desc, x.id desc`, params.values);
 }

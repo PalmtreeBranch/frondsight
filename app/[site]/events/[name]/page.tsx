@@ -22,7 +22,7 @@ import { nameOfEvent, titles } from "@/lib/event-names.ts";
 import { ago, count, dateTime, decimal, duration, money, percent, pointLabels, several } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { ORIGINS } from "@/lib/labels.ts";
-import { accountName } from "@/lib/names.ts";
+import { accountName, shortId } from "@/lib/names.ts";
 import { fromAddress, itemTitle, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { eventTitle, humanEvent } from "@/lib/query/conditions.ts";
@@ -31,7 +31,7 @@ import { knownProps } from "@/lib/query/known.ts";
 import { aboutMoney, isWord } from "@/lib/query/meaning.ts";
 import { chartPeriod } from "@/lib/query/range.ts";
 import { notSingly } from "@/lib/query/singly.ts";
-import { lengthOf, listVisits } from "@/lib/query/visits.ts";
+import { lengthOf, listVisits, toIt } from "@/lib/query/visits.ts";
 
 type Params = Promise<{ site: string; name: string }>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
@@ -57,7 +57,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
   const ways = [
     ...(viewer.visits && site.single_visits && !hidden && (seen || reaches) ? [{ label: "Everybody who did this", href: carry(`/${site.id}/visits`, query, seen ? { event: name } : { reached: name }) }] : []),
     ...(reaches ? [{ label: "Filter by this", href: carry(`/${site.id}`, query, { reached: name }) }] : []),
-    { label: "What came after", href: carry(`/${site.id}/journeys`, query, { unit: who === "account" ? "account" : null, show: "events", start: name }) },
+    ...([["What came before", "end"], ["What came after", "start"]] as const).map(([label, at]) => ({ label, href: carry(`/${site.id}/journeys`, query, { unit: who === "account" ? "account" : null, show: "events", [at]: name }) })),
     ...(can(member.role, "manage") ? [{ label: "Start a funnel here", href: carry(`/${site.id}/funnels/new`, query, { start: name }) }] : []),
   ];
   const metrics: BoardMetric[] = [{ key: "count", label: "Times", unit: "count" }, ...(totals.accounts || previous.accounts ? [{ key: "accounts", label: capital(nouns), unit: "count" } as BoardMetric] : []), ...(totals.visitors || previous.visitors ? [{ key: "visitors", label: "Visitors", unit: "count" } as BoardMetric] : []), ...(totals.revenue || previous.revenue ? [{ key: "revenue", label: "Revenue", unit: "money" } as BoardMetric] : [])];
@@ -94,15 +94,15 @@ export default async function EventPage({ params, searchParams }: { params: Para
         <PlacesCredit by={by} />
       </Section>
       {visits?.visits && visits.visits.length > 0 && <Section title="Visits" hint="The latest in which it happened." action={ways[0].label === "Everybody who did this" && <Link className={ui.link} href={carry(`/${site.id}/visits`, query, { event: name })}>All visits with it</Link>}>
-        <Table label="Visits in which it happened" head={[{ label: "Visitor" }, { label: "Came from" }, { label: "First page" }, { label: "Length", num: true }, { label: "Started" }]}>{visits.visits.map(visit => { const length = lengthOf(visit, now); return <tr key={visit.id}>
+        <Table label="Visits in which it happened" head={[{ label: "Visitor" }, { label: "Came from" }, { label: "First page" }, { label: "Time to it", num: true }, { label: "Done at" }, { label: "Length", num: true }]}>{visits.visits.map(visit => { const length = lengthOf(visit, now); return <tr key={visit.id}>
           <td><span className={ui.row} style={{ gap: 10, flexWrap: "nowrap" }}><Face look={visit.look} size={24} /><Link className={ui.rowLink} href={carry(`/${site.id}/visits/${visit.id}`, query)}>{visit.account?.name ?? visit.name}</Link></span></td>
-          <td>{visit.source ?? visit.channel}</td><td className={ui.breakAll}>{visit.entry ?? "No page"}</td><td className={ui.num}>{length === null ? "Here now" : duration(length)}</td><td className={ui.nowrap}>{dateTime(visit.since, site.timezone)}</td>
+          <td>{visit.source ?? visit.channel}</td><td className={ui.breakAll}>{visit.entry ?? "No page"}</td><td className={ui.num}>{toIt(visit)}</td><td className={ui.nowrap}>{visit.doneAt && dateTime(visit.doneAt, site.timezone)}</td><td className={ui.num}>{length === null ? "Here now" : duration(length)}</td>
         </tr>; })}</Table>
       </Section>}
       <div className={accounts.length ? ui.split : undefined}>
         <Section title="Latest" hint={hidden ? undefined : "As they came in, so you can check that everything arrives."}><div className={ui.card}>{hidden ?? <ul className={ui.timeline}>{latest.map(event => <li key={event.id} className={cx(ui.event, ui.dated)}>
           <time dateTime={new Date(event.ts).toISOString()}>{dateTime(event.ts, site.timezone)}</time>
-          <div>{event.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(event.account_id)}`, query)}>{accountName(site, event.account_id, event.account_props)}</Link> : <span className={ui.muted}>{event.path ? "Visitor without an account" : `No ${site.account_noun} given`}</span>}{event.revenue !== null && event.currency && <> {money(Number(event.revenue), event.currency)}</>}
+          <div>{event.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(event.account_id)}`, query)}>{accountName(site, event.account_id, event.account_props)}</Link> : event.session_id && site.single_visits ? <Link className={ui.rowLink} href={carry(`/${site.id}/visits/${event.session_id}`, query)}>Visitor without an account</Link> : event.user_id && site.single_visits ? <Link className={ui.rowLink} href={carry(`/${site.id}/visits`, query, { user: event.user_id, range: "all", from: null, to: null }, "time")}>User {shortId(event.user_id)}</Link> : <span className={ui.muted}>{event.path ? "Visitor without an account" : `No ${site.account_noun} given`}</span>}{event.revenue !== null && event.currency && <> {money(Number(event.revenue), event.currency)}</>}
             {(event.path || Object.keys(event.props).length > 0) && <p className={ui.props}>{event.path && <span>on <b>{event.path}</b></span>}{Object.entries(event.props).map(([key, value]) => <span key={key}>{key} <b>{String(value)}</b></span>)}</p>}</div>
           <span className={cx(ui.muted, ui.small)}>{ORIGINS[event.source as keyof typeof ORIGINS] ?? event.source}</span>
         </li>)}</ul>}</div></Section>

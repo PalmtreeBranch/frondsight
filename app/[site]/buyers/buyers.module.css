@@ -1,0 +1,16 @@
+.week { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; font-size: var(--text-xs); }
+.week th { padding: 2px 0; color: var(--text-muted); font-weight: 400; text-align: center; white-space: nowrap; }
+.week th:first-child { width: 88px; text-align: left; }
+.week td { height: 30px; border-radius: 6px; background: var(--surface-muted); text-align: center; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.week td[data-level="1"] { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); color: var(--foreground); }
+.week td[data-level="2"] { background: color-mix(in oklab, var(--accent) 28%, var(--surface)); color: var(--foreground); }
+.week td[data-level="3"] { background: color-mix(in oklab, var(--accent) 44%, var(--surface)); color: var(--foreground); }
+.week td[data-level="4"] { background: var(--accent); color: var(--accent-foreground); }
+.says { max-width: 72ch; font-size: var(--text-base); }
+.signs { display: grid; gap: 2px; padding: 0; list-style: none; color: var(--text-secondary); font-size: var(--text-sm); }
+.wide { min-width: 280px; }
+@container screen-main (max-width: 640px) {
+  .week { font-size: 11px; border-spacing: 2px; }
+  .week th:first-child { width: 34px; }
+  .week .rest { display: none; }
+}

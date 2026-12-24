@@ -11,7 +11,7 @@ import { toCsv } from "@/lib/csv.ts";
 import { givenId } from "@/lib/ingest/leads.ts";
 import { ORIGINS, valueLabel } from "@/lib/labels.ts";
 import { whereToTurn } from "@/lib/operator.ts";
-import { listAccounts, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
+import { isPays, listAccounts, PAYS, SORTS, type AccountSort, type AccountStatus } from "@/lib/query/accounts.ts";
 import { busyText } from "@/lib/query/busy.ts";
 import { isModel, MODELS, UNKNOWN, type Model } from "@/lib/query/attribution-math.ts";
 import { isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "@/lib/query/attribution.ts";
@@ -139,8 +139,8 @@ const tables: Record<string, (site: Site, range: Range, query: Query, filters: F
   },
   async accounts(site, _, query, filters) {
     const pick = <T extends string>(value: string | undefined, allowed: readonly T[]) => allowed.find(item => item === value);
-    const { rows } = await listAccounts(site, { search: query.q, status: pick<AccountStatus>(query.status, ["all", "active", "quiet", "inactive", "excluded"]), sort: pick<AccountSort>(query.sort, ["last_seen", "created", "events", "revenue", "likely"]), perPage: 50_000, filters }), keys = keysOf(rows), rated = rows.some(row => row.score !== null);
-    return toCsv(["Id", "Created", "Last seen", "Channel", "Active days, 30 days", "Events, 30 days", "Users", `Revenue ${site.currency}`, ...(rated ? ["Likely to pay, 1 to 5"] : []), ...keys], rows.map(row => [row.id, row.created_at, row.last_seen_at, row.channel, row.activeDays, row.events, row.users, row.revenue, ...(rated ? [row.score] : []), ...cellsOf(keys, row.props)]));
+    const { rows } = await listAccounts(site, { search: query.q, status: pick<AccountStatus>(query.status, ["all", "active", "quiet", "inactive", "excluded"]), sort: pick<AccountSort>(query.sort, SORTS) ?? (isPays(query.pays) ? PAYS[query.pays].sort : undefined), pays: isPays(query.pays) ? query.pays : null, perPage: 50_000, filters }), keys = keysOf(rows), rated = rows.some(row => row.score !== null);
+    return toCsv(["Id", "Created", "Last seen", "Channel", "Active days, 30 days", "Events, 30 days", "Users", `Revenue ${site.currency}`, ...(rated ? ["Likely to pay, 1 to 5"] : []), "Paid first", "First visit", "Trial ends", "Cancelled on", "Runs until", "Country", "Device", "Browser", "System", ...keys], rows.map(row => [row.id, row.created_at, row.last_seen_at, row.channel, row.activeDays, row.events, row.users, row.revenue, ...(rated ? [row.score] : []), row.firstPaid, row.firstVisit, row.trialEnds, row.canceled, row.runsUntil, row.country, row.device, row.browser, row.os, ...cellsOf(keys, row.props)]));
   },
   async newcomers(site, range, query, filters) {
     const asked = newIn(query);

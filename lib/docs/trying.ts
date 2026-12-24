@@ -4,7 +4,7 @@ import { reportByName } from "../reports/registry.ts";
 import given from "./examples.json" with { type: "json" };
 
 export interface TryField {
-  name: string; needed: boolean; /** `day` is written as 2026-12-01, and `list` as JSON. */ kind: "choice" | "number" | "day" | "text" | "list";
+  name: string; needed: boolean; /** `day` is written as 2026-12-01, and `list` as JSON. A list of plain words is text with commas. */ kind: "choice" | "number" | "day" | "text" | "list";
   options?: string[]; min?: number; max?: number; /** What the example on the page asks for. A name or an id in it belongs to the made-up site, so it is left out. */ start?: string;
 }
 export interface Trying { fields: TryField[]; /** Every filter, and what can stand behind its name: nothing, `.not` and so on. The name of a property comes behind `account:`. None when the report takes no filters. */ filters: { key: string; tests: string[] }[] }
@@ -12,9 +12,9 @@ export interface Trying { fields: TryField[]; /** Every filter, and what can sta
 export function tryingOf(name: string): Trying | undefined {
   const report = reportByName(name); if (!report) return undefined;
   const needed = new Set(report.input.required ?? []), ask: Record<string, string> = (given as Record<string, { ask?: object }>)[name]?.ask as Record<string, string> ?? {}, fields: TryField[] = [];
-  for (const [name, { type, enum: options, minimum: min, maximum: max }] of Object.entries(report.input.properties as Record<string, { type?: string; enum?: string[]; minimum?: number; maximum?: number }>)) {
+  for (const [name, { type, enum: options, minimum: min, maximum: max, items }] of Object.entries(report.input.properties as Record<string, { type?: string; enum?: string[]; minimum?: number; maximum?: number; items?: { enum?: string[] } }>)) {
     if (name === "filters") continue;
-    const kind = options || type === "boolean" ? "choice" : type === "integer" ? "number" : type === "array" ? "list" : name === "from" || name === "to" ? "day" : "text";
+    const kind = options || type === "boolean" ? "choice" : type === "integer" ? "number" : type === "array" && !items?.enum ? "list" : name === "from" || name === "to" ? "day" : "text";
     fields.push({ name, needed: needed.has(name), kind, ...(kind === "choice" ? { options: options ?? ["true", "false"] } : {}), ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }), ...(ask[name] && (kind === "choice" || kind === "number") ? { start: ask[name] } : {}) });
   }
   const filters = new Map<string, string[]>();

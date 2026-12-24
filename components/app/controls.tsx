@@ -124,14 +124,14 @@ export function RangePicker({ page, timezone, now, added, closer = true }: { /**
   </>;
 }
 
-interface Choice { name: string; label: string; options: { value: string; label: string }[]; value: string; fallback: string; /** Where it is kept for the next time: as what a table is split by, as its order, or as the event that is counted. */ keep?: { tabs: string } | { sorts: string } | "goal" }
+interface Choice { name: string; label: string; options: { value: string; label: string }[]; value: string; fallback: string; /** Where it is kept for the next time: as what a table is split by, as its order, or as the event that is counted. */ keep?: { tabs: string } | { sorts: string } | "goal"; /** Other settings that end with a choice here. */ clears?: string[] }
 /** What is kept has to stand in the address even when it is the usual, or the page would go by what was chosen the last time. */
-function useChoice({ name, fallback, keep: place }: Pick<Choice, "name" | "fallback" | "keep">) {
+function useChoice({ name, fallback, keep: place, clears = [] }: Pick<Choice, "name" | "fallback" | "keep" | "clears">) {
   const { set } = useQuery(), keep = useKeep();
   return (next: string) => {
     const usual = next === fallback;
     // Which rows are ticked says nothing any more when there are other rows.
-    set({ [name]: usual && !place ? null : next, p: null, ...(name === "by" ? { line: null } : {}) });
+    set({ ...Object.fromEntries(clears.map(other => [other, null])), [name]: usual && !place ? null : next, p: null, ...(name === "by" ? { line: null } : {}) });
     if (place === "goal") keep({ goal: usual ? null : next }); else if (place) for (const [kind, table] of Object.entries(place)) keep({ [kind]: { [table]: usual ? null : next } });
   };
 }

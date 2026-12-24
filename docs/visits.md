@@ -15,6 +15,10 @@ An account links to its visits, and the live page links to the visit that somebo
 
 [Filters](filters.md) and the period work as on the overview. With "Page seen is /pricing" the list holds the visits that saw your prices, and with "Event in the visit is Signup clicked" those in which somebody clicked that button. It also finds what your server, your database or a payment company reported of somebody while they were there. "Reached on any day is Paid" finds every visit of people who ever paid, also those from long before.
 
+With one event in the filter, two more columns say how long after the start of the visit it happened, and when.
+
+**Find by id** opens a visit, or lists the visits of an account, a user or a browser, by an id that you have from elsewhere, such as your own database or a support request. Give the whole id. A made-up name cannot be found, because it is stored nowhere.
+
 One look goes through 50,000 visits at most. When none of them fits, the page says how far back it looked, and you can go on from there.
 
 ## One visit
@@ -23,8 +27,14 @@ Everything about one stay on your site, on a page of its own:
 
 - What happened, in a few sentences that you can copy.
 - Every page with how long it was open, every event with its properties, and payments.
-- The facts: channel, campaign tags, place, device.
+- Beside each page and event, a menu that leads on: everybody who did the same, what came before and after, or a funnel that begins there.
+- The facts: channel, campaign tags, place, device, and the ids that ad platforms put into a link, where your site keeps them.
+- **Copy as text** gives the whole visit as Markdown, for a note or for an assistant.
 - Other visits of the same account or visitor. Without consent these are only visits of the same day from the same browser and network, which can be of several people. The page says so.
+
+## All visits of one person
+
+The [page of an account](accounts.md#one-account) puts its visits in a row, from the first one to the payment. From there, **Visits** lists only those of the account, or of one of its users.
 
 ## What it never shows
 
