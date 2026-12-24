@@ -68,7 +68,7 @@ export async function certify(siteId: string, name: string, limit: number): Prom
   if (found.state === "ready") {
     await put(row, { certificate_until: found.until, waits: null, misses: 0, ...(has ? {} : { try_at: after(now, DAY) }) });
     // Caddy begins a month before the end, so by now something is in its way.
-    if (found.until.getTime() - began < 7 * DAY) await tell(siteId, () => ({ key: `name:${name}:ends:${found.until.toISOString().slice(0, 10)}`, ...endingOf(row, found.until, goal) }));
+    if (found.until.getTime() - began < 7 * DAY) await tell(siteId, site => ({ key: `name:${name}:ends:${found.until.toISOString().slice(0, 10)}`, ...endingOf(row, found.until, goal, site.timezone) }));
     return;
   }
   if (has) {

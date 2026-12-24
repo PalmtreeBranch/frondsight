@@ -12,6 +12,7 @@ import { hostOf, lookAt, proofName, proofOf, type State } from "../lib/domain/lo
 import { proposal, readName, target } from "../lib/domain/name.ts";
 import { addName, look, nameOf, namesOf, noteName, removeName, tagOrigin } from "../lib/domain/names.ts";
 import { viewOf } from "../lib/domain/say.ts";
+import { date } from "../lib/format.ts";
 import { MadeUpCaddy } from "./caddy.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
 import { NameServer, type Records } from "./name-server.ts";
@@ -369,8 +370,10 @@ describe("Certificates", () => {
     const undo = hostedOn({ HOSTED: undefined, OWN_DOMAIN_TARGET: GOAL }); try { await tend(site.id, "stats.a.com", 8_000); expect((await view(site, "stats.a.com"))!.stage).toBe("ready"); } finally { undo(); }
   });
   it("one that ends although it should have been renewed is told, once", async () => {
-    const site = await customer("a"); caddy.days = 5; await ready(site); await tend(site.id, "stats.acme.com", 8_000);
+    // Where the site is at home, it is another day by then.
+    const timezone = new Date().getUTCHours() >= 10 ? "Pacific/Kiritimati" : "Pacific/Pago_Pago", site = await customer("a", { timezone }); caddy.days = 5; await ready(site); await tend(site.id, "stats.acme.com", 8_000);
     expect((await view(site))!.warning).toMatch(/^The certificate ends on .+, and a new one has not come yet\. We ask for it every day\.$/); expect((await letters()).map(letter => letter.headers.subject)).toEqual(["The certificate of stats.acme.com ends soon"]);
+    const { certificate_until: until } = (await nameOf(site.id, "stats.acme.com"))!, there = date(until!, timezone); expect(there).not.toBe(date(until!, "UTC")); expect((await letters())[0].text).toContain(`It ends on ${there}, and a new one has not come.`);
     dns.set("acme.com", { ns: ["ns1.example.net"], caa: [["issue", "pki.goog"]] }); dns.set("stats.acme.com", { a: [HERE] }); await tend(site.id, "stats.acme.com", 8_000); expect((await view(site))!).toMatchObject({ stage: "ready", warning: expect.stringMatching(/Add one more CAA record .+ Without it the certificate ends on/) });
   });
 });
