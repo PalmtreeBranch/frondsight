@@ -23,7 +23,7 @@ const STATES: readonly Status[] = ["trial", "active", "late", "paused", "ended"]
 const nameOf = (id: string) => subscriptionName(id, true) ?? keyFor(id);
 const when = (at: Date, timezone: string) => at.toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: timezone });
 
-interface Checked { index: number; id: string; status: Status; monthly: number | null; currency: string; said: boolean; interval: string | null; plan: string | null; at: Date; who: { account: string | null; user: string | null; customer: string | null; visit: string | null }; dates: Partial<Record<"startedAt" | "trialEndsAt" | "endsAt" | "endedAt", Date>> }
+interface Checked { index: number; id: string; status: Status; monthly: number | null; currency: string; said: boolean; interval: string | null; plan: string | null; at: Date; /** They said when, so it can be old. */ timed: boolean; who: { account: string | null; user: string | null; customer: string | null; visit: string | null }; dates: Partial<Record<"startedAt" | "trialEndsAt" | "endsAt" | "endedAt", Date>> }
 
 function read(site: Site, input: PaymentInput, index: number, now: Date, ignored: Set<string>): Checked | Wrong {
   const wrong = (field: string, message: string): Wrong => ({ index, field, message });
@@ -57,7 +57,7 @@ function read(site: Site, input: PaymentInput, index: number, now: Date, ignored
   if (typeof at === "string") return wrong("timestamp", `timestamp ${at}.`);
   if (status === "trial" && dates.trialEndsAt && dates.startedAt && dates.trialEndsAt <= dates.startedAt) return wrong("trialEndsAt", "trialEndsAt has to be after startedAt.");
   const months = interval && amount !== null ? monthsOf(interval) : null, plan = given(input.plan) ? cleanProps({ plan: input.plan }, site.privacy_guard).props.plan : null;
-  return { index, id, status, monthly: month ?? (months ? round(amount! / months, 4) : null), currency: money.currency, said: given(input.currency), interval: interval === "quarter" ? "3 months" : interval, plan: typeof plan === "string" ? plan : null, at, who, dates };
+  return { index, id, status, monthly: month ?? (months ? round(amount! / months, 4) : null), currency: money.currency, said: given(input.currency), interval: interval === "quarter" ? "3 months" : interval, plan: typeof plan === "string" ? plan : null, at, timed: given(input.timestamp), who, dates };
 }
 const monthsOf = (interval: string) => (interval === "quarter" ? periodOf("month", 3) : periodOf(interval))!.months;
 
@@ -79,6 +79,8 @@ export async function recordSubscriptions(site: Site, inputs: PaymentInput[], no
     for (const item of checked) {
       const { index, id } = item, name = nameOf(id), other = namesOf(name).flatMap(key => rows.get(key) ?? []).find(({ source }) => source !== "server"), old = rows.get(name), no = full.get(item);
       if (other) { wrong.push({ index, field: "id", message: `${other.source === "sync" ? "Your database tells" : `${PROVIDERS[other.source as Provider] ?? "A provider"} tells`} us this subscription. Nothing to send.` }); continue; }
+      // Without a time it says how things stand now, and it may have waited here while another one was written.
+      if (old?.told_at && item.at < old.told_at && !item.timed) item.at = old.told_at;
       if (old?.told_at && item.at < old.told_at) { wrong.push({ index, field: "timestamp", message: `This is older than what is known (${when(old.told_at, site.timezone)}). Send the latest state.` }); continue; }
       if (no && !old) { tally(db, item.at, { refused: 1 }); refused.push({ index, field: "", message: no.text }); continue; }
       const known = old ? await subscriptionById(db, site.id, name) : undefined, monthly = item.monthly ?? known?.monthly ?? null;

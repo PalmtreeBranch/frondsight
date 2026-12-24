@@ -17,8 +17,11 @@ import { forgetRates } from "../lib/money/rates.ts";
 import { holdStripe } from "../lib/payments/charge.ts";
 import { countAgain, countAllAgain, dropPayment, ignoredOf, newest, sumOf, takeNow } from "../lib/payments/drop.ts";
 import { save } from "../lib/payments/keep.ts";
+import { recordSubscriptions } from "../lib/payments/server-subs.ts";
 import { inTurn } from "../lib/payments/theirs.ts";
 import type { Payment, Told } from "../lib/payments/types.ts";
+import { moneyTotals } from "../lib/query/attribution.ts";
+import { resolveRange } from "../lib/query/range.ts";
 import { accountWay } from "../lib/query/timeline.ts";
 import { visitOf } from "../lib/query/visits.ts";
 import { reportByName } from "../lib/reports/registry.ts";
@@ -112,6 +115,17 @@ describe("somebody who was erased", () => {
   });
 });
 
+describe("a payment that goes on with something", () => {
+  it("wins no customer, wherever customers are counted, and is income as any other", async () => {
+    const at = new Date(Date.now() - 60_000).toISOString(), before = new Date(Date.now() - 120_000).toISOString();
+    // Two who paid before anything was told, one who bought here, one who bought here and went on, and one who upgraded.
+    await pay([{ id: 1, amount: 10, accountId: "old", renewal: true, timestamp: at }, { id: 2, amount: 10, userId: "older", renewal: "true", timestamp: at }, { id: 3, amount: 20, accountId: "new", timestamp: at }, { id: 4, amount: 5, accountId: "both", timestamp: before }, { id: 5, amount: 5, accountId: "both", renewal: true, timestamp: at }, { id: 6, amount: 7, accountId: "up", timestamp: at, props: { reason: "change" } }]);
+    const range = resolveRange({ range: "7d" }, "UTC"); expect(await moneyTotals(await site(), range)).toMatchObject({ customers: 2, payers: 5, revenue: 57, fresh: 25, repeat: 32 });
+    const told = await reportByName("get_revenue")!.run(await site(), { range: "7d" }, memberView("admin")) as any; expect(told.totals).toMatchObject({ customers: 2, revenue: 57 });
+    const sources = await reportByName("get_sources")!.run(await site(), { range: "7d", by: "channel" }, memberView("admin")); expect(JSON.stringify(sources)).toContain('"customers":2');
+  });
+});
+
 describe("in other currencies", () => {
   // One euro is worth more every day, so a wrong day shows.
   beforeEach(async () => { await sql("truncate frondsight.rates"); await sql("insert into frondsight.rates (day, currency, rate) select day, c, r * (1 + 0.01 * (day - date '2026-04-20')) from generate_series(date '2026-04-20', date '2026-05-20', '1 day') t (d), lateral (select d::date) x (day), (values ('USD', 1.2), ('JPY', 160)) as v (c, r)"); forgetRates(); });
@@ -160,6 +174,11 @@ describe("at the same moment", () => {
       await Promise.all([save(await site(), "polar", { ...all, payments: [told("o1", 30 + i)] }, { sure: true }), wait(i % 12).then(() => dropPayment({ id: "s1" }, { event: id }))]); expect((await sql("select revenue from frondsight.events where id = $1", [id]))[0].revenue, `round ${i}`).toBeNull();
       await Promise.all([save(await site(), "polar", { ...all, payments: [told("o1", 50 + i)] }, { sure: true }), wait(i % 12).then(() => countAgain({ id: "s1" }, id))]); expect(await total(), `round ${i}`).toBeGreaterThan(29);
     }
+  });
+  it("a state without a time is the one of now, however long it waited for another", async () => {
+    const sub = { id: "sub1", accountId: "acme", status: "active" }, state = async () => sql("select monthly::float8 as monthly from frondsight.subscriptions");
+    await recordSubscriptions(await site(), [{ ...sub, monthly: 5 }]); expect(await recordSubscriptions(await site(), [{ ...sub, monthly: 7 }], new Date(Date.now() - 200))).toMatchObject({ accepted: 1, errors: [] }); expect(await state()).toEqual([{ monthly: 7 }]);
+    expect(await recordSubscriptions(await site(), [{ ...sub, monthly: 9, timestamp: new Date(Date.now() - 5_000).toISOString() }])).toMatchObject({ accepted: 0, errors: [{ field: "timestamp" }] }); expect(await state()).toEqual([{ monthly: 7 }]);
   });
   it("twelve calls about the same few people are all answered, and every payment counts once", async () => {
     const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"; await recordBrowserHit(await site(), { n: "$pageview", u: "https://example.com/pricing", r: "", k: id }, from("5.6.7.8", UA));
