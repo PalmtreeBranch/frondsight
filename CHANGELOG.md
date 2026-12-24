@@ -21,6 +21,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **The first page of an app with addresses such as `/app#/orders` counts once.** Its router adds `#/` to `/app` by itself, and until now that counted as a second view.
 - **Live** shows signups, payments, or everything but pages by themselves, so that they do not go under on a busy site. Payments and what your server sends stay in the list when you filter or follow one visitor.
 - The globe on **Live** has a face for each visitor, with what they did last. Choose a face to follow them, or a country to filter by it.
+- **All sites** shows what your sites have together: visitors, people there now, and revenue as one sum for each currency.
 - **Live** says how many visits somebody has made, and `get_live` too. Its new setting `log` chooses which events it lists.
 - A service can show everybody a demo without an account, at `/demo`: every report of a made-up company, up to this minute. `DEMO=on` opens it, and the front page leads there.
 - FrondSight can run as a service for many customers, on one server: with backups that go to another place, updates that lose no page view, and commands for whoever runs it. [Running it as a service](docs/service.md) is the runbook.

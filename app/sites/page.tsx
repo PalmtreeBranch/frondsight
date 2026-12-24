@@ -7,9 +7,9 @@ import { SiteTile } from "@/components/app/site-tile";
 import { cx, Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { sitesFor, type SiteEntry } from "@/lib/auth/rights.ts";
 import { requireMember } from "@/lib/auth/session.ts";
-import { count, money } from "@/lib/format.ts";
+import { count, money, several } from "@/lib/format.ts";
 import { text, type Search } from "@/lib/page.ts";
-import { CARD_RANGES, figuresOfAll, type CardRange, type SiteFigures } from "@/lib/query/sites.ts";
+import { CARD_RANGES, figuresOfAll, together, type CardRange, type SiteFigures } from "@/lib/query/sites.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 
 export const metadata = { title: "All sites" };
@@ -27,13 +27,24 @@ export default async function Sites({ searchParams }: { searchParams: Search }) 
   const places = [...new Set(sites.map(site => site.workspace_id))], closed = new Set<string>();
   await Promise.all(places.map(async place => { if (!(await standing(place)).reports) closed.add(place); }));
   const figures = await figuresOfAll(sites.filter(site => !closed.has(site.workspace_id)), key);
+  const open = sites.filter(site => !closed.has(site.workspace_id)), begun = [...figures.values()].filter(one => one.started);
   const cards = (place: string) => <div className={ui.sites}>{sites.filter(site => site.workspace_id === place).map(site => <Card key={site.id} site={site} range={key} figures={figures.get(site.id)} closed={closed.has(place)} />)}</div>;
   return <Frame member={member}>
     <Page title="All sites" lead={WORDS[key].lead} actions={<QueryTabs name="range" label="Period" options={CARD_RANGES.map(value => ({ value, label: WORDS[value].tab }))} value={key} fallback="7d" />}>
+      {begun.length > 1 && <Sum of={begun} missing={open.length - figures.size} range={key} />}
       {places.length === 1 ? cards(places[0]) : places.map(place => <Section key={place} title={sites.find(site => site.workspace_id === place)!.workspace}>{cards(place)}</Section>)}
       {sites.length > 1 && <p className={ui.hint}><Link className={ui.link} href="/account#sites">Change the order of your sites</Link></p>}
     </Page>
   </Frame>;
+}
+
+/** What all of them have together, without those that nothing has arrived for yet. */
+function Sum({ of, missing, range }: { of: SiteFigures[]; /** So many could not be worked out in time. */ missing: number; range: CardRange }) {
+  const { visitors, before, here, revenue } = together(of), versus = { versus: "before" as const }, words = WORDS[range];
+  return <Section title="Together" hint={`Somebody who was on two of your sites counts twice.${missing ? ` ${several(missing, "site")} ${missing === 1 ? "is" : "are"} not in here yet. Open this page again in a moment.` : ""}`}>
+    <Stats><Stat label="Visitors" value={count(visitors)} delta={<Delta range={versus} value={visitors} previous={before} before={words.before} />} /><Stat label="Here now" value={count(here)} />
+      {revenue.map(one => <Stat key={one.currency} label={revenue.length > 1 ? `Revenue in ${one.currency}` : "Revenue"} value={money(Math.round(one.value), one.currency)} delta={<Delta range={versus} value={one.value} previous={one.before} before={words.before} format={value => money(Math.round(value), one.currency)} />} />)}</Stats>
+  </Section>;
 }
 
 function Card({ site, range, figures, closed }: { site: SiteEntry; range: CardRange; figures?: SiteFigures; closed: boolean }) {

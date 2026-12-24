@@ -29,6 +29,17 @@ export const figuresOf = (site: Site, key: CardRange, money: boolean): Promise<S
   };
 });
 
+/** What several sites have together. */
+export interface Together { sites: number; visitors: number; before: number; here: number; /** One sum for each currency, in the order of the sites. */ revenue: { currency: string; value: number; before: number }[] }
+/** Visitors are counted for each site, so somebody who was on two of them counts twice. Money is never converted: nobody has earned such a sum. */
+export function together(figures: SiteFigures[]): Together {
+  const sum = (of: (one: SiteFigures) => number) => figures.reduce((all, one) => all + of(one), 0), earned = Map.groupBy(figures.filter(one => one.revenue), one => one.currency);
+  return {
+    sites: figures.length, visitors: sum(one => one.visitors), before: sum(one => one.before), here: sum(one => one.here),
+    revenue: [...earned].map(([currency, of]) => ({ currency, value: of.reduce((all, one) => all + one.revenue!.value, 0), before: of.reduce((all, one) => all + one.revenue!.before, 0) })),
+  };
+}
+
 /**
  * The figures of several sites, three at a time, so somebody with a lot of them does not hold up the reports of everybody else.
  * What takes longer than `patience` is left out. It is worked out all the same, so it is there when the page is opened again.
