@@ -102,7 +102,7 @@ const subscribed = ({ subscriptions, ended }: { subscriptions: number; ended: nu
 /** Which purchases nobody knows the visit of, with what to do about it. */
 function unknown(provider: Provider, { site, without: { [provider]: found } }: Around): ReactNode[] {
   const words = found ? withoutWords(provider, found, site.account_noun, site.timezone) : [];
-  return words.map(({ text, line }, index) => <Fragment key={`unknown ${index}`}>{text.split("`").map((part, at) => (at % 2 ? <span key={at} className={cx(ui.code, part.length < 24 && styles.word)}>{part}</span> : part))}{line && <Copyable value={line} />}{index === words.length - 1 && <> <Link className={ui.link} href="/docs/payments#how-a-payment-finds-its-visit">How a payment finds its visit</Link></>}</Fragment>);
+  return words.map(({ text, line }, index) => <Fragment key={`unknown ${index}`}>{text.split("`").map((part, at) => (at % 2 ? <span key={at} className={cx(ui.code, styles.word)}>{part}</span> : part))}{line && <Copyable value={line} />}{index === words.length - 1 && <> <Link className={ui.link} href="/docs/payments#how-a-payment-finds-its-visit">How a payment finds its visit</Link></>}</Fragment>);
 }
 const bought = ({ purchases, alone, since }: Without) => ({ label: `Purchases ${since ? "since the first visit" : "of the last 30 days"}`, count: purchases, note: alone ? `${count(alone)} without a visit` : "All with a known visit" });
 
