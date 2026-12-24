@@ -14,10 +14,12 @@ import { Icon } from "@/components/arc/lib/icons";
 import { can } from "@/lib/auth/roles.ts";
 import { CLASSES, type BotClass } from "@/lib/bots/data.ts";
 import { idsOf, nameOf, wordsIn } from "@/lib/bots/groups.ts";
+import { botSettings } from "@/lib/bots/settings.ts";
 import { count, percent, pointLabels } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import { openPage, pageNumber, rangeProps, text, type Search } from "@/lib/page.ts";
 import { botFiles, botPages, botReport, botSeries, botState, errorShare, neverFetched, type BotFilters } from "@/lib/query/bots.ts";
+import { listed } from "@/lib/sync/words.ts";
 
 export const metadata: Metadata = { title: "Bots" };
 const LEAD = "Assistants, search engines and other programs that read your pages. They are no visitors and count nowhere else.", EACH = 50, WEEK = 7 * 86_400_000;
@@ -29,8 +31,10 @@ export default async function Bots({ params, searchParams }: { params: Promise<{
     action={can(member.role, "manage") ? <LinkButton href={`/${site.id}/settings?tab=bots`}>Connect it</LinkButton> : <AskAdmin workspace={site.workspace_id} />} /></Page>;
 
   const type = Object.hasOwn(CLASSES, text(query.class) ?? "") ? (text(query.class) as BotClass) : undefined, bot = wordsIn([text(query.bot)])[0], doubted = text(query.unconfirmed) === "1", asked = text(query.q)?.slice(0, 200).trim(), number = pageNumber(query.p);
+  // What is hidden in the settings is counted all the same, and shown when somebody asks for it: by a link below, or by naming one bot.
+  const { unseen } = botSettings(site), bare = text(query.hidden) === "1", without = bot || bare ? [] : unseen, some = unseen.length > 4 ? [...unseen.slice(0, 3).map(nameOf), `${unseen.length - 3} more`] : unseen.map(nameOf);
   // A class and a company together mean what is in both, and nothing when there is no such bot.
-  const both = [...(bot ? idsOf([bot]) : [])].filter(id => !type || idsOf([`class:${type}`]).has(id)), wide: BotFilters = { ...(bot ? { only: [bot] } : {}), believed: !doubted }, filters: BotFilters = { ...wide, ...(type || bot ? { only: bot ? (both.length ? both : ["-"]) : [`class:${type}`] } : {}) };
+  const both = [...(bot ? idsOf([bot]) : [])].filter(id => !type || idsOf([`class:${type}`]).has(id)), wide: BotFilters = { ...(bot ? { only: [bot] } : {}), without, believed: !doubted }, filters: BotFilters = { ...wide, ...(type || bot ? { only: bot ? (both.length ? both : ["-"]) : [`class:${type}`] } : {}) };
   const [report, everything, narrowed, series, pages, missed, files, never] = await Promise.all([
     botReport(site, range, wide), botReport(site, range, { ...wide, believed: false }), type ? botReport(site, range, filters) : null, botSeries(site, range, bot ? "bot" : type ? "company" : "class", filters),
     botPages(site, range, { ...filters, ...(asked ? { page: asked } : {}) }, { limit: EACH, offset: (number - 1) * EACH }), botPages(site, range, filters, { missed: true, limit: 10 }), botFiles(site, range, filters),
@@ -56,5 +60,6 @@ export default async function Bots({ params, searchParams }: { params: Promise<{
       {never && <Never never={never} />}
     </>}
     {failed > 0 && <p className={ui.hint}>{doubted ? `This counts ${count(failed)} that said they were a bot and could not be confirmed. ` : `${count(failed)} more said they were a bot and could not be confirmed. `}<Link className={ui.link} href={withQuery(path, query, { unconfirmed: doubted ? null : "1", p: null })}>{doubted ? "Leave them out" : "Show them"}</Link></p>}
+    {unseen.length > 0 && !bot && <p className={ui.hint}>{`${bare ? "This also shows what is hidden here otherwise" : "Hidden here, and counted all the same"}: ${listed(some, "and")}. `}<Link className={ui.link} href={withQuery(path, query, { hidden: bare ? null : "1", p: null })}>{bare ? "Hide it again" : "Show what is hidden"}</Link></p>}
   </Page>;
 }
