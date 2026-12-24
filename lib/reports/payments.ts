@@ -2,7 +2,7 @@
  * Who tells of payments, for whoever asks from outside: how each provider is doing, whether something counts twice, and the four
  * things that can be changed about it. A key comes in here and never goes out again, in no answer, no error and no log.
  */
-import { onlyFor } from "../auth/roles.ts";
+import { RIGHTS } from "../auth/roles.ts";
 import { sql } from "../core/db.ts";
 import { hosted, publicUrl } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
@@ -22,6 +22,7 @@ import { connectStripe, disconnectStripe, missedEvents, saveStripeSecret, stripe
 import { readStripeSoon } from "../stripe/run.ts";
 import { object } from "./args.ts";
 import type { Change, Report } from "./types.ts";
+import { Wrong } from "./wrong.ts";
 
 const STATES = {
   not_connected: "nobody has connected it", up_to_date: "it works, and everything until readUntil is here", reading: "what was there before it was connected is still being read, so sums are too low",
@@ -53,7 +54,7 @@ function chosenOf(site: Site, name: string, choice: Choice | null, now: number):
 }
 
 type Row = Omit<PaidBy, "provider" | "name" | "payments" | "lastPaymentAt" | "refunds" | "withoutVisit" | "paidThroughStripe">;
-function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook, missed: string[], at: number): Row {
+function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook, missed: string[], at: number, money: boolean): Row {
   const webhook: Hook = { state: HOOKS[hook.state], lastMessageAt: hook.at }, wrong = webhook.state === "broken" ? [brokenHook(hook)] : [];
   if (!state) {
     const only: State = hook.state === "none" ? "not_connected" : wrong.length ? "failing" : "webhook_only";
@@ -67,7 +68,7 @@ function stripeRow(site: Site, state: StripeState | undefined, hook: StripeHook,
   return {
     state: now, says: saysOf(now, state.error, state.again), warnings: [
       ...wrong, ...chosenOf(site, "Stripe", state.choice, at),
-      ...(state.left ? [`${several(state.left, "payment or refund", "payments and refunds")} ${state.left === 1 ? "is" : "are"} left out, because this workspace had no room for the time they are from.`] : []),
+      ...(state.left ? [`${money ? several(state.left, "payment or refund", "payments and refunds") : "Some payments or refunds"} ${money && state.left === 1 ? "is" : "are"} left out, because this workspace had no room for the time they are from.`] : []),
       ...(other.length ? [site.convert ? `Payments in ${list.format(other)} stand apart until there is a rate for them.` : `Payments in ${list.format(other)} are left out of sums in ${site.currency}.`] : []),
       ...(!first && state.without.includes("customer_read") ? [`The key may not read customers, so a payment finds its ${site.account_noun} only when the subscription or the checkout says whose it is.`] : []),
       ...(!first && state.without.includes("dispute_read") ? ["This key cannot see disputes. Tick Payment Disputes in Stripe to have lost ones taken off."] : []),
@@ -88,8 +89,8 @@ function otherRow(site: Site, state: ProviderState, now: number): Row {
   };
 }
 
-/** Every provider that there is, also those that nobody has connected. */
-export async function paidBy(site: Site, now = Date.now()): Promise<PaidBy[]> {
+/** Every provider that there is, also those that nobody has connected. Without `money` no sentence says how many payments there are. */
+export async function paidBy(site: Site, now = Date.now(), money = true): Promise<PaidBy[]> {
   const [stripe, others, hook, paid] = await Promise.all([
     stripeState(site.id), providerStates(site), stripeHook(site),
     sql<Paid>(`select e.source as provider, count(*) filter (where e.revenue > 0)::int as payments, count(*) filter (where e.name = 'refund')::int as refunds, count(*) filter (where e.revenue > 0 and ${LONE})::int as alone, count(*) filter (where e.revenue > 0 and ${NAMED})::int as charged, max(e.ts) filter (where e.revenue > 0) as last
@@ -97,20 +98,22 @@ export async function paidBy(site: Site, now = Date.now()): Promise<PaidBy[]> {
   ]), missed = !stripe && hook.state !== "none" ? await missedEvents(site.id) : [];
   return (Object.keys(PROVIDERS) as Provider[]).map(provider => {
     const mine = paid.find(row => row.provider === provider), state = others.find(row => row.provider === provider), payments = mine?.payments ?? 0;
-    const row = provider === "stripe" ? stripeRow(site, stripe, hook, missed, now) : state ? otherRow(site, state, now) : { state: "not_connected" as const, says: "Not connected.", warnings: [], key: null, askedAt: null, readUntil: null, webhook: { state: "none" as const, lastMessageAt: null }, subscriptions: null };
+    const row = provider === "stripe" ? stripeRow(site, stripe, hook, missed, now, money) : state ? otherRow(site, state, now) : { state: "not_connected" as const, says: "Not connected.", warnings: [], key: null, askedAt: null, readUntil: null, webhook: { state: "none" as const, lastMessageAt: null }, subscriptions: null };
     // They stay when somebody disconnects a provider, and whoever looks for missing revenue should know where they stop.
     const says = row.state === "not_connected" && payments ? `Not connected any more. ${several(payments, "payment")} from before ${payments === 1 ? "is" : "are"} still here.` : row.says;
     return { provider, name: PROVIDERS[provider], ...row, says, payments, lastPaymentAt: mine?.last ?? null, refunds: mine?.refunds ?? 0, withoutVisit: mine?.alone ?? 0, paidThroughStripe: (staysHere(provider, { key: !!stripe, webhook: hook.state !== "none" }) && mine?.charged) || 0 };
   });
 }
 
-/** The same in the few words of `get_data_status`. Whoever reads that may not see amounts, so it only says where they are. */
-export async function paymentStatus(site: Site) {
-  const [rows, { found, once }] = await Promise.all([paidBy(site), twiceOf(site.id)]);
+/** The same in the few words of `get_data_status`. It names no amount and only says where they are. Whoever may not see money does not hear how many payments there are either. */
+export async function paymentStatus(site: Site, money: boolean) {
+  const [rows, { found, once }] = await Promise.all([paidBy(site, Date.now(), money), twiceOf(site.id)]);
   return [...rows.filter(row => row.state !== "not_connected").map(({ name, state, says, warnings, readUntil, webhook }) => ({
     name, enabled: true, last_ok_at: readUntil ?? webhook.lastMessageAt, last_error: state === "failing" || state === "waiting" ? says : null,
     warnings: [...(state === "reading" ? ["What was there before it was connected is still being read."] : state === "webhook_only" ? [says] : []), ...warnings],
-  })), ...(found?.payments ? [{ name: "Payments", enabled: true, last_ok_at: null, last_error: null, warnings: [`${twiceWords(found).title}, and ${once ? "still count twice" : "both are counted"}, so revenue is too high. get_payment_connections says by how much.`] }] : [])];
+  })), ...(found?.payments ? [{ name: "Payments", enabled: true, last_ok_at: null, last_error: null, warnings: [
+    `${money ? twiceWords(found).title : `Some payments came from ${ownPlaces(found.own, true)} and from ${named(found.providers)}`}, and ${once ? "still count twice" : "both are counted"}, so revenue is too high.${money ? " get_payment_connections says by how much." : ""}`,
+  ] }] : [])];
 }
 
 const cents = (amounts: Record<string, number>) => Object.fromEntries(Object.entries(amounts).map(([currency, amount]) => [currency, Math.round(amount * 100) / 100]));
@@ -138,13 +141,16 @@ export const getPaymentConnections: Report = {
 };
 
 const PROVIDER = { provider: { type: "string", enum: Object.keys(PROVIDERS), description: "Who takes the payments." } };
-/** Marked like this it is hidden in forms, and left out wherever a change is noted. */
+/** Marked like this it is hidden in forms and left out wherever a change is noted, and no assistant is offered the change. */
 const SECRET = { type: "string", writeOnly: true, format: "password" };
-const providerIn = (value: unknown): Provider => { if (!isProvider(value)) throw new Error(`provider must be one of ${Object.keys(PROVIDERS).join(", ")}.`); return value; };
-const flag = (name: string, value: unknown, fallback: boolean): boolean => { if (value === undefined) return fallback; if (typeof value !== "boolean") throw new Error(`${name} must be true or false.`); return value; };
+const providerIn = (value: unknown): Provider => { if (!isProvider(value)) throw new Wrong("wrong_value", `provider must be one of ${Object.keys(PROVIDERS).join(", ")}.`, { field: "provider", known: Object.keys(PROVIDERS) }); return value; };
+const flag = (name: string, value: unknown, fallback: boolean): boolean => { if (value === undefined) return fallback; if (typeof value !== "boolean") throw new Wrong("wrong_value", `${name} must be true or false.`, { field: name }); return value; };
 const rowOf = async (site: Site, provider: Provider) => (await paidBy(site)).find(row => row.provider === provider)!;
 /** In a program nobody can be asked, so the question is an error that says how to answer it. */
-const question = (name: string, others: Others) => { const { title, text } = otherWords(name, others), ways = [...(others.mixes ? [] : ['old: "keep" to keep them']), ...(others.keeps ? [] : ['old: "drop" to take them out'])]; return `${title}. ${text}${ways.length ? ` Send ${ways.join(", or ")}.` : ""} Nothing has changed.`; };
+function question(name: string, others: Others): Wrong {
+  const { title, text } = otherWords(name, others), ways = { ...(others.mixes ? {} : { keep: "to keep them" }), ...(others.keeps ? {} : { drop: "to take them out" }) }, known = Object.keys(ways);
+  return new Wrong(known.length ? "missing" : "no_right", `${title}. ${text}${known.length ? ` Send ${Object.entries(ways).map(([old, what]) => `old: "${old}" ${what}`).join(", or ")}.` : ""} Nothing has changed.`, { field: "old", known });
+}
 
 export const connectPayments: Change = {
   name: "connect_payments", title: "Connect a payment provider", right: "share",
@@ -155,14 +161,14 @@ export const connectPayments: Change = {
     old: { type: "string", enum: ["keep", "drop"], description: "What becomes of payments that came from another account of this provider: keep them, or drop them for good, which needs the right to delete. Only needed when the answer asks for it." },
   }, ["provider", "key"]),
   async run(site, args, by, { dry, may = () => false }) {
-    const provider = providerIn(args.provider), name = PROVIDERS[provider], old = oldIn(args.old), member = by.kind === "member" ? by.id : null, here = await rowOf(site, provider);
-    if (typeof args.key !== "string" || !args.key.trim()) throw new Error("key is missing.");
-    if (args.old !== undefined && !old) throw new Error("old must be keep or drop.");
-    if (old === "drop" && !may("delete")) throw new Error(`This would delete payments for good. ${onlyFor("delete")}`);
+    const provider = providerIn(args.provider), name = PROVIDERS[provider], old = oldIn(args.old), member = by.kind === "member" ? by.id : by.person ?? null, here = await rowOf(site, provider);
+    if (typeof args.key !== "string" || !args.key.trim()) throw new Wrong("missing", "key is missing.", { field: "key" });
+    if (args.old !== undefined && !old) throw new Wrong("wrong_value", "old must be keep or drop.", { field: "old", known: ["keep", "drop"] });
+    if (old === "drop" && !may("delete")) throw new Wrong("no_right", `This would delete payments for good. It needs the right "${RIGHTS.delete.label}".`, { field: "old" });
     if (!hosted() && !may("plan")) await staysOut(provider, args.shop);
     const others = provider === "stripe" ? await connectStripe(site.id, args.key.slice(0, 300), undefined, old, dry, member) : await connectProvider(site.id, provider, args, member, publicUrl(), old, dry);
-    if (others && !old) throw new Error(question(name, { ...others, keeps: !may("delete") }));
-    if (dry) return { would: `${here.key ? `${name} would get this key.` : `${name} would be connected.`} ${others ? (old === "drop" ? `${several(others.others, "payment")} of the former account would be taken out for good.` : `${several(others.others, "payment")} of the former account would stay, and its subscriptions would leave.`) : here.key ? "It goes on where it is." : "Everything since your first day would be read."}` };
+    if (others && !old) throw question(name, { ...others, keeps: !may("delete") });
+    if (dry) return { dry: true, would: `${here.key ? `${name} would get this key.` : `${name} would be connected.`} ${others ? (old === "drop" ? `${several(others.others, "payment")} of the former account would be taken out for good.` : `${several(others.others, "payment")} of the former account would stay, and its subscriptions would leave.`) : here.key ? "It goes on where it is." : "Everything since your first day would be read."}` };
     // A service reads in the background. An install of one's own begins now, and nobody waits for it here.
     if (provider === "stripe" && !hosted()) void readStripeSoon(site.id).catch(error => console.error("[frondsight] first read from Stripe failed:", (error as Error).message));
     return { did: `${name} ${here.key ? "has this key now" : "is connected"}. What it brings in is read in the background.`, connection: await rowOf(site, provider) };
@@ -170,17 +176,17 @@ export const connectPayments: Change = {
 };
 
 export const disconnectPayments: Change = {
-  name: "disconnect_payments", title: "Disconnect a payment provider", right: "share",
+  name: "disconnect_payments", title: "Disconnect a payment provider", right: "share", destroys: true, evenLocked: true,
   description: "Removes the key of a provider, and its webhook. Payments and refunds that were read stay, except those of a sandbox. Subscriptions leave, because nobody would say any more when one ends. Connecting again brings them back.",
   input: object(PROVIDER, ["provider"]),
   async run(site, args, _, { dry }) {
     const provider = providerIn(args.provider), { name, state, key, payments, subscriptions, webhook } = await rowOf(site, provider);
-    if (state === "not_connected") throw new Error(`${name} is not connected.`);
+    if (state === "not_connected") throw new Wrong("not_found", `${name} is not connected.`, { field: "provider" });
     const gone = key?.sandbox, many = (subscriptions?.running ?? 0) + (subscriptions?.ended ?? 0), hook = provider === "stripe" && webhook.state !== "none", words = (would: boolean) => [
       `${name} ${would ? "would be" : "is"} disconnected.`, gone ? `${several(payments, "payment")} from the sandbox ${would ? "would leave" : payments === 1 ? "has left" : "have left"} with it.` : payments ? `${several(payments, "payment")} ${would ? "would stay" : payments === 1 ? "stays" : "stay"}.` : "",
       many ? `${several(many, "subscription")} ${would ? "would leave" : many === 1 ? "has left" : "have left"}, because nobody would say any more when one ends.` : "", hook ? `Its webhook ${would ? "would no longer be" : "is no longer"} listened to. Remove the endpoint in Stripe too, so that it stops trying.` : "",
     ].filter(Boolean).join(" ");
-    if (dry) return { would: words(true) };
+    if (dry) return { dry: true, would: words(true) };
     if (provider !== "stripe") await disconnectProvider(site.id, provider);
     else { await disconnectStripe(site.id); if (hook) await saveStripeSecret(site.id, null); }
     return { did: words(false) };
@@ -194,7 +200,7 @@ export const readPaymentsAgain: Change = {
   async run(site, args, _, { dry }) {
     const provider = providerIn(args.provider), name = PROVIDERS[provider];
     await readAgain(site.id, provider, new Date(), dry);
-    if (dry) return { would: `Everything from ${name} would be read once more. Nothing would count twice.` };
+    if (dry) return { dry: true, would: `Everything from ${name} would be read once more. Nothing would count twice.` };
     // As above: a service has its turns, and an install of one's own begins now.
     if (provider === "stripe" && !hosted()) void readStripeSoon(site.id).catch(error => console.error("[frondsight] reading Stripe once more failed:", (error as Error).message));
     return { did: `Everything from ${name} is read once more, in the background. Nothing counts twice.` };
@@ -207,17 +213,17 @@ export const countPaymentsOnce: Change = {
   input: object({ once: { type: "boolean", description: "Whether only the provider's amounts count. Default true." }, past: { type: "boolean", description: "With once: true, also take the amounts off your payments that are here already and count twice. Default true." } }),
   async run(site, args, _, { dry }) {
     const once = flag("once", args.once, true), past = flag("past", args.past, true), { told, out, found } = await twiceOf(site.id), twice = found?.payments ?? 0, sum = sums(found?.amounts ?? {});
-    if (!once && args.past !== undefined) throw new Error("past only goes with once: true.");
+    if (!once && args.past !== undefined) throw new Wrong("wrong_value", "past only goes with once: true.", { field: "past" });
     const own = ownPlaces(found?.own.length ? found.own : ["server", "sync"]), from = told.length ? named(told) : null, say = (would: string, does: string) => (dry ? would : does);
     const words = (once ? [
       from ? `Only payments from ${from} ${say("would count", "count")} from now on.` : `Only payments from a provider ${say("would count", "count")} from now on. None is connected, so yours go on counting until then.`,
       !twice ? "" : past ? `The amount ${say("would be", "is")} taken off ${several(twice, "payment")} from ${own}${sum ? `, so revenue ${say("would be", "is")} ${sum} lower` : ""}.` : `${several(twice, "payment")} that ${twice === 1 ? "is here and counts" : "are here and count"} twice ${say("would stay", twice === 1 ? "stays" : "stay")} as ${twice === 1 ? "it is" : "they are"}.`,
     ] : [`Payments from ${own}${from ? ` and from ${from}` : ""} ${say("would count", "count")}.`, out ? `${several(out, "amount")} of yours that ${out === 1 ? "is" : "are"} left out ${say("would be", out === 1 ? "is" : "are")} put back.` : ""]).filter(Boolean).join(" ");
-    if (dry) return { would: words };
+    if (dry) return { dry: true, would: words };
     await (once ? countOnce(site, past) : countBoth(site));
     return { did: words };
   },
 };
 
-/** What can be changed about payments, for the address of the API and the command line. None of it is ever offered to a connected assistant, because `share` is not among its rights. */
-export const changes: Change[] = [connectPayments, disconnectPayments, readPaymentsAgain, countPaymentsOnce];
+/** What a program can change about payments. The list of changes takes them from this file. */
+export const paymentChanges: Change[] = [connectPayments, disconnectPayments, readPaymentsAgain, countPaymentsOnce];

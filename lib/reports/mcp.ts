@@ -54,7 +54,7 @@ export async function answerMcp(reader: Reader, message: Message, headers: Heade
         const missing = report ? lacks(report.name, reader.rights) : needs && !reader.rights.includes(needs) ? needs : undefined;
         if (missing) throw new Error(`This connection may not do that. It needs the right "${RIGHTS[missing].label}", which whoever connected it can tick in FrondSight under Settings, API and assistants.`);
         const here = () => placeOf(reader.opened!, reader.sites);
-        const answer = told ? await placeReport(told, await here(), all) : made ? await runChange(made, await here(), all, reader.by) : report ? await reportFor(report, siteFor(reader, site), rest, reader.rights) : await runChange(change!, siteFor(reader, site), rest, reader.by);
+        const answer = told ? await placeReport(told, await here(), all) : made ? await runChange(made, await here(), all, reader.by, reader.rights) : report ? await reportFor(report, siteFor(reader, site), rest, reader.rights) : await runChange(change!, siteFor(reader, site), rest, reader.by, reader.rights);
         return yes({ content: [{ type: "text", text: JSON.stringify(answer) }] });
       } catch (error) { return yes({ isError: true, content: [{ type: "text", text: publicMessage(error) }] }); }
     }
@@ -76,8 +76,8 @@ const mayChange = (rights: readonly Right[]) => changes.filter(forAssistants).so
 const CHANGING = " Some tools change something. Say what you are about to change before you do it, and use dry to see what would happen.";
 const instructionsFor = ({ sites, every, part, chosen, rights }: Reader) => `${every ? `${mayChange(rights) ? "Analytics" : "Read-only analytics"} for ${chosen ? "the sites that were chosen for this" : part ? "those sites that whoever connected this may open" : `every site of this ${hosted() ? "workspace" : "FrondSight install"}`}. Each question is about one site, so give its id.` : `${mayChange(rights) ? "Analytics" : "Read-only analytics"} for "${sites[0].name}".`}${mayChange(rights) ? CHANGING : ""} ${READING}${hosted() ? MISSING : ""}`;
 
-/** An assistant reads words that others wrote, and one of them could ask it for this. A new key would stand in a conversation, and a site that is deleted can be gone for good. So both take a program, whatever the key may do. */
-const forAssistants = ({ right }: Pick<Change, "right">) => right !== "keys" && right !== "delete";
+/** An assistant reads words that others wrote, and one of them could ask it for this. A new key would stand in a conversation, and so would one that has to be sent along. A site that is deleted can be gone for good. So all of these take a program, whatever the key may do. */
+const forAssistants = ({ right, input }: Pick<Change, "right" | "input">) => right !== "keys" && right !== "delete" && !Object.values(input.properties).some(field => "writeOnly" in field);
 /** What is about the workspace as a whole. */
 const placesFor = ({ opened, every }: Reader) => (opened ? { reports: placeReports.filter(report => isHere(report) && (every || report.name !== "list_sites")), changes: placeChanges.filter(forAssistants) } : { reports: [], changes: [] });
 /** With more sites than this, naming them all in every tool would cost more than asking for the list. */

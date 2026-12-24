@@ -144,6 +144,30 @@ FrondSight knows ids and no names. So the page of an account, a single visit, Li
 
 Payments and refunds that were read stay. Subscriptions leave, because nobody would say any more when one ends. Connecting the same account again brings them back, and nothing counts twice.
 
+## From a program
+
+A program can connect a provider too, for example one that sets up a site for each of its customers. It needs [a key](api.md#get-a-key) with the right "Share and connect":
+
+```bash
+curl https://analytics.example.com/api/v1/changes/connect_payments \
+  -H "Authorization: Bearer $FRONDSIGHT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"provider":"stripe","key":"rk_live_your_restricted_key"}'
+```
+
+| To do this | Ask |
+| --- | --- |
+| Connect a provider, or give it another key | `connect_payments` |
+| Disconnect it | `disconnect_payments` |
+| Read everything of it again | `read_payments_again` |
+| Count payments once that you tell of as well | `count_payments_once` |
+| See how each provider is doing | `get_payment_connections` |
+
+- The key is tried first, and nothing changes when it does not work. No answer, no error and no log shows it.
+- WooCommerce also takes `shop` and `secret`, and Shopify `shop` and `client`.
+- When the key belongs to another account than the payments that are here, the answer is an error with the field `old`. Send `"old": "keep"` if you have moved, or `"old": "drop"` to take the former payments out. That needs the right "Delete for good" as well.
+- An [assistant](claude.md) is never offered `connect_payments`, because a key that stands in a chat is no secret any more.
+
 ## Several currencies
 
 Reports count in one currency, that of the site. Amounts in another one are left out of the sums and listed apart, because adding dollars to euros gives a number that means nothing.

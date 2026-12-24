@@ -16,6 +16,7 @@ import { askAgain, holdStripe, NAMED, staysHere } from "./charge.ts";
 import { customerOf, nameFor, numberOf } from "./common.ts";
 import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "./held.ts";
 import { fromProvider, PAYMENTS } from "./names.ts";
+import { Wrong } from "../reports/wrong.ts";
 import { readPayersAgain } from "../sync/again.ts";
 import { dropGuests, OURS } from "./owner.ts";
 import { choiceOf, newlySold, type Choice, type Chosen, type Sold } from "./sold.ts";
@@ -73,7 +74,7 @@ async function unhook(provider: PaymentProvider, row: Connection | undefined) {
 /**
  * Tries a key and keeps it. What it brings in is read afterwards, by `readProviders`. `origin` is the address of this install.
  * When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer.
- * `by` is the member who did it, or null for a key of theirs. With `dry` it stops before the first change, and still says when
+ * `by` is the member who did it, or whose key did. With `dry` it stops before the first change, and still says when
  * the payments belong to another account.
  */
 export async function connectProvider(siteId: string, id: unknown, given: Record<string, unknown>, by: string | null, origin: string, old?: Old, dry = false): Promise<Others | undefined> {
@@ -84,7 +85,7 @@ export async function connectProvider(siteId: string, id: unknown, given: Record
     // A full month may still connect. The read says itself that it waits.
     const no = await refusal(site, "payments");
     if (no && no.reason !== "full") throw new Error(no.text);
-    if (!limits.connect.allow(limitKey(site))) throw new Error("Too many tries. Wait a minute and try again.");
+    if (!limits.connect.allow(limitKey(site))) throw new Wrong("busy", "Too many tries. Wait a minute and try again.");
   }
   const end = AbortSignal.timeout(PATIENCE), late = (error: unknown): never => { throw end.aborted ? new Error(`${provider.name} did not answer in time. Try again in a moment.`) : error; }, checked = await provider.check(typed, { signal: end }).catch(late);
   const { link } = checked, before = await connection(site.id, provider.id);

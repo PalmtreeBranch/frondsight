@@ -490,9 +490,9 @@ const every: Report[] = [
   },
   {
     name: "get_data_status", title: "Data status", description: "Whether everything that is connected is up to date: databases, Stripe and other payment providers, Search Console, ad accounts and custom domains, and whether payments count twice. Check it when a number looks too low or too high.", input: object({}), everybody: "It is about connections and not about visitors.",
-    async run(site) {
+    async run(site, _args, viewer) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, payments, outside, known, names] = await Promise.all([listSources(site.id), paymentStatus(site), sql<{ of: string; last_ok_at: Date | null; last_error: string | null }>("select service as of, ok_at as last_ok_at, error as last_error from frondsight.outside where site_id = $1 order by 1", [site.id]), gapOf(site, back(90)), namesStatus(site)]);
+      const [databases, payments, outside, known, names] = await Promise.all([listSources(site.id), paymentStatus(site, viewer.money), sql<{ of: string; last_ok_at: Date | null; last_error: string | null }>("select service as of, ok_at as last_ok_at, error as last_error from frondsight.outside where site_id = $1 order by 1", [site.id]), gapOf(site, back(90)), namesStatus(site)]);
       const warnings = Object.values(known);
       return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...payments,
         ...outside.map(({ of, ...row }) => ({ name: OUTSIDE[of] ?? of, enabled: true, ...row, warnings: [] })), ...names];

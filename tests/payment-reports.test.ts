@@ -11,7 +11,7 @@ import { readProviders } from "../lib/payments/read.ts";
 import { lookTwice, twiceOf } from "../lib/payments/twice.ts";
 import type { Other } from "../lib/payments/types.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
-import { changes, paidBy } from "../lib/reports/payments.ts";
+import { paidBy, paymentChanges as changes } from "../lib/reports/payments.ts";
 import { reportByName } from "../lib/reports/registry.ts";
 import type { By } from "../lib/reports/types.ts";
 import { connectStripe } from "../lib/stripe/connect.ts";
@@ -125,8 +125,8 @@ describe("payments that count twice", () => {
 
   it("count once when a program says so, and both again when it takes that back", async () => {
     await both(); expect(await revenue()).toBe(294); const was = await everything();
-    expect(await change("count_payments_once", {}, true)).toEqual({ would: "Only payments from Stripe would count from now on. The amount would be taken off 3 payments from your server, so revenue would be EUR 147 lower." });
-    expect(await change("count_payments_once", { past: false }, true)).toEqual({ would: "Only payments from Stripe would count from now on. 3 payments that are here and count twice would stay as they are." }); expect(await everything()).toBe(was);
+    expect(await change("count_payments_once", {}, true)).toEqual({ dry: true, would: "Only payments from Stripe would count from now on. The amount would be taken off 3 payments from your server, so revenue would be EUR 147 lower." });
+    expect(await change("count_payments_once", { past: false }, true)).toEqual({ dry: true, would: "Only payments from Stripe would count from now on. 3 payments that are here and count twice would stay as they are." }); expect(await everything()).toBe(was);
     expect(await change("count_payments_once", { once: true })).toEqual({ did: "Only payments from Stripe count from now on. The amount is taken off 3 payments from your server, so revenue is EUR 147 lower." }); expect(await revenue()).toBe(147);
     expect(await report()).toMatchObject({ ownPayments: { count: false, leftOut: 3 }, countedTwice: { payments: 0, says: "Nothing counts twice." } }); expect((await status()).some(item => item.name === "Payments")).toBe(false);
     expect(await change("count_payments_once", { once: false }, true)).toMatchObject({ would: expect.stringContaining("3 amounts of yours that are left out would be put back.") });
@@ -135,20 +135,20 @@ describe("payments that count twice", () => {
 
   it("refuses what makes no sense", async () => {
     await expect(change("count_payments_once", { once: "yes" })).rejects.toThrow("once must be true or false."); await expect(change("count_payments_once", { once: false, past: true })).rejects.toThrow("past only goes with once: true.");
-    expect(await change("count_payments_once", {}, true)).toEqual({ would: "Only payments from a provider would count from now on. None is connected, so yours go on counting until then." });
+    expect(await change("count_payments_once", {}, true)).toEqual({ dry: true, would: "Only payments from a provider would count from now on. None is connected, so yours go on counting until then." });
   });
 });
 
 describe("connecting from a program", () => {
   it("tries the key, and does nothing when it is only asked what would happen", async () => {
     await sells(); const was = await everything();
-    expect(await change("connect_payments", { provider: "stripe", key: KEY }, true)).toEqual({ would: "Stripe would be connected. Everything since your first day would be read." }); expect(await everything()).toBe(was);
+    expect(await change("connect_payments", { provider: "stripe", key: KEY }, true)).toEqual({ dry: true, would: "Stripe would be connected. Everything since your first day would be read." }); expect(await everything()).toBe(was);
     await expect(change("connect_payments", { provider: "stripe", key: "rk_live_unknown12345678" }, true)).rejects.toThrow("Stripe does not know this key.");
     expect(await change("connect_payments", { provider: "stripe", key: KEY })).toMatchObject({ did: "Stripe is connected. What it brings in is read in the background.", connection: { provider: "stripe", state: "reading" } }); await readStripe("s1");
     // Nobody is a member here, so no member is named as the one who did it.
-    const fake = await only(new FakePolar()); expect(await change("connect_payments", { provider: "polar", ...fake.given }, true)).toEqual({ would: "Polar would be connected. Everything since your first day would be read." }); expect(await sql("select 1 from frondsight.payment_connections")).toEqual([]); expect(fake.asked.some(line => /POST|DELETE/.test(line))).toBe(false);
+    const fake = await only(new FakePolar()); expect(await change("connect_payments", { provider: "polar", ...fake.given }, true)).toEqual({ dry: true, would: "Polar would be connected. Everything since your first day would be read." }); expect(await sql("select 1 from frondsight.payment_connections")).toEqual([]); expect(fake.asked.some(line => /POST|DELETE/.test(line))).toBe(false);
     await change("connect_payments", { provider: "polar", ...fake.given }); expect(await sql("select created_by from frondsight.payment_connections")).toEqual([{ created_by: null }]); await read();
-    expect(await change("connect_payments", { provider: "polar", ...fake.given }, true)).toEqual({ would: "Polar would get this key. It goes on where it is." }); expect((await change("connect_payments", { provider: "polar", ...fake.given })).did).toBe("Polar has this key now. What it brings in is read in the background.");
+    expect(await change("connect_payments", { provider: "polar", ...fake.given }, true)).toEqual({ dry: true, would: "Polar would get this key. It goes on where it is." }); expect((await change("connect_payments", { provider: "polar", ...fake.given })).did).toBe("Polar has this key now. What it brings in is read in the background.");
     const ann = await makeMember("ann@example.com", "admin", workspace), by = () => sql("select created_by from frondsight.stripe_connections union all select created_by from frondsight.payment_connections"); expect(await by()).toEqual([{ created_by: null }, { created_by: null }]);
     for (const given of [{ provider: "stripe", key: KEY }, { provider: "polar", ...fake.given }]) await changes[0].run(site, given, { kind: "member", id: ann.id, name: "Ann" }, { dry: false }); expect(await by()).toEqual([{ created_by: ann.id }, { created_by: ann.id }]);
   });
@@ -158,8 +158,8 @@ describe("connecting from a program", () => {
       next.add("/v1/charges", charge(1000, at(2), { currency: "eur" }));
       const asks = "This key belongs to another account. 3 payments came from the former Stripe account. Keep them if you have moved, so that revenue goes back to before the move. Take them out if they do not belong here. Subscriptions of the former account leave either way, because nobody would say any more when one ends. Send old: \"keep\" to keep them, or old: \"drop\" to take them out. Nothing has changed.";
       for (const dry of [true, false]) await expect(change("connect_payments", { provider: "stripe", key: KEY }, dry)).rejects.toThrow(asks);
-      expect(await change("connect_payments", { provider: "stripe", key: KEY, old: "keep" }, true)).toEqual({ would: "Stripe would get this key. 3 payments of the former account would stay, and its subscriptions would leave." });
-      expect(await change("connect_payments", { provider: "stripe", key: KEY, old: "drop" }, true)).toEqual({ would: "Stripe would get this key. 3 payments of the former account would be taken out for good." }); expect(await everything()).toBe(was);
+      expect(await change("connect_payments", { provider: "stripe", key: KEY, old: "keep" }, true)).toEqual({ dry: true, would: "Stripe would get this key. 3 payments of the former account would stay, and its subscriptions would leave." });
+      expect(await change("connect_payments", { provider: "stripe", key: KEY, old: "drop" }, true)).toEqual({ dry: true, would: "Stripe would get this key. 3 payments of the former account would be taken out for good." }); expect(await everything()).toBe(was);
       await expect(change("connect_payments", { provider: "stripe", key: KEY, old: "both" })).rejects.toThrow("old must be keep or drop."); await change("connect_payments", { provider: "stripe", key: KEY, old: "drop" }); await readStripe("s1"); expect(await row("stripe")).toMatchObject({ payments: 1 }); expect(await revenue()).toBe(10);
     } finally { await next.stop(); }
   });
@@ -168,9 +168,9 @@ describe("connecting from a program", () => {
     await sells(); await connectStripe("s1", KEY); await readStripe("s1"); const next = new FakeStripe(); process.env.STRIPE_API_URL = await next.start(); try {
       next.add("/v1/charges", charge(1000, at(2), { currency: "eur" })); const was = await everything(), link = (old?: string, dry = false) => change("connect_payments", { provider: "stripe", key: KEY, ...(old && { old }) }, dry, "editor");
       for (const dry of [true, false]) await expect(link(undefined, dry)).rejects.toThrow("Keep them if you have moved, so that revenue goes back to before the move. If they do not belong here, ask an admin to connect this account. Only an admin can take them out. Subscriptions of the former account leave either way, because nobody would say any more when one ends. Send old: \"keep\" to keep them. Nothing has changed.");
-      for (const dry of [true, false]) await expect(link("drop", dry)).rejects.toThrow("This would delete payments for good. Only an admin can do this.");
+      for (const dry of [true, false]) await expect(link("drop", dry)).rejects.toThrow('This would delete payments for good. It needs the right "Delete for good".');
       // Whoever forgets to say what somebody may do gives away nothing.
-      await expect(changes[0].run(site, { provider: "stripe", key: KEY, old: "drop" }, SCRIPT, { dry: false })).rejects.toThrow("Only an admin can do this."); expect(await everything()).toBe(was); expect(next.asked.length).toBeGreaterThan(0);
+      await expect(changes[0].run(site, { provider: "stripe", key: KEY, old: "drop" }, SCRIPT, { dry: false })).rejects.toThrow('It needs the right "Delete for good".'); expect(await everything()).toBe(was); expect(next.asked.length).toBeGreaterThan(0);
       expect((await link("keep")).did).toBe("Stripe has this key now. What it brings in is read in the background."); await readStripe("s1"); expect(await row("stripe")).toMatchObject({ payments: 4 });
     } finally { await next.stop(); }
     const first = await only(new FakeWooCommerce(false)); first.sell(1, Date.now() - 30 * DAY, DAY); await change("connect_payments", { provider: "woocommerce", ...first.given }); await read(); const shop = await only(new FakeWooCommerce(false, "https://globex.example.com")); shop.sell(1, Date.now() - 20 * DAY, DAY, 1);
@@ -194,7 +194,7 @@ describe("disconnecting and reading again from a program", () => {
   it("keeps the payments, and ends the webhook of Stripe as well", async () => {
     await sells(); const buyer = customer(at(40), { account_id: "globex" }), plan = subscription(buyer, [[price(2900, { currency: "eur" })]], at(35)); shop.add("/v1/customers", buyer); shop.add("/v1/subscriptions", plan); await connectStripe("s1", KEY); await readStripe("s1");
     await sql("update frondsight.sites set stripe_secret_enc = $1", [encrypt(`whsec_${"a".repeat(24)}`)]); const paid = (await row("stripe")).payments, was = await everything(), rest = `disconnected. ${paid} payments`;
-    expect(await change("disconnect_payments", { provider: "stripe" }, true)).toEqual({ would: `Stripe would be ${rest} would stay. 1 subscription would leave, because nobody would say any more when one ends. Its webhook would no longer be listened to. Remove the endpoint in Stripe too, so that it stops trying.` }); expect(await everything()).toBe(was);
+    expect(await change("disconnect_payments", { provider: "stripe" }, true)).toEqual({ dry: true, would: `Stripe would be ${rest} would stay. 1 subscription would leave, because nobody would say any more when one ends. Its webhook would no longer be listened to. Remove the endpoint in Stripe too, so that it stops trying.` }); expect(await everything()).toBe(was);
     expect(await change("disconnect_payments", { provider: "stripe" })).toEqual({ did: `Stripe is ${rest} stay. 1 subscription has left, because nobody would say any more when one ends. Its webhook is no longer listened to. Remove the endpoint in Stripe too, so that it stops trying.` });
     expect(await sql("select stripe_secret_enc from frondsight.sites")).toEqual([{ stripe_secret_enc: null }]); expect(await row("stripe")).toMatchObject({ state: "not_connected", payments: paid, key: null }); await expect(change("disconnect_payments", { provider: "stripe" })).rejects.toThrow("Stripe is not connected.");
   });
@@ -206,7 +206,7 @@ describe("disconnecting and reading again from a program", () => {
 
   it("reads everything once more, once an hour", async () => {
     await sells(); await connectStripe("s1", KEY); await expect(change("read_payments_again", { provider: "stripe" })).rejects.toThrow("Everything from Stripe is being read right now. It can be read again once that is done."); await readStripe("s1"); const was = await everything();
-    expect(await change("read_payments_again", { provider: "stripe" }, true)).toEqual({ would: "Everything from Stripe would be read once more. Nothing would count twice." }); expect(await everything()).toBe(was);
+    expect(await change("read_payments_again", { provider: "stripe" }, true)).toEqual({ dry: true, would: "Everything from Stripe would be read once more. Nothing would count twice." }); expect(await everything()).toBe(was);
     expect(await change("read_payments_again", { provider: "stripe" })).toEqual({ did: "Everything from Stripe is read once more, in the background. Nothing counts twice." }); await readStripe("s1"); expect(await revenue()).toBe(147); expect((await row("stripe")).payments).toBe(3);
     for (const dry of [true, false]) await expect(change("read_payments_again", { provider: "stripe" }, dry)).rejects.toThrow(/^Everything from Stripe was read again within the last hour\. The next time is possible at \d\d:\d\d\.$/);
   });
