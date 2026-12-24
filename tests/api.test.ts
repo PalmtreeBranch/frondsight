@@ -70,6 +70,8 @@ describe("how often a program may ask", () => {
       const other = await make(); expect((await ask("list_events")).headers.get("ratelimit-limit")).toBe("60");
       for (let i = 0; i < 59; i++) await ask("nosuch"); expect((await ask("list_events")).status).toBe(429); expect((await ask("list_events", "", other)).status).toBe(200);
       for (let i = 0; i < 59; i++) await ask("nosuch", "", other); const third = await ask("list_events", "", await make()); expect([third.status, third.headers.get("ratelimit-limit")]).toEqual([429, "120"]);
+      // Whichever ends first is told, and that is the one with fewer left, not the one of which more is used.
+      calm(); for (let i = 0; i < 30; i++) await ask("nosuch"); const fresh = await ask("list_events", "", other); expect(["limit", "remaining"].map(word => fresh.headers.get(`ratelimit-${word}`))).toEqual(["60", "59"]);
       calm(); limits.work.charge(ws, 25); const slow = await ask("list_events"); expect([slow.status, slow.body.code]).toEqual([429, "too_much_work"]); expect(Number(slow.headers.get("retry-after"))).toBeGreaterThanOrEqual(15);
       calm(); await ask("get_overview"); expect(limits.work.look(ws, 0).left).toBeLessThan(20);
     } finally { off(); }

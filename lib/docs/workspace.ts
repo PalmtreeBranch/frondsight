@@ -19,7 +19,7 @@ export const PLACES: Record<string, Answered & { given: unknown }> = {
       everySite: yes("Whether it opens every site of the workspace, also new ones."), sites: list("The sites it opens now.", NAMED), endsAt: maybe(moment("When it ends. Null for never.")),
       workspace: group("Where it belongs.", { id: text("The id of the workspace."), name: maybe(text("Its name.")) }),
     },
-    given: { kind: "key", id: KEY, name: "Reports", rights: [{ right: "read", means: "Read reports" }], everySite: false, sites: [{ id: SITE, name: "Acme" }], endsAt: null, workspace: { id: "0d1c9ad2-3ad4-4f0c-9a26-6f2a4a4b1d11", name: "Acme" } },
+    given: { kind: "key", id: KEY, name: "Reports", rights: [{ right: "read", means: "Read sums" }], everySite: false, sites: [{ id: SITE, name: "Acme" }], endsAt: null, workspace: { id: "0d1c9ad2-3ad4-4f0c-9a26-6f2a4a4b1d11", name: "Acme" } },
   },
   list_sites: {
     part: "Everything else", about: "Every site that this key opens, with its settings and its tag.", ask: {}, list: true, more: "`GET /api/v1/sites` answers the same.",

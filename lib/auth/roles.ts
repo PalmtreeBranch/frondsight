@@ -14,7 +14,7 @@ export const RIGHTS = {
   spend: { label: "Send ad costs", hint: "What campaigns cost, day by day." },
   export: { label: "Take raw rows", hint: "Visits, payments, accounts and leads, one row for each." },
   erase: { label: "Erase one person", hint: "One account or one user, with everything about them." },
-  delete: { label: "Delete for good", hint: "Visits, events, payments and whole sites." },
+  delete: { label: "Delete for good", hint: "Whole sites, with everything in them." },
   people: { label: "Manage people", hint: "Invite and remove viewers and editors." },
   keys: { label: "Manage keys", hint: "Make, renew and end keys that open no more than this one." },
   plan: { label: "Plan and data", hint: "The bill, how long data is kept, and closing the workspace." },

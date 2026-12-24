@@ -19,7 +19,7 @@ export function takeTurn({ id, workspaceId }: Pick<Opened, "id" | "workspaceId">
   const [short] = [key, ...(all ? [all] : [])].filter(({ left }) => left < Math.min(cost, key.of));
   if (short) { const wait = short.wait + 1; return { headers: { ...say(short), "retry-after": String(wait) }, refused: { error: `${short.of} requests a minute for ${short === key ? "a key" : "all keys and apps of a workspace"}. Wait ${seconds(wait)}.`, code: "too_many", wait } }; }
   own.allow(id, cost); if (hosted()) limits.reports.allow(workspaceId, cost);
-  const nearer = all && all.left / all.of < key.left / key.of ? [limits.reports, workspaceId] as const : [own, id] as const;
+  const nearer = all && all.left < key.left ? [limits.reports, workspaceId] as const : [own, id] as const;
   return { headers: say(nearer[0].look(nearer[1])) };
 }
 /** What the questions of a program took at the database, once they are answered. */

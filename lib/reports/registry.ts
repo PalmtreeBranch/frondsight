@@ -425,7 +425,7 @@ const every: Report[] = [
     description: "What people typed into Google before they came, from Search Console: clicks, how often the site was shown, and its place among the answers. Only there when whoever connected Search Console let programs read it. Google counts days of its own and is two or three days behind, and left names the filters that it cannot follow. unclicked was shown and nobody clicked it.",
     async run(site, args, viewer) {
       const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "visits", viewer);
-      if (!(await mayShow(site.id, "api"))) throw new Wrong("switched_off", "Search terms are not open to programs here. Whoever connected Search Console can open them in the settings, under Search terms.");
+      if (!(await mayShow(site.id, "api"))) throw new Wrong("switched_off", "Search terms are not open to programs here. Whoever connected Search Console can open them under Sources, Search terms.");
       try {
         const { by, property, until, rows, unclicked, rest, total, before, left, notes, at } = await searchReport(site, range, { by: (args.by ?? "query") as SearchList, term: args.term ?? null, filters });
         return { period: said(range, site), ...note, by, property: property.name, countedUntil: until, total, before, rows, unclicked, rest, left, notes, askedAt: at };
