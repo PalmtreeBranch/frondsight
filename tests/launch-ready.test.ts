@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -165,6 +167,24 @@ describe("an update", () => {
     pad.rig.images[app] = "sha256:newer"; const newer = await pad.run(["update"]); expect(newer.code, newer.said).toBe(0); expect(newer.said).toContain("\nThe new version runs. Should it turn out to be wrong, this puts in the one before, and keeps all data: ./service.sh back\n"); expect(runs()).toBe("sha256:newer");
     // One that brings nothing new does not take the way back away.
     expect((await pad.run(["update"])).said).toContain("The app is the same as before"); expect((await pad.run(["back"])).said).toContain("The version before runs again."); expect(runs()).toBe(first);
+    // And once back, the same words do not lead to the wrong one again.
+    expect(await pad.run(["back"])).toEqual({ code: 1, said: "The version before the last update runs already.\n" }); expect(runs()).toBe(first);
+  });
+  it("asks before one that could not be taken back, and changes nothing without a yes", async () => {
+    const all = () => JSON.stringify(pad.rig.containers), asked = /\nWhat the database writes does not reach the storage for the backups, so there would be no way back to now\. Write yes to go on$/; pad.rig.front = true; await pad.run(["start"]); const ran = all();
+    pad.rig.deaf = true; pad.rig.images["frondsight-service-app"] = "sha256:newer";
+    for (const word of ["no", ""]) { const { code, said } = await pad.run(["update"], [[asked, word]]); expect(code).toBe(1); expect(said).toContain("[082]"); expect(said).toMatch(/Nothing was changed\.\n$/); expect(all()).toBe(ran); }
+    const { code, said } = await pad.run(["update"], [[asked, "yes"]]); expect(code, said).toBe(0); expect(said).toContain("\nThe new version runs."); expect(all()).not.toBe(ran);
+  });
+});
+
+describe("two commands at once", () => {
+  it("never both work on the service", async () => {
+    pad.rig.front = true; await pad.run(["start"]); const ran = JSON.stringify(pad.rig), env = pad.env;
+    // Somebody has the service already, as an update in another window does.
+    const other = spawn("flock", [pad.folder, "sh", "-c", "echo it is theirs; cat"], { stdio: ["pipe", "pipe", "inherit"] }), gone = once(other, "close"); await once(other.stdout, "data");
+    try { for (const words of [["start"], ["update"], ["back"], ["restore"], ["rehearse"], ["prepare"]]) expect(await pad.run(words), words[0]).toEqual({ code: 1, said: "Another command is at work on the service. Wait for its end.\n" }); } finally { other.stdin.end(); await gone; }
+    expect(JSON.stringify(pad.rig)).toBe(ran); expect(pad.env).toBe(env); expect((await pad.run(["start"])).code).toBe(0);
   });
 });
 

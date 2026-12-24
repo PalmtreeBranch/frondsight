@@ -8,12 +8,13 @@ export interface Rig {
   /** Whether there is a database on its disk. */ database: boolean; /** The seconds at which each backup was done. */ backups: number[]; /** Rows of customers at Stripe. */ billing: number;
   /** Whether the address answers with a certificate. */ front: boolean; /** What others say the address of this server is. */ ip?: string; /** Whether every check of an answer finds it right at once, for a test about something else. */ fine?: boolean; /** What else stands in the environment of whoever types. */ shell?: Record<string, string>; /** What it cannot do. */ broken?: "build" | "up"; /** What "docker ps" says is open. */ published: string;
   /** What happens while "views" sends page views. */ meanwhile?: () => void;
-  /** Whether a copy from "rehearse" is there. */ copied?: boolean;
+  /** Whether a copy from "rehearse" is there. */ copied?: boolean; /** What came along of daily_salts, which is in no backup. */ salts?: number;
   /** The life of the database that each backup was made in, when it is not the first one. */ made?: number[];
   /** The lives after the first one. A restore begins one: the second at which that was, and the life and the second to which it went back. */ lives?: Record<number, { began: number; from: number; until: number; /** Its file is not in this storage. */ lost?: boolean }>;
   /** The words of every restore that the tool for the backups has taken. */ restored?: string[][];
   /** Whether the tool for the backups cannot reach the storage. */
   deaf?: boolean;
+  /** Whether the folder in the storage belongs to a database that was never backed up. */ taken?: boolean;
   /** Settings that every program of the app gets besides, such as where the made-up Stripe is. */ app: Record<string, string>;
 }
 /** What was typed behind "docker", and where. Of the environment it gets what compose.yml asks for. */
@@ -36,7 +37,7 @@ function keeps(rig: Rig, [what, ...words]: string[]): Answer {
   const lives = rig.lives ?? {}, of = (at: number) => rig.made?.[at] ?? 1, newest = Math.max(1, ...Object.keys(lives).map(Number)), now = Math.floor(Date.now() / 1000);
   if (what === "repo-ls") return { code: 0, text: JSON.stringify({ ".": { type: "path" }, ...Object.fromEntries(Object.entries(lives).filter(([, { lost }]) => !lost).map(([life, { began }]) => [`${hex(Number(life))}.history`, { type: "file", size: 64, time: began }])) }) };
   if (what !== "restore" && rig.deaf) return { code: 0, text: JSON.stringify([{ archive: [], backup: [], name: "main", repo: [{ key: 1, status: { code: 99, message: "[HostConnectError] unable to get address for 's3.eu-1.example.com': [-2] Name or service not known" } }], status: { code: 99, message: "other" } }]) };
-  if (what !== "restore") return { code: 0, text: JSON.stringify([{ archive: [{ database: { id: 1 }, id: "17-1" }], backup: rig.backups.map((stop, i) => ({ archive: { start: `${hex(of(i))}0000000000000001`, stop: `${hex(of(i))}0000000000000002` }, info: { size: 1_000 }, label: `backup-${i}`, lsn: { start: "0/1", stop: "0/2" }, timestamp: { start: stop - 5, stop } })), status: { code: rig.backups.length ? 0 : 1 } }]) };
+  if (what !== "restore") return { code: 0, text: JSON.stringify([{ archive: [{ database: { id: 1 }, id: "17-1" }], backup: rig.backups.map((stop, i) => ({ archive: { start: `${hex(of(i))}0000000000000001`, stop: `${hex(of(i))}0000000000000002` }, info: { size: 1_000 }, label: `backup-${i}`, lsn: { start: "0/1", stop: "0/2" }, timestamp: { start: stop - 5, stop } })), status: { code: rig.backups.length ? 0 : rig.taken ? 2 : 1 } }]) };
   const word = (name: string) => words.find(one => one.startsWith(`--${name}=`))?.slice(name.length + 3), at = word("target") ? Date.parse(word("target")!) / 1000 : now, set = word("set") ? Number(word("set")!.slice(7)) : rig.backups.findLastIndex(stop => stop < at), wish = word("target-timeline"), life = wish === "current" ? of(set) : Number(wish ?? newest);
   (rig.restored ??= []).push(words);
   // Only what was not taken back by a later life leads there.
@@ -121,7 +122,7 @@ export function docker(rig: Rig, { words: args, folder, env }: Call): Answer {
     if (/count\(\*\) from frondsight\.billing/.test(text)) return end(0, String(rig.billing));
     if (/^delete from frondsight\.billing/.test(text)) { rig.billing = 0; return end(); }
     if (/pg_walfile_name/.test(text)) return end(0, hex(Math.max(1, ...Object.keys(rig.lives ?? {}).map(Number))));
-    return end(0, /pg_is_in_recovery/.test(text) ? "f" : /count\(\*\) from frondsight\.daily_salts/.test(text) ? "0" : "");
+    return end(0, /pg_is_in_recovery/.test(text) ? "f" : /count\(\*\) from frondsight\.daily_salts/.test(text) ? String(rig.salts ?? 0) : "");
   }
   if (what === "run") {
     const part = rest.find((word, i) => PARTS[word] && rest[i - 1] !== "--name")!, inside = rest.slice(rest.indexOf(part) + 1), entry = rest[rest.indexOf("--entrypoint") + 1];
@@ -130,6 +131,7 @@ export function docker(rig: Rig, { words: args, folder, env }: Call): Answer {
     if (part === "db" && entry === "test") return end(rig.database ? 0 : 1);
     if (part === "db" && entry === "sh" && /PG_VERSION/.test(inside.at(-1)!)) return end(0, rig.database ? "" : "none");
     if (part === "backup" && entry === "pgbackrest") return keeps(rig, inside);
+    if (part === "backup" && inside[0] === "check" && rig.deaf) return end(82, "", "ERROR: [082]: WAL segment 000000010000000000000001 was not archived before the 60000ms timeout");
   }
   return end();
 }

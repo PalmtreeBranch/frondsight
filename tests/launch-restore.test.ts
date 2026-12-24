@@ -56,3 +56,21 @@ describe("a restore", () => {
     let asked = 0; Object.defineProperty(pad.rig, "backups", { get: () => asked++ < 2 ? [EIGHT] : [] }); const silent = await pad.run(["restore"], EMPTY); expect(silent.code).toBe(1); expect(silent.said).toContain("The storage does not say which backups there are. The same command begins again."); expect(pad.rig.database).toBe(false);
   });
 });
+
+describe("a start without a database", () => {
+  it("makes a new one only when the storage is known to hold no other", async () => {
+    const stays = async (says: string) => { const { code, said } = await pad.run(["start"]); expect(code, said).toBe(1); expect(said).toContain(says); expect(pad.rig).toMatchObject({ database: false, containers: [] }); };
+    await stays("There is no database on this server, but there are backups of one in the storage. To bring it back: ./service.sh restore\n");
+    pad.rig.deaf = true; await stays("The storage for the backups does not answer as it should. docs/service.md says what the errors mean. Nothing was started.\n"); pad.rig.deaf = false;
+    Object.assign(pad.rig, { backups: [], taken: true }); await stays("That folder of the storage belongs to a database of which there is no backup. Set BACKUP_S3_FOLDER in .env to one that is not in use.\n");
+    pad.rig.taken = false; pad.rig.front = true; const { code, said } = await pad.run(["start"]); expect(code, said).toBe(0); expect(pad.rig.database).toBe(true);
+  });
+});
+
+describe("a rehearsal", () => {
+  it("opens no copy in which a visitor could be found again", async () => {
+    const opened = () => pad.programs().filter(line => line.trim() === "docker compose up -d --no-deps --wait web").length; pad.rig.salts = 1; const { code, said } = await pad.run(["rehearse"]);
+    expect(code).toBe(1); expect(said).toContain("The table daily_salts is not empty in the copy. It has to be, or a visitor could be found again. Do not go on, and find out why.\n"); expect(said).not.toContain("The copy was ready"); expect(opened()).toBe(0);
+    pad.rig.salts = 0; await pad.run(["rehearse", "stop"]); const right = await pad.run(["rehearse"]); expect(right.code, right.said).toBe(0); expect(right.said).toContain("The copy was ready after"); expect(opened()).toBe(1);
+  });
+});
