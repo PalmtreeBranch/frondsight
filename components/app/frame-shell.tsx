@@ -38,7 +38,7 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
       actions: [{ id: "new", label: "New workspace", icon: icons.add, onSelect: () => go("/workspace/new") }],
     }}
     nav={nav} sections={sections} address={id => paths.get(id)}
-    email={email} detail={here?.role} places={here ? [here] : places}>
+    email={email} detail={here?.role} places={here ? [here] : places} site={undefined}>
     {children}
   </MemberShell>;
 }
@@ -50,7 +50,7 @@ function OwnFrame({ email, places, known, every, items, paths, active, children 
   return <MemberShell skip="Skip to the page" activeId={active}
     workspace={{ name: "FrondSight", mark: <Mark />, panel: close => <SiteSwitcher sites={known} to={id => `/${id}`} after={places.some(place => place.adds) ? [{ id: "add", label: "Add a site", icon: icons.add, href: "/new" }] : []} onClose={close} /> }}
     nav={every} sections={[{ id: "own", label: "Sites", items }]} address={id => paths.get(id)}
-    email={email} detail={places[0]?.role} places={[]} entries={known.length ? [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${known[0].id}/settings?tab=team`) }] : []}>
+    email={email} detail={places[0]?.role} places={[]} site={undefined} entries={known.length ? [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${known[0].id}/settings?tab=team`) }] : []}>
     {children}
   </MemberShell>;
 }

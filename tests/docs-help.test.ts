@@ -4,15 +4,22 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hostedOn, makeMember, reset, sql, stop } from "./helpers.ts";
+import { hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import SiteLayout from "../app/[site]/layout.tsx";
 import { sawNews } from "../app/actions/help.ts";
 import { GET } from "../app/(public)/docs/about.json/route.ts";
+import { Frame } from "../components/app/frame.tsx";
 import { Providers, useNews } from "../components/app/providers.tsx";
 import { releases, type Release } from "../lib/docs/news.ts";
 import { opening } from "../lib/docs/read.ts";
 import { newsFor } from "../lib/docs/seen.ts";
-import { issueAt, linesOf, mailTo, pageAt, PAGES } from "../lib/help.ts";
+import { issueAt, linesOf, mailTo, pageAt, PAGES, type Asking } from "../lib/help.ts";
 import { REPOSITORY } from "../lib/repository.ts";
+import { VERSION } from "../lib/version.ts";
+
+/** What the frame around a page tells Help. */
+const told = vi.hoisted(() => [] as unknown[]);
+vi.mock("@/components/app/help", () => ({ Help: ({ asking }: { asking: unknown }) => { told.push(asking); return null; } }));
 
 const APP = new URL("../app/", import.meta.url), pages = readdirSync(APP, { recursive: true }).map(String).filter(name => /(^|\/)page\.tsx$/.test(name)), code = (page: string) => readFileSync(new URL(page, APP), "utf8");
 /** A page has the menu when it belongs to a site, or when it stands in the frame of whoever is signed in. */
@@ -70,6 +77,16 @@ describe("a mail for help", () => {
   it("is an issue on an install of one's own, which names no site because everybody can read it", () => {
     const issue = new URL(issueAt(REPOSITORY, asking)); expect(issue.href.startsWith(`${REPOSITORY}/issues/new?`)).toBe(true);
     expect(issue.searchParams.get("title")).toBe("One account: "); expect(issue.searchParams.get("body")!.trim()).toBe("Page: One account (/accounts/…)\nVersion: 0.3.0"); expect(decodeURIComponent(issue.href)).not.toMatch(/Acme|7f3a|ab12|example\.com|anna/);
+  });
+});
+
+describe("the frame around a page", () => {
+  it("tells Help which site is open, and whose it is", async () => {
+    off = hostedOn(); const id = await workspaceIn("active", { name: "Acme" }), member = await makeMember("jo@example.com", "viewer", id), jo = await signedIn(member); await makeSite("shop", { workspace_id: id, name: "shop.example.com" }); await makeSite("blog", { workspace_id: id, name: "blog.example.com" });
+    const last = async (page: (props: any) => unknown, params = {}) => { told.length = 0; await jo.show(page, params); expect(told).toHaveLength(1); return told[0] as Asking; };
+    for (const [site, name] of [["shop", "shop.example.com"], ["blog", "blog.example.com"]]) expect(linesOf(await last(SiteLayout, { site })).slice(0, 2)).toEqual([`Workspace: Acme (${id})`, `Site: ${name} (${site})`]);
+    // The other pages belong to no site.
+    expect(linesOf(await last(() => createElement(Providers, { service: { hosted: true, support: null }, children: createElement(Frame as any, { member, workspace: id }) })))).toEqual([`Workspace: Acme (${id})`, `Version: ${VERSION}`]);
   });
 });
 

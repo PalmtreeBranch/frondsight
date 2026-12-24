@@ -28,9 +28,9 @@ let shown: string | undefined;
  * The frame around every page of somebody who is signed in, with a site at hand or without one: a way past the menu, a focus
  * that goes along to a new page, what belongs to that person, and Help at the end of the menu.
  */
-export function MemberShell({ skip, email, detail, entries = [], places, address, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
+export function MemberShell({ skip, email, detail, entries = [], places, site, address, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
   /** What the link past the menu says. */ skip: string; email: string; detail?: string; /** What the menu of the person starts with. */ entries?: ScreenShellMenuItem[];
-  /** The workspace at hand, or all of theirs when none is. */ places: Place[]; address: (id: string) => string | undefined;
+  /** The workspace at hand, or all of theirs when none is. */ places: Place[]; /** The site that is open. Said by every frame, so that none forgets the one that somebody asks for help with. */ site: { id: string; name: string } | undefined; address: (id: string) => string | undefined;
 }) {
   const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { hosted, support } = useService(), news = useNews(), [, start] = useTransition(), [asking, setAsking] = useState<{ page?: Here; fresh: boolean }>(), [open, setOpen] = useState(false);
   const top = useRef<HTMLElement>(null);
@@ -42,11 +42,11 @@ export function MemberShell({ skip, email, detail, entries = [], places, address
     shown = pathname;
   }, [pathname]);
 
-  const { workspace, nav, sections } = shell, item = { id: "help", label: "Help", icon: icons.help };
+  const { nav, sections } = shell, item = { id: "help", label: "Help", icon: icons.help };
   // Where somebody is, is looked up when they ask, because a tab changes the address without a new page.
   const help = () => { setAsking({ page: pageAt(location.pathname, location.search), fresh: news.fresh }); setOpen(true); news.open(); };
   // The pages of a site have a section for what else belongs to it. Everywhere else Help stands with the first few.
-  const manage = sections?.some(({ id }) => id === "manage"), site = pathname.split("/")[1] === workspace.activeId ? { id: workspace.activeId, name: workspace.name } : undefined;
+  const manage = sections?.some(({ id }) => id === "manage");
   return <div className={ui.frame}>
     <a className={ui.skip} href="#content" onClick={event => { event.preventDefault(); top.current?.focus(); }}>{skip}</a>
     <ScreenShell aria-label="FrondSight" search={false} {...shell} nav={manage ? nav : [...nav, { ...item, dot: news.fresh }]} sections={manage ? sections!.map(section => (section.id === "manage" ? { ...section, items: [...section.items, { ...item, unread: news.fresh }] } : section)) : sections}
@@ -64,6 +64,6 @@ export function MemberShell({ skip, email, detail, entries = [], places, address
       }}>
       <main id="content" ref={top} tabIndex={-1} className={ui.main}>{children}</main>
     </ScreenShell>
-    {asking && <Help asking={{ page: asking.page, version: VERSION, site, workspaces: places }} support={support} fresh={asking.fresh} open={open} onOpenChange={setOpen} />}
+    <Help asking={{ page: asking?.page, version: VERSION, site, workspaces: places }} support={support} fresh={!!asking?.fresh} open={open} onOpenChange={setOpen} />
   </div>;
 }
