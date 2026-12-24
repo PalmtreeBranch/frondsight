@@ -39,6 +39,7 @@ const UNSEEN: Record<string, string> = {
   "get_domain.names.warning": "while something is in the way of a name",
   "get_payment_connections.providers.key.endsAt": "with a key that ends by itself", "get_payment_connections.providers.webhook.lastMessageAt": "after a message of a webhook",
   ...Object.fromEntries(["first", "all"].flatMap(which => ["payments", "revenue"].map(what => [`get_buyers.when.${which}Payments.${what}`, "where most payments come with a date and no time"]))),
+  ...Object.fromEntries(["", ".weekday", ".hours"].map(part => [`get_buyers.when.peakOfFirstPayments${part}`, "when one time of the week has the most, which depends on the hour at which the site is made up"])),
   "list_segments.leftOut": "for somebody who may not see customers",
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
