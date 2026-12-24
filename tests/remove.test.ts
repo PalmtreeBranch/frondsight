@@ -2,6 +2,8 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { countEvents, countVisits, deleteEvents, removeVisits, stopRemoving, switchShield } from "../app/actions/exclusions.ts";
+import { POST } from "../app/api/v1/changes/[name]/route.ts";
+import { createKey } from "../lib/auth/keys.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { changeLeftOut } from "../lib/ingest/left-out.ts";
 import { clockText, howMany, periodOf, removalOf, removeSome, startRemoval, stopRemoval, wantEvents, wantVisits, type Want } from "../lib/ingest/remove.ts";
@@ -33,7 +35,7 @@ describe("removing visits", () => {
     expect((await sql("select referrer_host from frondsight.sessions")).map(row => row.referrer_host)).toEqual(["news.example", "news.example"]);
     expect(await sql("select name, session_id, visitor_id from frondsight.events where name <> '$pageview' order by name")).toEqual(["exported", "invoice_paid", "lead"].map(name => ({ name, session_id: null, visitor_id: null })));
     expect(await sql("select session_id, visitor_id, referrer_host from frondsight.leads")).toEqual([{ session_id: null, visitor_id: null, referrer_host: "spam.example" }]); expect((await sql("select referrer_host from frondsight.accounts"))[0].referrer_host).toBe("spam.example");
-    expect(await removalOf("s1")).toMatchObject({ of: 3, done: 3, over: expect.any(String), what: "Visits, 2026-05-04, service spam.example" }); expect(await removalOf("s1", new Date(Date.now() + 25 * 3_600_000))).toBeNull();
+    expect(await removalOf("s1")).toMatchObject({ of: 3, done: 3, over: expect.any(String), what: "Visits, 2026-05-04, source spam.example" }); expect(await removalOf("s1", new Date(Date.now() + 25 * 3_600_000))).toBeNull();
   });
   it("goes in steps, one removal at a time, and what is stopped goes no further", async () => {
     await visits(1, 12_000); await startRemoval(await site(), await spam()); await expect(startRemoval(await site(), await spam())).rejects.toThrow("being removed already");
@@ -95,6 +97,12 @@ describe("for programs", () => {
     await expect(change("leave_out", { kind: "pages", remove: ["/never"] })).rejects.toThrow("not on the list"); await expect(change("leave_out", { kind: "pages", add: "x" })).rejects.toThrow("list of texts"); await expect(change("leave_out", { kind: "toString", add: ["x"] })).rejects.toThrow("one of");
     await expect(changeLeftOut("s1", "paths", Array.from({ length: 199 }, (_, i) => `/p${i}`), [])).rejects.toThrow("200 entries");
     const told = JSON.stringify(await reportByName("get_exclusions")!.run(await site(), {})); expect(told).toContain('"addresses":1'); expect(told).not.toContain("203.0.113"); expect(JSON.parse(told)).toMatchObject({ pages: ["/admin/*", "/thanks"], spamProtection: { mode: "auto", on: false }, removal: null });
+  });
+  it("needs a key with the right for it, and one for sending has none of them", async () => {
+    const key = await createKey("s1", "Server", "write"), send = async (name: string, body: object) => { const answer = await POST(new Request(`http://localhost/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return [answer.status, (await answer.json() as { error?: string }).error]; };
+    await visits(1, 2); const asked = [["leave_out", { kind: "pages", add: ["/*"], dry: true }], ["remove_visits", { ...DAY, dry: true }], ["delete_events", { ...DAY, event: "tested", dry: true }]] as const;
+    for (const [name, body] of asked) expect(await send(name, body), name).toEqual([403, expect.stringMatching(/^This key may not do that\. It needs the right “.+”\.$/)]);
+    await sql("update frondsight.api_keys set rights = '{send,delete}'"); expect(await send("remove_visits", asked[1][1])).toEqual([200, undefined]); expect((await send("leave_out", asked[0][1]))[0]).toBe(403);
   });
   it("a removal is counted with dry, wants the name, and is followed in the report", async () => {
     await visits(1, 2); await event({}); const ask = { ...DAY, filters: { service: "spam.example" } }, { name } = await site();

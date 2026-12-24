@@ -58,7 +58,7 @@ export const CHANGES: Record<string, Changing> = {
   },
   remove_visits: {
     about: "Removes visits that should never have been counted, for good.", more: `${REMOVING} says what goes and what stays.`, send: { from: "2026-05-04", to: "2026-05-04", filters: { service: "spam.example" }, confirm: "Acme" },
-    answer: REMOVED, given: { found: "1 visit with 1 event", what: "Visits, 2026-05-04, service spam.example", removing: true },
+    answer: REMOVED, given: { found: "1 visit with 1 event", what: "Visits, 2026-05-04, source spam.example", removing: true },
   },
   delete_events: {
     about: "Deletes one event between two days, for good.", more: "[Events](../events.md#delete-one) says for which events it is.", send: { from: "2026-05-04", to: "2026-05-04", event: "button_tested", confirm: "button_tested" },

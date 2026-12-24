@@ -53,7 +53,7 @@ export async function prepared(): Promise<void> {
   // Some pages that do not count, a rush of fake visits that is still held back, and what came before it on its way out.
   const over = new Date(Date.now() - 40 * 60_000).toISOString(), want = { kind: "visits", from: over, to: over, filters: { service: "spam.example" }, short: true };
   await sql(`update frondsight.sites set left_out = $2, removing = $3, shield_since = date_trunc('minute', now()) - interval '1 hour', shield_until = date_trunc('minute', now()) + interval '5 hours' where id = $1`, [DEMO, { paths: ["/admin/*", "/thanks"], hosts: ["staging.example.com"], countries: ["AQ"], addresses: ["203.0.113.0/24"] },
-    { id: "example", want, what: "Visits, 2026-05-04, service spam.example, one page in less than a second", of: 1_240, done: 1_240, at: over, over }]);
+    { id: "example", want, what: "Visits, 2026-05-04, source spam.example, one page in less than a second", of: 1_240, done: 1_240, at: over, over }]);
   await sql("insert into frondsight.skipped (site_id, day, why, hits) values ($1, (now() at time zone 'utc')::date, 'page', 31), ($1, (now() at time zone 'utc')::date, 'rush', 12400) on conflict do nothing", [DEMO]);
 }
 /** Without what is only there for an example, such as a database that nobody could read. */

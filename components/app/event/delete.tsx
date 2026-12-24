@@ -9,6 +9,7 @@ import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/arc/dialog/dialog";
 import { Input } from "@/components/arc/input/input";
+import styles from "./delete.module.css";
 
 /** Takes an event out between two days, such as one that was only a test. First how many there are, then its name. */
 export function DeleteEvents({ siteId, name, days, open, onOpenChange, way, ask }: { siteId: string; name: string; days: { from: string; to: string }; open: boolean; onOpenChange: (open: boolean) => void; way: object; ask?: ReactNode }) {
@@ -21,7 +22,7 @@ export function DeleteEvents({ siteId, name, days, open, onOpenChange, way, ask 
         if (found === undefined) counting.act(() => countEvents(siteId, given), ({ said }) => setFound(said));
         else if (!ask) deleting.act(() => deleteEvents(siteId, given, typed), () => { onOpenChange(false); toast("The events are being deleted", "Settings, Exclusions says how far it is."); router.push(`/${encodeURIComponent(siteId)}/events`); });
       }}>
-        <div className={ui.fields}><Input label="First day" type="date" required value={between.from} onChange={event => set({ from: event.target.value })} /><Input label="Last day" type="date" required value={between.to} onChange={event => set({ to: event.target.value })} /></div>
+        <div className={styles.days}><Input label="First day" type="date" required value={between.from} onChange={event => set({ from: event.target.value })} /><Input label="Last day" type="date" required value={between.to} onChange={event => set({ to: event.target.value })} /></div>
         {counting.error && <Alert tone="danger" title={counting.error} />}
         {found !== undefined && <><Alert tone="warning" title={found}>Nothing brings them back. Visits and accounts stay.</Alert>
           {ask ? <p>{ask}</p> : <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus />}</>}

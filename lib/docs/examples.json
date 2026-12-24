@@ -2203,7 +2203,7 @@
         "until": "2026-12-25T00:29:00.000Z"
       },
       "removal": {
-        "what": "Visits, 2026-05-04, service spam.example, one page in less than a second",
+        "what": "Visits, 2026-05-04, source spam.example, one page in less than a second",
         "gone": 1240,
         "of": 1240,
         "at": "2026-12-24T18:49:20.207Z",

@@ -57,7 +57,7 @@ function eventsWhere(params: Params, siteId: string, { from, to, name, visitor }
 export function wantVisits(site: Pick<Site, "timezone">, given: { from?: unknown; to?: unknown; filters: Filters; short?: unknown }, now = new Date()): { want: Want; what: string } {
   const { from, to, label } = periodOf(site, given.from, given.to, now), tests = testsOf(given.filters);
   if (areAboutCustomers(given.filters) || tests.some(({ key }) => isPeople(key))) throw new Error("Visits are chosen by what they are: a source, a page, a host, a country, a device. Whoever is a customer is erased by their id.");
-  const by = tests.map(({ key, test, values }) => `${filterLabel(key).toLowerCase()} ${{ is: "", not: "not ", has: "with ", hasnt: "without ", least: "from ", most: "up to " }[test]}${values.map(value => (value !== NONE ? value : key === "service" ? "Direct" : "unknown")).join(" or ")}`);
+  const by = tests.map(({ key, test, values }) => `${key === "service" ? "source" : filterLabel(key).toLowerCase()} ${{ is: "", not: "not ", has: "with ", hasnt: "without ", least: "from ", most: "up to " }[test]}${values.map(value => (value !== NONE ? value : key === "service" ? "Direct" : "unknown")).join(" or ")}`);
   return { want: { kind: "visits", from: from.toISOString(), to: to.toISOString(), filters: given.filters, short: given.short === true }, what: [`Visits, ${label}`, ...by, ...(given.short === true ? ["one page in less than a second"] : [])].join(", ") };
 }
 /** Page views go with their visits, a lead has a page of its own, and what a subscription tells is money. */
