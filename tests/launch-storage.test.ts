@@ -39,6 +39,16 @@ describe("a storage that is in order", () => {
   it("says in which region it is, and is tried there", async () => {
     expect(await look({ region: "eu-2" })).toMatchObject({ fine: true, set: { BACKUP_S3_REGION: "eu-1" }, said: expect.stringContaining("lies in the region eu-1, and not in eu-2") });
   });
+  it("is found when its address was copied with the name of the bucket in front, as many pages show it", async () => {
+    for (const styles of [["path"], ["host"], ["path", "host"]] as MadeUpStorage["styles"][]) {
+      made.styles = styles;
+      expect(await look({ endpoint: `backups.${made.endpoint}` }), styles.join()).toMatchObject({ fine: true, set: { BACKUP_S3_ENDPOINT: made.endpoint }, said: expect.stringContaining(`The address of the storage is ${made.endpoint}, without the name of the bucket in front of it.`) });
+    }
+    // Whatever else is wrong is said. And a bucket can be called like the beginning of the address.
+    expect((await look({ endpoint: `backups.${made.endpoint}`, secret: "secret/of+others=" })).said).toMatch(/^The secret does not belong to this key/);
+    made.buckets.s3 = made.buckets.backups; const alike = await look({ bucket: "s3" }); expect(alike.fine).toBe(true); expect(alike.set).toBeUndefined();
+    expect(await look({ endpoint: `backups.${made.endpoint}`, region: "eu-2" })).toMatchObject({ fine: true, set: { BACKUP_S3_ENDPOINT: made.endpoint, BACKUP_S3_REGION: "eu-1" } });
+  });
   it("says when old versions of the files stay", async () => {
     made.buckets.backups.versions = true;
     expect(await look()).toMatchObject({ fine: true, said: expect.stringContaining("keeps old versions of its files") });

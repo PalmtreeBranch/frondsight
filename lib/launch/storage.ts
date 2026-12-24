@@ -93,10 +93,12 @@ export async function tryStorage(given: Storage, how: How = {}): Promise<Found> 
   const listed = ({ status, body }: Reply) => status === 200 && body.includes("ListBucketResult"), look = (storage: Storage, prefix: string) => ask(storage, { query: { "list-type": "2", prefix } }, listed);
   const denied = (trouble: Trouble) => /AccessDenied|Forbidden|MethodNotAllowed/.test(trouble.code);
 
-  // Which way of writing the address it speaks, and in which region it is. Both can be found out, so nobody has to know them.
+  // Which way of writing the address it speaks, and in which region it is. Both can be found out, so nobody has to know them. Many pages
+  // show the address with the name of the bucket in front, and when that leads nowhere, it is tried without the name.
+  const front = `${given.bucket}.`, places = given.endpoint.startsWith(front) ? [given.endpoint, given.endpoint.slice(front.length)] : [given.endpoint], styles = given.style === "host" ? ["host", "path"] as const : ["path", "host"] as const;
   let storage: Storage | undefined, first: Trouble | undefined, nearest = given;
-  for (const style of given.style === "host" ? ["host", "path"] as const : ["path", "host"] as const) {
-    let tried: Storage = { ...given, style }, trouble = await look(tried, `${folder}/setup-`);
+  for (const way of places.flatMap(endpoint => styles.map(style => ({ endpoint, style })))) {
+    let tried: Storage = { ...given, ...way }, trouble = await look(tried, `${folder}/setup-`);
     if (trouble?.region) {
       const there = { ...tried, region: trouble.region, endpoint: tried.endpoint.replace(tried.region, trouble.region) }, then = await look(there, `${folder}/setup-`);
       // Asked in the region that it named, it says what else is wrong.
@@ -111,6 +113,7 @@ export async function tryStorage(given: Storage, how: How = {}): Promise<Found> 
   storage ??= nearest;
   if (storage.region !== given.region) { set.BACKUP_S3_REGION = storage.region; text.push(hopeless ? `${storage.endpoint} is in the region ${storage.region}, and not in ${given.region}.` : `The bucket lies in the region ${storage.region}, and not in ${given.region}.`); }
   if (storage.endpoint !== given.endpoint) set.BACKUP_S3_ENDPOINT = storage.endpoint;
+  if (places[1] && !storage.endpoint.startsWith(front)) text.push(`The address of the storage is ${storage.endpoint}, without the name of the bucket in front of it.`);
   if (hopeless) { text.push(first!.text); return found(false); }
   if (storage.style !== given.style) { set.BACKUP_S3_STYLE = storage.style; text.push(`This storage wants the name of the bucket ${storage.style === "host" ? "in front of" : "behind"} its address, which is BACKUP_S3_STYLE=${storage.style}.`); }
 
