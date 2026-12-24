@@ -170,7 +170,7 @@ describe("taking payments out", () => {
     await sql("insert into frondsight.events (site_id, ts, name, source, revenue, currency, dedupe_key) select 's1', '2026-05-04T10:00:00Z'::timestamptz + i * interval '1 second', 'payment_received', 'server', 2, 'USD', 's:n' || i from generate_series(1, 2500) i"); await polar([told("o1", 30)]);
     const by = (body: object) => ask(change, "POST", body, "", { params: Promise.resolve({ name: "delete_payments" }) }), name = (await site()).name;
     expect(await by({ from: "2026-05-01", to: "2026-05-31", source: "server", dry: true })).toMatchObject({ found: "2,500 payments, USD 5,000", removing: false });
-    expect((await by({ source: "server" })).error).toContain(`Write "${name}" as confirm`); expect((await by({ id: "nobody" })).status).toBe(400);
+    expect((await by({ source: "server" })).error).toContain(`Write "${name}" as confirm`); expect(await by({ id: "nobody" })).toMatchObject({ status: 404, code: "not_found" });
     expect(await by({ source: "server", confirm: name })).toMatchObject({ removing: true }); await pay({ id: "new", amount: 1 }); await all();
     expect(await total()).toBe(31); expect(await removalOf("s1")).toMatchObject({ of: 2500, done: 2500, over: expect.any(String) });
     expect(await drop("from=2026-05-01&to=2026-05-31")).toMatchObject({ status: 200, deleted: 1, from: ["Polar"] }); expect(await total()).toBe(1);
