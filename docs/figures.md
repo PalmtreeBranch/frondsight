@@ -25,7 +25,7 @@ These stand in the second row of figures on the overview, and beside each channe
 | --- | --- |
 | Leads | People who asked for something: a form, a call, a booking. [How to count them](tracking.md#leads). |
 | New accounts | Accounts that were created in the period. |
-| New paying accounts | Accounts that paid for the first time in the period. |
+| New paying accounts | Accounts that paid for the first time in the period. One whose first payment here is a renewal had paid before, so it is none. |
 | New recurring | What those new customers pay a month. |
 | Revenue | Everything that was paid in the period, less what was paid back in it. **First payments** come from new customers, **Later payments** from those you had. |
 | An event of yours | Everybody who did it, once each. Choose it with **Count an event**. |

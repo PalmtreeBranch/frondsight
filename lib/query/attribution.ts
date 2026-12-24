@@ -79,17 +79,18 @@ export const epoch = (value: string) => `(extract(epoch from ${value}) * 1000)::
 const PAYER = "coalesce('a:' || e.account_id, 'u:' || e.user_id)";
 /**
  * `money` is every payment up to the end of the range, with whoever made it, when they paid for the first time (`first_at`), and
- * when they became a customer (`won_at`). `won` has one row for each customer. A subscription that ended after a few days does not
- * make a customer, when the site is set to skip those. `only` is the parameter that holds whom to look at.
+ * when they became a customer (`won_at`). A renewal or an upgrade is no first payment, so it has no `first_at`. `won` has one row
+ * for each customer. A subscription that ended after a few days does not make a customer, when the site is set to skip those.
+ * `only` is the parameter that holds whom to look at.
  *
  * All of it is read in one go, sorted by who it is. Joined to a list of customers, each payment was held against each of them:
  * Postgres expects a handful of payments here, however many there are.
  */
 const moneySql = (site: Site, only?: string) => `known as (
-    select who, ts, revenue, case when who is not null then min(ts) filter (where revenue > 0) over (partition by who) end as first_at, case when who is not null then min(ts) filter (where revenue > 0 or revenue is null) over (partition by who) end as won_at
-    from (select ${PAYER} as who, e.ts, e.revenue::float8 as revenue from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+    select who, ts, revenue, case when who is not null and reason not in ('renewal', 'change') then min(ts) filter (where revenue > 0) over (partition by who) end as first_at, case when who is not null then min(ts) filter (where revenue > 0 or revenue is null) over (partition by who) end as won_at
+    from (select ${PAYER} as who, e.ts, e.revenue::float8 as revenue, coalesce(e.props ->> 'reason', '') as reason from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
         where e.site_id = $1 and e.revenue is not null and e.currency = $4 and e.ts < $3 and not coalesce(a.excluded, false)${only ? ` and ${PAYER} = any(${only})` : ""}
-      union all select 'a:' || s.account_id, c.at, null from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id
+      union all select 'a:' || s.account_id, c.at, null, '' from frondsight.subscriptions s join frondsight.subscription_changes c on c.site_id = s.site_id and c.subscription_id = s.id left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id
         where s.site_id = $1 and s.account_id is not null${only ? ` and 'a:' || s.account_id = any(${only})` : ""} and s.currency = $4 and c.monthly > 0 and c.how <> 'planned' and c.at < $3 and not coalesce(a.excluded, false) and not coalesce(s.status = 'ended' and s.ended_at < c.at + interval '${Math.trunc(site.short_days)} days', false)) x),
   money as (select * from known where revenue is not null),
   won as (select who, min(won_at) as at from known where won_at is not null group by who)`;
@@ -101,6 +102,8 @@ export async function wonBefore(site: Site, to: Date): Promise<Map<string, numbe
 const MONTHLY = `left join lateral (
          select sum((select c.monthly from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.at < $3 and c.how <> 'planned' and c.monthly is not null order by c.at desc limit 1)) as monthly
          from frondsight.subscriptions s where s.site_id = $1 and s.account_id = substr(w.who, 3) and s.currency = $4) r on w.who like 'a:%'`;
+/** Whether a row of `won` was won at that moment. Whose first payment here is a renewal or an upgrade had paid before anything was told, so no period here has won them. The alerts go by the same rule. */
+const NEW = `(select bool_and(coalesce(r.props ->> 'reason', '') in ('renewal', 'change')) from frondsight.events r where r.site_id = $1 and r.ts = w.at and r.revenue > 0 and coalesce('a:' || r.account_id, 'u:' || r.user_id) = w.who) is not true`;
 
 /** When somebody became a customer, everything they paid, and what their subscriptions are worth a month. */
 export interface Bought { won: number; monthly: number; payments: { at: number; revenue: number }[] }
@@ -163,7 +166,7 @@ export async function load(site: Site, range: Range, { by, filters = {}, goal, s
     ask<Customer>(site.id,
       `with ${money}
        select w.who, ${epoch("w.at")} as at, coalesce(r.monthly, 0)::float8 as monthly from won w ${MONTHLY}
-       where w.at >= $2${won.and} order by w.at desc`, won.values),
+       where w.at >= $2 and ${NEW}${won.and} order by w.at desc`, won.values),
     signups ? ask<{ id: string; at: number }>(site.id,
       `select a.id, ${epoch("a.created_at")} as at from frondsight.accounts a where a.site_id = $1 and not a.excluded and a.created_at >= $2 and a.created_at < $3${born.and} order by a.created_at desc limit ${MAX_PEOPLE + 1}`, born.values) : [],
     goal ? ask<{ who: string; at: number }>(site.id,
@@ -382,7 +385,7 @@ export async function moneyTotals(site: Site, range: Range, filters: Filters = {
   return (await ask<MoneyTotals>(site.id,
     `with ${moneySql(site)}
      select coalesce(sum(m.revenue), 0) as revenue, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts = m.first_at), 0) as fresh, coalesce(sum(m.revenue) filter (where m.revenue > 0 and m.ts is distinct from m.first_at), 0) as repeat,
-       coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, coalesce(sum(m.revenue) filter (where m.who is null), 0) as unlinked, count(distinct m.who) filter (where m.revenue > 0) as payers, (select count(*) from won w where w.at >= $2${and(won)}) as customers
+       coalesce(sum(m.revenue) filter (where m.revenue < 0), 0) as refunds, coalesce(sum(m.revenue) filter (where m.who is null), 0) as unlinked, count(distinct m.who) filter (where m.revenue > 0) as payers, (select count(*) from won w where w.at >= $2 and ${NEW}${and(won)}) as customers
      from money m where m.ts >= $2${and(paid)}`, params.values))[0];
 }
 function creditedTotals({ people, payments, customers }: Loaded, model: Model, narrowed: boolean): MoneyTotals {
