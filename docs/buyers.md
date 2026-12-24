@@ -24,7 +24,7 @@ From 200 visitors and 5 payments on, the page says something to go by. Below tha
 
 ## The way to a payment
 
-On **Journeys**, choose something under "Ending at" and read backwards: the last steps before it, for each visit or each account. It stops at the first time it happened. A payment that your provider reports belongs to no visit, so follow accounts there.
+On [Journeys](retention.md#journeys), choose something under "Ending at" and read backwards: the last steps before it, for each visit or each account. It stops at the first time it happened. A payment that your provider reports belongs to no visit, so follow accounts there.
 
 ## Over the API
 

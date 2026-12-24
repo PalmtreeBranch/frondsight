@@ -28,20 +28,13 @@ Everything about one stay on your site, on a page of its own:
 - What happened, in a few sentences that you can copy.
 - Every page with how long it was open, every event with its properties, and payments.
 - Beside each page and event, a menu that leads on: everybody who did the same, what came before and after, or a funnel that begins there.
-- The facts: channel, campaign tags, place, device, and the click ids of ad platforms where your site keeps them.
+- The facts: channel, campaign tags, place, device, and the ids that ad platforms put into a link, where your site keeps them.
 - **Copy as text** gives the whole visit as Markdown, for a note or for an assistant.
 - Other visits of the same account or visitor. Without consent these are only visits of the same day from the same browser and network, which can be of several people. The page says so.
 
-## One account
+## All visits of one person
 
-**Accounts** lists everybody who signed up. **Who pays** narrows it to customers, to those with a subscription now, to trials or to those who cancelled, and shows the dates that matter for each. **New in a period** lists who signed up or paid first in it. The search also finds an account by the id or a property of one of its users.
-
-The page of an account shows its way from the first visit to today:
-
-- The last 26 weeks as a grid, darker on days with more use, with the signup and the payments marked. Click a day to see only that one. With the keyboard, the arrow keys move from day to day.
-- How many visits and days it took from the first visit to the signup and to the first payment. Without consent the first visit that is known is the one on the day of the signup, so the real time is longer rather than shorter.
-- The timeline, visit by visit, from the latest or from the first on, with or without page views. What your server, a database or a payment provider reported while somebody was there stands in that visit. **Copy as text** gives the latest 2,000 steps as Markdown.
-- Its users, with the properties you send as `userProps` to [`identify`](server.md) or from the browser. Click one to see only what that person did.
+The [page of an account](accounts.md#one-account) puts its visits in a row, from the first one to the payment. From there, **Visits** lists only those of the account, or of one of its users.
 
 ## What it never shows
 
