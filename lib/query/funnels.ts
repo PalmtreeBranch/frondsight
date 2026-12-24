@@ -88,9 +88,9 @@ export const seeBefore = (site: Site, funnel: FunnelShape, range: Range, filters
   const earlier = { from: range.previousFrom, to: range.previousTo };
   return tell(site, funnel, earlier, undefined, null, () => followed(site, funnel, range, filters, "before", now => follow(site, funnel, earlier, asBefore(range, now), filters)));
 };
-/** For a list of funnels, which shows how many there are and nobody by themselves. So little can be kept however many visitors a site has. */
-export async function seeSteps(site: Site, funnel: FunnelShape, range: Range, filters: Filters = {}, before = false): Promise<Omit<FunnelResult, "progress">> {
-  const [short, called] = await Promise.all([kept(site.id, keyOf(funnel, range, filters, before ? "steps before" : "steps"), 300, async () => { const { progress: _, ...rest } = await (before ? seeBefore(site, funnel, range, filters) : seeFunnel(site, funnel, range, undefined, filters)); return rest; }), titles(site.id)]);
+/** For a list of funnels, which shows how many there are and nobody by themselves. What was before is on the page of each. So little can be kept however many visitors a site has. */
+export async function seeSteps(site: Site, funnel: FunnelShape, range: Range, filters: Filters = {}): Promise<Omit<FunnelResult, "progress">> {
+  const [short, called] = await Promise.all([kept(site.id, keyOf(funnel, range, filters, "steps"), 300, async () => { const { progress: _, ...rest } = await seeFunnel(site, funnel, range, undefined, filters); return rest; }), titles(site.id)]);
   return { ...short, steps: short.steps.map((step, i) => ({ ...step, label: stepLabel(funnel.steps[i], called) })) };
 }
 const asBefore = (range: Range, now: Date) => new Date(now.getTime() - (range.from.getTime() - range.previousFrom.getTime()));

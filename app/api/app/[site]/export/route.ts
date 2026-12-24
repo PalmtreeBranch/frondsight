@@ -67,9 +67,9 @@ async function atStep(site: Site, range: Range, query: Query, filters: Filters, 
   const funnel = await getFunnel(site.id, query.id ?? ""), step = Number(query.step) - 1;
   if (!funnel || !(Number.isInteger(step) && step >= 0 && step < funnel.steps.length - (who === "stopped" ? 1 : 0))) throw new Missing("This funnel, or this step of it, no longer exists.");
   if (funnel.entity === "visitor" && !site.single_visits) throw new Missing("This site does not show visits one by one.");
-  const { progress, now } = await seeFunnel(site, funnel, range, undefined, filters), rows = await peopleAt(site, funnel, progress, step, who, now, { limit: 50_000 }), keys = keysOf(rows), account = funnel.entity === "account", visits = !account && site.single_visits;
-  return toCsv(["Id", ...(account ? [] : ["Account"]), "Reached this step", "Time to finish ends", ...(who === "stopped" ? ["Still has time"] : ["Went on"]), "Last seen", "Channel", ...(visits ? ["Visit", "Country", "First page"] : []), ...keys],
-    rows.map(row => [row.entity, ...(account ? [] : [row.accountId]), row.since, row.deadline, (who === "stopped" ? row.waiting : row.wentOn) ? "yes" : "no", row.lastSeen, row.channel, ...(visits ? [row.visit?.id, row.visit?.country, row.visit?.entry] : []), ...cellsOf(keys, row.props)]));
+  const { progress, now } = await seeFunnel(site, funnel, range, undefined, filters), rows = await peopleAt(site, funnel, progress, step, who, now, { limit: 50_000 }), keys = keysOf(rows), account = funnel.entity === "account", last = step === funnel.steps.length - 1, visits = !account && site.single_visits;
+  return toCsv(["Id", ...(account ? [] : ["Account"]), "Reached this step", "Time to finish ends", ...(who === "stopped" ? ["Still has time"] : last ? [] : ["Went on"]), "Last seen", "Channel", ...(visits ? ["Visit", "Country", "First page"] : []), ...keys],
+    rows.map(row => [row.entity, ...(account ? [] : [row.accountId]), row.since, row.deadline, ...(who === "reached" && last ? [] : [(who === "stopped" ? row.waiting : row.wentOn) ? "yes" : "no"]), row.lastSeen, row.channel, ...(visits ? [row.visit?.id, row.visit?.country, row.visit?.entry] : []), ...cellsOf(keys, row.props)]));
 }
 
 /** The tables of the dashboard, whole and as they are filtered on screen. */
