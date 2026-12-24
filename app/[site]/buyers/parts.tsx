@@ -95,23 +95,25 @@ function Where({ site, query, filters, by, report }: Props & { by: BuyersBy; rep
       <div className={ui.tableScroll}><QueryTabs name="by" label="Split by" fallback="channel" value={by} options={TABS} /></div>
       <QueryTabs name="order" label="Best by" fallback="revenue" value={order} options={[{ value: "revenue", label: "Most revenue" }, { value: "paid", label: "Largest share paid" }]} />
     </div>
-    <Says>{found.most || best ? <>{found.most && <>Most money came from {called(found.most)}.</>}{best}</> : NOTHING}</Says>
+    {(shown.length > 0 || few.length > 0) && <Says>{found.most || best ? <>{found.most && <>Most money came from {called(found.most)}.</>}{best}</> : NOTHING}</Says>}
     {shown.length > 0 && <Table label="Where buyers come from" names head={head}>{shown.map(row)}</Table>}
     {few.length > 0 && <><p className={ui.hint}>Too few to tell: fewer than 30 visitors or 3 customers.</p><Table label="Too few to tell" names head={head}>{few.map(row)}</Table></>}
     {!shown.length && !few.length && <p className={cx(ui.card, ui.hint)}>No visits say anything about this in the period.</p>}
     <PlacesCredit by={by} />
-    {found.untold.customers >= .05 && <p className={ui.hint}>{part(found.untold.customers)} more {Math.round(found.untold.customers) === 1 ? "customer" : "customers"} and {write(Math.round(found.untold.revenue))} are in no row, because nothing is known here about where they came from.</p>}
+    {found.untold.customers >= .05 && <p className={ui.hint}>{part(found.untold.customers)} more {Math.round(found.untold.customers) === 1 ? "customer" : "customers"} and {write(Math.round(found.untold.revenue))} are in no row: their visit is not known, or it says nothing about this.</p>}
     <p><Link className={ui.link} href={carry(`/${site.id}/sources`, query, { by: by === "channel" ? null : by, sort: order })}>All of them on Sources</Link></p>
   </>;
 }
 
+/** A share of a handful is said with the handful. */
+const outOf = (some: number, all: number) => (all < 20 ? `${count(some)} of ${count(all)}` : `${hundred(some / all)} of 100`);
 const OFTEN = { 1: "More often", 0: "Makes no difference", [-1]: "Less often" } as const, hundred = (share: number) => Math.round(share * 100);
 function Did({ site, query, found: { rows, customers, compared }, nouns }: Props & { found: Awaited<ReturnType<typeof doneBefore>>; nouns: string }) {
   if (!rows.length) return <p className={cx(ui.card, ui.hint)}>{customers ? "Nothing is known of what these customers did before they paid. Let the page say who is signed in, or send events from your server with the account." : "Nobody became a customer in this period."}</p>;
   const clear = rows.filter(row => row.beside?.says === 1).sort((a, b) => (b.beside!.paid - b.beside!.others) - (a.beside!.paid - a.beside!.others))[0], beside = rows.some(row => row.beside), hours = compared ? span(Math.max(1, Math.round(compared.hours))) : "";
   const why = (row: Before) => `In their first ${hours}, ${hundred(row.beside!.paid)} of 100 of those who paid later did this, and ${hundred(row.beside!.others)} of 100 of the others.`;
   return <>
-    <Says>{clear ? <>“{clear.label}” goes together with paying the most. {why(clear)}</> : `${hundred(rows[0].share)} of 100 customers had “${rows[0].label}” before they paid.`}</Says>
+    <Says>{clear ? <>“{clear.label}” goes together with paying the most. {why(clear)}</> : `${outOf(rows[0].customers, customers)} customers had “${rows[0].label}” before they paid.`}</Says>
     <Table label="What customers did before they paid" names head={[{ label: "What" }, { label: "Of those who paid", num: true }, { label: "How often", num: true }, { label: "Revenue", num: true }, ...(beside ? [{ label: "Beside the others" }] : [])]}>
       {rows.map(row => <tr key={row.label}>
         <td><Link className={ui.rowLink} href={row.step.event ? carry(`/${site.id}/events/${encodeURIComponent(row.step.event)}`, query) : carry(`/${site.id}/visits`, query, { page: row.step.page! })}>{row.label}</Link></td>
@@ -135,12 +137,12 @@ function When({ site, bought, dates, query }: Props & { bought: Bought; dates: b
       <QuerySelect name="payments" label="Which payments" fallback="first" value={every ? "all" : "first"} options={[{ value: "first", label: "First payments only" }, { value: "all", label: "All payments" }]} />
       <QuerySelect name="cells" label="Show" fallback="payments" value={key} options={[{ value: "payments", label: "Number" }, { value: "revenue", label: "Revenue" }]} />
     </div>
-    <Says>{says ?? (total && total < PEAK_FROM ? `From ${PEAK_FROM} payments on, this says when most of them come. There are ${count(total)}.` : NOTHING)}</Says>
+    {!total ? <p className={cx(ui.card, ui.hint)}>{every ? "No payments in this period." : "Nobody paid for the first time in this period."}</p> : <><Says>{says ?? (total < PEAK_FROM ? `From ${PEAK_FROM} payments on, this says when most of them come. There are ${count(total)}.` : NOTHING)}</Says>
     <div className={ui.card}><table className={styles.week} aria-label="Payments by weekday and time of day">
       <thead><tr><th scope="col"><span className={ui.unseen}>Weekday</span></th>{dates ? <th scope="col">All day</th> : HOURS.map(([from, to]) => <th key={from} scope="col">{from}<span className={styles.rest}> to {to}</span></th>)}</tr></thead>
       <tbody>{shown.map((row, day) => <tr key={day}><th scope="row">{WEEKDAYS[day].slice(0, 3)}<span className={styles.rest}>{WEEKDAYS[day].slice(3)}</span></th>{row.map((cell, block) => <td key={block} data-level={cell[key] > 0 && most ? Math.ceil((cell[key] / most) * 4) : undefined} title={`${WEEKDAYS[day]}${dates ? "" : `, ${HOURS[block].join(" to ")}`}: ${what(cell)}`}>{cell.payments ? key === "revenue" ? short(Math.round(cell.revenue)) : count(cell.payments) : ""}</td>)}</tr>)}</tbody>
     </table></div>
-    {dates && <p className={ui.hint}>These payments come without a time of day, so only the weekdays stand here.</p>}
+    {dates && <p className={ui.hint}>These payments come without a time of day, so only the weekdays stand here.</p>}</>}
   </>;
 }
 
@@ -164,7 +166,7 @@ function Back({ site, range, query, found: { totals, points, pages } }: Props & 
   if (!known) return <p className={cx(ui.card, ui.hint)}>Without consent everybody is new on the next day, so nobody can say who comes back. {more}</p>;
   const each = (sum: number, people: number) => (people ? `${part(sum / people)} pages each` : undefined), slots = slotsOf(range, site.timezone);
   return <>
-    <Says>{totals.returning ? `${hundred(totals.returning / known)} of 100 had been here before.` : points.some(point => point.returning) ? "Nobody had been here before this period began. Some came back within it, as the bars show." : "Nobody had been here before."} We can tell for {percent(known / all)} of visitors: those who signed in or agreed to be recognised.</Says>
+    <Says>{totals.returning ? `${outOf(totals.returning, known)} had been here before.` : points.some(point => point.returning) ? "Nobody had been here before this period began. Some came back within it, as the bars show." : "Nobody had been here before."} We can tell for {percent(known / all)} of visitors: those who signed in or agreed to be recognised.</Says>
     <Stats>
       <Stat label="New" value={count(totals.new)} note={each(pages.new, totals.new)} />
       <Stat label="Returning" value={count(totals.returning)} note={each(pages.returning, totals.returning)} />
