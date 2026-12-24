@@ -12,7 +12,7 @@ export const POST = (request: Request, { params }: { params: Promise<{ name: str
   if (whole) {
     if (!known.rights.includes(whole.right)) return json({ error: noRight(known, whole.right), code: "no_right" }, 403);
     const locked = whole.evenLocked ? null : await lockedOut(known.workspaceId); if (locked) return locked;
-    const body = await bodyOf(request); return body instanceof Response ? body : json(await runChange(whole, await placeOf(known), body, byOf(known)));
+    const body = await bodyOf(request); return body instanceof Response ? body : json(await runChange(whole, await placeOf(known), body, byOf(known), known.rights));
   }
   const change = changeByName(name), all = everyChange(), names = all.map(({ name }) => name);
   if (!change) return json({ error: `There is no such change.${didYouMean(name, names)}`, code: "unknown_name", known: names, changes: all.map(({ name, description, input }) => ({ name, description, fields: input.properties, ...(input.required ? { required: input.required } : {}) })) }, 404);
@@ -22,7 +22,7 @@ export const POST = (request: Request, { params }: { params: Promise<{ name: str
   const body = await bodyOf(request); if (body instanceof Response) return body;
   return inLine("short", site, async () => {
     const locked = change.evenLocked ? null : await lockedOut(site.workspace_id); if (locked) return locked;
-    return json(await runChange(change, site, body, byOf(opened)));
+    return json(await runChange(change, site, body, byOf(opened), opened.rights));
   });
 });
 async function bodyOf(request: Request): Promise<Record<string, unknown> | Response> {

@@ -59,7 +59,7 @@ export async function prepared(): Promise<void> {
   await sql("insert into frondsight.chores (id, site_id, state) values ('twice', $1, $2)", [DEMO, { found: { at: new Date(Date.now() - 9 * 3_600_000).toISOString(), days: 90, payments: 12, amounts: { EUR: 588 }, providers: ["stripe"], own: ["server"], some: [], alone: 3, aloneAmounts: { EUR: 447 } } }]);
 }
 /** Without what is only there for an example, such as a database that nobody could read. */
-export const tidied = async () => { for (const gone of ["sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", "alert_rules where site_id = $1 and kind = 'payment'", "site_names where site_id = $1 and name = 'stats.example.com'", "stripe_connections where site_id = $1", "segments where site_id = $1", "chores where site_id = $1 and id = 'twice'", "skipped where site_id = $1"]) await sql(`delete from frondsight.${gone}`, [DEMO]); await sql("update frondsight.sites set left_out = '{}' where id = $1", [DEMO]); };
+export const tidied = async () => { for (const gone of ["sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", "alert_rules where site_id = $1 and kind = 'payment'", "site_names where site_id = $1 and name = 'stats.example.com'", "stripe_connections where site_id = $1", "segments where site_id = $1", "skipped where site_id = $1", "chores where site_id = $1 and id = 'twice'"]) await sql(`delete from frondsight.${gone}`, [DEMO]); await sql("update frondsight.sites set left_out = '{}' where id = $1", [DEMO]); };
 
 /** The ids that `:visit`, `:funnel` and `:account` stand for: one who did much and paid, and whose visit is over. */
 export async function ids(): Promise<Record<string, string>> {

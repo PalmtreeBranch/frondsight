@@ -2,7 +2,7 @@
  * What a program can change over HTTP: an example, and a sentence for every field of the answer. The fields that go in come from
  * the list of changes itself. The pages of the API and its description for programs are made from this, and a test sends each example.
  */
-import { day, free, FUNNEL, group, list, maybe, moment, number, sometimes, STEP, text, yes, type Fields } from "./answers.ts";
+import { ANSWERS, day, free, FUNNEL, group, list, maybe, moment, number, sometimes, STEP, text, yes, type Fields } from "./answers.ts";
 
 export interface Changing { /** For the list of all addresses. */ about: string; /** What else to read, as Markdown. */ more: string; send: Record<string, unknown>; answer: Fields; given: Record<string, unknown> }
 
@@ -13,6 +13,7 @@ const SAVED: Fields = { funnel: group("As it is kept, or as it would be with `dr
 const PRICING = { id: ID, name: "Pricing to payment", counts: "mixed", ordering: "sequential", window_hours: 720, steps: STEPS, off: false };
 const NOTES = "[Notes](../notes.md)", NOTE: Fields = { id: number("Its id."), day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("What it is, such as `release`."), text: text("What it says."), link: sometimes(text("Where it leads.")) }, GIVEN = { link: "https://example.com/changes", id: 12, day: "2026-12-24", at: "2026-12-24T09:30:00.000Z", kind: "release" };
 const SETTINGS: Fields = { name: text("Its name."), domains: list("Its domains.", "text"), timezone: text("Its time zone."), currency: text("Its currency."), convert: yes("Whether amounts in others are converted into it. When not, they are in no sum."), aim: maybe(text("What it is there for.")) };
+const PROGRAM = "../payments.md#from-a-program", DID: Fields = { did: sometimes(text("What was done, in words.")), dry: DRY, would: sometimes(text("With `dry`, what would be done, in words.")) };
 export const CHANGES: Record<string, Changing> = {
   save_alert: {
     about: "Adds an alert or changes one, so that a script can run again.", more: `${GUIDE} has the other changes.`,
@@ -81,7 +82,7 @@ export const CHANGES: Record<string, Changing> = {
     answer: { deleted: group("The note that went, or would go with `dry`.", NOTE), hidden: sometimes(yes("True when an assistant did it. Somebody can bring it back on the page of all notes.")), dry: DRY }, given: { deleted: { ...GIVEN, text: "Version 2.4" } },
   },
   change_site: {
-    about: "Changes the name, the domains, the time zone, the currency, whether others are converted into it, or the aim of a site.", more: "`domains` replaces the whole list, so send the old ones along. [list_sites](list_sites.md) has them.", send: { domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm" },
+    about: "Changes the name, domains, time zone, currency or aim of a site, and whether it converts other currencies.", more: "`domains` replaces the whole list, so send the old ones along. [list_sites](list_sites.md) has them.", send: { domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm" },
     answer: { changed: list("Which of them are another one now.", "text"), ...SETTINGS, dry: DRY, would: sometimes(text("With `dry`: `change` or `nothing`.")) }, given: { changed: ["domains"], name: "Acme", domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm", currency: "EUR", convert: true, aim: null },
   },
   delete_site: {
@@ -99,5 +100,28 @@ export const CHANGES: Record<string, Changing> = {
   },
   remove_name: {
     about: "Takes a name off the list of a site.", more: "Pages whose script still loads from it send nothing any more, so change the tag first.", send: { name: "stats.example.com" }, answer: { removed: text("The name that went, or would go with `dry`."), dry: DRY }, given: { removed: "stats.example.com" },
+  },
+  connect_payments: {
+    about: "Connects a payment provider, or gives it another key.", more: `[Payment providers](../payments.md#connect-one) says what each of them needs, and [From a program](${PROGRAM}) what happens when the key belongs to another account.`, send: { provider: "stripe", key: "rk_live_your_restricted_key" },
+    answer: { ...DID, connection: sometimes(group("How the provider is doing now, as in [get_payment_connections](get_payment_connections.md).", ANSWERS.get_payment_connections.answer.providers.of!)) },
+    given: {
+      did: "Stripe is connected. What it brings in is read in the background.",
+      connection: {
+        provider: "stripe", name: "Stripe", state: "reading", says: "Everything since the first day is being read, so sums are too low until that is done.", warnings: [], key: { endsWith: "_key", endsAt: null, sandbox: false }, askedAt: null, readUntil: null, webhook: { state: "none", lastMessageAt: null },
+        subscriptions: { running: 0, ended: 0 }, payments: 0, lastPaymentAt: null, refunds: 0, withoutVisit: 0, paidThroughStripe: 0,
+      },
+    },
+  },
+  disconnect_payments: {
+    about: "Disconnects a payment provider. Its payments stay.", more: "[Disconnect](../payments.md#disconnect) says what stays and what leaves. It works also while a plan has ended.", send: { provider: "stripe" },
+    answer: DID, given: { did: "Stripe is disconnected. 3 payments stay. 1 subscription has left, because nobody would say any more when one ends." },
+  },
+  read_payments_again: {
+    about: "Reads everything of a payment provider once more.", more: "It works once an hour, for when a total does not look right. [get_payment_connections](get_payment_connections.md) says when it is done.", send: { provider: "stripe" },
+    answer: DID, given: { did: "Everything from Stripe is read once more, in the background. Nothing counts twice." },
+  },
+  count_payments_once: {
+    about: "Counts payments once that a provider and you both tell of.", more: "[Counted twice?](../attribution.md#counted-twice) says how they are found, and [get_payment_connections](get_payment_connections.md) how many there are.", send: { once: true },
+    answer: DID, given: { did: "Only payments from Stripe count from now on. The amount is taken off 3 payments from your server, so revenue is EUR 147 lower." },
   },
 };

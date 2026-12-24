@@ -13,7 +13,7 @@ import { disconnectProvider } from "../lib/payments/connect.ts";
 import { HEARSAY, tieCustomer } from "../lib/payments/owner.ts";
 import { pairsOf, wordsOf, type Half } from "../lib/payments/pairs.ts";
 import { areDifferent, countBoth, countOnce, lookTwice, toldAll, twiceOf } from "../lib/payments/twice.ts";
-import { twiceWords } from "../lib/payments/words.ts";
+import { aloneWords, twiceWords } from "../lib/payments/words.ts";
 import { storing } from "../lib/usage/meter.ts";
 
 /* One payment that is told by the shop itself and by the company that took the money. */
@@ -157,6 +157,14 @@ describe("on a site", () => {
     await send(paid("bank-1", 900, inDays(-5)), paid("bank-2", 900, inDays(-4)), paid("bank-3", 900, new Date()), paid("before-stripe", 900, inDays(-60)));
     expect(await seen()).toMatchObject({ found: { payments: 0, alone: 2, aloneAmounts: { EUR: 1800 } }, some: [] });
     expect(await total()).toEqual({ n: 5, sum: 3649 });
+  });
+
+  it("a payment that only the shop tells of is spoken of as one, before the choice and after it", () => {
+    const found = { alone: 1, aloneAmounts: { EUR: 900 }, own: ["server" as const], days: 90 }, several = { ...found, alone: 3, aloneAmounts: {}, own: [] };
+    expect(aloneWords(found, ["stripe"], false)).toEqual({ title: "One payment came only from your server", text: "It came to EUR 900, and Stripe does not know it. It stays as it is. Later ones like it, such as bank transfers, would not be counted any more." });
+    expect(aloneWords(found, ["stripe", "polar"], true)).toEqual({ title: "One payment came only from your server, so nobody counts it", text: "It came to EUR 900 in the last 90 days. To have such payments counted, count both again, and leave the amount out on your side for what is paid through Stripe and Polar." });
+    expect(aloneWords(several, ["stripe", "polar"], false)).toEqual({ title: "3 payments came only from your server or your database", text: "Stripe and Polar do not know them. Those that are here stay as they are. Later ones like them, such as bank transfers, would not be counted any more." });
+    expect(aloneWords(several, ["stripe"], true)).toEqual({ title: "3 payments came only from your server or your database, so nobody counts them", text: "To have such payments counted, count both again, and leave the amount out on your side for what is paid through Stripe." });
   });
 
   it("they are different payments: nobody is told about these again, and about the next one they are", async () => {

@@ -97,6 +97,9 @@ describe("the row of a payment provider", () => {
     const failed = { error: "Stripe does not know this key any more.", counts: '{"failed": 1}' }, { tab } = await siteIn("active"); await link(failed); const { words } = await tab("payments", "stripe");
     expect(words).toMatch(/Stripe Failing Close.*Last tried 4 min ago, and tried again by itself, with the key that ends in 7890\..*Stripe could not be read.*does not know this key any more\..*Ask now.*Use another key/); expect(words).not.toContain("Waiting");
     await sql("update frondsight.stripe_connections set asked_at = null"); expect((await tab("payments")).words).toMatch(/Stripe Failing Manage.*It is tried again in a moment, with the key.*does not know this key any more\./);
+    // Whoever asked for it sees at once that it failed again, and is not left waiting for something that comes in half an hour.
+    await sql("update frondsight.stripe_connections set asked_at = now()"); await other({ asked_at: ago(0), error: "Polar does not know this token any more.", counts: '{"failed": 2}' });
+    const again = (await tab("payments")).words; for (const name of ["Stripe", "Polar"]) expect(again).toMatch(new RegExp(`${name} Failing (?:(?!Failing).)*Last tried just now, and tried again by itself, with the key`)); expect(again).not.toContain("in a moment");
     off(); await reset(); const own = await siteIn(); await link(failed); expect((await own.tab("payments", "stripe")).words).toMatch(/does not know this key any more\..*one on your own computer does not work/);
   });
 
@@ -125,6 +128,14 @@ describe("the row of a payment provider", () => {
     // One message shows that it is there. A payment that comes without one is worth a word from then on.
     await sql("update frondsight.payment_connections set counts = '{\"messages\": 1}'"); words = await said(); expect(words).toMatch(/Somebody has paid, and the webhook said nothing about it.*How the webhook is set up/);
     await sql("update frondsight.payment_connections set heard_at = now()"); expect(await said()).toMatch(/It works\. The last message came just now\./);
+  });
+
+  it("does not promise that messages come at once where they wait over there until we ask", async () => {
+    const { tab } = await siteIn(), said = async () => (await tab("payments", "creem")).words; await other({ provider: "creem", key_enc: encrypt(`creem_${SECRET}`), secret_enc: encrypt("made-over-there"), counts: '{"hook": "wh_1"}' });
+    expect(await said()).toContain("Creem says at once when somebody pays."); await sql("update frondsight.payment_connections set settings = '{\"queue\": \"wh_1\"}'");
+    let words = await said(); expect(words).toContain("Creem cannot reach this address. What it has to say waits over there, and is fetched each time it is asked."); expect(words).not.toMatch(/at once when somebody pays|Set up a webhook|Paste the key once more/);
+    // It has moved to the internet since then, and a new key is all it takes.
+    process.env.PUBLIC_URL = "https://stats.example.com"; words = await said(); delete process.env.PUBLIC_URL; expect(words).toContain("What Creem has to say waits over there, and is fetched each time it is asked. Paste the key once more, and it tells us at once."); expect(words).not.toContain("cannot reach");
   });
 
   it("names another site with the same account, to whoever may open that one", async () => {
