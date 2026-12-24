@@ -1,6 +1,6 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { titles } from "../event-names.ts";
+import { hiddenEvents, titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
 import { eventTitle, type Titles } from "./conditions.ts";
 import { accountSql, filterSql, notExcluded, type Filters } from "./filters.ts";
@@ -19,6 +19,8 @@ const labelOf = (step: string, called: Titles) => step === OTHER ? "Other" : ste
 export async function journeys(site: Site, range: Range, query: JourneyQuery, filters: Filters = {}): Promise<JourneyResult> {
   const depth = Math.min(6, Math.max(3, query.depth)), session = query.unit === "session", { start } = query;
   const kind = query.show === "pages" ? "e.name = '$pageview'" : query.show === "events" ? "e.name <> '$pageview'" : "true";
+  // What somebody hid stands in no chart and no menu, unless it is where they begin.
+  const hidden = [...await hiddenEvents(site.id)].filter(name => name !== start);
   const base = (params: Params, start?: string) => {
     const id = params.add(site.id), from = params.add(range.from), to = params.add(range.to), inside = `e.site_id = ${id} and e.ts >= ${from} and e.ts < ${to} and ${kind}`;
     // The id of a visit is random already. The ids of accounts may be numbers in a row, so those are mixed first.
@@ -32,7 +34,7 @@ export async function journeys(site: Site, range: Range, query: JourneyQuery, fi
     // Unit by unit: left to itself, Postgres reads every event of the period for the few that belong to them.
     return `
     with units as materialized (${units}), steps as (
-      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units cross join lateral (select e.* from frondsight.events e where ${column} = units.unit and ${inside} offset 0) e
+      select units.unit, e.ts, e.id, case when e.name = '$pageview' then e.path else e.name end as step from units cross join lateral (select e.* from frondsight.events e where ${column} = units.unit and ${inside} offset 0) e${hidden.length ? ` where e.name <> all(${params.add(hidden)}::text[])` : ""}
     ), folded as (select * from (select *, lag(step) over (partition by unit order by ts, id) as before from steps) x where before is distinct from step)`;
   };
   const read = async <T>(write: (params: Params) => string) => { const params = new Params(), text = write(params); return ask<T>(site.id, text, params.values); };

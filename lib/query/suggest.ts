@@ -1,5 +1,5 @@
 import { plural, type Site } from "../core/sites.ts";
-import { titles } from "../event-names.ts";
+import { hiddenEvents, titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
 import { conditionLabel } from "./conditions.ts";
 import type { FunnelDraft } from "./funnels.ts";
@@ -46,18 +46,20 @@ const PRICES = /^\/([a-z]{2}\/)?(pricing|prices|price|plans|priser|paket|preise|
 
 /** Funnels that fit what this site records, made from its own events. Nothing is guessed that has not happened yet. */
 export async function suggestFunnels(site: Site, known: Known): Promise<Suggestion[]> {
-  const [rows, [paid]] = await Promise.all([
+  const [hidden, all, payments] = await Promise.all([
+    hiddenEvents(site.id),
     ask<First>(site.id, `
       with a as (select id, created_at from frondsight.accounts where site_id = $1 and not excluded and coalesce(created_at, first_seen_at) > now() - interval '180 days' order by coalesce(created_at, first_seen_at) desc limit 2000)
       select e.account_id as account, e.name, (extract(epoch from min(e.ts)) * 1000)::float8 as at from a join frondsight.events e on e.site_id = $1 and e.account_id = a.id
       where e.name <> '$pageview' and not starts_with(e.name, '$') and (a.created_at is null or e.ts >= a.created_at - interval '1 hour') group by 1, 2`, [site.id]),
-    ask<{ name: string }>(site.id, "select name from frondsight.events where site_id = $1 and revenue > 0 and account_id is not null group by 1 order by count(distinct account_id) desc limit 1", [site.id]),
+    ask<{ name: string }>(site.id, "select name from frondsight.events where site_id = $1 and revenue > 0 and account_id is not null group by 1 order by count(distinct account_id) desc limit 50", [site.id]),
   ]);
+  const rows = all.filter(row => !hidden.has(row.name)), paid = payments.find(row => !hidden.has(row.name));
   const reach = new Map<string, number>();
   for (const row of rows) reach.set(row.name, (reach.get(row.name) ?? 0) + 1);
   const start = reach.has(site.signup_event) ? site.signup_event : [...reach].sort((a, b) => b[1] - a[1])[0]?.[0], signup = start === site.signup_event ? start : undefined;
   const called = await titles(site.id), found: Suggestion[] = [], nouns = plural(site.account_noun), label = (event: string) => conditionLabel({ event }, called).toLowerCase();
-  const paying = start && paid && paid.name !== start ? usualOrder(rows, start, paid.name) : undefined, whole = !!paying && paying.events.length > 2 && paying.events.at(-1) === paid.name;
+  const paying = start && paid && paid.name !== start ? usualOrder(rows, start, paid.name) : undefined, whole = !!paying && paying.events.length > 2 && paying.events.at(-1) === paid?.name;
   const { events, hours } = whole ? paying : start ? usualOrder(rows, start) : { events: [], hours: 0 };
   if (events.length > 1) found.push({
     key: "usual", text: whole ? `What most ${nouns} do on the way to their first payment, in the usual order.` : `The order in which most ${nouns} get going, worked out from what they have done so far.`,

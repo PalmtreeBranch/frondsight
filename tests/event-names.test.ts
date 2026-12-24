@@ -13,6 +13,9 @@ import { hiddenEvents, MOST_NAMES, nameEvent, nameOfEvent, titles } from "../lib
 import { filterWords } from "../lib/labels.ts";
 import { runFunnel } from "../lib/query/funnels.ts";
 import { choiceRows } from "../lib/query/outcomes.ts";
+import { doneAfter } from "../lib/query/funnel-insights.ts";
+import { journeys } from "../lib/query/journeys.ts";
+import { suggestFunnels } from "../lib/query/suggest.ts";
 import { eventProps, everybody, inOrderOfTime, shareOf } from "../lib/query/events.ts";
 import { known } from "../lib/query/known.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -57,6 +60,17 @@ describe("the name of an event", () => {
     expect(await run("get_event", { event: "noise" })).toMatchObject({ hidden: true, totals: { count: 1 } });
     expect((await run("list_events")).map((row: any) => row.name)).toEqual(["order"]); expect((await run("list_events", { hidden: true })).events.map((row: any) => [row.name, row.hidden])).toEqual([["noise", true], ["order", undefined]]);
   });
+});
+
+it("leaves a hidden event out of suggestions, of what people did next and of journeys, unless somebody begins there", async () => {
+  for (let i = 0; i < 12; i++) { const account_id = `a${i}`; await insert("accounts", { site_id: "s1", id: account_id, created_at: ago(9 * HOUR), last_seen_at: ago(HOUR) }); for (const [n, name] of ["signup_completed", "scrolled", "first_report"].entries()) await put(name, (8 - n) * HOUR, { account_id }); }
+  const start = { entity: "account" as const, window_hours: 24, steps: [{ event: "signup_completed" }] }, all = async () => {
+    const made = await suggestFunnels(site, await known("s1")), next = await doneAfter(site, start, [{ entity: "a1", at: Date.now() - 8 * HOUR }]), way = (start?: string) => journeys(site, month(), { unit: "account", show: "events", depth: 4, start }), { paths, starts } = await way();
+    return { made: made.find(one => one.key === "usual")?.draft.steps.map(step => step.event), next: next.map(one => one.step.event), way: paths.map(path => path.steps), menu: starts.map(one => one.value).sort(), from: (await way("scrolled")).paths.map(path => path.steps) };
+  };
+  expect(await all()).toEqual({ made: ["signup_completed", "scrolled", "first_report"], next: ["first_report", "scrolled"], way: [["Signup completed", "Scrolled", "First report"]], menu: ["first_report", "scrolled", "signup_completed"], from: [["Scrolled", "First report"]] });
+  await nameEvent(site, "scrolled", { hidden: true });
+  expect(await all()).toEqual({ made: ["signup_completed", "first_report"], next: ["first_report"], way: [["Signup completed", "First report"]], menu: ["first_report", "signup_completed"], from: [["Scrolled", "First report"]] });
 });
 
 describe("lines", () => {
