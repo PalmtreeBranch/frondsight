@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { after } from "next/server";
 import { cache, cacheSignal } from "react";
 import { prefsOf } from "./auth/prefs.ts";
 import { siteFor, type Insider } from "./auth/rights.ts";
@@ -38,8 +39,18 @@ export async function itemTitle(siteId: string, read: () => Promise<string | und
   return { title: (found && (await standing(found.site.workspace_id)).reports && (await read())) || otherwise };
 }
 
-/** Ends when nobody waits for this page any more: its connection was closed, or the browser said that somebody has gone on (`leave` in core/waits.ts). */
-const reader = cache(() => { const page = new AbortController(), render = cacheSignal(); render?.addEventListener("abort", () => page.abort(render.reason), { once: true }); return page; });
+/**
+ * Ends when nobody waits for this page any more: its connection was closed, or the browser said that somebody has gone on
+ * (`leave` in core/waits.ts). Once the figures of a page are sent, React does not hear of a tab that is closed and goes on with
+ * the lists. Next does, and then calls what it was given for after the answer.
+ */
+const reader = cache(() => {
+  const page = new AbortController(), render = cacheSignal();
+  if (render) { render.addEventListener("abort", () => page.abort(render.reason), { once: true }); after(() => page.abort(nobody())); }
+  return page;
+});
+/** Why the rest of a page is not made when nobody is there to read it. Next writes any other error into the log, as if something had gone wrong. */
+const nobody = (): unknown => { try { return notFound(); } catch (quiet) { return quiet; } };
 pagesWait(() => (cacheSignal() ? reader().signal : null));
 
 /** How somebody left a site. Asked once for the frame and the page in it. */
