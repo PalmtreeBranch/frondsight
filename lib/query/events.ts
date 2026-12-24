@@ -114,9 +114,9 @@ const EVENT_BY = {
 } as const;
 export const isEventBy = (by: unknown): by is string => typeof by === "string" && (Object.hasOwn(EVENT_BY, by) || /^(prop|account):.{1,64}$/.test(by));
 
-/** What there is to split this event by, the most telling first. */
 /** An id has another value in almost every event, so a split by it says little. Payments of every provider carry such ones. */
 const isId = (key: string) => /(^|_)id$|^(customer|payment|invoice|charge|guess)$/i.test(key);
+/** What there is to split this event by, the most telling first. */
 export function splitsOf({ props, accountProps, origins, noun }: { props: string[]; accountProps: string[]; origins: Origin[]; noun: string }): { value: string; label: string }[] {
   const general = (["channel", ...(origins.includes("browser") ? ["page", "country", "device"] : []), ...(origins.length > 1 ? ["origin"] : [])] as (keyof typeof EVENT_BY)[]).map(value => ({ value, label: EVENT_BY[value].label }));
   const own = (ids: boolean) => props.filter(key => isId(key) === ids).map(key => ({ value: `prop:${key}`, label: key }));

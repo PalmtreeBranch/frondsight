@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, inDays, insert, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { expectCounted } from "./recount.ts";
 import { runChores } from "../lib/chores/run.ts";
@@ -221,6 +221,19 @@ describe("on a site", () => {
     for (let round = 0; round < 3; round++) await Promise.all([countOnce(await site(), true), look(), countBoth(await site()), look(), areDifferent(await site())]);
     await countBoth(await site()); await look();
     expect(await twiceOf("s1")).toMatchObject({ once: false, out: 0 }); expect((await total()).n).toBe(5000);
+  });
+
+  it("a look that was under way does not write over what somebody said in the meantime", async () => {
+    await makeSite("s1", { currency: "EUR" }); await stripe(); await send(paid("1", 49, inDays(-3))); await told({ dedupe: "st:in_1MtHbELkdIwHu7", revenue: 49, ts: inDays(-3), accountId: "acme" });
+    expect((await seen()).found).toMatchObject({ payments: 1 }); await toldAll("s1");
+    // It has found the two and is about to write them down. At that moment somebody says that they are different.
+    let looks: Promise<void> | undefined;
+    await tx(async db => {
+      await db.query("select 1 from frondsight.chores where id = 'twice' and site_id = 's1' for update"); looks = look();
+      await vi.waitFor(async () => expect(await sql("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1), { timeout: 20_000, interval: 20 });
+      await db.query("update frondsight.chores set state = (state - array['scan', 'found']) || jsonb_build_object('said', 'different', 'apart', (select max(id)::text from frondsight.events)) where id = 'twice' and site_id = 's1'");
+    });
+    await looks; expect((await twiceOf("s1")).found).toMatchObject({ payments: 0 }); expect((await sql("select state ->> 'said' as said from frondsight.chores where id = 'twice'"))[0].said).toBe("different");
   });
 
   it("gives a customer of the provider to the account that the shop named for the same payment", async () => {
