@@ -39,6 +39,8 @@ const UNSEEN: Record<string, string> = {
   "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "draft_alert.traffic.usual": "after some weeks", "get_account.likely.couldBring": "once customers are a year old", "get_buyers.likely.accounts.couldBring": "the same", "get_buyers.where.largestSharePaid": "when one source did better than chance explains", "list_accounts.accounts.couldBring": "the same", "*.visits.chance.couldBring": "the same", "get_visit.chance.couldBring": "the same", "get_live.people.chance.couldBring": "the same", "get_account.account.is_user": "in a version that comes",
   "get_domain.names.warning": "while something is in the way of a name",
   ...Object.fromEntries(["first", "all"].flatMap(which => ["payments", "revenue"].map(what => [`get_buyers.when.${which}Payments.${what}`, "where most payments come with a date and no time"]))),
+  // On which hours the first payments fall in the made-up site changes from day to day, and often two have as many.
+  ...Object.fromEntries(["", ".weekday", ".hours"].map(what => [`get_buyers.when.peakOfFirstPayments${what}`, "when one time has more first payments than every other"])),
   "list_segments.leftOut": "for somebody who may not see customers",
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
