@@ -19,15 +19,15 @@ Stay if one page with visitors, sources and pages is what you open in the mornin
 | Price for 100,000 events a month | {price:starter} | $19 for one website, $39 with funnels, revenue and the API | https://plausible.io/ | 2026-12-24 |
 | Price for 1 million | {price:scale} | $69 for one website, $139 with funnels, revenue and the API | https://plausible.io/ | 2026-12-24 |
 | Price for 10 million | {price:m10}, and [you write to us first](/pricing) | $169 for one website, $339 with funnels, revenue and the API | https://plausible.io/ | 2026-12-24 |
-| More than the plan has room for | The reports stay open and nothing is billed for it. Collecting goes on up to {ceiling} times the plan, and then stops until the next month. | After two months in a row they ask you to take a larger plan. A week later the dashboards are locked, and collecting goes on. | https://plausible.io/docs/subscription-plans | 2026-12-24 |
+| More than the plan has room for | The reports stay open and nothing is billed for it. Collecting goes on up to {ceiling} times the plan, and then stops until the next month. | After two months in a row they ask you to take a larger plan. A week later the dashboards are locked until your traffic fits the plan again, and collecting goes on. | https://plausible.io/docs/subscription-plans | 2026-12-24 |
 | Websites and people | 50 and 50 in every plan | 1 website with Starter, 3 and 3 with Growth, 10 and 10 with Business | https://plausible.io/docs/subscription-plans | 2026-12-24 |
-| Cookies | None. Once a visitor has agreed, an id in their browser | None, and nothing else on the visitor's device | https://plausible.io/data-policy | 2026-12-24 |
+| Cookies | None. Once a visitor has agreed, an id in their browser | None. "Our script stores nothing on the visitor's device." | https://plausible.io/data-policy | 2026-12-24 |
 | What is missing without them | Whoever comes back on another day counts as new, unless they sign in. | Whoever comes back on another day counts as new. | https://plausible.io/data-policy | 2026-12-24 |
 | Where payments come from | [Stripe](/docs/server#stripe), your own Postgres or your server. Polar, Paddle and [others](/docs/payments) as test versions | An amount that your page or your server sends along, with Business. "You don't need a payment integration" | https://plausible.io/docs/ecommerce-revenue-tracking | 2026-12-24 |
 | After the signup | Funnels of accounts, [who comes back](/docs/retention), recurring revenue with what came and what went, and a message when an account goes quiet | Funnels of visitors, with Business. "Use your billing tool for MRR, churn and refunds." | https://plausible.io/docs/ecommerce-revenue-tracking | 2026-12-24 |
-| When a browser blocks the script | {names} | A proxy that you set up yourself, or one that they run with Enterprise | https://plausible.io/docs/proxy/introduction | 2026-12-24 |
-| How long single visits stay | {history} | For as long as you are a customer | https://plausible.io/data-policy | 2026-12-24 |
-| What you can take along | Every visit, event, payment and account, as files, on any day | Every list as a CSV file, for the days you choose. Single events come with Enterprise. | https://plausible.io/docs/export-stats | 2026-12-24 |
+| When a browser blocks the script | {names} | A switch in their plugin for WordPress, a proxy that you set up yourself, or one that they run with Enterprise | https://plausible.io/docs/proxy/introduction | 2026-12-24 |
+| How long visits and events stay | {history}. Accounts and payments stay as long as you do. | For as long as you are a customer | https://plausible.io/data-policy | 2026-12-24 |
+| What you can take along | Every visit, event, payment and account, as files, on any day | All figures as CSV files. Single events come with Enterprise. | https://plausible.io/docs/export-stats | 2026-12-24 |
 | API and assistants | [An API](/docs/api) for every report, and [Claude, ChatGPT or Cursor](/docs/claude), in every plan | An API for the reports with Business, and assistants over MCP in every plan | https://plausible.io/docs/stats-api | 2026-12-24 |
 | Source code, and a server of your own | Open source. [On your own server](/docs/hosting) it is free and has every report. | Open source. On your own server it lacks funnels, user journeys and revenue. | https://plausible.io/self-hosted-web-analytics | 2026-12-24 |
 | Where the data lies | {region} | The EU, "on infrastructure owned by European companies" | https://plausible.io/data-policy | 2026-12-24 |
@@ -37,7 +37,8 @@ Prices are for one month, paid by the month, as each site states them: ours in e
 ## What Plausible does better
 
 - [A/B tests](https://plausible.io/docs): two versions of a page, and which of them more people act on.
-- [No end to your history](https://plausible.io/data-policy). Our single visits go after {history}.
+- [Your history stays](https://plausible.io/data-policy) for as long as you are a customer. Our single visits go after {history}.
+- [How far people scroll](https://plausible.io/docs/scroll-depth), on every page. We count only the parts of a page that you name.
 - [A connector for Data Studio](https://plausible.io/docs/subscription-plans), with Business, for reports that put the numbers beside those of other tools.
 - [Single sign-on](https://plausible.io/docs/subscription-plans) for a whole company, with Enterprise.
 
