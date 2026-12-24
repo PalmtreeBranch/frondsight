@@ -160,13 +160,13 @@ strangers() {
   } | sort -nu | while read -r port; do case " 22 80 443 ${mine//$'\n'/ } " in *" $port "*) ;; *) printf '%s\n' "$port" ;; esac; done
 }
 asked() {
-  local changed at companies item name on text day
+  local changed at mail companies item name on text day
   at=https://$(value DOMAIN) changed=$(sed -nE 's/^export const CHANGED = "([^"]+)".*/\1/p' ../../lib/legal/texts.ts 2>/dev/null) || changed=''
-  companies=$(value SUBPROCESSORS); companies=$(tr ';' '\n' <<<"$companies" | sed -E 's/^ *([^|]*[^| ]) *\|.*/\1/' | paste -sd, - | sed 's/,/, /g')
+  mail=$(value SUPPORT_EMAIL) companies=$(value SUBPROCESSORS); companies=$(tr ';' '\n' <<<"$companies" | sed -E 's/^ *([^|]*[^| ]) *\|.*/\1/' | paste -sd, - | sed 's/,/, /g')
   local points=(
     "watch|$(of DOMAIN)|Another service asks for $at/api/health and $at/api/health?work every few minutes, and has written to you when you stopped web for a try."
-    "support|$(of SUPPORT_EMAIL)|Somebody reads what comes to $(value SUPPORT_EMAIL) every day, also when you are away."
-    "companies|$(of SUBPROCESSORS DATA_REGION)|DATA_REGION and SUBPROCESSORS are true, and you have an agreement on data processing with every company that handles data for you$([ "$companies" = none ] || echo ": $companies")."
+    "support|$(of SUPPORT_EMAIL)|Somebody reads what comes to ${mail:-SUPPORT_EMAIL} every day, also when you are away."
+    "companies|$(of SUBPROCESSORS DATA_REGION)|DATA_REGION and SUBPROCESSORS are true, and you have an agreement on data processing with every company that handles data for you$(case "$companies" in "" | none) ;; *) echo ": $companies" ;; esac)."
     "measures|$(printf '%s' "$changed" | sum)|What Annex III of $at/dpa says about backups, logs and encryption is true for this server. It is when you use deploy/hosted as it is."
     "legal|$({ of ${SETTINGS[company]}; printf '%s' "$changed"; } | sum)|You have read $at/terms, $at/privacy and $at/dpa as they stand there, and so has a lawyer."
     "officer|-|You have decided whether you need a data protection officer."

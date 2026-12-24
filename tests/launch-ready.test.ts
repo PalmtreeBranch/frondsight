@@ -67,6 +67,10 @@ describe("ready", () => {
     pad.says("sshd", undefined); pad.says("apt-config", 'APT::Periodic::Unattended-Upgrade "1";'); pad.says("free", "Swap: 1 0 1"); pad.rig.published = "";
     const { said: asked } = await pad.run(["ready", "--check"]); expect(asked).toContain("[ ] The server lets in only ports 22, 80 and 443, takes keys and no passwords, and installs security updates by itself."); expect(asked).not.toContain("The server is not as it should be");
   });
+  it("leaves no gap in a sentence where a setting is still empty", async () => {
+    write({ SUPPORT_EMAIL: "", SUBPROCESSORS: "" }); await pad.run(["start"]); const { said } = await pad.run(["ready", "--check"]);
+    expect(said).toContain("[ ] Somebody reads what comes to SUPPORT_EMAIL every day, also when you are away.\n"); expect(said).toContain("with every company that handles data for you.\n"); expect(said).not.toMatch(/\S {2,}\S|: ?\.$/m);
+  });
 });
 
 describe("whether strangers can sign up", () => {
@@ -117,6 +121,17 @@ describe("start", () => {
     // An image that somebody has deleted or changed is built again, and an update looks for new versions of what it is built on.
     delete pad.rig.images["frondsight-service-app"]; await pad.run(["start"]); expect(built()).toEqual(["web"]);
     await pad.run(["update"]); expect(built()).toEqual(["--pull web"]); await pad.run(["update", "all"]); expect(built()).toEqual(["--pull web", "--pull db"]); await pad.run(["start"]); expect(built()).toEqual([]);
+  });
+});
+
+describe("an update", () => {
+  it("speaks of a new version, and of the way back from it, only when there is one", async () => {
+    const app = "frondsight-service-app", runs = () => pad.rig.containers.find(({ part }) => part === "web")!.image; pad.rig.front = true; await pad.run(["start"]); const first = runs();
+    const same = await pad.run(["update"]); expect(same.code, same.said).toBe(0); expect(same.said).toMatch(/\nThe app is the same as before, because nothing newer lay here\. This gets the newest version: git pull\n$/); expect(same.said).not.toContain("service.sh back");
+    const none = await pad.run(["back"]); expect(none.code).toBe(1); expect(none.said).toBe("There is no earlier version of the app on this server. Get it with git checkout, and then: ./service.sh update\n");
+    pad.rig.images[app] = "sha256:newer"; const newer = await pad.run(["update"]); expect(newer.code, newer.said).toBe(0); expect(newer.said).toContain("\nThe new version runs. Should it turn out to be wrong, this puts in the one before, and keeps all data: ./service.sh back\n"); expect(runs()).toBe("sha256:newer");
+    // One that brings nothing new does not take the way back away.
+    expect((await pad.run(["update"])).said).toContain("The app is the same as before"); expect((await pad.run(["back"])).said).toContain("The version before runs again."); expect(runs()).toBe(first);
   });
 });
 

@@ -161,15 +161,17 @@ start() {
 }
 
 update() {
-  local before all=
+  local before was all=
   [ "${1:-}" != all ] || all=1
   begin; alone
   [ -n "$(compose ps -q web)" ] || fail "The service does not run. This starts it, with what lies here: ./service.sh start"
   build --pull web
   if [ -z "$all" ]; then built db; else build --pull db; docker compose pull caddy; fi
   check || sure "What the database writes does not reach the storage for the backups, so there would be no way back to now." || fail "Nothing was changed."
-  before=$(date -u '+%F %T')
+  before=$(date -u '+%F %T') was=$(image :runs)
   put
+  # "back" would lead to the version before the last one that was new.
+  if [ "$(image :runs)" = "$was" ]; then say "" "The app is the same as before, because nothing newer lay here. This gets the newest version: git pull"; return; fi
   say "" "The new version runs. Should it turn out to be wrong, this puts in the one before, and keeps all data: ./service.sh back" \
     "Only when it has damaged data, go back to the moment before it after that, without what has happened since: ./service.sh restore \"$before\""
 }
@@ -183,7 +185,7 @@ back() {
     say "" "The update did not come to its end, and the version of before runs alone again. \"start\" and \"update\" put in what lies here."
     return
   fi
-  [ -n "$(image :before)" ] || fail "The version before is no longer on this server. Get it with git checkout, and then: ./service.sh update"
+  [ -n "$(image :before)" ] || fail "There is no earlier version of the app on this server. Get it with git checkout, and then: ./service.sh update"
   [ "$(image :before)" != "$(image :runs)" ] || fail "The version before the last update runs already."
   call :before ""; put
   # The wrong one is not what the next "back" should lead to.
