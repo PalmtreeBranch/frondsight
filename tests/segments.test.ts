@@ -32,6 +32,8 @@ describe("a segment", () => {
     for (const [name, filters, why] of [["", {}, "Give the segment a name."], [" \u200b\n ", {}, "Give the segment a name."], ["x".repeat(61), {}, "at most 60 characters"], [GONE, { device: "Mobile" }, "a name in words"], ["NORDICS", { device: "Mobile" }, "There is a segment called “Nordics” already."], ["New", {}, "Choose a filter first."], ["New", { nothing: 1, country: "" }, "Choose a filter first."], ["New", null, "Choose a filter first."], ["New", ["country"], "Choose a filter first."],
       ["New", Object.fromEntries(["channel", "service", "referrer", "utm_source", "utm_medium", "utm_campaign", "entry", "exit", "host", "country", "device"].map(key => [key, "x"])), "Ten filters are the most."], ["New", { "page.has": Array.from({ length: 50 }, (_, n) => `${n} ${"x".repeat(290)}`), "entry.has": Array.from({ length: 50 }, (_, n) => `${n} ${"y".repeat(290)}`) }, "too many values"]] as [string, object, string][])
       await expect(add(name, filters), why).rejects.toThrow(why);
+    // Half a letter is no text that Postgres takes, and a program can send one.
+    const { id } = await add("Half", { "page.has": `${"a".repeat(299)}\u{1f600}`, "entry.has": "\udc00x" }); expect(await segmentNamed("s1", id)).toMatchObject({ filters: { "page.has": "a".repeat(299), "entry.has": "\ufffdx" } }); await deleteSegment("s1", id);
     // Sixty signs that take two places each are sixty.
     await add("🇸🇪".repeat(30)); expect(await names()).toEqual(["Nordics", "🇸🇪".repeat(30)]);
   });

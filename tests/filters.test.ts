@@ -60,6 +60,8 @@ describe("what an address says", () => {
     expect([read("city", "se:Stockholm:Solna", "Springfield"), read("utm_campaign", "Spring Sale"), read("service", "google")]).toEqual([["SE:Stockholm:Solna", "Springfield"], "spring-sale", "Google"]);
     // No text in the database can hold the first of all signs, and Postgres refuses the whole question when it is asked for.
     expect(readFilters({ channel: "Em\0ail", "page.has": "\0", region: "\0SE:Skåne" })).toEqual({ channel: "Email", region: "SE:Skåne" });
+    // Nor half of a letter that takes two places, which is what a cut in the middle of one leaves.
+    expect([read("page.has", `${"a".repeat(299)}\u{1f600}`), read("utm_source", "\udc00x")]).toEqual(["a".repeat(299), "\ufffdx"]);
     // A part of a text is looked for as it stands.
     expect([read("page.has", "pricing"), read("country.has", "se"), read("channel.hasnt", "direct"), read("host.has", "www.")]).toEqual(["pricing", "se", "direct", "www."]);
   });

@@ -4,6 +4,7 @@ import { CHANNELS } from "../ingest/channel.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { hostOf, scrubPath } from "../ingest/privacy.ts";
 import { tidyTag } from "../links.ts";
+import { startOf } from "../names.ts";
 import { fromProvider } from "../payments/names.ts";
 import { serviceNamed, serviceSql, sourceSql } from "../services.ts";
 import { aboutCustomers, aboutMoney, maybeMoney } from "./meaning.ts";
@@ -141,8 +142,8 @@ function stored(key: FilterKey, value: string): string {
 export function cleanValue({ key, test }: Pick<FilterTest, "key" | "test">, given: unknown): string | undefined {
   // A question over the API can write a number or a yes as what it is.
   if (typeof given !== "string" && typeof given !== "number" && typeof given !== "boolean") return undefined;
-  // No text in the database can hold a sign without a number, so nothing would be found and nothing could be asked.
-  const value = String(given).replaceAll("\0", "").slice(0, MOST_SIGNS), whole = test === "is" || test === "not";
+  // No text in the database can hold a sign without a number or half a letter, so nothing would be found and nothing could be asked or kept.
+  const value = startOf(String(given).replaceAll("\0", ""), MOST_SIGNS).toWellFormed(), whole = test === "is" || test === "not";
   if (!value.trim()) return undefined;
   if (key === "visits") { const count = Number(value.trim()); return Number.isInteger(count) && count >= 1 && count <= MOST_VISITS ? String(count) : undefined; }
   if (typeof given !== "string" && propOf(key) === null) return undefined;

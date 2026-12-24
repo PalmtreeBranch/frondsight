@@ -30,7 +30,7 @@ const MOST = 600, SITES = 25;
 const PREFIX = "view:";
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
-const word = (value: unknown) => (typeof value === "string" && value.length > 0 && value.length <= 80 && !/[\u0000-\u001f]/.test(value) ? value : undefined);
+const word = (value: unknown) => (typeof value === "string" && value.length > 0 && value.length <= 80 && !/[\u0000-\u001f]/.test(value) && value.isWellFormed() ? value : undefined);
 const words = (value: unknown) => { const found = Object.entries(record(value)).flatMap(([name, item]) => (/^[a-z]{1,16}$/.test(name) && word(item) ? [[name, word(item)!]] : [])); return found.length ? Object.fromEntries(found) as Record<string, string> : undefined; };
 const period = (value: unknown) => RANGE_OPTIONS.find(({ key }) => key === value)?.key;
 

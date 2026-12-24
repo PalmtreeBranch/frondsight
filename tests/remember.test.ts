@@ -56,6 +56,8 @@ describe("how somebody left a site", () => {
   it("is sent by the browser, and only to a site that one may see", async () => {
     expect((await send({ range: "7d" })).status).toBe(200); expect(await left()).toEqual({ range: "7d" });
     for (const body of ["", "{", "5", "null", '"x"']) expect((await send(body)).status, body).toBe(400); expect((await send({ goal: "x".repeat(5_000) })).status).toBe(400);
+    // Half a letter is no text that Postgres takes.
+    expect((await send({ goal: "\ud83d", tabs: { where: "x\udc00" }, sorts: { where: "\0" } })).status).toBe(200); expect(await left()).toEqual({ range: "7d" });
     const other = await signedIn(await makeMember("eve@example.com", "admin", null)); for (const site of ["s1", "nowhere"]) expect((await send({ range: "12m" }, site, other)).status).toBe(404);
     const vic = await makeMember("vic@example.com", "viewer"); expect((await send({ range: "12m" }, "s1", await signedIn(vic))).status).toBe(200); expect(await left("s1", vic.id)).toEqual({ range: "12m" }); expect(await left()).toEqual({ range: "7d" });
   });
