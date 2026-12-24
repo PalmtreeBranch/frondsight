@@ -12,8 +12,8 @@ import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./w
 export const FIGURES = ["leads", "signups", "goals", "customers", "recurring", "payments", "revenue"] as const;
 export type Figure = (typeof FIGURES)[number];
 export type Outcome = Record<Figure, number>;
-/** Revenue in its parts: `fresh` is what new customers paid the first time, `repeat` every payment after that. */
-export type OutcomePoint = Outcome & Record<"fresh" | "repeat" | "refunds", number>;
+/** Revenue in its parts, see `money.ts`. `repeat` is all that was not new: `renewed`, `changed` and `other`. */
+export type OutcomePoint = Outcome & Record<"fresh" | "renewed" | "changed" | "other" | "repeat" | "refunds", number>;
 export interface Outcomes {
   totals: OutcomePoint;
   /** The same for each point of the chart, in the order of `slotsOf`. */
@@ -28,7 +28,7 @@ export interface Outcomes {
 }
 
 const nothing = (): Outcome => ({ leads: 0, signups: 0, goals: 0, customers: 0, recurring: 0, payments: 0, revenue: 0 });
-export const blank = (): OutcomePoint => ({ ...nothing(), fresh: 0, repeat: 0, refunds: 0 });
+export const blank = (): OutcomePoint => ({ ...nothing(), fresh: 0, renewed: 0, changed: 0, other: 0, repeat: 0, refunds: 0 });
 
 /**
  * What the visits brought that pass the filters, in all, over time, and for every value of the lists in `by`. All of it goes
@@ -54,7 +54,7 @@ const firstVisit = async (siteId: string) => (await ask<{ at: Date | null }>(sit
  * A rate counts only the days of which both sides are known. Sales of three years against the visitors since this morning would
  * say nothing, so what came before the first visit stays out of it. Null when that is nothing, because the period began later.
  */
-export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "filters" | "goal" | "model">, came: Outcomes): Promise<Rated | null> {
+export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "filters" | "goal" | "model" | "renewals">, came: Outcomes): Promise<Rated | null> {
   const since = await firstVisit(site.id);
   if (since && since <= range.from) return null;
   const none = came.points.map(blank);
@@ -67,12 +67,12 @@ export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "fi
 /** The day from which on rates count, for a box that has one. Nothing where they count the whole period, or where nobody came. */
 export const sinceText = (part: Rated | null | undefined, visitors: number, timeZone: string) => (part?.since && visitors > 0 ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone }).format(part.since) : undefined);
 
-interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model; payers?: boolean }
+interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model; payers?: boolean; /** Whether renewals count, see `moneyOf`. */ renewals?: boolean }
 /** `whole` fills in the lists of pages and events, which are empty until then. */
 async function bring(site: Site, range: Range, options: Asked): Promise<{ made: Outcomes; whole: () => Promise<void> }> {
-  const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = wantsVisit(filters);
+  const { by = [], filters = {}, goal = null, model = "first", renewals = true } = options, narrowed = wantsVisit(filters);
   const plain = by.filter((key): key is Exclude<BreakdownKey, "page" | "event"> => key !== "page" && key !== "event") satisfies StepBy[], deep = by.filter(key => key === "page" || key === "event");
-  const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
+  const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0, renewals });
 
   const totals = blank(), points = slots.map(blank), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>();
   const payers = options.payers ? new Map(by.map(key => [key, new Map<string, Set<string>>()])) : undefined, paidIn = new Map<string, Set<string>>(), paying = new Set<string>(), some = () => new Set<string>();
@@ -98,7 +98,7 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
   for (const [who, at] of goals) give({ goals: 1 }, way(who, at), when(at));
   for (const { who, at, monthly } of customers) give({ customers: 1, recurring: monthly }, way(who, at), when(at));
   // A payment counts for the way that made its payer a customer, whenever it comes in.
-  for (const { who, won, slot, revenue, gross, fresh, refunds, count } of payments) give({ revenue, fresh, repeat: gross - fresh, refunds, payments: count }, won === null ? [] : way(who, won), slot, who ?? "");
+  for (const { who, won, slot, revenue, gross, fresh, renewed, changed, other, refunds, count } of payments) if (gross || refunds) give({ revenue, fresh, renewed, changed, other, repeat: gross - fresh, refunds, payments: count }, won === null ? [] : way(who, won), slot, who ?? "");
 
   const whole = async () => { if (visits.size) await Promise.all(deep.map(async key => {
     const rows = lists.get(key)!, seen = await ask<{ id: string; value: string }>(site.id,
@@ -137,7 +137,7 @@ export async function listRows(...[site, range, key, options = {}]: Parameters<t
  * The rows of a list to choose from, such as a card of the overview. What is chosen already is among them, and so is what else
  * there is to choose. `brought` is there when the page has worked it out for all its lists with these filters.
  */
-export async function choiceRows(site: Site, range: Range, key: BreakdownKey, options: { filters: Filters; limit: number; results: boolean; goal?: string | null; brought?: Promise<Outcomes> | null; viewer: Pick<Viewer, "kind" | "accounts"> }): Promise<ListRow[]> {
-  const { filters: given, limit, results, goal, viewer } = options, filters = key === "whole_link" ? given : besides(given, key), made = !results ? null : options.brought && filters === given ? options.brought : outcomes(site, range, { by: [key], filters, goal });
+export async function choiceRows(site: Site, range: Range, key: BreakdownKey, options: { filters: Filters; limit: number; results: boolean; goal?: string | null; renewals?: boolean; brought?: Promise<Outcomes> | null; viewer: Pick<Viewer, "kind" | "accounts"> }): Promise<ListRow[]> {
+  const { filters: given, limit, results, goal, renewals, viewer } = options, filters = key === "whole_link" ? given : besides(given, key), made = !results ? null : options.brought && filters === given ? options.brought : outcomes(site, range, { by: [key], filters, goal, renewals });
   return listRows(site, range, key, { filters, limit, brought: (await made)?.by.get(key), viewer, also: key === "whole_link" ? [] : namedIn(given, key), hidden: key === "event" ? await hiddenEvents(site.id) : undefined });
 }
