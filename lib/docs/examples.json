@@ -931,44 +931,82 @@
     }
   },
   "list_events": {
-    "ask": {},
-    "answer": [
-      { "name": "call_answered", "count": 9696, "last": "2026-12-24T08:03:23.987Z" },
-      { "name": "booking_created", "count": 3881, "last": "2026-12-24T08:04:23.987Z" },
-      { "name": "signup_clicked", "count": 360, "last": "2026-12-24T08:08:47.213Z" },
-      { "name": "demo_played", "count": 296, "last": "2026-12-24T07:53:25.978Z" }
-    ]
+    "ask": { "range": "30d" },
+    "answer": {
+      "currency": "EUR",
+      "period": {
+        "from": "2026-11-24T23:00:00.000Z",
+        "to": "2026-12-24T15:48:16.628Z",
+        "comparedWith": {
+          "from": "2026-10-25T23:00:00.000Z",
+          "to": "2026-11-24T15:48:16.628Z"
+        }
+      },
+      "visitors": 2586,
+      "activeAccounts": 107,
+      "events": [
+        {
+          "name": "call_answered",
+          "title": "Call answered",
+          "times": 3801,
+          "before": 2648,
+          "accounts": 68,
+          "visitors": 0,
+          "shareOfVisitors": null,
+          "shareOfActive": 0.6355140186915887,
+          "revenue": 0,
+          "last": "2026-12-24T15:36:11.903Z",
+          "sentFrom": ["Database"]
+        },
+        {
+          "name": "booking_created",
+          "title": "Booking created",
+          "times": 1538,
+          "before": 1067,
+          "accounts": 66,
+          "visitors": 0,
+          "shareOfVisitors": null,
+          "shareOfActive": 0.616822429906542,
+          "revenue": 0,
+          "last": "2026-12-24T15:25:39.296Z",
+          "sentFrom": ["Database"]
+        }
+      ]
+    }
   },
   "get_event": {
     "ask": { "event": "report_exported", "range": "30d" },
     "answer": {
       "event": "report_exported",
+      "title": "Report exported",
       "sentFrom": ["Website"],
-      "first": "2026-07-15T20:36:10.771Z",
-      "last": "2026-12-24T06:37:58.994Z",
+      "first": "2026-07-16T04:10:47.767Z",
+      "last": "2026-12-24T14:12:35.990Z",
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T08:13:37.440Z",
+        "to": "2026-12-24T15:48:16.669Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T08:13:37.440Z"
+          "to": "2026-11-24T15:48:16.669Z"
         }
       },
-      "totals": { "count": 102, "accounts": 47, "visitors": 0, "revenue": 0 },
-      "before": { "count": 52, "accounts": 29, "visitors": 0, "revenue": 0 },
+      "totals": { "count": 78, "accounts": 46, "visitors": 0, "revenue": 0 },
+      "shareOfVisitors": null,
+      "shareOfActive": 0.42990654205607476,
+      "before": { "count": 43, "accounts": 28, "visitors": 0, "revenue": 0 },
       "per": "day",
       "series": [
         {
           "at": "2026-11-25T00:00",
-          "count": 4,
-          "accounts": 4,
+          "count": 2,
+          "accounts": 2,
           "visitors": 0,
           "revenue": 0
         },
         {
           "at": "2026-11-26T00:00",
-          "count": 1,
-          "accounts": 1,
+          "count": 3,
+          "accounts": 3,
           "visitors": 0,
           "revenue": 0
         },
@@ -981,49 +1019,57 @@
         },
         {
           "at": "2026-11-28T00:00",
-          "count": 3,
-          "accounts": 3,
+          "count": 1,
+          "accounts": 1,
           "visitors": 0,
           "revenue": 0
         }
       ],
+      "cameWith": [
+        {
+          "property": "format",
+          "times": 78,
+          "values": 1,
+          "top": [{ "value": "pdf", "times": 78, "accounts": 46 }]
+        }
+      ],
       "by": "prop:format",
       "values": 1,
-      "rows": [{ "value": "pdf", "times": 102, "accounts": 47 }],
+      "rows": [{ "value": "pdf", "times": 78, "accounts": 46 }],
       "properties": ["prop:format", "channel", "page", "country", "device"],
       "most": [
         {
-          "account": "2630bf19-0ec4-4578-a40b-fdfd7fb2f2c1",
-          "times": 6,
-          "last": "2026-12-18T00:21:30.585Z"
-        },
-        {
-          "account": "e5b99c17-3aff-4bf0-a726-131a9ff488b3",
+          "account": "6f44831e-28df-407f-8e2c-7910442f6893",
           "times": 5,
-          "last": "2026-12-23T02:41:53.448Z"
+          "last": "2026-12-19T17:09:45.572Z"
         },
         {
-          "account": "6d46fd61-4bc0-42d8-981c-02964031d0a5",
-          "times": 4,
-          "last": "2026-12-24T04:10:18.563Z"
+          "account": "398f82ef-b796-42a3-8589-28615b4771ec",
+          "times": 3,
+          "last": "2026-12-24T14:12:35.990Z"
         },
         {
-          "account": "b12ac853-e8ce-48e9-aadf-14055c8a1e2c",
-          "times": 4,
-          "last": "2026-12-21T18:59:52.484Z"
+          "account": "73de726b-92d2-4ba2-9a16-a85caecf1b96",
+          "times": 3,
+          "last": "2026-12-24T07:28:06.734Z"
+        },
+        {
+          "account": "8d340219-b2c9-406a-8e1e-ef3ce011c6d5",
+          "times": 3,
+          "last": "2026-12-24T05:37:42.394Z"
         }
       ],
       "latest": [
         {
-          "ts": "2026-12-24T06:37:58.994Z",
+          "ts": "2026-12-24T14:12:35.990Z",
           "from": "browser",
-          "account": "60818dff-b5c7-492f-8e86-150430f8c739",
+          "account": "398f82ef-b796-42a3-8589-28615b4771ec",
           "props": { "format": "pdf" }
         },
         {
-          "ts": "2026-12-24T04:10:18.563Z",
+          "ts": "2026-12-24T10:13:47.758Z",
           "from": "browser",
-          "account": "6d46fd61-4bc0-42d8-981c-02964031d0a5",
+          "account": "6c7481c1-0186-425f-b659-60559803d701",
           "props": { "format": "pdf" }
         }
       ],
@@ -1034,7 +1080,7 @@
     "ask": {},
     "answer": [
       {
-        "id": "9ae3c42f-058d-432e-afb0-4fe65ec052e1",
+        "id": "f3b5f2a6-b643-4737-9c56-ec958febe5f2",
         "name": "Signup to first real call",
         "counts": "account",
         "ordering": "sequential",
@@ -1044,10 +1090,12 @@
           { "event": "website_imported" },
           { "event": "test_call_made" },
           { "event": "number_connected" }
-        ]
+        ],
+        "off": false,
+        "main": true
       },
       {
-        "id": "b7806e40-96f2-4f4f-a556-dc26f79a97b0",
+        "id": "e56b0535-33dc-4232-9fb3-50c8916f1807",
         "name": "Pricing to paying customer",
         "counts": "mixed",
         "ordering": "sequential",
@@ -1057,7 +1105,9 @@
           { "event": "signup_completed" },
           { "event": "first_real_call" },
           { "event": "invoice_paid" }
-        ]
+        ],
+        "off": false,
+        "main": false
       }
     ]
   },
@@ -1071,17 +1121,17 @@
         "window_hours": 720,
         "steps": [
           { "event": "signup_completed" },
+          { "event": "website_imported" },
           { "event": "test_call_made" },
-          { "event": "number_connected" },
-          { "event": "first_real_call" }
+          { "event": "number_connected" }
         ],
         "reached": [
-          { "label": "Signup completed", "count": 69 },
-          { "label": "Test call made", "count": 42 },
-          { "label": "Number connected", "count": 28 },
-          { "label": "First real call", "count": 25 }
+          { "label": "Signup completed", "count": 62 },
+          { "label": "Website imported", "count": 55 },
+          { "label": "Made a test call", "count": 41 },
+          { "label": "Number connected", "count": 28 }
         ],
-        "open": "https://analytics.example.com/your-site-id/funnels/new?draft=%7B%22name%22%3A%22Signup%20to%20first%20payment%22%2C%22entity%22%3A%22account%22%2C%22ordering%22%3A%22sequential%22%2C%22window_hours%22%3A720%2C%22steps%22%3A%5B%7B%22event%22%3A%22signup_completed%22%7D%2C%7B%22event%22%3A%22test_call_made%22%7D%2C%7B%22event%22%3A%22number_connected%22%7D%2C%7B%22event%22%3A%22first_real_call%22%7D%2C%7B%22event%22%3A%22invoice_paid%22%7D%5D%7D"
+        "open": "https://analytics.example.com/your-site-id/funnels/new?draft=%7B%22name%22%3A%22Signup%20to%20first%20payment%22%2C%22entity%22%3A%22account%22%2C%22ordering%22%3A%22sequential%22%2C%22window_hours%22%3A720%2C%22steps%22%3A%5B%7B%22event%22%3A%22signup_completed%22%7D%2C%7B%22event%22%3A%22website_imported%22%7D%2C%7B%22event%22%3A%22test_call_made%22%7D%2C%7B%22event%22%3A%22number_connected%22%7D%2C%7B%22event%22%3A%22invoice_paid%22%7D%5D%7D"
       },
       {
         "name": "Visit to signup",
@@ -1094,9 +1144,9 @@
           { "event": "signup_completed" }
         ],
         "reached": [
-          { "label": "Visited the website", "count": 2541 },
-          { "label": "Looked at the prices", "count": 658 },
-          { "label": "Signup completed", "count": 54 }
+          { "label": "Visited the website", "count": 2586 },
+          { "label": "Looked at the prices", "count": 671 },
+          { "label": "Signup completed", "count": 48 }
         ],
         "open": "https://analytics.example.com/your-site-id/funnels/new?draft=%7B%22name%22%3A%22Visit%20to%20signup%22%2C%22entity%22%3A%22mixed%22%2C%22ordering%22%3A%22sequential%22%2C%22window_hours%22%3A720%2C%22steps%22%3A%5B%7B%22page%22%3A%22%2F*%22%2C%22label%22%3A%22Visited%20the%20website%22%7D%2C%7B%22page%22%3A%22%2Fpricing%22%2C%22label%22%3A%22Looked%20at%20the%20prices%22%7D%2C%7B%22event%22%3A%22signup_completed%22%7D%5D%7D"
       }
@@ -1104,7 +1154,7 @@
   },
   "run_funnel": {
     "ask": {
-      "funnel_id": "9ae3c42f-058d-432e-afb0-4fe65ec052e1",
+      "funnel_id": "f3b5f2a6-b643-4737-9c56-ec958febe5f2",
       "by": "device",
       "range": "30d"
     },
@@ -1114,99 +1164,103 @@
       "window_hours": 336,
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
-        "to": "2026-12-24T08:13:37.673Z",
+        "to": "2026-12-24T15:48:16.933Z",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
-          "to": "2026-11-24T08:13:37.673Z"
+          "to": "2026-11-24T15:48:16.933Z"
         }
       },
       "steps": [
         {
           "label": "Signup completed",
-          "count": 69,
+          "count": 62,
           "fromPrevious": 100,
           "fromStart": 100,
           "waiting": 7,
-          "dropped": 2,
+          "dropped": 0,
           "medianSeconds": null,
-          "before": 65
+          "revenue": null,
+          "before": 51
         },
         {
           "label": "Website imported",
-          "count": 60,
-          "fromPrevious": 87,
-          "fromStart": 87,
-          "waiting": 12,
-          "dropped": 6,
-          "medianSeconds": 1954.103,
-          "before": 58
+          "count": 55,
+          "fromPrevious": 88.7,
+          "fromStart": 88.7,
+          "waiting": 7,
+          "dropped": 7,
+          "medianSeconds": 1832.621,
+          "revenue": null,
+          "before": 47
         }
       ],
-      "entered": 69,
-      "completed": 25,
-      "medianSeconds": 338236.949,
+      "entered": 62,
+      "completed": 26,
+      "medianSeconds": 299150.95999999996,
       "small": false,
       "truncated": false,
       "segments": [
-        { "value": "Desktop", "counts": [55, 48, 34, 21, 19] },
-        { "value": "Mobile", "counts": [14, 12, 8, 7, 6] }
+        { "value": "Desktop", "counts": [47, 43, 32, 22, 21] },
+        { "value": "Mobile", "counts": [15, 12, 9, 6, 5] }
       ],
+      "currency": "EUR",
+      "revenuePerStart": null,
       "units": "fromPrevious and fromStart are percentages",
-      "open": "https://analytics.example.com/your-site-id/funnels/9ae3c42f-058d-432e-afb0-4fe65ec052e1"
+      "open": "https://analytics.example.com/your-site-id/funnels/f3b5f2a6-b643-4737-9c56-ec958febe5f2"
     }
   },
   "explain_funnel": {
-    "ask": { "funnel_id": "9ae3c42f-058d-432e-afb0-4fe65ec052e1", "range": "90d" },
+    "ask": { "funnel_id": "f3b5f2a6-b643-4737-9c56-ec958febe5f2", "range": "90d" },
     "answer": {
       "name": "Signup to first real call",
       "period": {
         "from": "2026-09-25T22:00:00.000Z",
-        "to": "2026-12-24T08:13:37.686Z",
+        "to": "2026-12-24T15:48:16.980Z",
         "comparedWith": {
           "from": "2026-06-27T22:00:00.000Z",
-          "to": "2026-09-25T07:13:37.686Z"
+          "to": "2026-09-25T14:48:16.980Z"
         }
       },
-      "entered": 164,
-      "completed": 61,
-      "watchedHours": 66,
+      "entered": 159,
+      "completed": 57,
+      "watchedHours": 64,
       "thin": false,
       "finishMoreOften": [],
       "finishLessOften": [
         {
           "event": "Viewed /help/keep-your-number",
-          "people": 32,
+          "people": 34,
           "finished": 0,
           "others": 88,
-          "othersFinished": 45
+          "othersFinished": 42
         },
         {
           "event": "Viewed /help/test-calls",
-          "people": 23,
+          "people": 29,
           "finished": 0,
-          "others": 97,
-          "othersFinished": 45
+          "others": 93,
+          "othersFinished": 42
         },
         {
           "event": "Viewed /help/contact",
-          "people": 18,
+          "people": 19,
           "finished": 0,
-          "others": 102,
-          "othersFinished": 45
+          "others": 103,
+          "othersFinished": 42
         }
       ],
       "stoppedAfter": {
         "step": 3,
-        "label": "Test call made",
-        "count": 40,
+        "label": "Made a test call",
+        "count": 42,
         "didInstead": [
-          { "label": "Viewed /help/keep-your-number", "count": 36 },
-          { "label": "Viewed /help/contact", "count": 21 },
-          { "label": "Viewed /app/setup", "count": 19 },
-          { "label": "Teammate invited", "count": 9 }
+          { "label": "Viewed /help/keep-your-number", "count": 39 },
+          { "label": "Viewed /help/contact", "count": 23 },
+          { "label": "Viewed /app/setup", "count": 22 },
+          { "label": "Teammate invited", "count": 11 }
         ]
       },
-      "open": "https://analytics.example.com/your-site-id/funnels/9ae3c42f-058d-432e-afb0-4fe65ec052e1"
+      "open": "https://analytics.example.com/your-site-id/funnels/f3b5f2a6-b643-4737-9c56-ec958febe5f2"
     }
   },
   "get_retention": {
@@ -1469,44 +1523,44 @@
   },
   "get_stuck_accounts": {
     "ask": {
-      "funnel_id": "9ae3c42f-058d-432e-afb0-4fe65ec052e1",
+      "funnel_id": "f3b5f2a6-b643-4737-9c56-ec958febe5f2",
       "step": "2",
       "limit": "2"
     },
     "answer": {
       "funnel": "Signup to first real call",
-      "total": 18,
-      "waiting": 12,
+      "total": 14,
+      "waiting": 7,
       "accounts": [
         {
-          "entity": "a6d0c520-a1f6-487e-aa77-b14690d27fc6",
-          "accountId": "a6d0c520-a1f6-487e-aa77-b14690d27fc6",
-          "since": "2026-12-24T03:48:06.454Z",
-          "deadline": "2027-01-07T03:18:18.287Z",
+          "entity": "dc2c5104-fdae-40b7-b3e6-fa1208d71640",
+          "accountId": "dc2c5104-fdae-40b7-b3e6-fa1208d71640",
+          "since": "2026-12-24T12:21:20.475Z",
+          "deadline": "2027-01-07T12:01:25.449Z",
           "waiting": true,
-          "lastSeen": "2026-12-24T03:48:06.454Z",
+          "lastSeen": "2026-12-24T12:21:20.475Z",
           "props": {
             "plan": "Starter",
-            "country": "DE",
+            "country": "NO",
             "sold_by": "Website",
             "team_size": "1"
           },
           "channel": "Direct"
         },
         {
-          "entity": "6150e0cb-9028-4bc5-930c-35013a9ef5e7",
-          "accountId": "6150e0cb-9028-4bc5-930c-35013a9ef5e7",
-          "since": "2026-12-24T02:37:30.569Z",
-          "deadline": "2027-01-07T02:32:39.860Z",
+          "entity": "460573ca-2f05-41cb-960e-ac0e0c2134e2",
+          "accountId": "460573ca-2f05-41cb-960e-ac0e0c2134e2",
+          "since": "2026-12-24T00:56:25.527Z",
+          "deadline": "2027-01-07T00:16:05.771Z",
           "waiting": true,
-          "lastSeen": "2026-12-24T02:37:30.569Z",
+          "lastSeen": "2026-12-24T00:56:25.527Z",
           "props": {
             "plan": "Starter",
-            "country": "DE",
-            "sold_by": "Website",
-            "team_size": "1"
+            "country": "US",
+            "sold_by": "Partner",
+            "team_size": "2-5"
           },
-          "channel": "Direct"
+          "channel": "Organic search"
         }
       ]
     }

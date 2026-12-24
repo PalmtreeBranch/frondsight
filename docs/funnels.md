@@ -61,7 +61,7 @@ The first funnel in the list is the **main funnel**. The weekly message compares
 
 ## From outside
 
-Claude and your own code can run a funnel, saved or not. With the write key of the site, or as an editor through Claude, they also keep the list in order with four changes: `save_funnel`, `switch_funnel`, `order_funnels` and `delete_funnel`.
+Claude and your own code can run a funnel, saved or not. With the write key of the site, your code also looks after the list, with four changes: `save_funnel`, `switch_funnel`, `order_funnels` and `delete_funnel`.
 
 ```bash
 curl https://analytics.example.com/api/v1/changes/save_funnel \
@@ -69,7 +69,15 @@ curl https://analytics.example.com/api/v1/changes/save_funnel \
   -d '{ "name": "Pricing to payment", "counts": "mixed", "steps": [{ "page": "/pricing" }, { "event": "signup_completed" }, { "event": "paid" }] }'
 ```
 
-With `"id"` it changes a funnel that is there. With `"dry": true` it only says what it would save. A step takes `event` or `page`, and `match` (`is`, `not`, `has`, `ends`), `host`, `label`, `filters` and `absent`.
+With `"id"` it changes a funnel that is there. With `"dry": true` it only says what it would save. Each step has an `event` or a `page`, and may say more:
+
+| Field | What it does |
+| --- | --- |
+| `match` | How the page is compared: `is` this one, which is also what counts without it, `not` this one, `has` this text in it, or `ends` with it. |
+| `host` | Only on this host, such as `app.example.com`. |
+| `label` | What the step is called. |
+| `filters` | What the event has to come with, as a list: `[{ "key": "plan", "op": "is", "value": "pro" }]`. `op` is `is`, `is_not`, `contains`, `gt`, `lt`, `exists` or `not_exists`. |
+| `absent` | With `true` it is something that [should not happen](#something-that-should-not-happen). |
 
 ## Alerts
 

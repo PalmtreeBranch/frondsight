@@ -290,7 +290,7 @@ const every: Report[] = [
       const funnel = await funnelOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), hidden = notSingly(filters), step = Number(args.step), now = new Date();
       if (!(Number.isInteger(step) && step >= 1 && step < funnel.steps.length)) throw new Error(`step must be between 1 and ${funnel.steps.length - 1}.`);
       const range = await rangeOf(site, args), { progress, entered, silent } = await runFunnel(site, funnel, range, undefined, now, filters), stopped = progress.filter(entry => entry.reached === step);
-      return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200)) };
+      return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : (await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, 200))).map(({ wentOn: _, visit: __, out, ...row }) => ({ ...row, ...(out ? { out } : {}) })) };
     },
   },
   ...alertReports.map((report): Report => ({ ...report, run: (site, args) => report.run(site, args, FULL) })),

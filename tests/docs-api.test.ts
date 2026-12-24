@@ -21,9 +21,9 @@ const STRANGE = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
 const MORE: Record<string, Record<string, unknown>[]> = {
   get_overview: [{ goal: "first_real_call" }, { range: "today", versus: "none" }], get_breakdown: [{ by: "event", goal: "first_real_call" }, { by: "region" }, { by: "city" }, { by: "whole_link" }],
   get_visits: [{ limit: 100, range: "90d" }, { account_id: ":account" }], get_sources: [{ by: "utm_campaign", goal: "first_real_call", credit: "linear" }, { by: "entry" }, { by: "whole_link", goal: "first_real_call" }], get_leads: [{ by: "prop:size", range: "90d", limit: 100 }, { by: "kind", versus: "none" }, { by: "whole_link", range: "90d" }],
-  get_revenue: [{ by: "prop:plan", versus: "none" }, { by: "referrer", range: "12m" }, { by: "whole_link" }], get_recurring: [{ by: "sub:interval", range: "90d", versus: "none" }, { by: "channel", range: "7d" }, { by: "whole_link", range: "90d" }], get_event: [{ event: "invoice_paid" }, { event: "signup_clicked", versus: "none" }, { event: "call_answered", by: "prop:minutes" }],
-  run_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed", versus: "none" }], explain_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed" }],
-  get_stuck_accounts: [{ funnel_id: ":funnel", step: 1, limit: 50 }], get_retention: [{ entity: "user", period: "month" }], get_journeys: [{ unit: "account", show: "events" }, { unit: "account", show: "events", filters: { country: "SE" } }], list_accounts: [{ sort: "revenue" }, { status: "excluded" }],
+  get_revenue: [{ by: "prop:plan", versus: "none" }, { by: "referrer", range: "12m" }, { by: "whole_link" }], get_recurring: [{ by: "sub:interval", range: "90d", versus: "none" }, { by: "channel", range: "7d" }, { by: "whole_link", range: "90d" }], get_event: [{ event: "invoice_paid" }, { event: "signup_clicked", versus: "none" }, { event: "call_answered", by: "prop:minutes" }, { event: "signup_clicked" }, { event: "first_real_call" }],
+  run_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed", versus: "none" }, { steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "visitor" }, { steps: [{ event: "signup_completed" }, { event: "invoice_paid", absent: true }] }, { funnel_id: ":off" }], list_events: [{}, { hidden: true, versus: "none" }], explain_funnel: [{ steps: [{ page: "/pricing" }, { event: "signup_completed" }], counts: "mixed" }],
+  get_stuck_accounts: [{ funnel_id: ":funnel", step: 1, limit: 50 }, { steps: [{ event: "signup_completed" }, { event: "first_real_call", absent: true }, { event: "invoice_paid" }], step: 1, limit: 50 }], get_retention: [{ entity: "user", period: "month" }], get_journeys: [{ unit: "account", show: "events" }, { unit: "account", show: "events", filters: { country: "SE" } }], list_accounts: [{ sort: "revenue" }, { status: "excluded" }],
   get_bots: [{ range: "12m", unconfirmed: true }], get_bot_pages: [{ range: "90d", missing: true }], list_notes: [{ range: "90d" }, { from: STRANGE, to: STRANGE }, { range: "90d", limit: 1 }],
   get_account: [{ account_id: ":left" }], get_visit: [{ visit_id: ":paid" }], get_sent_messages: [{ rule: "summaries" }, { limit: 100 }],
   draft_alert: [{ kind: "stuck", conditions: { until: { event: "first_real_call" }, hours: 48 } }, { kind: "traffic" }, { kind: "event", conditions: { event: { page: "/pricing" } }, text: "é".repeat(1_500) }],
@@ -34,7 +34,7 @@ const NARROWED: Record<string, unknown>[] = [...[{ channel: "Email" }, { country
 const splits = (name: string): string[] => { const { enum: all, description = "" } = reportByName(name)!.input.properties.by ?? {}; return all ?? /one of ([\w, ]+), or /i.exec(description)?.[1].split(", ") ?? []; };
 /** What neither the made-up site nor what is added to it here has a reason to say. */
 const UNSEEN: Record<string, string> = {
-  "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool",
+  "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool", "get_event.cameWithReadFrom": "for an event that came more than 20,000 times",
   "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "draft_alert.traffic.usual": "after some weeks", "get_account.likely.couldBring": "once customers are a year old", "get_account.account.is_user": "in a version that comes",
   "get_domain.names.warning": "while something is in the way of a name",
   "list_segments.leftOut": "for somebody who may not see customers",
@@ -52,6 +52,8 @@ async function lived(): Promise<void> {
   await sql("update frondsight.accounts set country = null, region = null where site_id = 'demo' and id <> $1 and hashtext(id) % 3 = 0", [known.account]);
   await sql("update frondsight.accounts set excluded = true, excluded_by = 'manual' where site_id = 'demo' and id = $1", [known.left]);
   await sql("update frondsight.funnels set steps = jsonb_set(steps, '{0,filters}', '[{\"key\":\"plan\",\"op\":\"is_not\",\"value\":\"Free\"}]') where site_id = 'demo' and position = 1");
+  known.off = (await sql("insert into frondsight.funnels (site_id, name, entity, window_hours, steps, position, off_at) values ('demo', 'Old', 'account', 24, $1, 9, now()) returning id", [JSON.stringify([{ page: "pricing", match: "has", host: "www.demo.example" }, { event: "signup_completed" }, { event: "left", absent: true }])]))[0].id;
+  await sql("update frondsight.events set props = '{\"place\":\"top\"}' where site_id = 'demo' and name = 'signup_clicked'");
   // What the generator draws depends on the hour. So one account has been through everything: an ad behind every visit, a call before the first of them, and another question after it had paid.
   const ad = "referrer_host = 'google.com', utm_source = 'google', utm_medium = 'cpc', utm_campaign = 'bookings', utm_content = 'open-all-night', utm_term = 'answering service', campaign_id = '21837465910'";
   await sql(`update frondsight.accounts set ${ad}, landing_path = '/pricing', attributed_by = 'visit' where site_id = 'demo' and id = $1`, [known.account]);
@@ -75,7 +77,7 @@ async function lived(): Promise<void> {
   await sql("insert into frondsight.notes (site_id, at, kind, body, link, word, source_id, made_by) values ('demo', $1, 'mention', 'Somebody wrote about us', 'https://bsky.app/profile/example.com/post/1', 'demo', $2, 'source')", [`${day}T10:00:00Z`, id]);
 }
 
-const every = (answer: any, name: string, seen: Set<string>) => [...new Set(ANSWERS[name].list ? (answer as any[]).flatMap(one => odd(one, ANSWERS[name].answer, name, seen)) : odd(answer, ANSWERS[name].answer, name, seen))];
+const every = (answer: any, name: string, seen: Set<string>) => { const { list, bare, answer: fields } = ANSWERS[name], of = !list && Array.isArray(answer) ? bare!.answer : fields; return [...new Set([answer].flat().flatMap(one => odd(one, of, name, seen)))]; };
 let known: Record<string, string>;
 beforeAll(async () => { await reset(); await prepared(); known = await ids(); [known.left] = (await sql("select id from frondsight.accounts where site_id = 'demo' and id <> $1 order by last_seen_at, id limit 1", [known.account])).map(row => row.id); await lived(); }, 60_000);
 afterAll(stop);
