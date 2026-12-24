@@ -144,6 +144,17 @@ describe("messages", () => {
   });
 });
 
+describe("a subscription that went from one product to another", () => {
+  it("begins with its first payment that counts", async () => {
+    const one = await open("polar", false) as FakePolar, at = Date.now() - 80 * DAY, id = "00000005-0000-4000-8000-000000000001", said = async () => (await all()).lines.map(line => [line.name, line.props.plan, line.props.reason]);
+    for (const [n, product, why] of [[1, "Pen", "create"], [2, "Pen", "cycle"], [3, "Handbook", "update"], [4, "Handbook", "cycle"]] as const) { if (product === "Pen") other("polar", one, n, at + n * 15 * DAY, "Pen"); else one.sold(n, at + n * 15 * DAY); Object.assign(one.orders.at(-1), { customer_id: one.orders[0].customer_id, customer: one.orders[0].customer, subscription_id: id, subscription: { metadata: {} }, billing_reason: `subscription_${why}` }); }
+    one.giveBack(one.orders[2].id, at + 50 * DAY); await connect("polar"); expect(await said()).toEqual([["invoice_paid", "Pen", "new"], ["invoice_paid", "Pen", "renewal"], ["invoice_paid", "Handbook", "change"], ["refund", "Handbook", "change"], ["invoice_paid", "Handbook", "renewal"]]);
+    // What is not counted any more says nothing about the others either, from the very turn that takes it out.
+    await tick(["Handbook"]); await read(); expect(await said()).toEqual([["invoice_paid", "Handbook", "new"], ["refund", "Handbook", "new"], ["invoice_paid", "Handbook", "renewal"]]);
+    await everything(new Date(Date.now() + 2 * HOUR)); await read("s1", new Date(Date.now() + 2 * HOUR)); expect((await said()).map(([,, reason]) => reason)).toEqual(["new", "renewal", "change", "change", "renewal"]);
+  });
+});
+
 describe("who had bought what does not count", () => {
   /** A visit whose number the checkout carried. */
   const look = async (key: string, at: number, ip: string) => recordBrowserHit((await siteById("s1"))!, { n: "$pageview", u: "https://shop.example/", k: key, us: "google", um: "cpc" }, from(ip), new Date(at));

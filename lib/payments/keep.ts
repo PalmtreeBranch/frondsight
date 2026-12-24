@@ -167,7 +167,8 @@ class Keeper {
 
   // ---- What is there already ----
 
-  private take(rows: any[]) { for (const row of rows) if (!this.lines.has(row.key)) { const line: Line = { ...row, was: null, day: dayOf(row.at) }; line.was = look(line); this.lines.set(line.key, line); } }
+  /** What was dropped in this turn is still in the table until all is written, and nothing goes by it any more. */
+  private take(rows: any[]) { for (const row of rows) if (!this.lines.has(row.key) && !this.dropped.has(row.key)) { const line: Line = { ...row, was: null, day: dayOf(row.at) }; line.was = look(line); this.lines.set(line.key, line); } }
   private async byKey(keys: string[]) {
     if (keys.length) this.take((await this.db.query(`select ${LINE} from frondsight.events e where e.site_id = $1 and e.dedupe_key = any($2) and e.revenue is not null`, [this.site.id, unique(keys)])).rows);
   }
