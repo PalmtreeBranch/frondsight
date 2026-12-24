@@ -211,6 +211,15 @@ export async function follow(site: Site, until: Map<string, number>, by: Asked, 
     const more = new Set<Person>();
     for (const row of found[1]) { const person = people.get(row.who)!; if (person.steps.length < 2 * MAX_STEPS) person.steps.push(stepOf(row)); more.add(person); }
     for (const person of more) person.steps.sort((a, b) => a.at - b.at);
+    if (kind !== "a:") return;
+    // An account has its source from its first visit, which can say more. It counts where nothing came in time: whoever pays by a link in a mail comes to the site a moment later.
+    const late: string[] = [], also = (person: Person, visit: Step) => { person.stored = withVisit(person.stored!, visit); };
+    for (const [who] of list) { const person = people.get(who)!, [first] = person.steps; if (!person.stored) continue; if (!first) late.push(who.slice(2)); else if (first.channel === person.stored.channel) also(person, first); }
+    for (const row of late.length ? await ask<Row>(site.id,
+      `select '${kind}' || p.id as who, ${epoch("s.started_at")} as at, s.channel, ${said}${withIds ? ", s.id::text as visit" : ""} from ${visits.wanted}
+         join frondsight.accounts a on a.site_id = ${visits.siteId} and a.id = p.id and a.attributed_by = 'visit'
+         cross join lateral (select * from frondsight.sessions f where f.site_id = a.site_id and f.account_id = a.id order by f.started_at, f.id limit 1) s
+       where p.id = any(${visits.params.add(late)}::text[]) and a.landing_path = s.entry_path and a.auto_channel = coalesce(s.auto_channel, s.channel)`, visits.params.values) : []) also(people.get(row.who)!, stepOf(row));
   }));
   return { people, truncated };
 }
@@ -218,6 +227,12 @@ export async function follow(site: Site, until: Map<string, number>, by: Asked, 
 const FIRST_VISIT = "(select min(v.started_at) from frondsight.sessions v where v.site_id = a.site_id and v.account_id = a.id)";
 /** The account got its source from a step of its path, so that step says the same. Anything else is what your own signup or database recorded. */
 const fromPath = (by: string | null) => by === "visit" || by === "lead";
+
+/** What a signup or an account says, and what only the visit that belongs to it can say. What the first leaves empty, the visit may say when both came from the same kind of place. */
+function withVisit(told: Step, visit: Step): Step {
+  const same = visit.channel === told.channel, passed = told.passed.map((passes, n) => (passes === null || (same && told.blank[n]) ? visit.passed[n] : passes));
+  return { ...told, visit: visit.visit, passed, inside: passed.every(Boolean), values: told.values.map((value, n) => (value === null || (same && value === NONE) ? visit.values[n] : value)) };
+}
 
 /** The visits that count for something that happened at `end`. */
 export function pathOf(person: Person, end: number): Step[] {
@@ -229,11 +244,7 @@ export function pathOf(person: Person, end: number): Step[] {
     const { recorded, born } = person;
     let near = -1;
     steps.forEach((step, i) => { if (Math.abs(step.at - born) <= DAY && (near < 0 || Math.abs(step.at - born) <= Math.abs(steps[near].at - born))) near = i; });
-    if (near >= 0) {
-      // What it does not know, only the visit can say. What it leaves empty, the visit may say when both came from the same kind of place.
-      const visit = steps[near], same = visit.channel === recorded.channel, passed = recorded.passed.map((passes, n) => (passes === null || (same && recorded.blank[n]) ? visit.passed[n] : passes));
-      steps[near] = { ...recorded, at: visit.at, visit: visit.visit, passed, inside: passed.every(Boolean), values: recorded.values.map((value, n) => (value === null || (same && value === NONE) ? visit.values[n] : value)) };
-    }
+    if (near >= 0) steps[near] = { ...withVisit(recorded, steps[near]), at: steps[near].at };
     else { steps.push({ ...recorded, at: Math.min(born, end) }); steps.sort((a, b) => a.at - b.at); }
   }
   return steps.length ? steps : person.stored ? [person.stored] : [];

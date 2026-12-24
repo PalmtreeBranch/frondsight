@@ -12,6 +12,8 @@ import { HEARSAY, tieCustomer } from "../lib/payments/owner.ts";
 import type { Payment, Person, Subscribed, Told } from "../lib/payments/types.ts";
 import { accountDetail } from "../lib/query/accounts.ts";
 import { accountPath, moneyReport, sourceReport } from "../lib/query/attribution.ts";
+import type { Filters } from "../lib/query/filters.ts";
+import { outcomes } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe, disconnectStripe } from "../lib/stripe/connect.ts";
@@ -91,6 +93,13 @@ describe("a payment at Stripe and the page after it", () => {
     // The visit began a minute after the payment. It is the same day all the same, and nobody noted anything at a signup.
     expect(paths).toEqual([{ steps: ["Email"], customers: 1, revenue: 49, days: 0 }]); expect(timing).toMatchObject({ days: 0, visits: 1, known: 1 }); expect(timing.byDays.map(row => row.customers)).toEqual([1, 0, 0, 0, 0]);
     expect(await accountPath(site, id)).toMatchObject({ steps: [{ at: at(3), channel: "Email", source: "newsletter", page: "/thanks", recorded: false, day: false }], firstPaid: at(2) }); expect((await accountDetail(site, id))!.account.last_seen_at).toEqual(at(3));
+    // Every list has the money at what the visit says, also where an aim makes the later page views count, and so has the report that is narrowed to one of those rows.
+    await sql("update frondsight.sessions set country = 'SE'"); await look(4, { n: "read", us: "newsletter", um: "email" });
+    for (const goal of [null, "read"]) {
+      const { by, totals } = await outcomes(site, range, { by: ["channel", "country", "device", "page"], goal }), narrowed = (filters: Filters) => outcomes(site, range, { filters, goal }).then(({ totals: { revenue, customers } }) => [revenue, customers]);
+      expect([totals.revenue, ...[...by.values()].map(rows => [...rows].map(([value, row]) => [value, row.revenue, row.customers]))]).toEqual([49, [["Email", 49, 1]], [["SE", 49, 1]], [["Desktop", 49, 1]], [["/thanks", 49, 1]]]);
+      expect([await narrowed({ country: "SE" }), await narrowed({ page: "/thanks", device: "Desktop" }), await narrowed({ country: "NO" }), await narrowed({ "country.not": "SE" })]).toEqual([[49, 1], [49, 1], [0, 0], [0, 0]]);
+    }
     // Without their visit, which goes after a while, the day is still known.
     await sql("delete from frondsight.events where revenue is null"); await sql("delete from frondsight.sessions"); expect((await moneyReport(site, range)).paths[0].days).toBe(0); expect((await accountPath(site, id)).steps[0].at).toEqual(at(3)); await asItIs(workspace);
   });
