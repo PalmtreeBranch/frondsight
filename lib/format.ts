@@ -34,16 +34,16 @@ export function duration(seconds: number): string {
 export const span = (hours: number) => hours < 48 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : `${Math.round(hours / 24)} days`;
 
 type When = Date | string | number;
-export const dateTime = (at: When, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(at));
-export const date = (at: When, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year: "numeric" }).format(new Date(at));
-// Making a formatter takes far longer than using one, and a list of events writes dozens of times at once.
-const clocks = new Map<string, Intl.DateTimeFormat>();
-export function clock(at: When, timeZone: string, seconds = false): string {
-  const key = `${timeZone} ${seconds}`;
-  let format = clocks.get(key);
-  if (!format) clocks.set(key, (format = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) })));
+// Making a formatter takes far longer than using one, and a list of events or the chart of a year writes hundreds of times at once.
+const formats = new Map<string, Intl.DateTimeFormat>();
+function timeIn(at: When, timeZone: string, options: Intl.DateTimeFormatOptions): string {
+  const key = timeZone + JSON.stringify(options), format = formats.get(key) ?? new Intl.DateTimeFormat("en-GB", { timeZone, ...options });
+  formats.set(key, format);
   return format.format(new Date(at));
 }
+export const dateTime = (at: When, timeZone: string) => timeIn(at, timeZone, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const date = (at: When, timeZone: string) => timeIn(at, timeZone, { day: "numeric", month: "short", year: "numeric" });
+export const clock = (at: When, timeZone: string, seconds = false) => timeIn(at, timeZone, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
 
 /** How long ago, counted from a moment the server chose, so a page reads the same before and after it hydrates. */
 export function ago(at: When | null, now: number): string {
@@ -59,7 +59,7 @@ export function ago(at: When | null, now: number): string {
 /** What a point of a chart is called, together with where it begins. `at` is already local time, written as YYYY-MM-DDTHH:MM. */
 export const pointLabels = (at: string, bucket: Bucket) => ({ ...namesOf(at, bucket), at });
 function namesOf(at: string, bucket: Bucket): { label: string; long: string } {
-  const value = new Date(`${at}Z`), format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(value);
+  const format = (options: Intl.DateTimeFormatOptions) => timeIn(`${at}Z`, "UTC", options);
   if (bucket === "minute" || bucket === "hour") return { label: format({ hour: "2-digit", minute: "2-digit" }), long: format({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) };
   if (bucket === "month") return { label: format({ month: "short" }), long: format({ month: "long", year: "numeric" }) };
   if (bucket === "week") return { label: format({ day: "numeric", month: "short" }), long: `Week of ${format({ day: "numeric", month: "short" })}` };

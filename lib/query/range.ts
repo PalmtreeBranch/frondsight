@@ -24,10 +24,12 @@ export const RANGE_OPTIONS: { key: Exclude<RangeKey, "custom">; label: string }[
 /** So many of them at most can have a star, which puts them beside the button. */
 export const STARS = 5;
 
+/** One clock for each time zone. Making one takes far longer than reading it, and the points of a year read it two thousand times. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+const clockIn = (timeZone: string) => clocks.get(timeZone) ?? clocks.set(timeZone, new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })).get(timeZone)!;
 const parts = (at: Date, timeZone: string) => {
   const map: Record<string, number> = {};
-  for (const part of new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(at))
-    if (part.type !== "literal") map[part.type] = Number(part.value);
+  for (const part of clockIn(timeZone).formatToParts(at)) if (part.type !== "literal") map[part.type] = Number(part.value);
   return map;
 };
 
