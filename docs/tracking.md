@@ -200,10 +200,14 @@ Content-Type: application/json
 User-Agent: FrondSight-App/1.0 (iPhone; iOS 27.2)
 
 [
-  { "s": "your-site-id", "n": "$pageview", "u": "app://com.example.shop/basket", "vid": "3975a8b5-e4f9-4581-83e5-8af5e452194c",
-    "k": "5406574f-d485-496f-9f33-81a52c31e1d9", "tz": "Europe/Stockholm", "ago": 90000 },
-  { "s": "your-site-id", "n": "order_started", "u": "app://com.example.shop/basket", "vid": "3975a8b5-e4f9-4581-83e5-8af5e452194c",
-    "k": "1f0eab52-7a43-4c0f-9d0e-2c1f7a5b6d90", "tz": "Europe/Stockholm", "ago": 12000, "p": { "size": "L" } }
+  { "s": "your-site-id", "n": "$pageview",
+    "u": "app://com.example.shop/basket", "tz": "Europe/Stockholm",
+    "vid": "3975a8b5-e4f9-4581-83e5-8af5e452194c",
+    "k": "5406574f-d485-496f-9f33-81a52c31e1d9", "ago": 90000 },
+  { "s": "your-site-id", "n": "order_started", "p": { "size": "L" },
+    "u": "app://com.example.shop/basket", "tz": "Europe/Stockholm",
+    "vid": "3975a8b5-e4f9-4581-83e5-8af5e452194c",
+    "k": "1f0eab52-7a43-4c0f-9d0e-2c1f7a5b6d90", "ago": 12000 }
 ]
 ```
 

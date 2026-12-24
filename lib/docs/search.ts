@@ -76,14 +76,14 @@ export function near(word: string, other: string, allowed: number): boolean {
 
 /** The words of our guides that somebody can mean by this one, and how sure that is. */
 type Meant = Map<string, number>;
-function meant(word: string, sure: number, { vocabulary, words }: Index, exactly = false, guess = true): Meant {
+function meant(word: string, sure: number, { vocabulary, words }: Index, exactly = false, guess = true, longer = 99): Meant {
   const found: Meant = new Map(), add = (name: string, worth: number) => { if (worth * sure > (found.get(name) ?? 0)) found.set(name, worth * sure); };
   if (words.has(word)) add(word, 1);
   // "refunds" and "refunded" are about a refund as well, and "country" about countries.
   const stems = [word]; if (word.length > 3 && /[^s]s$/.test(word)) stems.push(word.slice(0, -1)); if (word.length > 3 && /[^aeiou]y$/.test(word)) stems.push(`${word.slice(0, -1)}ies`); if (word.length > 5) { if (word.endsWith("ies")) stems.push(`${word.slice(0, -3)}y`); const end = /(?:ing|ed|es)$/.exec(word); if (end) stems.push(word.slice(0, end.index)); }
   if (exactly) { for (const stem of stems) if (words.has(stem)) add(stem, .7); return found; }
   // "Ad" and "id" are whole words, and "add" and "idea" have nothing to do with them.
-  for (const stem of stems) if (stem.length > 1) for (const name of stem.length < 3 && words.has(stem) ? [stem, `${stem}s`].filter(one => words.has(one)) : beginning(stem, vocabulary)) add(name, stem === word ? .8 - Math.min(.3, (name.length - stem.length) * .04) : .7);
+  for (const stem of stems) if (stem.length > 1) for (const name of stem.length < 3 && words.has(stem) ? [stem, `${stem}s`].filter(one => words.has(one)) : beginning(stem, vocabulary)) if (name.length <= stem.length + longer) add(name, stem === word ? .8 - Math.min(.3, (name.length - stem.length) * .04) : .7);
   // "delete" is what "Deleting" does, which does not begin with it.
   if (word.length > 4 && word.endsWith("e") && words.has(`${word.slice(0, -1)}ing`)) add(`${word.slice(0, -1)}ing`, .7);
   // The first letter is the one that people get right.
@@ -103,12 +103,12 @@ const SAYS = WORDS.flatMap(([says, means]) => says.split(", ").map(say => [names
 interface Way { words: Meant[]; phrase: string; whole?: boolean }
 /** What a question asks for. Each thing can be said in several ways, and one of them is enough. */
 function thingsIn(question: string, all: Index): Way[][] {
-  const things: Way[][] = [], way = (words: readonly string[], sure = 1, exactly = false, guess = true): Way => ({ words: telling(words).map(word => meant(word, sure, all, exactly, guess)), phrase: phraseOf(words) }), known = ({ words }: Way) => words.every(word => word.size);
+  const things: Way[][] = [], way = (words: readonly string[], sure = 1, exactly = false, guess = true, longer?: number): Way => ({ words: telling(words).map(word => meant(word, sure, all, exactly, guess, longer)), phrase: phraseOf(words) }), known = ({ words }: Way) => words.every(word => word.size);
   let left = namesIn(question).slice(0, MOST);
   // "do not track" has nothing but small words, and "delete a user" one too many. So what belongs together is looked for with them, and then without.
-  // What needs a small word is a way of speaking, and counts for what it means alone.
+  // What needs a small word is a way of speaking, and counts for what it means alone. What it means are words of ours, so nobody is still typing them: "app" there is no beginning of "application".
   for (const whole of [true, false]) { if (!whole) { const told = left.filter(word => !small(word)); if (told.length || things.length) left = told; }
-    for (const [say, means] of SAYS) for (let at = 0; at + say.length <= left.length; at++) if (say.every((word, i) => word === left[at + i])) { left.splice(at, say.length); const ways = [...(say.some(small) ? [] : [{ ...way(say, 1, false, false), whole: say.length > 1 }]), way(means, .9)].filter(known); if (ways.length) things.push(ways); break; } }
+    for (const [say, means] of SAYS) for (let at = 0; at + say.length <= left.length; at++) if (say.every((word, i) => word === left[at + i])) { left.splice(at, say.length); const ways = [...(say.some(small) ? [] : [{ ...way(say, 1, false, false), whole: say.length > 1 }]), way(means, .9, false, false, 3)].filter(known); if (ways.length) things.push(ways); break; } }
   for (const word of left) { const one = way([word]), parts = partsOf(word); things.push([known(one) || parts.length === 1 ? one : way(parts, 1, true)]); }
   return things;
 }

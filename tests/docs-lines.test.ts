@@ -73,6 +73,13 @@ it("has requests that work in the chapter as well", async () => {
   for (const { language, code } of lines) expect((await (language === "bash" ? curl(code) : run(code))).status, code).toBe(200);
 });
 
+it("has messages of an app on a phone that are taken as they stand there", async () => {
+  await makeSite("phone", { hostnames: ["com.example.shop"] }); const [{ code }] = library().all.get("tracking")!.blocks.flatMap(block => (block.kind === "code" && block.language === "http" ? [block] : []));
+  const [head, body] = code.split("\n\n"), [to, ...lines] = head.split("\n"), headers = new Headers(lines.map(line => line.split(": ") as [string, string]));
+  const answer = await (await import("../app/api/e/route.ts")).POST(new Request(to.replace("POST ", ""), { method: "POST", headers, body: body.replaceAll("your-site-id", "phone") }));
+  expect([answer.status, await answer.json()]).toEqual([202, { answers: [{ answer: "ok" }, { answer: "ok" }] }]);
+});
+
 it("lists the reports and the addresses below their chapter, each under a heading", () => {
   const { below, group } = library().all.get("api")!; expect(below.map(({ path }) => path)).toEqual(sheets.map(({ path }) => path)); expect(below.length).toBe(reports.length + Object.keys(TAKES).length + changes.length);
   expect(new Set(below.map(one => one.name)).size).toBe(below.length); for (const one of below) { expect(one.part, one.path).toBeTruthy(); expect(one.group).toBe(group); }
