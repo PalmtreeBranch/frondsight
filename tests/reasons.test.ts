@@ -9,7 +9,7 @@ import { connectStripe, stripeState } from "../lib/stripe/connect.ts";
 import { recordStripe } from "../lib/stripe/record.ts";
 import { readStripe, stripeDue } from "../lib/stripe/run.ts";
 import { storing } from "../lib/usage/meter.ts";
-import { charge, customer, dispute, event, FakeStripe, invoice, price, refund, seconds, subscription } from "./fake-stripe.ts";
+import { charge, customer, dispute, event, FakeStripe, invoice, price, refund, seconds, session, subscription } from "./fake-stripe.ts";
 import { hostedOn, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { asItIs as countAnew, expectCounted } from "./recount.ts";
 
@@ -138,6 +138,17 @@ describe("what goes back", () => {
     const { bill, who } = buyer(60), first = bill(60, "subscription_create"), { payment_intent } = first.payments.data[0].payment, second = bill(60, "subscription_create"); second.payments.data[0].payment.payment_intent = payment_intent;
     const pays = charge(9800, iso(60), { currency: "usd", customer: who.id, payment_intent }), lost = shop.add("/v1/disputes", dispute(pays, 9800, iso(40))); shop.add("/v1/charges", pays); await connect(); await read();
     expect((await lines()).map(({ key, amount }) => [key, amount])).toEqual([[first.id, 49], [second.id, 49], [lost.id, -98]]);
+  });
+
+  it("is what the bank took when that is in another currency, because the two cannot be compared", async () => {
+    const pays = charge(4900, iso(60), { currency: "usd" }), lost = shop.add("/v1/disputes", dispute(pays, 5500, iso(40), { currency: "sek" })); shop.add("/v1/charges", pays); await connect(); await read();
+    expect((await lines()).map(({ key, amount }) => [key, amount])).toEqual([[pays.payment_intent, 49], [lost.id, -55]]);
+  });
+
+  it("belongs to whoever paid, also when that comes out only after it", async () => {
+    const pays = { ...charge(4900, iso(5), { currency: "usd" }), customer: null, payment_intent: "pi_guest", amount_refunded: 4900 };
+    await hook("charge.refunded", pays, 3, { amount_refunded: 0 }); expect((await lines()).map(({ amount, who }) => [amount, who])).toEqual([[-49, null]]);
+    await hook("checkout.session.completed", session(iso(5), { amount_total: 4900, currency: "usd", client_reference_id: "acme", payment_intent: "pi_guest" }), 2); expect((await lines()).map(({ amount, who }) => [amount, who]).sort()).toEqual([[-49, "acme"], [49, "acme"]]);
   });
 
   it("comes by a webhook alone as well, and only for a payment that is here", async () => {
