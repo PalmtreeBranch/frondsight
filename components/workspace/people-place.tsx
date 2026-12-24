@@ -28,8 +28,8 @@ export function PlaceFields({ place, onChange, sites }: { place: Place; onChange
       {!all && <div className={styles.sites}>
         {sites.length >= MANY && <div className={styles.find}><SearchField label="Find a site" value={find} onValueChange={setFind} onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} /></div>}
         <div className={styles.list} role="group" aria-label="The sites that they see">{shown.map(site => <Checkbox key={site.id} label={site.name} description={site.host ?? undefined} checked={ticked.includes(site.id)} onCheckedChange={on => onChange({ ...place, ticked: on === true ? [...ticked, site.id] : ticked.filter(one => one !== site.id) })} />)}</div>
-        {!shown.length && <p className={ui.hint} role="status">No site is called that.</p>}
-        {sites.length >= MANY && <p className={ui.hint} role="status">{ticked.length ? `${several(ticked.length, "site")} ticked` : "None is ticked yet"}</p>}
+        {/* One line that stays, because a screen reader often misses one that comes and goes with its words. */}
+        {sites.length >= MANY && <p className={ui.hint} role="status">{!shown.length && "No site is called that. "}{ticked.length ? `${several(ticked.length, "site")} ticked` : "None is ticked yet"}</p>}
       </div>}
     </div>}</fieldset>
   </>;

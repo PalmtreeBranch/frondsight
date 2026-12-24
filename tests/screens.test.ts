@@ -3,6 +3,7 @@ import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { runInNewContext } from "node:vm";
 import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as people from "../app/actions/people.ts";
 import SiteLayout from "../app/[site]/layout.tsx";
@@ -14,7 +15,7 @@ import Home from "../app/page.tsx";
 import WorkspacePage, { generateMetadata } from "../app/workspace/[id]/page.tsx";
 import { Frame } from "../components/app/frame.tsx";
 import { Providers } from "../components/app/providers.tsx";
-import type { ListedSite, SwitcherLink } from "../components/app/site-switcher.tsx";
+import { SiteSwitcher, type ListedSite, type SwitcherLink } from "../components/app/site-switcher.tsx";
 import { setTheme } from "../components/app/theme.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { orderSites } from "../lib/auth/prefs.ts";
@@ -163,9 +164,16 @@ describe("a new site", () => {
     const told = await show(ann, New, {}, { workspace: read }); expect(words(told)).toContain("Only an editor or an admin who is in for every site can add one. Read Ask bo@example.com."); expect(told).not.toMatch(/<form|<input/); expect(shell.workspace.name).toBe("Read");
   });
   it("is refused to a viewer in words that are true, whether there are sites or not", async () => {
-    const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toContain("No site yet An editor or an admin has to add the first site."); await makeSite("shop");
+    const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toMatch(/No site yet An editor or an admin has to add the first site\. Sign out$/); await makeSite("shop");
     const told = await show(vic, New); expect(words(told)).toContain("Only an editor or an admin who is in for every site can add one."); expect(words(told)).not.toMatch(/No site yet|first site/); expect(told).toContain('href="/"');
+    // Somebody whose only site was deleted has no page with a menu left, and still has to get out.
+    const eve = await signedIn(await makeMember("eve@example.com", "editor", undefined, ["gone"])); expect(await show(eve, Home)).toBe("/new"); expect(words(await show(eve, New))).toMatch(/No site left None of your sites here is left\. Sign out$/);
   });
+});
+
+it("has nothing in the list of sites but what can be chosen, and says beside it what a search found", () => {
+  const html = renderToStaticMarkup(createElement(SiteSwitcher, { sites: [], to: id => `/${id}`, after: [], onClose() {} })), list = /<div[^>]* role="listbox".*?<\/div>/.exec(html)![0];
+  expect(list).toContain('aria-hidden="true">No site is called that.</p>'); expect(list).not.toContain('role="status"'); expect(html.replace(list, "")).toMatch(/<span[^>]* role="status"><\/span>/);
 });
 
 describe("the theme", () => {

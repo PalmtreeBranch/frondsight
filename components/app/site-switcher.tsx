@@ -15,6 +15,7 @@ export interface SwitcherLink { id: string; label: string; icon: ScreenShellIcon
 
 /** From so many sites on there is a field to find one in. */
 const MANY = 8;
+const NONE = "No site is called that.";
 /** What somebody pastes from the address bar finds the site too. */
 const wantedIn = (text: string) => text.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#].*$/, "");
 
@@ -53,11 +54,12 @@ export function SiteSwitcher({ sites, siteId, to, after, onClose }: { sites: Lis
     {many && <div className={styles.find}><SearchField ref={field} label="Find a site" placeholder="Find a site" value={find} onValueChange={text => { setFind(text); setAt(wantedIn(text) ? 0 : here); }} role="combobox" aria-expanded aria-autocomplete="list" {...held} autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="go" /></div>}
     <div ref={list} id={`${uid}-list`} role="listbox" aria-label="Sites" tabIndex={many ? -1 : 0} aria-activedescendant={active} className={styles.list}>
       {places.map(place => (place ? <div key={place.id} role="group" aria-label={place.name}><p className={styles.place} aria-hidden="true">{place.name}</p>{shown.filter(site => site.place?.id === place.id).map(row)}</div> : shown.map(row)))}
-      {!shown.length && <p className={styles.none} role="status">No site is called that.</p>}
+      {!shown.length && <p className={styles.none} aria-hidden="true">{NONE}</p>}
       {after.length > 0 && <div role="group" aria-label="More" className={styles.after}>{after.map(({ id, label, icon: Glyph }, i) => <a key={id} {...entry(shown.length + i)} aria-selected={false}><span className={styles.glyph}><Glyph size={16} strokeWidth={1.75} /></span><span className={styles.text}>{label}</span></a>)}</div>}
     </div>
     {/* Somebody who was let in for one site would otherwise look for the others. */}
     {sites.length === 1 && !after.length && <p className={styles.none}>This is the only site you can see.</p>}
-    <span className={ui.unseen} role="status">{wanted && shown.length ? `${shown.length} of ${sites.length}` : ""}</span>
+    {/* A list may only hold what can be chosen, so whoever does not see it hears from here what the search found. */}
+    <span className={ui.unseen} role="status">{!wanted ? "" : shown.length ? `${shown.length} of ${sites.length}` : NONE}</span>
   </div>;
 }

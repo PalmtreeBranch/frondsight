@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Leave } from "@/components/account/sign-out";
 import { AskAdmin } from "@/components/app/ask-admin";
 import { AuthLayout } from "@/components/app/auth-layout";
 import { Frame } from "@/components/app/frame";
@@ -20,8 +21,8 @@ export default async function New({ searchParams }: { searchParams: Search }) {
   if (places.some(mayAddSite)) return <NewSite foot={foot} />;
   const ask = places[0] && <> <AskAdmin workspace={places[0].id} /></>;
   if (sites.length) return <AuthLayout><div><h1>Add a site</h1><p className={ui.lead}>{ADDS}{ask}</p></div><Link className={ui.link} href="/">Go to the overview</Link></AuthLayout>;
-  return places.some(place => !place.all) ? <AuthLayout><div><h1>No site left</h1><p className={ui.lead}>None of your sites here is left.{ask}</p></div></AuthLayout>
-    : <AuthLayout><div><h1>No site yet</h1><p className={ui.lead}>An editor or an admin has to add the first site.{ask}</p></div></AuthLayout>;
+  const [title, why] = places.some(place => !place.all) ? ["No site left", "None of your sites here is left."] : ["No site yet", "An editor or an admin has to add the first site."];
+  return <AuthLayout><div><h1>{title}</h1><p className={ui.lead}>{why}{ask}</p></div><Leave /></AuthLayout>;
 }
 
 /** With the workspaces that a new site can go to: they run it, and it is open. `wanted` is the one that the address names. */
