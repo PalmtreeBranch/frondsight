@@ -39,7 +39,7 @@ async function turn<T>(gate: Gate, siteId: string, work: () => Promise<T>, until
 
 /** What takes too long is given up, by the database or, behind a pooler, by us. Nothing is broken then, and whoever asked can do something about it. */
 const read = <T>(text: string, values: unknown[]) => {
-  const clock = clocks().getStore(), began = performance.now();
+  const clock = clocks().getStore(), began = clock ? performance.now() : 0;
   return sql<T>(text, values, waiting()).catch(error => { throw error?.code === "57014" || error?.message === "Query read timeout" ? new TooMuch(error) : error; }).finally(() => { if (clock) clock.ms += performance.now() - began; });
 };
 const clocks = () => (holder.__frondsightClock ??= new AsyncLocalStorage());
