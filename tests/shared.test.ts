@@ -88,7 +88,7 @@ describe("an answer that is kept", () => {
   });
   it("is forgotten when the site changes, also while it is being worked out", async () => {
     let times = 0;
-    const ask = () => kept("k4", "a", 5, () => late(++times));
+    const ask = () => kept("k4", "a", 5, () => late(++times)), room = () => (globalThis as any).__frondsightKept.size, taken = room();
     const before = ask();
     forgetKept("k4");
     expect([await ask(), await before, await ask()]).toEqual([2, 1, 2]);
@@ -97,6 +97,8 @@ describe("an answer that is kept", () => {
     await kept("k40", "a", 5, async () => "other");
     forgetKept("k4");
     expect(await kept("k40", "a", 5, async () => "again")).toBe("other");
+    // An answer that came too late to be kept takes no room either, or a site that changes often would leave none for the others.
+    forgetKept("k40"); expect(room()).toBe(taken);
   });
   it("makes room when all of them together are too large, and never keeps a very large one", async () => {
     const times = new Map<string, number>(), text = "x".repeat(15_000_000), ask = (what: string, size = text) => kept("k5", what, 60, async () => { times.set(what, (times.get(what) ?? 0) + 1); return size; });
