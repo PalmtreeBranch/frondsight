@@ -110,7 +110,7 @@ describe("a place that a guide names", () => {
     for (const [, tab, label] of tabs) { expect(pageOf(`Workspace → ${label}`, here)).toBe(`/workspace/7f?tab=${tab}`); for (const less of [{ ...here, workspace: undefined }, { ...here, hosted: false }]) expect(pageOf(`Workspace → ${label}`, less)).toBeUndefined(); }
     // Only an admin has the tab with the data.
     expect(["Plan", "People", "Data"].map(label => pageOf(`Workspace → ${label}`, { ...here, runs: false }))).toEqual(["/workspace/7f?tab=plan", "/workspace/7f?tab=people", undefined]);
-    expect(pageOf("Your account", here)).toBe("/account"); expect(pageOf("Your account", { hosted: true, member: false })).toBeUndefined(); expect(pageOf("Pricing", { hosted: true, member: false })).toBe("/pricing"); expect(pageOf("Pricing", { ...here, hosted: false })).toBeUndefined();
+    expect(pageOf("Your account", here)).toBe("/account"); expect(pageOf("Your account", { hosted: false, member: true })).toBe("/account"); for (const hosted of [true, false]) expect(pageOf("Your account", { hosted, member: false })).toBeUndefined(); expect(pageOf("Pricing", { hosted: true, member: false })).toBe("/pricing"); expect(pageOf("Pricing", { ...here, hosted: false })).toBeUndefined();
     for (const said of ["Workspace", "Workspace → constructor", "Plan", ""]) expect(pageOf(said, here), said).toBeUndefined();
   });
 });
@@ -141,7 +141,7 @@ describe("the pages", () => {
       for (const href of new Set(attributes(html, "href"))) {
         const [to, part] = href.split("#"), file = /^https:\/\/github\.com\/PalmtreeBranch\/frondsight\/(?:blob|edit)\/main\/([^?#]+)$/.exec(to)?.[1];
         const fine = file ? there(file) : /^(https?|mailto):/.test(href) ? true : to === "" ? part === "content" || ids.get(path)!.includes(part) : to.startsWith("/docs/") && to.endsWith(".md") ? pages.has(to.slice(0, -3).replace(/\/README$/, ""))
-          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? handed && there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/bots", "/terms", "/privacy", "/dpa", "/news/feed.xml", "/account", ...["plan", "people", "data"].map(tab => `/workspace/${member.workspace}?tab=${tab}`)] : ["/"]).includes(to);
+          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? handed && there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/bots", "/terms", "/privacy", "/dpa", "/news/feed.xml", "/account", ...["plan", "people", "data"].map(tab => `/workspace/${member.workspace}?tab=${tab}`)] : ["/", "/account"]).includes(to);
         if (!fine) wrong.push(`${path}: ${href}`);
       }
     }

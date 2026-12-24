@@ -20,11 +20,11 @@ export function placeOf(said: string, { hosted, edits, runs }: { hosted: boolean
   const [page, part] = partsOf(said), place = Object.hasOwn(PLACES, page) && Object.hasOwn(PLACES[page], part ?? "") ? PLACES[page][part] : undefined;
   return page === "Settings" && ((hosted && OWN_INSTALL.includes(part)) || (!edits && !FOR_VIEWERS.includes(part)) || (!runs && FOR_ADMINS.includes(part))) ? undefined : place;
 }
-/** The same for the pages of a service that belong to no site, as whole addresses: the prices for everybody, and the rest for whoever is signed in. */
+/** The same for the pages that belong to no site, as whole addresses: the account of whoever is signed in, and on a service the prices and the workspace. */
 export function pageOf(said: string, { hosted, member, workspace, runs = false }: { hosted: boolean; member: boolean; workspace?: string; runs?: boolean }): string | undefined {
   const [page, part] = partsOf(said);
+  if (said === "Your account") return member ? "/account" : undefined;
   if (!hosted) return undefined;
   if (said === "Pricing") return "/pricing";
-  if (said === "Your account") return member ? "/account" : undefined;
   return page === "Workspace" && workspace && Object.hasOwn(OF_WORKSPACE, part ?? "") && (runs || !FOR_ADMINS.includes(part)) ? `/workspace/${workspace}?tab=${OF_WORKSPACE[part]}` : undefined;
 }

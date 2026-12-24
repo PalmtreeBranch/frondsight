@@ -25,7 +25,7 @@ afterEach(() => { off(); off = () => {}; vi.resetModules(); for (const file of [
 const service = (over: Record<string, string | undefined> = {}) => { off(); off = hostedOn(over); };
 
 const NAMES: TextName[] = ["terms", "privacy", "dpa"];
-const FREE = { BILLING_STRIPE_KEY: "none", BILLING_STRIPE_WEBHOOK_SECRET: undefined };
+const FREE = { BILLING_STRIPE_KEY: "none", BILLING_STRIPE_WEBHOOK_SECRET: undefined }, GOOGLE = { GOOGLE_CLIENT_ID: "1-a.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "made-up" };
 /** The settings that change what the texts say, one kind of install a line. */
 const INSTALLS: Record<string, Record<string, string | undefined>> = {
   "Stripe sells": {},
@@ -36,6 +36,7 @@ const INSTALLS: Record<string, Record<string, string | undefined>> = {
   "none, no backups and nothing to buy": { ...FREE, OPERATOR_NUMBER: "none", OPERATOR_VAT: "none", DATA_REGION: "none", SUBPROCESSORS: "none", BACKUP_DAYS: "0" },
   "backups for a day, and a site of its own": { BACKUP_DAYS: "1", OWN_SITE: "abcdefghijkl" },
   "no names of customers": { OWN_DOMAIN_TARGET: "off" },
+  "people sign in with Google": GOOGLE,
   "companies inside and outside the EEA": { SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers and backups; Example Mail Inc. | United States | Email. | Standard contractual clauses, Decision (EU) 2021/914; Example Hosting GmbH | Finland | A second copy of the backups" },
 };
 const party = { company: "Acme A/S", country: "Denmark", address: "Example Road 2, 1000 Copenhagen", number: "12 34 56 78", acceptedBy: "jo@example.com" };
@@ -138,7 +139,7 @@ test("no setting leaves a hole, a wrong link or an anchor that leads nowhere", (
     for (const link of to) {
       const [path, anchor] = link.split("#"), other = path.slice(1).split("?")[0] as TextName;
       if (/^mailto:/.test(link)) expect(link).toBe("mailto:support@example.com");
-      else if (/^https:/.test(link)) expect(link).toBe("https://stripe.com/privacy");
+      else if (/^https:/.test(link)) expect(["https://stripe.com/privacy", "https://policies.google.com/privacy"]).toContain(link);
       else {
         if (path) expect(NAMES, `${where}: ${link}`).toContain(other);
         if (anchor) expect(path ? parts(legalText(other)!.parts).map(part => part.id) : ids, `${where}: ${link}`).toContain(anchor);
@@ -193,10 +194,10 @@ test("the agreement names the customer and the operator, whatever somebody typed
 
 test("every number comes from what enforces it", async () => {
   // Another set of numbers has to change every sentence that names one of them.
-  const odd = { TRIAL_DAYS: 11, TRIAL_EVENTS: 2_345_678, CEILING: 5, LIFTED: 14, LAUNCH_MONTHS: 10, LAUNCH_EVENTS: 12_345_678, HISTORY_MONTHS: 27, PAST_DUE_DAYS: 19, COLLECT_DAYS: 17, KEEP_DAYS: 83, WARN_DAYS: 6, CLOSE_DAYS: 9, ALONE_DAYS: 95, AGREEMENT_YEARS: 12, TRIALS_MONTHS: 29, SESSION_DAYS: 33, LINK_HOURS: 23, INVITE_DAYS: 8 };
+  const odd = { TRIAL_DAYS: 11, TRIAL_EVENTS: 2_345_678, CEILING: 5, LIFTED: 14, LAUNCH_MONTHS: 10, LAUNCH_EVENTS: 12_345_678, HISTORY_MONTHS: 27, PAST_DUE_DAYS: 19, COLLECT_DAYS: 17, KEEP_DAYS: 83, WARN_DAYS: 6, CLOSE_DAYS: 9, ALONE_DAYS: 95, AGREEMENT_YEARS: 12, TRIALS_MONTHS: 29, SESSION_DAYS: 33, LINK_HOURS: 23, CODE_MINUTES: 16, GOOGLE_MINUTES: 9, KNOWN_MONTHS: 13, KNOWN_PEOPLE: 7, INVITE_DAYS: 8 };
   const others = [{ id: "starter", events: 111_000, month: 6, year: 66 }, { id: "growth", events: 555_000, month: 13, year: 143 }, { id: "scale", events: 1_111_000, month: 21, year: 231 }];
   const all = (name: TextName, texts: { legalText: typeof legalText }) => pieces({ ...texts.legalText(name, undefined, at("2027-01-05T12:00:00Z"))!, parts: texts.legalText(name)!.parts.filter(part => !part.id.startsWith("section-")) }).map(plain);
-  service({ OWN_SITE: "abcdefghijkl", BACKUP_DAYS: "41" });
+  service({ OWN_SITE: "abcdefghijkl", BACKUP_DAYS: "41", ...GOOGLE });
   const before = Object.fromEntries(NAMES.map(name => [name, all(name, { legalText })])), saidBefore = Object.values(facts());
   vi.resetModules();
   vi.doMock("../lib/billing/plans.ts", async original => ({ ...(await original<object>()), ...odd, plans: others }));
@@ -280,7 +281,8 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
   sites: ["privacy", "whether you get alerts and summaries", "joined left_out score own_accounts accounts_fixed id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days shield shield_until workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
-  mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
+  mail_links: ["privacy", "The links and digits that we send for signing up, for signing in, for a new password, for a new address or to ask whether it is you", "id kind email member_id token_hash created_at expires_at about browser_hash"],
+  member_logins: ["privacy", "the number of a Google account that signs you in and since when it does", "provider subject member_id created_at"],
   invitations: ["privacy", "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you", "id workspace_id email role only_sites token_hash invited_by created_at expires_at opens"],
   agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
   trials: ["privacy", "For the trial we also keep a hash of your email address", "address_hash used_at"],
@@ -292,7 +294,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
 const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons source_cursors sources stripe_connections usage usage_sites".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "alert_firings.about alert_firings.sent events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
+const NOT_YET = "alert_firings.about alert_firings.sent events.was oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();
@@ -344,9 +346,10 @@ test("no page, fact or text says what we do not do", () => {
 
 test("the privacy notice names every cookie that we set, and no other", () => {
   const sources = ["app", "components", "lib"].flatMap(folder => readdirSync(new URL(`../${folder}`, import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => /\.tsx?$/.test(file)).map(file => readFileSync(new URL(`../${folder}/${file}`, import.meta.url), "utf8"))).join("\n");
-  const set = [...sources.matchAll(/cookies\(\)\)\.set\((\w+)/g)].map(([, name]) => new RegExp(`\\b${name} = "([^"]+)"`).exec(sources)?.[1]);
-  expect(set).toHaveLength(2); expect(set).not.toContain(undefined);
-  everywhere((text, { name, where }) => { if (name === "privacy") expect(plainText(text).replace(/\s+/g, " ").match(/(?<=a cookie with the name )[\w-]+/g)?.sort(), where).toEqual(set.sort()); });
+  // Those of the pages to sign in on stand in one list, WHERE in lib/auth/browser.ts, and are set from it under the word `name`.
+  const [list] = /const WHERE: .*\{\n.*\n\};/.exec(sources)!, set = [...sources.matchAll(/cookies\(\)\)\.set\((\w+)/g)].flatMap(([, name]) => (name === "name" ? [...new Set([...list.matchAll(/\["([^"]+)", /g)].map(([, one]) => one))] : [new RegExp(`\\b${name} = "([^"]+)"`).exec(sources)?.[1]]));
+  expect(set).toHaveLength(5); expect(set).not.toContain(undefined);
+  everywhere((text, { name, where, settings }) => { if (name === "privacy") expect(plainText(text).replace(/\s+/g, " ").match(/(?<=a cookie with the name )[\w-]+/g)?.sort(), where).toEqual(set.filter(one => one !== "frondsight_google" || settings.GOOGLE_CLIENT_ID).sort()); });
 });
 
 test("facts are whole sentences, and empty where there is nothing to say", () => {
@@ -395,6 +398,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("9a6e7e79e95adeda7d6d83a75dd9aacb8dbe89bc3aa82dc7d8e24cc349f5d29c");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("f3f960d039a37cdf4a2075956f1d0cc15c6bff939d09d28b25f8fa5873bf1bf7");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

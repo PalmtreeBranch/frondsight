@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import { CODE_MINUTES, GOOGLE_MINUTES } from "../billing/plans.ts";
+import { CODE_MINUTES, GOOGLE_MINUTES, KNOWN_MONTHS, KNOWN_PEOPLE } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { hmac } from "../core/secret.ts";
 import { mailKey } from "./rules.ts";
@@ -24,7 +24,7 @@ export interface Known { way: Way; people: string[] }
 interface Kept { ask: Ask; away: Away; back: Back; known: Known }
 
 const WHERE: Record<keyof Kept, [name: string, seconds: number]> = {
-  ask: ["frondsight_ask", CODE_MINUTES * 60], away: ["frondsight_google", GOOGLE_MINUTES * 60], back: ["frondsight_google", GOOGLE_MINUTES * 60], known: ["frondsight_known", 365 * 86_400],
+  ask: ["frondsight_ask", CODE_MINUTES * 60], away: ["frondsight_google", GOOGLE_MINUTES * 60], back: ["frondsight_google", GOOGLE_MINUTES * 60], known: ["frondsight_known", Math.round((KNOWN_MONTHS * 365) / 12) * 86_400],
 };
 export async function keep<K extends keyof Kept>(what: K, value: Kept[K]): Promise<void> {
   const [name, seconds] = WHERE[what];
@@ -36,7 +36,7 @@ export async function kept<K extends keyof Kept>(what: K): Promise<Kept[K] | und
 }
 export const drop = async (what: keyof Kept) => { (await cookies()).delete(WHERE[what][0]); };
 
-const PEOPLE = 5, hashOf = (email: string) => hmac(mailKey(email), "known").slice(0, 22);
+const hashOf = (email: string) => hmac(mailKey(email), "known").slice(0, 22);
 /** Whether somebody with this address has signed in here before. The limits then count this browser apart, so that no stranger can use them up. */
 export const knows = async (email: string): Promise<boolean> => !!(await kept("known"))?.people.includes(hashOf(email));
 export const lastWay = async (): Promise<Way | undefined> => (await kept("known"))?.way;
@@ -44,6 +44,6 @@ export const lastWay = async (): Promise<Way | undefined> => (await kept("known"
 /** Signs somebody in, once they have shown who they are. */
 export async function enter(member: { id: string; email: string; session_epoch: number }, way: Way): Promise<void> {
   const me = hashOf(member.email), others = ((await kept("known"))?.people ?? []).filter(one => one !== me);
-  await startSession(member); await keep("known", { way, people: [me, ...others].slice(0, PEOPLE) });
+  await startSession(member); await keep("known", { way, people: [me, ...others].slice(0, KNOWN_PEOPLE) });
   await drop("ask"); await drop("back");
 }

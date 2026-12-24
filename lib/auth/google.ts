@@ -15,7 +15,7 @@ import { checkEmail } from "./rules.ts";
  * It was written from Google's documentation. No real account ever signed in with it.
  */
 const AWAY = "https://accounts.google.com/o/oauth2/v2/auth", TOKEN = "https://oauth2.googleapis.com/token", KEYS = "https://www.googleapis.com/oauth2/v3/certs";
-const HOSTS = ["oauth2.googleapis.com", "www.googleapis.com"], ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
+const HOSTS = ["oauth2.googleapis.com", "www.googleapis.com"], FORM = { "content-type": "application/x-www-form-urlencoded" }, ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 
 /** Where Google sends the browser back to. It is written down at Google exactly like this, so it never changes. */
 export const googleReturn = (): string => `${publicUrl()}/api/google/signin/callback`;
@@ -83,16 +83,29 @@ async function claimsOf(token: string, nonce: string, now: number): Promise<Reco
   return claims;
 }
 
+/** The names Google has for "this is not one of my clients". */
+const UNKNOWN = /^(invalid_client|deleted_client|disabled_client|unauthorized_client|redirect_uri_mismatch)$/;
+/**
+ * Whether Google knows the two settings, for whoever sets them up. A code that nobody ever got is turned down for what it is only
+ * when they are right. Gives back what Google calls the problem, or nothing. Whether the return address stands there too, only
+ * somebody who signs in finds out.
+ */
+export async function googleProblem(): Promise<string | undefined> {
+  const { id, secret } = client()!, answer = await ask(TOKEN, { method: "POST", headers: FORM, body: new URLSearchParams({ grant_type: "authorization_code", code: "4/0never", client_id: id, client_secret: secret, redirect_uri: googleReturn() }).toString() }), error = read(answer)?.error;
+  if (error === "invalid_grant") return undefined;
+  return typeof error === "string" && error ? error : `an answer with ${answer.status}`;
+}
+
 export interface GooglePerson {
   /** The number that Google has for them. It stays when their address becomes another one. */ subject: string; email: string;
   /** Google itself runs the mailbox. Any other address was theirs when they made the account at Google, and can be somebody else's by now. */ proven: boolean;
 }
 /** Changes the code that came back into who it is about. */
 export async function whoIs(code: string, { nonce, verifier }: Pick<Away, "nonce" | "verifier">, now = Date.now()): Promise<GooglePerson> {
-  const { id, secret } = client()!, answer = await ask(TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: id, client_secret: secret, redirect_uri: googleReturn(), code_verifier: verifier }).toString() }), said = read(answer);
+  const { id, secret } = client()!, answer = await ask(TOKEN, { method: "POST", headers: FORM, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: id, client_secret: secret, redirect_uri: googleReturn(), code_verifier: verifier }).toString() }), said = read(answer);
   if (!answer.ok) {
     const error = String(said?.error ?? "");
-    if (/^(invalid_client|deleted_client|disabled_client|unauthorized_client|redirect_uri_mismatch)$/.test(error)) {
+    if (UNKNOWN.test(error)) {
       await tellOperator("google", `Nobody can sign in with Google, because Google answers "${error}". Look at GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, and at the return address there: ${googleReturn()}`);
       throw new GoogleProblem(hosted() ? "silent" : "install");
     }

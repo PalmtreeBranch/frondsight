@@ -1,4 +1,5 @@
-import { COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS } from "../billing/plans.ts";
+import { googleReady } from "../auth/google.ts";
+import { CODE_MINUTES, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS } from "../billing/plans.ts";
 import { billingReady } from "../operator.ts";
 import { clauses } from "./clauses.ts";
 import { facts, many, NO_BACKUPS, NOTICE_DAYS } from "./facts.ts";
@@ -14,7 +15,7 @@ const about = (id: string, title: string, ...items: Parameters<typeof points>) =
  * protected, changes them too.
  */
 export function dpa({ who, party, at, changed }: Given): Text {
-  const f = facts(), paid = billingReady(), mail = mailTo(who.email), us = who.subprocessors;
+  const f = facts(), paid = billingReady(), google = googleReady(), mail = mailTo(who.email), us = who.subprocessors;
   const terms = { text: "terms of service", to: "/terms" }, privacy = { text: "Privacy", to: "/privacy" }, companies = { text: "Annex IV", to: "#annex-4" }, measures = { text: "Annex III", to: "#annex-3" };
   const stripe = "Stripe takes the payments for our plans, and gets nothing from your sites for that. Your own account at Stripe, or at another payment provider that you connect, is a contract between you and that company.";
   const signed = party ? `accepted online by ${party.acceptedBy} on ${day(at)}` : "accepted online on the day of signing up";
@@ -97,7 +98,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
           "The address of your database, the keys of your payment providers, of your ad account at Meta, of Google Search Console and of a tool that your history comes from, the secrets of their webhooks, and the addresses of your channels, programs and devices for messages are encrypted before they are stored (AES-256-GCM). The key for that is kept outside of the database.",
           "Passwords are stored as scrypt hashes. API keys, links in mails and the tokens of connected apps are stored as SHA-256 hashes."),
         about("access", "Who gets at the data",
-          "Everybody signs in with an email address and a password of at least 10 characters. The number of tries is limited, and a new password ends all other sessions.",
+          `Everybody signs in with ${google ? "" : "either "}a password of at least 10 characters${google ? "," : " or"} a link or six digits by email that work once and for ${many(CODE_MINUTES, "minute")}${google ? ", or their account at Google" : ""}. The number of tries is limited, and a new password ends all other sessions.`,
           "People see only the workspaces that they are in. Every page, every action and every answer checks that anew.",
           "Everybody is in for all sites of a workspace, or only for those that an admin chose. Admins can change everything, editors can change sites but cannot delete what was counted there, and viewers can only read. A connected assistant can only read too, and a key for reading opens one site.",
           "The people who run the service get at the data only on the server itself. The app has no page for them that shows it.",

@@ -14,10 +14,11 @@ export const sixDigits = (): string => String(randomInt(1_000_000)).padStart(6, 
 export const digitsHash = (digits: string, whose: string): string => hmac(`${whose}:${digits}`, "digits");
 
 /** People copy them with a space in the middle, or with the point that ended a sentence. */
+const bare = (value: unknown) => String(value ?? "").replace(/[\s.\-\u2010-\u2015]/g, "");
+export const areDigits = (value: unknown): boolean => /^\d{6}$/.test(bare(value));
 function read(value: unknown): string {
-  const digits = String(value ?? "").replace(/[\s.\-\u2010-\u2015]/g, "");
-  if (!/^\d{6}$/.test(digits)) throw new Error("Write the six digits from the mail.");
-  return digits;
+  if (!areDigits(value)) throw new Error("Write the six digits from the mail.");
+  return bare(value);
 }
 export interface Tried { id: string; email: string; member_id: string | null; about: About }
 /** Counts one try at the digits of the one mail that `which` finds, and gives the mail back when they are right. What is used up, or wrong once too often, reads as `gone` says. */

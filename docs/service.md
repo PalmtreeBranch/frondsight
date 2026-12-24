@@ -273,6 +273,18 @@ Once a month, save the invoices and the report on payouts from the Dashboard for
 
 A customer who needs more than the largest plan gets a price of their own: in the Dashboard, make another price for the product of the largest plan, and write `plan`, `interval` and `events` into its metadata, as the other prices have them, with a larger number of `events`. Let them buy the largest plan here first, as everybody does, and then put that subscription on the new price. The limit follows that number, and their page says what they pay. Do not make a second subscription: they would pay for both, and it does not know its workspace. If there is one, you get a note that says what to do.
 
+## Signing in with Google
+
+People can come in with their Google account once the service has a client there. Until then no page offers it, and nothing waits for it.
+
+```bash
+./service.sh setup google
+```
+
+This says which address to enter at Google, asks for the ID and the secret of the client, and tries them. [Signing in](signing-in.md#for-whoever-runs-frondsight-signing-in-with-google) goes through the pages there. Then sign in once with a Google account of your own, because only that shows whether Google lets people come back. The privacy notice names Google by itself as soon as both are set.
+
+With `off` as the ID it ends again. Whoever has no password then comes in with a link by mail.
+
 ## What to leave switched off
 
 Some of this comes switched on, or is offered as a good thing. Here it does harm:
@@ -697,6 +709,7 @@ These can come later:
 - People who join a workspace never accept the terms. The admin answers for them.
 - What the Digital Services Act of the European Union asks of a service of this kind and size.
 - Handing the contract to another company, events that nobody can help, and a price that stays while a plan runs. The terms say nothing about the first two.
+- The cookie that remembers for a year who has signed in with a browser. It is there so that nobody can lock somebody else out, and it also shows how you came in last. Does it need consent where you are?
 - Whether Annex III should name certificates and the guarded rooms of your server company, and a contact person by name.
 - What your country wants to read about you on the pages, and whether the court that the terms name is the right one.
 

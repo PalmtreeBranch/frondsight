@@ -1,3 +1,4 @@
+import { googleReady } from "../auth/google.ts";
 import { AGREEMENT_YEARS, CEILING, COLLECT_DAYS, KEEP_DAYS, plans, WARN_DAYS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { billingReady, billingSettings } from "../operator.ts";
@@ -11,7 +12,7 @@ const euro = (amount: number) => `€${amount.toLocaleString("en")}`;
  * Every sentence has to be true of the code, for every value that the settings can have.
  */
 export function terms({ who, party, at, changed }: Given): Text {
-  const f = facts(), paid = billingReady(), { tax } = billingSettings(), place = publicUrl(), mail = mailTo(who.email);
+  const f = facts(), paid = billingReady(), { tax } = billingSettings(), google = googleReady(), place = publicUrl(), mail = mailTo(who.email);
   const dpa = { text: "data processing agreement", to: "/dpa" }, privacy = { text: "Privacy", to: "/privacy" }, after = { text: "What happens after the end", to: "#after" };
   return {
     title: "Terms of service",
@@ -122,7 +123,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         `We keep the text that you accepted for as long as your workspace exists, and for ${many(AGREEMENT_YEARS, "year")} after it was deleted. While it exists, an admin can read and download the text on the Data tab.`),
 
       part("signup", "How the contract is made",
-        "You give us your email address, and open the link that we send there. You choose a password, name your company and its country, and tick the box that accepts these terms and the data processing agreement. If you have an account already, you begin with the company. When you then press the button, the contract is made. Until that moment you can correct everything.",
+        `You give us your email address and open the link that we send there${google ? ", or you sign in with Google" : ""}. You choose a password${google ? ", unless you came with Google" : ""}, name your company and its country, and tick the box that accepts these terms and the data processing agreement. If you have an account already, you begin with the company. When you then press the button, the contract is made. Until that moment you can correct everything.`,
         "The contract is in English. We store the text that you accepted, together with the company, the person and the time."),
 
       part("law", "Law and courts",

@@ -61,3 +61,5 @@ export const LINK_HOURS = 24, RESET_HOURS = 1, INVITE_DAYS = 7;
 export const CODE_MINUTES = 15, CODE_TRIES = 5;
 /** The way to Google and back. */
 export const GOOGLE_MINUTES = 10;
+/** For how long a browser remembers who has signed in with it, and how many of them. */
+export const KNOWN_MONTHS = 12, KNOWN_PEOPLE = 5;

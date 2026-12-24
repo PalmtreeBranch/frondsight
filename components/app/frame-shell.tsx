@@ -4,7 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import type { ScreenShellIcon } from "@/components/arc-pro/screen-shell/screen-shell";
 import { icons } from "./icons";
 import { Mark } from "./mark";
-import { MeProvider } from "./me";
+import { MeProvider, type Me } from "./me";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { useService } from "./providers";
 import { SiteSwitcher, type ListedSite } from "./site-switcher";
@@ -19,7 +19,7 @@ function useTiles(places: FramePlace[]): (id: string) => ScreenShellIcon {
   return useMemo(() => { const all = new Map((JSON.parse(known) as [string, string, number | null][]).map(([id, name, icon]) => [id, () => <SiteTile id={id} name={name} icon={icon} small />])); return id => all.get(id) ?? icons.site; }, [known]);
 }
 
-export function FrameShell({ email, password, places, at, children }: { email: string; /** They have one. */ password: boolean; places: FramePlace[]; at?: string; children: ReactNode }) {
+export function FrameShell({ email, password, mail, places, at, children }: Me & { places: FramePlace[]; at?: string; children: ReactNode }) {
   const go = useGo(), pathname = usePathname(), { hosted } = useService(), tile = useTiles(places);
   // With only one there is never a question which one is meant.
   const here = places.find(place => place.id === at) ?? (places.length === 1 ? places[0] : undefined);
@@ -30,7 +30,7 @@ export function FrameShell({ email, password, places, at, children }: { email: s
     ...(place.adds && place.open ? [item(`add:${place.id}`, "Add a site", icons.add, `/new?workspace=${place.id}`)] : []),
   ];
   const known = places.flatMap(place => place.sites), every = known.length > 1 ? [item("sites", "All sites", icons.sites, "/sites")] : [];
-  const mine = item("account", "Your account", icons.account, "/account"), page_ = <MeProvider email={email} password={password}>{children}</MeProvider>;
+  const mine = item("account", "Your account", icons.account, "/account"), page_ = <MeProvider email={email} password={password} mail={mail}>{children}</MeProvider>;
   if (!hosted) return <OwnFrame email={email} places={places} known={known} nav={[...every, mine]} paths={paths} active={pathname.slice(1)} items={places.flatMap(place => place.sites.map(site => item(`site:${site.id}`, site.name, tile(site.id), `/${site.id}`)))}>{page_}</OwnFrame>;
   const nav = [...every, ...(here ? [page(here)] : []), mine];
   const sections = here ? [{ id: "sites", label: "Sites", items: sites(here) }].filter(section => section.items.length) : places.map(place => ({ id: place.id, label: place.name, items: [page(place), ...sites(place)] }));

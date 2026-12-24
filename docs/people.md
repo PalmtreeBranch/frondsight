@@ -53,11 +53,11 @@ When the owner is gone:
 
 ## Let somebody in
 
-**On a service** this is on the page of your workspace, under **People**. Enter an address, choose the role and the sites, and send the invitation. It works for seven days, and only for that address. Whoever has an account signs in with it, because one account can be in several workspaces. Everybody else sets a password first. **Settings → Sharing** of a site leads to the same form, with that site ticked.
+**On a service** this is on the page of your workspace, under **People**. Enter an address, choose the role and the sites, and send the invitation. It works for seven days, and only for that address. Whoever has an account signs in with it, because one account can be in several workspaces. Everybody else chooses a password first, or comes in [with Google](signing-in.md#with-google). **Settings → Sharing** of a site leads to the same form, with that site ticked.
 
 An open invitation stands in the list of people. It can be sent again or taken back, and it counts as one of the 50 people that a workspace has room for.
 
-**On an install of your own** this is under **Settings → Team**. Nobody gets a mail. You see a first password once and pass it on, and they change it after signing in.
+**On an install of your own** this is under **Settings → Team**. Nobody gets a mail. You see a first password once and pass it on, and they change it under **Your account** after signing in.
 
 ## Change or remove somebody
 
@@ -84,7 +84,7 @@ When the owner leaves, the admin who has been there the longest becomes the owne
 
 ## Your own order of sites
 
-Everybody has their own, and nobody else sees it. On a service it is under **Your account**, on an install of your own at the end of **All sites**. Drag a site to its place. With the keyboard, the space bar takes it, the arrows move it, the space bar puts it down, and Escape puts it back. Every list of your sites follows. New sites come at the end.
+Everybody has their own, and nobody else sees it. It is under **Your account**. Drag a site to its place. With the keyboard, the space bar takes it, the arrows move it, the space bar puts it down, and Escape puts it back. Every list of your sites follows. New sites come at the end.
 
 FrondSight opens with the site that you looked at last.
 
