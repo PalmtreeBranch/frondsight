@@ -67,6 +67,10 @@ describe("The tab for a domain of one's own", () => {
     dns.set("stats.acme.com", { silent: true }); await ann.run(() => addOwnName("shop", "stats.acme.com")); const looks = () => dns.asked.filter(question => question === "ns acme.com").length, before = looks();
     await Promise.all([watch(ann), watch(ann), watch(ann)]); await watch(ann); expect(looks() - before).toBe(1); expect((await watch(ann)).names[0].says).toContain("did not answer. We ask again by ourselves.");
   }, 20_000);
+  it("sends nobody anywhere for a workspace that is locked, however long its page is open", async () => {
+    await ann.run(() => addOwnName("shop", "stats.acme.com")); dns.set("stats.acme.com", { cname: GOAL }); await sql("update frondsight.site_names set checked_at = now() - interval '9 seconds'"); await sql("update frondsight.workspaces set suspended_at = now() where id = $1", [workspace]); forgetStanding(workspace);
+    const asked = dns.asked.length; expect((await watch(ann)).names).toMatchObject([{ name: "stats.acme.com", stage: "waiting", asleep: true }]); expect(dns.asked).toHaveLength(asked);
+  });
   it("does not offer once more what led to a mistake", async () => {
     await ann.run(() => addOwnName("shop", "stats.acme.com")); expect(await read(ann, "domain")).toContain("If the form wants the whole name, that is stats.acme.com.");
     dns.set("stats.acme.com.acme.com", { cname: GOAL }); expect(await ann.run(() => checkOwnName("shop", "stats.acme.com"))).toEqual({ ok: true }); const shown = await read(ann, "domain");
