@@ -1,6 +1,8 @@
 /** What filled a month of a plan, where it leads, and which size holds that: the counting, the words and the page. */
 import { signedIn, type Browser } from "./signed-in.ts";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, from, hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
@@ -234,4 +236,21 @@ describe("the page", () => {
     await sql("update frondsight.usage set bots = 41200"); delete (globalThis as any).__frondsightCrawls; expect(words(await show(ann, workspace))).toContain("Bots have a room of their own beside this: 41,200 of 500,000 visits in March.");
   });
   it("gives the days with their dates", async () => { const { workspace, ids: [site] } = await open(["a.com"], { created_at: at("2027-03-18T23:59:00Z"), trial_ends_at: null }); await bring(site, "2027-03-19", "x", 2); expect(await daysOf(workspace, NOW)).toEqual([{ day: "2027-03-18", events: 0 }, { day: "2027-03-19", events: 2 }, { day: "2027-03-20", events: 0 }]); });
+});
+
+describe("a size", () => {
+  /** What customers and whoever runs the service read about plans. Elsewhere the words are those of a made-up customer. */
+  const TOLD = ["lib/billing", "lib/launch", "lib/legal", "lib/usage", "lib/workspace", "components/account", "components/public", "components/workspace", "app/(public)", "app/account", "app/new", "app/workspace", "app/actions", "scripts/operator.ts", "scripts/setup.ts", "deploy/hosted", "docs/hosting.md", "docs/server.md", "docs/service.md"];
+  const files = (path: string): string[] => (statSync(path).isDirectory() ? readdirSync(path).flatMap(name => files(`${path}/${name}`)) : [path]);
+  it("is called by its events and never by a name", () => {
+    const all = TOLD.flatMap(files); expect(all.length).toBeGreaterThan(100);
+    expect(all.filter(path => /\b(Starter|Growth|Scale)\b/.test(readFileSync(path, "utf8")))).toEqual([]);
+  });
+  it("is tried only after somebody has read how much room that takes", () => {
+    const run = (...words: string[]) => { const { status, stdout, stderr } = spawnSync(process.execPath, ["scripts/try-size.ts", ...words], { encoding: "utf8", env: { PATH: process.env.PATH, DATABASE_URL: "postgres://nobody:nothing@127.0.0.1:1/none" } as unknown as NodeJS.ProcessEnv }); return { status, said: (stdout + stderr).trim() }; };
+    expect(run("2,000,000")).toEqual({ status: 0, said: "2,000,000 events a month for 24 months, and 3,000 for each of 100 small customers, are 55,200,000 events. Their database takes up about 38 GB, and while it is filled Postgres writes about 2 GB more beside it.\n\nNothing has been done yet. Add --yes to begin." });
+    expect(run("2000000", "--free", "30000000000", "--yes")).toEqual({ status: 1, said: "2,000,000 events a month for 24 months take up about 38 GB with the small customers beside them, and 2 GB more while they are made. This disk has 28 GB left." });
+    for (const words of [[], ["many"], ["0"], ["2000000", "5000000"], ["2000000", "--months", "25"], ["2000000", "--months", "0"], ["2000000", "--fast"]]) { const { status, said } = run(...words); expect(status).toBe(1); expect(said).toContain("node scripts/try-size.ts <events a month>"); }
+    const { status, said } = run("2000000", "--yes"); expect(status).toBe(1); expect(said).toMatch(/There is no build of the app yet|The database did not answer/);
+  });
 });

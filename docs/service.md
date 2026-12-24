@@ -34,7 +34,7 @@ Open these in this order. The company for the mails and Stripe look at every new
 The domain costs some euros a year. Each of the others costs a few euros a month, and the server the most. Stripe takes a part of every payment instead.
 
 - **The domain** can hardly change later, because it stands in the script on every site of your customers. Let it renew by itself, and pay for some years ahead. Whoever got hold of it after it ran out could put a script of their own on all of these sites.
-- **The server** has 4 cores, 8 GB of memory, a fast disk of 80 GB or more, an IPv4 address, and Debian 12, Debian 13 or Ubuntu 24.04. An event takes about 700 bytes, so 100 million of them take 70 GB. The file that knows regions and cities takes 130 MB, and 250 MB more for a moment once a month.
+- **The server** has 4 cores, 8 GB of memory, a fast disk of 80 GB or more, an IPv4 address, and Debian 12, Debian 13 or Ubuntu 24.04. An event takes about 730 bytes with its share of the visits and of the indexes, so 100 million of them take 73 GB. [Hosting](hosting.md#how-much-room-it-takes) has a table. The file that knows regions and cities takes 130 MB, and 250 MB more for a moment once a month.
 - **The storage** best belongs to another company than the server, so that one closed account does not take both. Make one bucket there that is private, and a key that opens this bucket and nothing else.
 - **Each company** that handles data of your customers stands in the agreement with them, with the country where it keeps that data. Inside the European Economic Area nothing more is needed. For any other country the law wants a ground for handing data there, and your contract with the company names it. With each of them you also need an agreement on data processing. At some it is part of the contract, at others you conclude it in your account.
 - **A second factor** for signing in belongs on all of these accounts, and most of all on those of the domain and the server. Whoever gets in there has the service.
@@ -532,6 +532,25 @@ When a whole backup takes longer than two hours, a message says once a week that
 
 Reports get slow before anything else does, because the events of all customers lie in one table. Then it helps to split `events` and `sessions` by site. Every question that the app asks already names the site. In short: a unique index on `(site_id, id)` as the replica identity, a second pair of tables made with `partition by hash (site_id)`, logical replication from the old ones into the new ones, and the change of names while `web` is stopped and Caddy holds the page views. In a trial, 6 million events moved into 64 parts in about two minutes while 200 new ones came in every second. A terabyte takes about 15 hours that way, and the service goes on meanwhile. This needs somebody who knows Postgres, and it is tried on a copy first.
 
+### Selling a larger size
+
+A size is only for sale once it has been tried under full load. Until then the page with the prices shows it with "Write to us" beside it. To try one, rent a server like yours for a day, with a disk that has [room for it](hosting.md#how-much-room-it-takes). Make it ready with `cloud-init.yml` as you did with the first one, and leave out `./service.sh setup`. Then, on that server:
+
+```bash
+cd /opt/frondsight/deploy/hosted
+./try-size.sh 2000000 --yes
+```
+
+It makes a customer with so many events a month for 24 months, and a hundred small ones. It opens every page of the large one, looks whether the small ones have to wait for them, and sends page views while ten people read. That takes hours, most of them for making the events. In the end it takes everything away again and says "Passed" when all of this is true:
+
+- The overview is complete within 5 seconds for 30 days, and within 20 for 12 months. No other page takes longer than 20.
+- The pages of a small customer take at most a quarter longer than without the large one, or less than 0.3 seconds longer.
+- At 6,000 page views a minute, not one is missing. For 10,000, the rate of a launch, it says how many were stored.
+
+On a server with more memory, put the values of [the table above](#a-larger-service) in front, such as `WEB_MEMORY=3g DB_MEMORY=9g DB_BUFFERS=3GB DB_CACHE=7GB ./try-size.sh 5000000 --yes`. The command refuses to run where the service itself is, because all customers would feel it.
+
+After "Passed", give that server back. In `lib/billing/plans.ts`, move the line of that size from `LARGER` up to `plans`. Then `./service.sh update` puts it on the page, and `./service.sh billing setup` makes its two prices at Stripe. A size that has not passed on a server like yours can pass on a larger one, and then it can be sold after a [move](#another-server) to such a server.
+
 ## Changing something later
 
 The sender, the storage and the server can change, and nothing is lost when it goes in this order. When a company or a country changes with it, [customers have to hear of it 30 days before](#what-goes-into-the-terms). On the day, `./service.sh setup company` changes the list in the agreement.
@@ -587,8 +606,8 @@ The service is away for as long as a restore takes, and page views of that time 
 | --- | --- |
 | Numbers look wrong, nothing arrives | `workspace <id>` shows the last event of each site and the errors of its databases. **Settings → Tracking** tells them the same. |
 | More time to try it | `trial <id> <days>` counts from today and never makes it shorter. |
-| It for nothing | `gift <id> <plan> [months]`. Without months it has no end. Your own workspace needs none. |
-| They are over their plan because of a mistake or a robot | `lift <id>` lets in ten times the plan until the end of the month. |
+| It for nothing | `gift <id> <events> [months]`, such as `gift <id> 500000 12`. Without months it has no end. Your own workspace needs none. |
+| They are over their plan because of a mistake or a robot | `lift <id>` lets in ten times the plan until the end of the month. For a good launch this happens [by itself](#the-day-of-a-launch). |
 | Their money back | See [below](#paying-somebody-back). |
 | An invoice | Stripe sends it by mail. All of them are in the portal, which the page of their plan leads to. |
 | To cancel | They can do it themselves, on the page of their plan. It goes on until the end of the time that is paid. |
@@ -606,6 +625,12 @@ The service is away for as long as a restore takes, and page views of that time 
 | Somebody sends rubbish or worse | `suspend <id> <reason>` locks it at once and cancels the plan. The admins read the reason. `resume <id>` takes it back, but the plan stays cancelled until they take it up again. |
 
 Write in short words what you did and when. A list of who asked for what, and how you made sure who it was, is what a customer or an authority will want to see one day.
+
+### The day of a launch
+
+Collecting stops at three times a plan, until the next month begins. For a customer who pays, it goes on by itself once in twelve months: what browsers send is then taken in up to ten times the plan, though not beyond 10 million events in that month, and at 10,000 page views a minute instead of 6,000. Nobody has to press anything, because on such a day nobody reads mails. All admins get a mail, you get a note, and `workspace <id>` shows the day on which it happened.
+
+What comes with a key, from a database or from a payment provider keeps three times the plan. There is no more room either in a trial, with a plan as a gift, while a payment is open, for the largest sizes, or while a disk of the server is 70% full. A second time within the year is up to you, with `lift <id>`.
 
 ### Paying somebody back
 

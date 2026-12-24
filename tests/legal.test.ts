@@ -290,7 +290,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons source_cursors sources stripe_connections usage usage_sites".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
 const NOT_YET = "alert_firings.about alert_firings.sent events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
 
@@ -395,6 +395,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("36d3cf5acf262760d313815fe65fede1036a4643f1fa7bd433ee98e98813c1c9");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("9a6e7e79e95adeda7d6d83a75dd9aacb8dbe89bc3aa82dc7d8e24cc349f5d29c");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });
