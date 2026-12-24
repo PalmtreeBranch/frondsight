@@ -195,6 +195,8 @@ describe("money that is in no sum", () => {
     await sql("insert into frondsight.spend (site_id, first_day, last_day, channel, auto_channel, amount) values ('s1', '2026-04-02', '2026-04-02', 'Paid search', 'Paid search', 33.33)");
     const all = async () => JSON.stringify([await sql("select dedupe_key, revenue::text, currency, was::text, was_currency from frondsight.events order by dedupe_key"), await sql("select monthly::text, currency, was_monthly::text, was_currency from frondsight.subscriptions"), await sql("select monthly::text, was_monthly::text, was_currency from frondsight.subscription_changes order by at"), await sql("select amount::text, was::text, was_currency from frondsight.spend")]);
     const settle = async (code: string) => { expect(await ann.run(() => countIn("s1", code))).toEqual({ ok: true }); return all(); }, euro = await settle("EUR"), dollars = await settle("USD"); expect(dollars).not.toBe(euro);
+    // What was paid for ads was in the currency that the site had then.
+    expect(await sql("select was::float8 as was, was_currency, amount > was as more from frondsight.spend")).toEqual([{ was: 33.33, was_currency: "EUR", more: true }]);
     for (const pair of [["EUR", "USD"], ["USD", "EUR"], ["SEK", "EUR"], ["EUR", "EUR"]]) {
       expect(await Promise.all([ann.run(() => countIn("s1", pair[0])), jo.run(() => countIn("s1", pair[1]))])).toEqual([{ ok: true }, { ok: true }]);
       // Nothing is left in between: all of it is in the currency that the site has now.

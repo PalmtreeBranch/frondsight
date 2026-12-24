@@ -16,19 +16,22 @@ const pay = (account_id: string | null, ts: Date, revenue: number, props: Record
 describe("without renewals", () => {
   it("takes what went back off the payment that it names, and not off the latest one", async () => {
     const site = await makeSite(), day = (n: number) => new Date(Date.UTC(2026, 5, n, 9)), range = resolveRange({ range: "30d" }, site.timezone, new Date("2026-06-28T12:00:00Z")), first = async () => { const { revenue, refunds, fresh } = await moneyTotals(site, range, {}, "first", false); return [fresh, refunds, revenue]; };
-    for (const id of ["a", "b"]) await insert("accounts", { site_id: "s1", id });
+    for (const id of ["a", "b", "c"]) await insert("accounts", { site_id: "s1", id });
     await pay("a", day(1), 100, { payment: "p1" }); await pay("a", day(3), 40, { payment: "p2" }); await pay("a", day(5), -100, { payment: "p1" });
     expect(await first()).toEqual([100, -100, 0]);
     await pay("b", day(1), 70, { payment: "q1" }); await pay("b", day(3), 30, { payment: "q2" }); await pay("b", day(5), -30, { payment: "q2" });
     expect(await first()).toEqual([170, -100, 70]);
     // Both at once would count twice, and a refund whose payment is not here goes by the one before it.
     await pay("b", day(6), -5, { payment: "gone" }); expect(await first()).toEqual([170, -100, 70]);
+    await pay("c", day(2), 60, { payment: "r1" }); await pay("c", day(6), -10, { payment: "gone, too" }); expect(await first()).toEqual([230, -110, 120]);
   });
 });
 
 it("says without renewals what nobody is linked to, in every report that leaves it out", async () => {
   const site = await makeSite(), run = (name: string, args: object = {}) => reportByName(name)!.run(site, { renewals: false, ...args }) as Promise<any>; await insert("accounts", { site_id: "s1", id: "a" });
   await pay("a", new Date(Date.now() - 2 * DAY), 50); await pay(null, new Date(Date.now() - DAY), 30); await pay(null, new Date(Date.now() - DAY), 9, { reason: "new" }); await pay(null, new Date(Date.now() - DAY), -4);
+  // A renewal of somebody who is known is left out because it is one, and not because nobody knows whose it is.
+  await pay("a", new Date(Date.now() - DAY), 500, { reason: "renewal" });
   for (const [name, of] of [["get_overview", (a: any) => [a.results.revenue, a.leftOutUnlinked]], ["get_sources", (a: any) => [a.totals.revenue, a.leftOutUnlinked]], ["get_revenue", (a: any) => [a.totals.revenue, a.totals.leftOutUnlinked]]] as const) {
     expect(of(await run(name)), name).toEqual([59, 26]); expect(JSON.stringify(await run(name, { renewals: true }))).not.toContain("leftOut");
     // Only a filter that needs a visit leaves them out before.
@@ -60,10 +63,11 @@ describe("get_payments", () => {
     // The first one of `a` was long before the period, and one in another currency was none here.
     await pay("a", at(200), 5); await pay("a", at(9), 6); await pay("a", at(8), 7, { reason: "change" }); await pay("a", at(7), -1); await pay("out", at(6), 9); await pay(null, at(5), 8);
     await pay(null, at(4), 11, {}, { user_id: "u" }); await pay(null, at(3), 12, {}, { user_id: "u" }); await pay("a", at(2), 1, {}, { currency: "USD" }); await pay(null, at(1.5), 3, { reason: "__proto__" });
-    // They signed in with the account before: it is somebody else than the one without.
-    await pay("a", at(1), 13, {}, { user_id: "u" });
+    // They signed in with the account before and after: it is somebody else than the one without.
+    await pay("a", at(4.5), 2, {}, { user_id: "u" }); await pay("a", at(1), 13, {}, { user_id: "u" });
+    await insert("accounts", { site_id: "s1", id: "z" }); await pay("z", at(20), 5, {}, { currency: "USD" }); await pay("z", at(10), 14);
     const { payments } = await run(), sums = (await (reportByName("get_revenue")!.run(site, {}) as Promise<any>)).totals;
-    expect(payments.map((row: any) => [row.amount, row.what])).toEqual([[13, "other"], [3, "other"], [12, "other"], [11, "new"], [8, "other"], [-1, "refund"], [7, "upgrade"], [6, "other"]]);
+    expect(payments.map((row: any) => [row.amount, row.what])).toEqual([[13, "other"], [3, "other"], [12, "other"], [11, "new"], [2, "other"], [8, "other"], [-1, "refund"], [7, "upgrade"], [6, "other"], [14, "new"]]);
     for (const [what, sum] of [["new", sums.fresh], ["upgrade", sums.upgrades], ["other", sums.otherPayments], ["refund", sums.refunds]]) expect(payments.reduce((all: number, row: any) => all + (row.what === what ? row.amount : 0), 0), what).toBe(sum);
     expect((await run({ for: "other", limit: 2 })).payments.map((row: any) => row.amount)).toEqual([13, 3]);
   });
