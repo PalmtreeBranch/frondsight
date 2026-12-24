@@ -56,6 +56,10 @@ describe("a storage that is not in order", () => {
     ["an address with a typing mistake", { endpoint: "s3.eu-l.example.com" }, /^There is no host called s3\.eu-l\.example\.com\./],
   ])("is told as %s", async (_, over, text) => { const found = await look(over); expect(found).toMatchObject({ fine: false }); expect(found.said).toMatch(text); expect(found.text).toHaveLength(1); expect(left()).toEqual([]); });
 
+  it("is not said to be nowhere when the DNS is silent", async () => {
+    const { fine, said } = await look({}, { lookup: (host, _, done) => done(Object.assign(new Error(`getaddrinfo EAI_AGAIN ${host}`), { code: "EAI_AGAIN" }), "") });
+    expect(fine).toBe(false); expect(said).toMatch(/^The DNS did not answer for s3\.eu-1\.example\.com:\d+\. Try again in a moment\.$/);
+  });
   it("is asked in the region that it names before anything else is said about it", async () => {
     const wrong = { region: "eu-2" }, there = /^s3\.eu-1\.example\.com:\d+ is in the region eu-1, and not in eu-2\.\n/;
     for (const [over, text] of [[{ bucket: "backup" }, /\nThere is no bucket called "backup" at/], [{ key: "key-of-nobody" }, /\nThe storage does not know this key\./], [{ secret: "secret/of+others=" }, /\nThe secret does not belong to this key/]] as const) {

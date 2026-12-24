@@ -69,7 +69,8 @@ function refused({ endpoint, bucket, region }: Storage, { status, headers, body 
 }
 function failed(storage: Storage, error: unknown): Trouble {
   const { code = "", message = "", name = "" } = Object(error) as { code?: string; message?: string; name?: string }, host = hostOf(storage), why = `${code} ${name} ${message}`;
-  const text = /ENOTFOUND|EAI_AGAIN|ENODATA/.test(why) ? `There is no host called ${host}. Check the address of the storage for typing mistakes.`
+  const text = /EAI_AGAIN/.test(why) ? `The DNS did not answer for ${host}. Try again in a moment.`
+    : /ENOTFOUND|ENODATA/.test(why) ? `There is no host called ${host}. Check the address of the storage for typing mistakes.`
     : /ALTNAME/i.test(why) ? `The certificate at ${host} is made for another name. Check the address of the storage.`
     : /CERT|SELF_SIGNED|UNABLE_TO/i.test(why) ? `This server does not trust the certificate at ${host} (${code || quoted(message)}).`
     : /EPROTO|SSL/.test(why) ? `${host} does not speak https.`
