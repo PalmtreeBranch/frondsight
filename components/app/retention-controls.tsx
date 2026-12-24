@@ -1,11 +1,12 @@
 "use client";
 import { Select } from "@/components/arc/select/select";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import { useQuery } from "./controls";
+import { useTitles } from "./event-titles";
 import { ui } from "./ui";
 
 export function RetentionControls({ entity, period, start, back, mode, events, noun, nouns }: { entity: string; period: string; start: string; back: string; mode: string; events: string[]; noun: string; nouns: string }) {
-  const { set } = useQuery(), names = events.map(name => ({ value: name, label: humanEvent(name) }));
+  const { set } = useQuery(), titles = useTitles(), names = events.map(name => ({ value: name, label: eventTitle(name, titles) }));
   return <div className={ui.stats}>
     <Select label="Who" value={entity} onValueChange={value => set({ entity: value === "account" ? null : value, start: null })} options={[{ value: "account", label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }, { value: "user", label: "Users" }]} />
     <Select label="Starts with" value={start} onValueChange={value => set({ start: value })} options={[...(entity === "account" ? [{ value: "created", label: `The ${noun} is created` }] : []), { value: "$any", label: "The first event" }, ...names]} />

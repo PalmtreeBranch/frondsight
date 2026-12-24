@@ -1,17 +1,18 @@
 import { Section, Table, ui } from "@/components/app/ui";
 import type { Site } from "@/lib/core/sites.ts";
+import { titles } from "@/lib/event-names.ts";
 import { count, dateTime, money, several } from "@/lib/format.ts";
 import { PROVIDERS, type Provider } from "@/lib/payments/names.ts";
 import { twiceOf, type Example } from "@/lib/payments/twice.ts";
 import { named, ownPlaces, sums, twiceWords, whose } from "@/lib/payments/words.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle, type Titles } from "@/lib/query/conditions.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 import { CountOnce, CountedOnce } from "./twice-form";
 
 /** The newest of them side by side, so that anybody can check that the two are one payment. */
-const Examples = ({ rows, site }: { rows: Example[]; site: Site }) => <Table label="Payments that count twice" head={[{ label: "When" }, { label: "Amount", num: true }, { label: "Yours" }, { label: "Theirs" }]}>
+const Examples = ({ rows, site, called }: { rows: Example[]; site: Site; called: Titles }) => <Table label="Payments that count twice" head={[{ label: "When" }, { label: "Amount", num: true }, { label: "Yours" }, { label: "Theirs" }]}>
   {rows.map((row, i) => <tr key={i}><td className={ui.nowrap}>{dateTime(row.at, site.timezone)}</td><td className={ui.num}>{money(row.amount, row.currency)}</td>
-    <td><span className={ui.truncate}>{humanEvent(row.name)}{row.account && <span className={ui.muted}> {row.account}</span>}</span></td><td className={ui.nowrap}>{humanEvent(row.theirName)} <span className={ui.muted}>{PROVIDERS[row.provider as Provider]}, {dateTime(row.theirAt, site.timezone)}</span></td></tr>)}
+    <td><span className={ui.truncate}>{eventTitle(row.name, called)}{row.account && <span className={ui.muted}> {row.account}</span>}</span></td><td className={ui.nowrap}>{eventTitle(row.theirName, called)} <span className={ui.muted}>{PROVIDERS[row.provider as Provider]}, {dateTime(row.theirAt, site.timezone)}</span></td></tr>)}
 </Table>;
 
 /** What the shop tells of itself beside what a provider tells. Nothing is shown as long as nothing counts twice and nobody has said anything about it. Whoever may not say which of the two counts still sees that they do. */
@@ -26,6 +27,6 @@ export async function CountedTwice({ site, editable }: { site: Site; editable: b
   if (!found?.payments) return null;
   const { title, text } = twiceWords(found), one = found.providers.length === 1 ? found.providers[0] as Provider : null;
   return <CountOnce siteId={site.id} editable={editable} title={title} text={text} payments={count(found.payments)} days={found.days} from={ownPlaces(found.own)} whose={one ? whose(one) : "the providers'"} providers={named(found.providers)} alone={alone}>
-    {some.length > 0 && <Examples rows={some} site={site} />}
+    {some.length > 0 && <Examples rows={some} site={site} called={await titles(site.id)} />}
   </CountOnce>;
 }

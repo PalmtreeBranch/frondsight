@@ -27,7 +27,7 @@ const sign = (text: string, value: number) => (value > 0 ? `+${text}` : value < 
  */
 export function SeriesChart({ kind, label, series, points, unit, currency, total, signed, before = "Before", openFrom, expectedFrom, limit, aside, marks, onMark, seams, onPick, onZoom, table: beginsAsTable = false }: {
   kind: "lines" | "bars"; /** What it shows, for whoever hears it: "Revenue". */ label: string; series: Series[]; points: SeriesPoint[]; unit: Unit; currency?: string;
-  /** What all parts of a bar make together: "Revenue". */ total?: string; /** With + and − in front, for what came and went. */ signed?: boolean; /** What the time before is called, when points have one. */ before?: string;
+  /** What all parts of a bar make together: "Revenue". Lines are only added up when this is given. */ total?: string; /** With + and − in front, for what came and went. */ signed?: boolean; /** What the time before is called, when points have one. */ before?: string;
   /** The first point that is not over yet. */ openFrom?: number; /** The first one that has not come yet, so its values are only expected. */ expectedFrom?: number; limit?: Limit; aside?: Aside; marks?: Mark[]; onMark?: (from: number, to: number) => void; seams?: Seam[];
   onPick?: (at: number) => void; onZoom?: (from: number, to: number) => void; table?: boolean;
 }) {
@@ -45,9 +45,9 @@ export function SeriesChart({ kind, label, series, points, unit, currency, total
   const { format: plain, axis } = written(unit, currency), format = (value: number) => (signed ? sign(plain(value), value) : plain(value)), scale = scaleOf(kind, points, shown, unit, limit?.value);
   const x = (i: number) => (bars || points.length === 1 ? ((i + .5) / points.length) * width : (i / last) * width), y = (value: number) => ((scale.max - value) / (scale.max - scale.min || 1)) * height, left = (i: number) => `${(x(i) / width) * 100}%`, top = (value: number) => `${(y(value) / height) * 100}%`;
   const drawn = bars ? barPaths(points, shown, scale, { width, height }, open) : null, lines = bars ? [] : shown.map(k => ({ k, now: linePaths(points.map(point => point.values[k]), x, y, open), was: linePaths(points.map(point => point.before?.[k]), x, y) }));
-  const nothing = !points.some(({ values, before }) => shown.some(k => values[k] || before?.[k])), compared = points.some(point => point.before), summed = bars && series.length > 1;
-  /** Names at the ends of up to four lines, so that nobody has to go by colour alone. */
-  const ends = !bars && shown.length > 1 && shown.length < 5 && !nothing ? shown.flatMap(k => { const at = points.findLastIndex(point => point.values[k] != null); return at < 0 ? [] : [{ k, top: y(points[at].values[k]!) }]; }) : [], tops = apart(ends.map(end => end.top), 15, height);
+  const nothing = !points.some(({ values, before }) => shown.some(k => values[k] || before?.[k])), compared = points.some(point => point.before), summed = (bars || !!total) && series.length > 1;
+  /** Names at the ends of the lines, so that nobody has to go by colour alone. */
+  const ends = !bars && shown.length > 1 && !nothing ? shown.flatMap(k => { const at = points.findLastIndex(point => point.values[k] != null); return at < 0 ? [] : [{ k, top: y(points[at].values[k]!) }]; }) : [], tops = apart(ends.map(end => end.top), 15, height);
 
   const at = (event: PointerEvent) => { const box = plot.current!.getBoundingClientRect(), share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)); return bars ? Math.min(last, Math.floor(share * points.length)) : Math.round(share * last); };
   const wide = drag !== null && Math.abs(drag.to - drag.from) >= 1, zoom = () => { onZoom!(Math.min(drag!.from, drag!.to), Math.max(drag!.from, drag!.to)); setDrag(null); setActive(null); };
@@ -71,7 +71,7 @@ export function SeriesChart({ kind, label, series, points, unit, currency, total
 
   return <figure className={styles.chart} data-kind={kind}>
     <figcaption className={styles.head}>
-      {series.length > 1 && <div className={styles.legend} role="group" aria-label="What is shown">{series.map((one, k) => <button key={one.key} type="button" aria-pressed={shown.includes(k)} onClick={() => setOff(shown.includes(k) ? (shown.length > 1 ? series.filter((_, j) => j === k || !shown.includes(j)).map(({ key }) => key) : []) : off.filter(key => key !== one.key))}><i style={swatch(k)} aria-hidden="true" />{one.name}</button>)}</div>}
+      {series.length > 1 && <div className={styles.legend} role="group" aria-label="What is shown">{series.map((one, k) => <button key={one.key} type="button" aria-pressed={shown.includes(k)} onClick={() => setOff(shown.includes(k) ? (shown.length > 1 ? series.filter((_, j) => j === k || !shown.includes(j)).map(({ key }) => key) : []) : off.filter(key => key !== one.key))}><i style={swatch(k)} aria-hidden="true" /><span>{one.name}</span></button>)}</div>}
       <button type="button" className={styles.turn} aria-pressed={asTable} onClick={() => { setAsTable(!asTable); setActive(null); setDrag(null); }}>Table</button>
     </figcaption>
     {asTable ? <div className={styles.numbers}><Table label={`${label}, as numbers`} head={[{ label: "When" }, ...shown.map(k => ({ label: series[k].name, num: true })), ...(summed && shown.length > 1 ? [{ label: total ?? "Together", num: true }] : []), ...(compared ? [{ label: before, num: true }] : []), ...(aside ? [{ label: aside.name, num: true }] : [])]}>

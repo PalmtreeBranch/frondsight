@@ -1,10 +1,12 @@
 import { runSoon } from "../chores/soon.ts";
 import { sql } from "../core/db.ts";
 import { plural, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import type { Weights } from "../insights/learn.ts";
 import { scoreSql, signsOf } from "../insights/score.ts";
 import { ratingOf } from "../insights/shown.ts";
 import { ask, askOne } from "../query/ask.ts";
+import type { Titles } from "../query/conditions.ts";
 import type { LikelyNow } from "./kinds.ts";
 import { handOver, type Rule } from "./rules.ts";
 import { placesFor, waysOf } from "./where.ts";
@@ -18,7 +20,7 @@ const TOP = 5;
 type Signed = Found & { signs: string[] };
 export const sayRisen = (site: Site, rule: Pick<Head, "id" | "name" | "kind">, found: Signed[], now = new Date()): Said => sayLikely(site, rule, found, row => row.signs, now);
 /** Only what speaks for it. */
-const speaksFor = (weights: Pick<Weights, "signs">, ids: string[] | null) => signsOf(weights, ids).filter(({ up }) => up).map(({ text }) => text);
+const speaksFor = (weights: Pick<Weights, "signs">, ids: string[] | null, called: Titles) => signsOf(weights, ids, called).filter(({ up }) => up).map(({ text }) => text);
 
 /** Writes down who came up, for each alert about it. Costs nothing where there is none. */
 export const noteRisen = async (siteId: string, ids: string[]): Promise<void> => {
@@ -29,9 +31,9 @@ export const noteRisen = async (siteId: string, ids: string[]): Promise<void> =>
 export async function tellRisen(site: Site, weights: Pick<Weights, "signs">): Promise<void> {
   const rules = await sql<Rule>("select * from frondsight.alert_rules where site_id = $1 and kind = 'likely' and enabled order by created_at, id", [site.id]);
   if (!rules.length) return;
-  const ways = await waysOf(site);
+  const [ways, called] = await Promise.all([waysOf(site), titles(site.id)]);
   let told = 0;
-  for (const rule of rules) told += await handOver(site, rule, rows => sayRisen(site, rule, rows.map(row => ({ ...row, signs: speaksFor(weights, row.score_why) }))), placesFor(ways, rule.to_whom));
+  for (const rule of rules) told += await handOver(site, rule, rows => sayRisen(site, rule, rows.map(row => ({ ...row, signs: speaksFor(weights, row.score_why, called) }))), placesFor(ways, rule.to_whom));
   if (told) await runSoon("messages", null);
 }
 
@@ -46,5 +48,5 @@ export async function likelyNow(site: Site): Promise<LikelyNow> {
 export async function topOf(site: Site): Promise<Signed | undefined> {
   const rating = await ratingOf(site); if (!rating?.known) return undefined;
   const [row] = await ask<{ account_id: string; props: Record<string, unknown> | null; score_why: string[] | null; at: Date }>(site.id, `select a.id as account_id, a.props, a.score_why, now() as at from frondsight.accounts a where a.site_id = $1 and a.score = ${TOP} and ${scoreSql(site)} = ${TOP} order by a.last_seen_at desc nulls last, a.id limit 1`, [site.id]);
-  return row && { account_id: row.account_id, props: row.props, since: row.at, signs: speaksFor(rating.known, row.score_why) };
+  return row && { account_id: row.account_id, props: row.props, since: row.at, signs: speaksFor(rating.known, row.score_why, await titles(site.id)) };
 }

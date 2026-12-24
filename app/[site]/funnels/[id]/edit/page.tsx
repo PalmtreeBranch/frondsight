@@ -15,7 +15,7 @@ import { known } from "@/lib/query/known.ts";
 export const metadata: Metadata = { title: "Edit funnel" };
 export default async function EditFunnel({ params, searchParams }: { params: Promise<{ site: string; id: string }>; searchParams: Search }) {
   const { site, member, range, query } = await openPage(params, searchParams), { id } = await params;
-  if (!can(member.role, "manage")) return <NotAllowed site={site} right="manage" title="Edit funnel" />;
+  if (!can(member.role, "manage")) return <NotAllowed site={site} right="manage" title="Edit funnel" back={{ to: "/funnels", label: "All funnels" }} />;
   const [funnel, names, { bar }] = await Promise.all([getFunnel(site.id, id), known(site.id), narrowed(site, member, query, "funnels")]);
   if (!funnel) notFound();
   const { name, entity, ordering, window_hours, steps } = funnel;

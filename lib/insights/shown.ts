@@ -1,6 +1,7 @@
 import { one, sql } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
 import type { Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import type { VisitsLearned } from "./chances.ts";
 import type { Learned, Weights } from "./learn.ts";
 import { ask } from "../query/ask.ts";
@@ -27,8 +28,8 @@ export const yearOf = (site: Site) => kept(site.id, "first year", 3_600, () => f
 /** How likely one account is to pay, with what speaks for it and against it. */
 export async function likelyOf(site: Site, rating: Rating | null, account: { score: number | null; score_why: string[] | null }): Promise<Likely | null> {
   if (!rating?.known || account.score === null) return null;
-  const year = await yearOf(site);
-  return { score: account.score, name: stepName(account.score), signs: signsOf(rating.known, account.score_why), couldBring: couldBring(rating.known, account.score, year) };
+  const [year, called] = await Promise.all([yearOf(site), titles(site.id)]);
+  return { score: account.score, name: stepName(account.score), signs: signsOf(rating.known, account.score_why, called), couldBring: couldBring(rating.known, account.score, year) };
 }
 /** The same for several accounts at once. Whoever paid is not in it, and neither is one of which nothing can be said. */
 export async function likelyFor(site: Site, rating: Rating | null, ids: string[]): Promise<Map<string, Likely>> {

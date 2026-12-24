@@ -1,16 +1,24 @@
 import type { Site } from "../core/sites.ts";
+import { hiddenEvents, titles } from "../event-names.ts";
 import { ask } from "./ask.ts";
-import { bare, conditionLabel, type Condition } from "./conditions.ts";
+import { bare, conditionLabel, isMoneyWord, type Condition, type Step } from "./conditions.ts";
 import { apart, type FunnelProgress } from "./funnel-math.ts";
-import { isWaiting, type Entity, type FunnelShape } from "./funnels.ts";
+import { isWaiting, lastDone, type Entity, type FunnelShape } from "./funnels.ts";
+import { aboutMoney } from "./meaning.ts";
 
 /** Enough people to see a pattern, few enough that the answer comes while somebody is still editing. */
 const SAMPLE = 2_000;
 /** With fewer than this on either side, a difference cannot be told from chance. */
 const LEAST = 10;
 
-const covers = (step: Condition, name: string, path: string | null) => step.page === undefined ? step.event === name
-  : path !== null && (step.page.endsWith("*") ? path.startsWith(step.page.slice(0, -1)) || path === step.page.slice(0, -1).replace(/\/$/, "") : path === bare(step.page));
+/** Whether a step is this event or this page already. On which host a page was seen is not asked. */
+function covers({ page, event, match = "is" }: Condition, name: string, path: string | null): boolean {
+  if (page === undefined) return event === name || (isMoneyWord(event) && aboutMoney(name));
+  if (path === null) return false;
+  if (match === "has") return path.toLowerCase().includes(page.toLowerCase());
+  if (match === "ends") return path.toLowerCase().endsWith(bare(page).toLowerCase());
+  return (page.endsWith("*") ? path.startsWith(page.slice(0, -1)) || path === page.slice(0, -1).replace(/\/$/, "") : path === bare(page)) !== (match === "not");
+}
 
 /**
  * The events of a list of people, joined to a table `t` with the columns a (account or user), v (visitor) and the limits
@@ -27,17 +35,17 @@ const ids = (entity: Entity, entities: string[]) => [
 
 export interface Followed { step: Condition; label: string; count: number; share: number }
 
-/** What people did after a moment of their own, the most common first. Steps the funnel has already are left out. */
+/** What people did after a moment of their own, the most common first. Steps the funnel has already are left out, and what somebody hid. */
 export async function doneAfter(site: Site, funnel: Pick<FunnelShape, "entity" | "window_hours" | "steps">, starts: { entity: string; at: number }[], limit = 6): Promise<Followed[]> {
   const sample = [...starts].sort((a, b) => b.at - a.at).slice(0, SAMPLE);
   if (!sample.length) return [];
   const [accounts, visitors] = ids(funnel.entity, sample.map(item => item.entity));
-  const rows = await ask<{ name: string; path: string | null; count: number }>(site.id, `
+  const [called, hidden] = await Promise.all([titles(site.id), hiddenEvents(site.id)]), rows = await ask<{ name: string; path: string | null; count: number }>(site.id, `
     select d.name, d.path, count(distinct t.n) as count
     from (select a, v, start, start + $5::int * interval '1 hour' as stop, n from unnest($2::text[], $3::text[], $4::timestamptz[]) with ordinality as x(a, v, start, n)) t ${eventsOf(funnel.entity)}
-    group by 1, 2 order by 3 desc, 1, 2 limit 60`, [site.id, accounts, visitors, sample.map(item => new Date(item.at)), funnel.window_hours]);
+    where d.name <> all($6::text[]) group by 1, 2 order by 3 desc, 1, 2 limit 60`, [site.id, accounts, visitors, sample.map(item => new Date(item.at)), funnel.window_hours, [...hidden]]);
   return rows.filter(row => (row.name === "$pageview" ? row.path !== null : !row.name.startsWith("$")) && !funnel.steps.some(step => covers(step, row.name, row.path))).slice(0, limit)
-    .map(row => { const step: Condition = row.path !== null ? { page: row.path } : { event: row.name }; return { step, label: conditionLabel(step), count: row.count, share: row.count / sample.length }; });
+    .map(row => { const step: Condition = row.path !== null ? { page: row.path } : { event: row.name }; return { step, label: conditionLabel(step, called), count: row.count, share: row.count / sample.length }; });
 }
 
 export interface Driver { kind: "event" | "channel" | "prop"; name: string; value?: string; people: number; finished: number; others: number; othersFinished: number }
@@ -71,11 +79,12 @@ export async function drivers(site: Site, funnel: FunnelShape, progress: FunnelP
         select null as key, channel as value, count(*) as people, count(*) filter (where won) as done from t where channel is not null group by 2
         union all select p.key, p.value, count(*), count(*) filter (where won) from t, jsonb_each_text(t.props) p where p.value is not null group by 1, 2) f where f.people >= $4::int`, [site.id, ids(funnel.entity, decided.map(entry => entry.entity))[0], decided.map(finished), LEAST]),
   ]);
-  for (const row of events) if ((row.path !== null || !row.name.startsWith("$")) && !funnel.steps.some(step => covers(step, row.name, row.path))) { const step: Condition = row.path !== null ? { page: row.path } : { event: row.name }; add({ kind: "event", name: conditionLabel(step) }, row.people, row.done, still.length, won, step); }
+  const [called, hidden] = await Promise.all([titles(site.id), hiddenEvents(site.id)]);
+  for (const row of events) if (!hidden.has(row.name) && (row.path !== null || !row.name.startsWith("$")) && !funnel.steps.some(step => covers(step, row.name, row.path))) { const step: Condition = row.path !== null ? { page: row.path } : { event: row.name }; add({ kind: "event", name: conditionLabel(step, called) }, row.people, row.done, still.length, won, step); }
   for (const row of facts) add({ kind: row.key === null ? "channel" : "prop", name: row.key ?? "Channel", value: row.value }, row.people, row.done, row.all, row.won);
   found.sort((a, b) => Math.abs(b.score) - Math.abs(a.score));
   return { thin: false, hours, each, up: found.filter(({ score }) => score > 0).slice(0, 5).map(({ driver }) => driver), down: found.filter(({ score }) => score < 0).slice(0, 5).map(({ driver }) => driver) };
 }
 
-/** Where a step's people are looked for next: the moment each of them reached it. */
-export const reachedStep = (progress: FunnelProgress[], step: number, only = false) => progress.filter(entry => (only ? entry.reached === step + 1 : entry.reached > step)).map(entry => ({ entity: entry.entity, at: entry.times[step] }));
+/** Where a step's people are looked for next: the moment each of them reached it. For one that must not happen it is that of the last thing they did. */
+export const reachedStep = (progress: FunnelProgress[], step: number, only = false, steps: Step[] = []) => progress.filter(entry => (only ? entry.reached === step + 1 : entry.reached > step)).map(entry => ({ entity: entry.entity, at: entry.times[lastDone(steps, step)] }));

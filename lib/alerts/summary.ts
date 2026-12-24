@@ -1,6 +1,7 @@
 import { aimEvent, mainResult, resultsOf, type Result } from "../aim.ts";
 import { publicUrl } from "../core/env.ts";
 import { plural, type Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { count, duration, money, percent, several } from "../format.ts";
 import { withQuery } from "../href.ts";
 import { valueLabel } from "../labels.ts";
@@ -47,7 +48,7 @@ export interface Figure { key: string; label: string; /** Null where nobody know
  * times is left out, unless it is what the site is set to.
  */
 export async function broughtBy(site: Site, has: SetupState, goal: string | null, now: Outcome, then: Outcome): Promise<{ results: Result[]; main: Brings | null; figures: Figure[] }> {
-  const nouns = plural(site.account_noun), noun = (n: number) => (n === 1 ? site.account_noun : nouns), results = resultsOf(has, nouns, goal), main = mainResult(results, site.aim);
+  const nouns = plural(site.account_noun), noun = (n: number) => (n === 1 ? site.account_noun : nouns), results = resultsOf(has, nouns, goal, await titles(site.id)), main = mainResult(results, site.aim);
   // Where no account says when it began, nobody knows how many are new, and a zero would be a guess.
   const born = now.signups || then.signups || (has.account && !!(await askOne(site.id, "select 1 from frondsight.accounts where site_id = $1 and created_at is not null limit 1", [site.id])));
   const words = (key: Brings, label: string): Pick<Figure, "write" | "say"> | null => {
@@ -120,7 +121,7 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
   read.forEach((rows, i) => lists.set(LISTS[i][0], (rows ?? []).filter(({ value }) => value !== UNKNOWN && value !== NONE).sort((a, b) => (result ? amount(b) - amount(a) : 0) || b.visitors - a.visitors)));
   const [tech, funnels, stuck, recurring, notes] = await Promise.all([
     seen ? part("devices", () => Promise.all((["browser", "device", "os"] as const).map(key => breakdown(site, range, key, {}, 2).then(rows => rows.find(({ value }) => value !== NONE && value !== UNKNOWN))))) : null,
-    part("funnels", () => listFunnels(site.id).then(all => funnelsIn(site, all, range, now))),
+    part("funnels", () => listFunnels(site.id).then(all => funnelsIn(site, all.filter(funnel => !funnel.off_at), range, now))),
     part("alerts", () => stuckNow(site)),
     has.recurring ? part("recurring revenue", () => recurringTotals(site, range)) : null,
     listNotes(site, { from: period.from, to: period.to, kinds: ["note", "release", "mention", "source"], limit: NOTES + 1 }, { kind: "member", role: null, money: true, visits: true, accounts: true }).then(found => found.notes),

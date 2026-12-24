@@ -22,7 +22,7 @@ import { carry } from "@/lib/href.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { joinDomains } from "@/lib/ingest/joined.ts";
 import { countAgain, moneyChanged } from "@/lib/money/counted.ts";
-import { parseFunnel } from "@/lib/query/funnels.ts";
+import * as funnels from "@/lib/funnels.ts";
 import { endSearch } from "@/lib/search/connection.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
 import { closeSite } from "@/lib/workspace/close.ts";
@@ -181,30 +181,26 @@ export async function deleteSite(id: string, typed: string) {
 export async function saveFunnel(siteId: string, id: string | null, input: unknown, along?: string) {
   let saved = id;
   const result = await run(async () => {
-    const { site } = await openSite(siteId, "manage"), f = parseFunnel(input), values = [site.id, f.name, f.entity, f.ordering, f.window_hours, JSON.stringify(f.steps)];
-    const [row] = id
-      ? await sql("update frondsight.funnels set name = $2, entity = $3, ordering = $4, window_hours = $5, steps = $6 where site_id = $1 and id = $7 returning id", [...values, idOf(id)])
-      : await tx(async db => {
-        await roomFor("funnels", site.id, db);
-        return (await db.query("insert into frondsight.funnels (site_id, name, entity, ordering, window_hours, steps, position) values ($1, $2, $3, $4, $5, $6, (select coalesce(max(position), 0) + 1 from frondsight.funnels where site_id = $1)) returning id", values)).rows;
-      });
-    if (!row) throw new Error("This funnel no longer exists.");
-    saved = row.id;
+    const { site } = await openSite(siteId, "manage"), row = id ? await funnels.changeFunnel(site, id, input) : await funnels.addFunnel(site, input);
+    if ("id" in row) saved = String(row.id);
   });
   if (result.ok) redirect(carry(`/${siteId}/funnels/${saved}`, new URLSearchParams(String(along ?? ""))));
   return result;
 }
 export async function deleteFunnel(siteId: string, id: string, along?: string) {
-  const result = await run(async () => { const { site } = await openSite(siteId, "manage"); await sql("delete from frondsight.funnels where site_id = $1 and id = $2", [site.id, idOf(id)]); });
+  // One that somebody else has deleted a moment ago is gone as well.
+  const result = await run(async () => { const { site } = await openSite(siteId, "manage"); await funnels.deleteFunnel(site, id).catch(error => { if (error.message !== funnels.FUNNEL_GONE) throw error; }); });
   if (result.ok) redirect(carry(`/${siteId}/funnels`, new URLSearchParams(String(along ?? ""))));
   return result;
 }
+export const switchFunnel = async (siteId: string, id: string, on: boolean) => run(async () => { const { site } = await openSite(siteId, "manage"); await funnels.switchFunnel(site, id, on); refresh(); });
+export const orderFunnels = async (siteId: string, ids: string[]) => run(async () => { const { site } = await openSite(siteId, "manage"); await funnels.orderFunnels(site, ids); refresh(); });
 
 /* Accounts */
 
 export const setExcluded = async (siteId: string, accountId: string, excluded: boolean) => run(async () => {
   const { site } = await openSite(siteId, "manage");
-  await sql("update frondsight.accounts set excluded = $3, excluded_by = 'manual' where site_id = $1 and id = $2", [site.id, String(accountId), excluded === true]);
+  await sql("update frondsight.accounts set excluded = $3, excluded_by = 'manual' where site_id = $1 and id = $2", [site.id, String(accountId), excluded === true]); forgetKept(site.id);
   refresh();
 });
 export async function eraseAccount(siteId: string, accountId: string) {

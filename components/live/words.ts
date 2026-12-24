@@ -1,5 +1,5 @@
 import { duration, inWords, money } from "@/lib/format.ts";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle, type Titles } from "@/lib/query/conditions.ts";
 import type { LiveNow } from "@/lib/query/live.ts";
 
 /** How long somebody has been here. `at` is the moment of the answer, so the clock of the device does not matter. */
@@ -16,7 +16,7 @@ const LEAVES = new Set(["refund", "subscription_downgraded", "subscription_cance
  * What happened last, for a screen that everybody in the room can read. It says where somebody is and what they did, and
  * never who, which account, which page or any property.
  */
-export function tell({ people, events }: Pick<LiveNow, "people" | "events">, signup: string): Told[] {
+export function tell({ people, events }: Pick<LiveNow, "people" | "events">, signup: string, titles?: Titles): Told[] {
   const who = (country: string | null) => (country ? `Somebody from ${inWords(country)}` : "Somebody");
   const came = (people ?? []).map((person): Told => ({ key: person.id, at: person.since, text: `${who(person.country)} ${person.source ? `came from ${person.source}` : "came by"}` }));
   const did = (events ?? []).filter(event => event.name !== "$pageview" && !LEAVES.has(event.name)).map((event): Told => {
@@ -25,7 +25,7 @@ export function tell({ people, events }: Pick<LiveNow, "people" | "events">, sig
     if (event.name === signup) return { ...base, text: `${who(event.country)} signed up`, rings: "signup" };
     if (DOES[event.name]) return { ...base, text: `${who(event.country)} ${DOES[event.name]}`, amount };
     if (amount || /^(?:invoice_paid|checkout_paid|payment_received)$/.test(event.name)) return { ...base, text: `${who(event.country)} paid`, amount, rings: "payment" };
-    return { ...base, text: `${who(event.country)}: ${humanEvent(event.name)}` };
+    return { ...base, text: `${who(event.country)}: ${eventTitle(event.name, titles)}` };
   });
   return [...came, ...did].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }

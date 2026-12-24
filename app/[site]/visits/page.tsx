@@ -20,7 +20,7 @@ import { carry, withQuery } from "@/lib/href.ts";
 import { shortId } from "@/lib/names.ts";
 import { narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { TOO_FEW } from "@/lib/places/show.ts";
-import { aboutOne, findId, lengthOf, listVisits } from "@/lib/query/visits.ts";
+import { aboutOne, findId, lengthOf, listVisits, toIt } from "@/lib/query/visits.ts";
 
 export const metadata: Metadata = { title: "Visits" };
 export default async function Visits({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
@@ -40,7 +40,7 @@ export default async function Visits({ params, searchParams }: { params: Promise
         <td>{visit.source ?? visit.channel}<div className={ui.cellSub}>{[visit.source && visit.channel, visit.campaign].filter(Boolean).join(", ")}</div></td>
         <td className={ui.breakAll} style={{ minWidth: 150 }}>{visit.entry ?? "No page"}<div className={ui.cellSub}>{visit.pages > 1 ? `${visit.page !== visit.entry ? `to ${visit.page}, ` : ""}${several(visit.pages, "page")}` : ""}</div></td>
         {did && <td>{visit.did.join(", ")}{visit.more > 0 && <span className={ui.muted}> and {visit.more} more</span>}</td>}
-        {one && <><td className={ui.num}>{visit.secondsToIt === undefined ? "" : visit.secondsToIt < 1 ? "At once" : duration(visit.secondsToIt)}</td><td className={ui.nowrap}>{visit.doneAt && dateTime(visit.doneAt, site.timezone)}</td></>}
+        {one && <><td className={ui.num}>{toIt(visit)}</td><td className={ui.nowrap}>{visit.doneAt && dateTime(visit.doneAt, site.timezone)}</td></>}
         <td className={ui.num}>{length === null ? <Badge tone="success">Here now</Badge> : duration(length)}</td>{paid && <td className={ui.num}>{visit.paid ? money(visit.paid, site.currency) : ""}</td>}{likely && <td>{visit.chance && <ChanceOf chance={visit.chance} currency={site.currency} />}</td>}
         <td className={ui.nowrap}>{dateTime(visit.since, site.timezone)}</td>
       </tr>; })}

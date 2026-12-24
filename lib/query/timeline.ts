@@ -1,12 +1,13 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { titles } from "../event-names.ts";
 import { several } from "../format.ts";
 import { isProvider } from "../payments/names.ts";
 import { withPayers } from "../payments/payer.ts";
 import { placeOf } from "../places/show.ts";
 import type { Head, Step, Way } from "../way.ts";
 import { ask, askOne } from "./ask.ts";
-import { humanEvent } from "./conditions.ts";
+import { eventTitle, type Titles } from "./conditions.ts";
 import { isActivity, meanwhile } from "./filters.ts";
 import { aimEvent } from "../aim.ts";
 import { called, HIDDEN } from "./live.ts";
@@ -39,15 +40,15 @@ export async function accountWay(site: Site, accountId: string, { user, day, old
   if (after) tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id from frondsight.events where id = ${params.add(after)} and site_id = $1)`);
   const rows = await ask<Record<string, any> & { source: string }>(site.id, `select e.*, coalesce(e.session_id, (select s.id from frondsight.sessions s where ${meanwhile("e", "s")} and s.started_at > e.ts - interval '${LONGEST}' order by s.started_at desc limit 1)) as visit
     from (select e.id, e.ts, e.site_id, e.account_id, e.session_id, e.name, e.source, e.path, e.props, e.user_id, e.revenue, e.currency from frondsight.events e where ${tests.join(" and ")} order by e.ts ${way}, e.id ${way} limit ${limit + 1}) e order by e.ts ${way}, e.id ${way}`, params.values);
-  const shown = rows.slice(0, limit), more = rows.length > limit;
+  const named = await titles(site.id), shown = rows.slice(0, limit), more = rows.length > limit;
   // Without its pages a visit may have nothing to show. It still says that somebody was there.
   const quiet = hidePages && (!after || shown.length > 0), edge = quiet && after ? await askOne<{ at: string }>(site.id, "select ts::text as at from frondsight.events where id = $1 and site_id = $2", [after, site.id]) : undefined, end = more ? shown[shown.length - 1].ts : null;
-  return { steps: (await withPayers(site.id, shown)).map(toStep), visits: await headsOf(site, accountId, [...new Set(shown.flatMap(row => row.visit ?? []))], quiet ? { user, day, from: (oldest ? edge?.at : end) ?? null, to: (oldest ? end : edge?.at) ?? null } : null), more };
+  return { steps: (await withPayers(site.id, shown)).map(row => toStep(row, named)), visits: await headsOf(site, accountId, [...new Set(shown.flatMap(row => row.visit ?? []))], quiet ? { user, day, from: (oldest ? edge?.at : end) ?? null, to: (oldest ? end : edge?.at) ?? null } : null), more };
 }
 
 const word = (value: unknown) => (typeof value === "object" && value !== null ? JSON.stringify(value) : String(value));
-export const toStep = (row: Record<string, any>): Step => ({
-  id: row.id, at: new Date(row.ts).toISOString(), name: row.name, title: row.name === "$pageview" ? row.path ?? "/" : humanEvent(row.name), path: row.path, source: row.source, user: row.user_id ?? null, visit: row.visit ?? null,
+export const toStep = (row: Record<string, any>, named: Titles): Step => ({
+  id: row.id, at: new Date(row.ts).toISOString(), name: row.name, title: row.name === "$pageview" ? row.path ?? "/" : eventTitle(row.name, named), path: row.path, source: row.source, user: row.user_id ?? null, visit: row.visit ?? null,
   props: Object.fromEntries(Object.entries((row.props ?? {}) as Record<string, unknown>).filter(([key]) => !isProvider(row.source) || !HIDDEN.has(key)).map(([key, value]) => [key, word(value)])), amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency, ...(row.payer ? { payer: row.payer } : {}),
 });
 

@@ -1,7 +1,7 @@
 import { country, flag } from "./format.ts";
 import { PROVIDERS } from "./payments/names.ts";
 import { isTold } from "./query/attribution-math.ts";
-import { humanEvent } from "./query/conditions.ts";
+import { eventTitle, type Titles } from "./query/conditions.ts";
 import { filterLabel, TESTS, type FilterKey, type FilterTest } from "./query/filters.ts";
 import { meaning } from "./query/meaning.ts";
 import { linkText, readLink } from "./query/whole-link.ts";
@@ -35,12 +35,12 @@ export function valueLabel(by: string, value: string, names?: Record<string, str
 /** A name as somebody may type it: without its accents, and with a space for every "_" and "-" in it. What is looked for and what is looked through both go this way. */
 export const loose = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[\s_-]+/g, " ").trim();
 /** What a value is called that a filter can have. An event goes by its name in words, and `reached` also knows what is meant by "paid". */
-export const choiceLabel = (key: FilterKey, value: string): string => (key === "reached" ? meaning(value)?.label ?? humanEvent(value) : key === "event" ? humanEvent(value) : valueLabel(key, value));
+export const choiceLabel = (key: FilterKey, value: string, titles?: Titles): string => (key === "reached" ? meaning(value)?.label ?? eventTitle(value, titles) : key === "event" ? eventTitle(value, titles) : valueLabel(key, value));
 
 const either = new Intl.ListFormat("en-GB", { type: "disjunction" });
 /** A filter in words, in two parts: "Country is" and "Sweden or Norway". `called` is another name for the field, where a page has one. */
-export function filterWords({ key, test, values }: Pick<FilterTest, "key" | "test" | "values">, noun?: string, called?: string, /** With every value, however many there are. */ whole = false): { name: string; value: string } {
-  const names = values.map(value => (test === "is" || test === "not" ? choiceLabel(key, value) : value));
+export function filterWords({ key, test, values }: Pick<FilterTest, "key" | "test" | "values">, noun?: string, called?: string, /** With every value, however many there are. */ whole = false, titles?: Titles): { name: string; value: string } {
+  const names = values.map(value => (test === "is" || test === "not" ? choiceLabel(key, value, titles) : value));
   return { name: key === "reached" ? (test === "not" ? "Never reached" : "Reached") : `${called ?? filterLabel(key, noun)} ${TESTS[test]}`, value: either.format(names.length > 3 && !whole ? [...names.slice(0, 2), `${names.length - 2} others`] : names) };
 }
 

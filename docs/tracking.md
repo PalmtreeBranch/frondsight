@@ -113,6 +113,8 @@ Both take properties with `data-frondsight-prop-…`, and both can be the step o
 
 A property is a text of up to 255 characters, a number, or true or false, and an event has room for 30. What can name a person is left out, such as `email`, `name`, `phone` and `message`, or a text with an email address in it. **Settings → Tracking** says which ones were left out and how often.
 
+[Events](events.md) says how to give them names of your own, and what the pages about them show.
+
 Anyone can block a browser script, close the tab too early, or send made-up data to a public address. Record signups, payments and whatever else matters [from your server](server.md) or [your database](database.md).
 
 ## Script settings

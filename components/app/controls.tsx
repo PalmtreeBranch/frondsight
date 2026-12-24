@@ -8,9 +8,10 @@ import { Popover, PopoverTrigger } from "@/components/arc/popover/popover";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
-import { humanEvent } from "@/lib/query/conditions.ts";
+import { eventTitle } from "@/lib/query/conditions.ts";
 import { EARLIEST, headingOf, isoDate, RANGE_OPTIONS, resolveRange, STARS, VERSUS, type Heading, type RangeAddress, type RangeKey } from "@/lib/query/range.ts";
 import { withTime, type Added } from "@/lib/href.ts";
+import { useTitles } from "./event-titles";
 import { Panel, pop } from "./panel";
 import styles from "./period.module.css";
 import { cx, ui } from "./ui";
@@ -41,7 +42,7 @@ export function GoalPicker({ events, goal, first }: { events: string[]; goal: st
   const { set } = useQuery(), keep = useKeep(), [open, setOpen] = useState(false), [text, setText] = useState("");
   // The address says it even when it is the one of the site, or the page would go by what was chosen the last time.
   const pick = (name: string | null) => { setOpen(false); set({ goal: name ?? "none", aim: name ? "goals" : null }); keep({ goal: name === first ? null : name ?? "none", aim: name ? "goals" : null }); };
-  const wanted = text.trim().toLowerCase(), shown = events.filter(name => !wanted || name.toLowerCase().includes(wanted) || humanEvent(name).toLowerCase().includes(wanted));
+  const titles = useTitles(), wanted = text.trim().toLowerCase(), shown = events.filter(name => !wanted || name.toLowerCase().includes(wanted) || eventTitle(name, titles).toLowerCase().includes(wanted));
   return <Popover open={open} onOpenChange={next => { setOpen(next); setText(""); }}>
     <PopoverTrigger asChild><Button variant="ghost" size="sm"><Icon icon={Target02Icon} />{goal ? "Another event" : "Count an event"}</Button></PopoverTrigger>
     <Panel align="end" aria-label="Count an event">
@@ -50,7 +51,7 @@ export function GoalPicker({ events, goal, first }: { events: string[]; goal: st
         {events.length > 8 && <SearchField label="Find an event" value={text} onValueChange={setText} />}
         <div className={ui.options}>
           {goal && <button type="button" className={ui.option} onClick={() => pick(null)}><span>No event</span></button>}
-          {shown.map(name => <button key={name} type="button" className={ui.option} aria-pressed={name === goal} title={name} onClick={() => pick(name)}><span>{humanEvent(name)}</span>{name === goal && <Icon icon={Tick02Icon} />}</button>)}
+          {shown.map(name => <button key={name} type="button" className={ui.option} aria-pressed={name === goal} title={name} onClick={() => pick(name)}><span>{eventTitle(name, titles)}</span>{name === goal && <Icon icon={Tick02Icon} />}</button>)}
           {!shown.length && <p className={ui.hint}>No event is called that.</p>}
         </div>
       </div>

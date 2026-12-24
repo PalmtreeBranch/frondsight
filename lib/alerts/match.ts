@@ -118,10 +118,10 @@ export interface Happening {
   first_visit: Date | null; plan: string | null; monthly: number | null; monthly_currency: string | null; trial_ends_at: Date | null; ends_at: Date | null;
   /** Whoever paid is known, and never paid before. */ first: boolean; /** Who it was, as the payment provider knows them. */ payer?: Payer | null;
 }
-/** By their ids, or by the keys of trials that end. */
+/** By their ids, or by the keys of trials that end. Of two events that are called the same, each goes by the name it was sent with, as in `titles()`. */
 export async function about<Id extends number | string>(db: Queryable, siteId: string, ids: Id[]): Promise<Map<Id, Happening>> {
   const ends = typeof ids[0] === "string";
-  const { rows } = await db.query(`select e.id, e.ts, e.received_at as at, e.name, e.source, n.title, e.account_id, e.user_id, e.dedupe_key, coalesce(e.visitor_id, v.visitor_id) as visitor_id, coalesce(e.session_id, v.id) as session_id, e.path, e.props, a.props as account_props,
+  const { rows } = await db.query(`select e.id, e.ts, e.received_at as at, e.name, e.source, case when exists (select 1 from frondsight.event_names o where o.site_id = n.site_id and o.name <> n.name and lower(o.title) = lower(n.title)) then e.name else n.title end as title, e.account_id, e.user_id, e.dedupe_key, coalesce(e.visitor_id, v.visitor_id) as visitor_id, coalesce(e.session_id, v.id) as session_id, e.path, e.props, a.props as account_props,
       coalesce(e.was, e.revenue)::float8 as revenue, coalesce(e.was_currency, e.currency) as currency, ${COLUMNS.country} as country, v.region, v.city, ${COLUMNS.device} as device, v.browser, v.os,
       ${["channel", "referrer_host", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"].map(name => `${from(name)} as ${name}`).join(", ")},
       case when e.account_id is not null then (select min(s.started_at) from frondsight.sessions s where s.site_id = e.site_id and s.account_id = e.account_id) when e.user_id is not null then (select min(s.started_at) from frondsight.sessions s where s.site_id = e.site_id and s.user_id = e.user_id) end as first_visit,

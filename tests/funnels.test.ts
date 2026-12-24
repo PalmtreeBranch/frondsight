@@ -1,16 +1,17 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { at, from, insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { forgetKept } from "../lib/core/kept.ts";
+import { nameEvent } from "../lib/event-names.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
-import { beyondVisitors } from "../lib/query/conditions.ts";
 import { doneAfter, drivers, reachedStep } from "../lib/query/funnel-insights.ts";
 import { apart, trend, walk, type FunnelRow } from "../lib/query/funnel-math.ts";
-import { getFunnel, isSplit, parseFunnel, parseShape, runBefore, runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
+import { beyondVisitors, getFunnel, isSplit, parseFunnel, parseShape, runBefore, runFunnel, type FunnelShape } from "../lib/query/funnels.ts";
 import { known } from "../lib/query/known.ts";
 import { resolveRange, slotAt, slotsOf } from "../lib/query/range.ts";
 import { suggestFunnels, usualOrder, type First } from "../lib/query/suggest.ts";
 import { reportByName } from "../lib/reports/registry.ts";
 
-beforeEach(reset);
+beforeEach(async () => { await reset(); forgetKept("s1"); });
 afterAll(stop);
 const HOUR = 3_600_000, now = at("2026-12-15T12:00:00Z"), range = resolveRange({ from: "2026-12-01", to: "2026-12-10" }, "Europe/Stockholm", now);
 const shape = (steps: FunnelShape["steps"], extra: Partial<FunnelShape> = {}): FunnelShape => ({ entity: "account", ordering: "sequential", window_hours: 168, steps, ...extra });
@@ -122,6 +123,7 @@ describe("what goes together with finishing", () => {
     const instead = await doneAfter(site, funnel, reachedStep(progress, 0, true));
     expect(instead.map(item => [item.label, item.count])).toEqual([["Opened", 40], ["Invited", 10]]);
     expect(instead[0]).toMatchObject({ step: { event: "opened" }, share: 1 });
+    await nameEvent(site, "invited", { hidden: true }); expect((await drivers(site, funnel, progress, now)).up.map(driver => driver.kind)).not.toContain("event");
   });
 
   it("follows visitors and the accounts they become, page by page", async () => {
@@ -136,24 +138,20 @@ describe("what goes together with finishing", () => {
     expect((await doneAfter(site, slash, reachedStep(progress, 0))).map(item => item.label).sort()).toEqual(["Signup", "Viewed /app", "Viewed /blog/one"]);
   });
 
-  it("says why no visitor reaches an event that no browser sends, instead of leaving a bare 0", async () => {
-    const site = await makeSite(), day = (hour: number) => new Date(start + hour * HOUR), visitors = (events: string[], entity: FunnelShape["entity"] = "visitor") => shape([{ page: "/pricing" }, ...events.map(event => ({ event }))], { entity });
+  it("says which steps no visitor reaches, because no browser ever sends their events", async () => {
+    const site = await makeSite(), day = (hour: number) => new Date(start + hour * HOUR);
     for (const ip of ["1.1.1.1", "2.2.2.2"]) await recordBrowserHit(site, { n: "$pageview", u: "https://x.se/pricing" }, from(ip), day(0));
     await recordBrowserHit(site, { n: "asked", u: "https://x.se/pricing" }, from("1.1.1.1"), day(1)); await recordServerEvents(site, [{ event: "asked", accountId: "org1", timestamp: day(2).toISOString() }, { event: "activated", accountId: "org1", timestamp: day(2).toISOString() }], now);
     for (const [source, name] of [["stripe", "invoice_paid"], ["dodo", "checkout_paid"], ["sync", "report_sent"]]) await sql("insert into frondsight.events (site_id, ts, name, source, account_id) values ($1, $2, $3, $4, 'org1')", [site.id, day(3), name, source]);
-    const why = async (events: string[], entity?: FunnelShape["entity"]) => { const { steps } = await runFunnel(site, visitors(events, entity), range, undefined, now); return [steps.map(step => step.count), beyondVisitors(steps)]; };
-    expect(await why(["invoice_paid"])).toEqual([[2, 0], '"Invoice paid" comes from Stripe, so no visitor reaches it']);
-    expect(await why(["checkout_paid"])).toEqual([[2, 0], '"Checkout paid" comes from Dodo Payments, so no visitor reaches it']);
-    expect(await why(["activated"])).toEqual([[2, 0], '"Activated" is sent by your server, so no visitor reaches it']);
-    expect(await why(["report_sent"])).toEqual([[2, 0], '"Report sent" comes from your database, so no visitor reaches it']);
-    expect(await why(["asked", "activated", "invoice_paid"])).toEqual([[2, 1, 0, 0], '"Activated" and "Invoice paid" are not sent by a browser, so no visitor reaches them']);
+    const beyond = async (events: string[], entity: FunnelShape["entity"] = "visitor") => { const funnel = shape([{ page: "/pricing" }, ...events.map(event => ({ event }))], { entity }); return [(await runFunnel(site, funnel, range, undefined, now)).steps.map(step => step.count), await beyondVisitors(site, funnel)]; };
+    expect(await beyond(["invoice_paid"])).toEqual([[2, 0], [{ step: 1, money: true }]]); expect(await beyond(["checkout_paid"])).toEqual([[2, 0], [{ step: 1, money: true }]]);
+    expect(await beyond(["activated"])).toEqual([[2, 0], [{ step: 1, money: false }]]); expect(await beyond(["report_sent"])).toEqual([[2, 0], [{ step: 1, money: false }]]);
+    expect(await beyond(["asked", "activated", "invoice_paid"])).toEqual([[2, 1, 0, 0], [{ step: 2, money: false }, { step: 3, money: true }]]);
     // Nothing is said of an event that browsers send as well, of one that never came, or where not only visitors are counted.
-    expect(await why(["asked"])).toEqual([[2, 1], null]); expect(await why(["never_sent"])).toEqual([[2, 0], null]);
-    expect((await why(["invoice_paid"], "mixed"))[1]).toBeNull(); expect((await why(["invoice_paid"], "account"))[1]).toBeNull();
+    expect(await beyond(["asked"])).toEqual([[2, 1], []]); expect(await beyond(["never_sent"])).toEqual([[2, 0], []]);
+    expect((await beyond(["invoice_paid"], "mixed"))[1]).toEqual([]); expect((await beyond(["invoice_paid"], "account"))[1]).toEqual([]);
     // A browser sent it, only not in this period.
-    await recordBrowserHit(site, { n: "activated", u: "https://x.se/" }, from("3.3.3.3"), now); expect(await why(["activated"])).toEqual([[2, 0], null]);
-    const { steps } = await reportByName("run_funnel")!.run(site, { steps: visitors(["invoice_paid"]).steps, counts: "visitor", from: "2026-12-01", to: "2026-12-10" }) as { steps: { sentBy?: string }[] };
-    expect(steps.map(step => step.sentBy)).toEqual([undefined, "stripe"]);
+    await recordBrowserHit(site, { n: "activated", u: "https://x.se/" }, from("3.3.3.3"), now); expect(await beyond(["activated"])).toEqual([[2, 0], []]);
   });
 
   it("counts a difference in standard errors", () => {
@@ -177,6 +175,8 @@ describe("suggested funnels", () => {
     expect(usualOrder([...first(["signup", "setup"], 100, [1, .8]), ...Array.from({ length: 60 }, (_, n) => ({ account: `org${n}`, name: "twin", at: HOUR + 50 }))], "signup").events).toEqual(["signup", "setup"]);
     expect(usualOrder([...first(["signup"], 100, [1]), { account: "org1", name: "rare", at: HOUR }], "signup").events).toEqual(["signup"]);
     expect(usualOrder([], "signup")).toEqual({ events: [], hours: 0 });
+    // Two that equally many did stand in the order of time, whichever the database names first.
+    const same = first(["signup", "seen", "made"], 12, [1, 1, 1]); for (const rows of [same, [...same].reverse()]) expect(usualOrder(rows, "signup").events).toEqual(["signup", "seen", "made"]);
   });
   it("end with the first payment, and leave out what comes after it", () => {
     const rows = [...first(["signup", "setup", "paid", "monthly_report", "export"], 100, [1, .8, .3, .28, .25])];

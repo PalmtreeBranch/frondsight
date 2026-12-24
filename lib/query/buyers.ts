@@ -1,5 +1,6 @@
 import type { Site } from "../core/sites.ts";
 import { Params } from "../core/db.ts";
+import { hiddenEvents, titles } from "../event-names.ts";
 import { paidSql } from "../insights/score.ts";
 import { likelyFor, ratingOf, type Likely } from "../insights/shown.ts";
 import { listAccounts } from "./accounts.ts";
@@ -114,7 +115,7 @@ export interface Befores { rows: Before[]; /** How many customers were looked at
 export async function doneBefore(site: Site, range: Range, buyers: Buyer[], own: Filters | null = {}): Promise<Befores> {
   const latest = [...buyers].sort((a, b) => b.at - a.at).slice(0, LATEST), id = (kind: string) => latest.map(({ who }) => (who.startsWith(kind) ? who.slice(2) : null));
   const read = (column: string) => `select e.name, case when e.name = '$pageview' then e.path end as path from frondsight.events e where e.site_id = $1 and e.${column} and e.ts >= t.at - interval '${LOOK_BACK} days' and e.ts < t.at and e.revenue is null and (e.name = '$pageview' or not starts_with(e.name, '$'))`;
-  const [rows, beside] = await Promise.all([
+  const [called, hidden, rows, beside] = await Promise.all([titles(site.id), hiddenEvents(site.id),
     latest.length ? ask<{ name: string; path: string | null; customers: number; times: number; revenue: number }>(site.id, `
       select name, path, count(*) as customers, sum(times)::float8 as times, sum(revenue)::float8 as revenue from (
         select d.name, d.path, t.n, t.revenue, count(*) as times from unnest($2::text[], $3::text[], $4::timestamptz[], $5::float8[]) with ordinality as t(a, u, at, revenue, n)
@@ -126,9 +127,9 @@ export async function doneBefore(site: Site, range: Range, buyers: Buyer[], own:
   return {
     customers: latest.length, compared: beside?.compared ?? null,
     // What says that somebody is a customer or has an account is no news about them.
-    rows: rows.filter(({ name, path }) => (name === "$pageview" ? path !== null : !aboutCustomers(name) && name !== site.signup_event)).slice(0, LISTED).map(({ name, path, customers, times, revenue }) => {
+    rows: rows.filter(({ name, path }) => (name === "$pageview" ? path !== null : !aboutCustomers(name) && name !== site.signup_event && !hidden.has(name))).slice(0, LISTED).map(({ name, path, customers, times, revenue }) => {
       const step: Condition = path !== null ? { page: path } : { event: name }, found = beside?.each.find(one => same(one.step, step)), { paid, others } = beside?.compared ?? { paid: 0, others: 0 };
-      return { step, label: conditionLabel(step), customers, share: customers / latest.length, times: times / customers, revenue, beside: found && paid && others ? { paid: found.finished / paid, others: (found.people - found.finished) / others, says: found.score >= 3 ? 1 : found.score <= -3 ? -1 : 0 } : null };
+      return { step, label: conditionLabel(step, called), customers, share: customers / latest.length, times: times / customers, revenue, beside: found && paid && others ? { paid: found.finished / paid, others: (found.people - found.finished) / others, says: found.score >= 3 ? 1 : found.score <= -3 ? -1 : 0 } : null };
     }),
   };
 }

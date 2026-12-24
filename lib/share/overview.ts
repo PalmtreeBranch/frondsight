@@ -1,10 +1,11 @@
 import { aimEvent, mainResult, resultsOf, type Result } from "../aim.ts";
 import { kept } from "../core/kept.ts";
 import { plural, type Site } from "../core/sites.ts";
+import { hiddenEvents, titles } from "../event-names.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { valueLabel } from "../labels.ts";
 import { boardOf, METRICS } from "../query/board.ts";
-import { humanEvent } from "../query/conditions.ts";
+import { eventTitle } from "../query/conditions.ts";
 import { listRows, outcomes } from "../query/outcomes.ts";
 import { before, type Range } from "../query/range.ts";
 import { webOverview } from "../query/web.ts";
@@ -31,12 +32,12 @@ export const sharedOverview = (site: Site, range: Range, viewer: Viewer, link: s
   const period = range.key === "custom" || range.key === "all" ? [range.from.toISOString(), range.to.toISOString().slice(0, 10)] : [];
   return kept(site.id, JSON.stringify(["share", viewer.money, range.key, range.bucket, range.versus, ...period]), 60, async () => {
     if (!limits.shared.allow(link)) throw new Crowded();
-    const has = await setupState(site), seen = has.visit || has.past, goal = aimEvent(site.aim);
+    const [has, called, hidden] = await Promise.all([setupState(site), titles(site.id), hiddenEvents(site.id)]), seen = has.visit || has.past, goal = aimEvent(site.aim);
     // Who pays, and how much, belongs together: without amounts the number of new customers stays out as well.
-    const all = resultsOf(has, plural(site.account_noun), goal).filter(result => viewer.money || (result.unit === "count" && result.key !== "customers")), held = range.versus !== "none";
+    const all = resultsOf(has, plural(site.account_noun), goal, called).filter(result => viewer.money || (result.unit === "count" && result.key !== "customers")), held = range.versus !== "none";
     const [web, came, past, ...rows] = await Promise.all([
       webOverview(site, range, {}), all.length ? outcomes(site, range, { goal }) : null, all.length && held ? outcomes(site, before(range), { goal }) : null,
-      ...(seen ? LISTS : []).map(([key]) => listRows(site, range, key, { limit: 10 })),
+      ...(seen ? LISTS : []).map(([key]) => listRows(site, range, key, { limit: 10, hidden })),
     ]);
     const board = boardOf(range, web, came, past), shown = new Set([...METRICS.map(({ key }) => key), ...all.flatMap(result => [result.key, ...(result.parts?.map(part => part.key) ?? [])])]);
     // The numbers of what is left out must not travel along unseen.
@@ -44,7 +45,7 @@ export const sharedOverview = (site: Site, range: Range, viewer: Viewer, link: s
     return {
       any: has.events || has.past, seen, metrics: seen ? METRICS : all.map(({ key, label, unit, hint }) => ({ key, label, unit, hint })), results: seen ? all : [], aim: mainResult(all, site.aim),
       board: { totals: only(board.totals), previousTotals: only(board.previousTotals), points: board.points.map(point => ({ ...point, values: only(point.values), previous: only(point.previous) })) },
-      lists: rows.map((list, i) => ({ title: LISTS[i][1], rows: list.filter(row => row.visitors >= FEWEST).map(row => ({ label: LISTS[i][0] === "event" ? humanEvent(row.value) : valueLabel(LISTS[i][0], row.value), value: row.visitors })) })),
+      lists: rows.map((list, i) => ({ title: LISTS[i][1], rows: list.filter(row => row.visitors >= FEWEST).map(row => ({ label: LISTS[i][0] === "event" ? eventTitle(row.value, called) : valueLabel(LISTS[i][0], row.value), value: row.visitors })) })),
     };
   });
 };
