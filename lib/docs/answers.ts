@@ -42,7 +42,7 @@ const PERIOD: Fields = {
 };
 const MONEY: Fields = { currency: text("The currency of every amount, such as `EUR`. It is the one of the site.") };
 const WEB: Fields = {
-  visitors: number("Visitors, each counted once."), visits: number("Visits."), pageviews: number("Page views."),
+  visitors: number("Visitors, each counted once."), visits: number("Visits."), pageviews: number("Page views."), pagesPerVisitor: sometimes(number("Page views, divided by visitors.")),
   bounceRate: number("The share of visits with one page and nothing else, from 0 to 1."), duration: number("How long a visit took on average, in seconds."),
   imported: number("How many of the visitors are sums of another tool from before. Nobody knows what those did, so leave them out of a rate."),
 };
@@ -197,6 +197,9 @@ export const ANSWERS: Record<string, Answered> = {
       site: text("The name of the site."), ...MONEY, timezone: text("The time zone in which its days begin."), ...PERIOD,
       web: group("The visits to the website.", { ...WEB, visitorsBy: COMERS }), webBefore: sometimes(group("The same in the earlier period.", WEB)),
       results: group("What the visits brought. Each result stands with the visit that `credit` names, also when that visit was before the period.", RESULTS), resultsBefore: sometimes(group("The same in the earlier period.", RESULTS)),
+      ratesSince: sometimes(maybe(moment("The first visit of all. It is there when the period begins sooner, because the rates count only what came since then. Null when there was no visit yet."))),
+      notCounted: sometimes(list("What was paid in other currencies in the period and is in no sum. Only without `filters`.", { currency: text("The currency."), payments: number("How many payments."), amount: number("What they add up to, in that currency.") })),
+      notCountedWhy: sometimes(text("`off` when the site does not convert, `later` when the rates are still to come, `none` when the central bank has no rate for it.")),
       product: sometimes(group("The whole business, whatever brought it. With filters it is the accounts that fit, without `leads` and `revenue`.", { ...PRODUCT, leads: sometimes(PRODUCT.leads), revenue: sometimes(PRODUCT.revenue) })),
       productBefore: sometimes(group("The same in the earlier period.", { ...PRODUCT, leads: sometimes(PRODUCT.leads), revenue: sometimes(PRODUCT.revenue) })),
       productLeftOut: sometimes(text("Why `product` is not there: accounts do not keep what a filter asks.")), ...IN_PART, ...NOTHING_FITS, ...NOT_KNOWN,

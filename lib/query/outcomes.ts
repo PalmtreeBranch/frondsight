@@ -1,4 +1,3 @@
-import { kept } from "../core/kept.ts";
 import type { Site } from "../core/sites.ts";
 import { hiddenEvents } from "../event-names.ts";
 import type { Viewer } from "../share/view.ts";
@@ -49,7 +48,8 @@ export function broughtBy(site: Site, range: Range, options: Asked = {}): { figu
 
 /** The part of what came that a rate may hold against visitors. `since` is the first visit of all, and null when there was none. */
 export interface Rated { since: Date | null; totals: OutcomePoint; points: OutcomePoint[] }
-const firstVisit = async (siteId: string) => { const at = await kept<string | null>(siteId, "first visit", found => (found ? 60 : 0), async () => (await ask<{ at: Date | null }>(siteId, "select min(started_at) as at from frondsight.sessions where site_id = $1", [siteId]))[0].at?.toISOString() ?? null); return at === null ? null : new Date(at); };
+/** The index by time has it at once, so nobody keeps it. */
+const firstVisit = async (siteId: string) => (await ask<{ at: Date | null }>(siteId, "select min(started_at) as at from frondsight.sessions where site_id = $1", [siteId]))[0].at;
 /**
  * A rate counts only the days of which both sides are known. Sales of three years against the visitors since this morning would
  * say nothing, so what came before the first visit stays out of it. Null when that is nothing, because the period began later.
