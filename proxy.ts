@@ -3,6 +3,9 @@ import { isPublic } from "./components/public/pages.ts";
 import { publicUrl } from "./lib/core/env.ts";
 import { signupOpen } from "./lib/operator.ts";
 
+/** An address such as /% or /100%off fits no page. Left alone, Next.js answers it as if the server were broken. */
+const readable = (path: string) => { try { decodeURIComponent(path); return true; } catch { return false; } };
+
 /**
  * Only scripts that carry this request's nonce may run. Names, properties and paths on these pages come from strangers, and
  * this is the second lock on the door should one of them ever reach the page as markup.
@@ -24,7 +27,7 @@ export function proxy(request: NextRequest) {
   // where it is, no page can make that up, and when it is the address you set, the form is ours.
   const own = publicUrl();
   if (own && headers.get("origin") === own) headers.set("x-forwarded-host", new URL(own).host);
-  const response = NextResponse.next({ request: { headers } });
+  const response = readable(request.nextUrl.pathname) ? NextResponse.next({ request: { headers } }) : NextResponse.rewrite(new URL("/_not-found", request.url), { request: { headers } });
   response.headers.set("content-security-policy", policy);
   // Sent only when you have said that this address is served over https, so a test on plain http is never locked out.
   if (own.startsWith("https://")) response.headers.set("strict-transport-security", "max-age=15552000");

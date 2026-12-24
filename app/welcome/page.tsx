@@ -10,7 +10,7 @@ import { COUNTRIES } from "@/lib/accounts/countries.ts";
 import { welcomePage } from "@/lib/accounts/signup.ts";
 import { currentMember } from "@/lib/auth/session.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { signupOpen } from "@/lib/operator.ts";
+import { signupReady } from "@/lib/operator.ts";
 import { text, type Search } from "@/lib/page.ts";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export const generateMetadata = (): Metadata => (hosted() ? { title: "Set up you
 export default async function WelcomePage({ searchParams }: { searchParams: Search }) {
   if (!hosted()) notFound();
   const token = text((await searchParams).token) ?? "", member = await currentMember();
-  if (!signupOpen()) return <SignupClosed inside={!!member} />;
+  if (!signupReady()) return <SignupClosed inside={!!member} />;
   const page = await welcomePage(token);
   if (!page) return <DeadLink of="signup" inside={!!member} />;
   if (page.taken) return <NotePage title="You have an account already" text={<>There is an account for <strong className={styles.who}>{page.email}</strong> already.{member && member.email !== page.email && <> Here you are signed in as <strong className={styles.who}>{member.email}</strong>.</>}</>}>

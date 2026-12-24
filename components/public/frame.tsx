@@ -8,6 +8,7 @@ import { operator, ownSite, supportEmail } from "@/lib/operator.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
 import styles from "./frame.module.css";
 import { signedIn } from "./signed-in.ts";
+import { Shut } from "./shut";
 
 /**
  * What stands around every page that visitors of a hosted install can read, and around the documentation on every install.
@@ -24,6 +25,7 @@ export async function PublicFrame({ children }: { children: ReactNode }) {
   return <div className={styles.page}>
     <a className={cx(ui.skip, styles.skip)} href="#content">Skip to the content</a>
     <header className={styles.top} data-arc-density="comfortable">
+      <Shut />
       <div className={styles.bar}>
         <a href="/" className={styles.brand}><Mark field size={28} />FrondSight</a>
         <nav className={cx(styles.nav, inside && styles.inside)} aria-label="Main">{docs}{service ? <>{link("/pricing", "Pricing")}<a href={REPOSITORY} className={styles.spare}>Source code</a></> : news}{door}</nav>

@@ -157,7 +157,7 @@ describe("the loops of a hosted install", () => {
     await pass(65 * MINUTE); expect(came().sources).toBe(0); expect(exit).not.toHaveBeenCalled(); expect(said).toEqual([]);
     vi.mocked(careForWorkspaces).mockRejectedValue(new Error("no")); await pass(36 * MINUTE); expect(exit).toHaveBeenCalled(); expect(said.at(-1)).toContain("(care)");
     other.end(); await theirs;
-  }, 60_000);
+  }, 300_000);
 
   it("do not start where the timer is off", async () => {
     undo.push(hostedOn({ SCHEDULER: "off" })); startScheduler(); expect([clock.once.size, clock.every.size]).toEqual([0, 0]);

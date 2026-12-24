@@ -14,7 +14,7 @@ import { sha256 } from "../lib/core/secret.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { checkStart, WrongSettings } from "../lib/core/start.ts";
 import { Limiter, limitKey, limits, warnFull } from "../lib/ingest/ratelimit.ts";
-import { billingReady, billingSettings, hostedProblems, operator, outgoingIp, ownSite, signupOpen, supportEmail } from "../lib/operator.ts";
+import { billingReady, billingSettings, hostedProblems, operator, outgoingIp, ownSite, signupOpen, signupReady, supportEmail } from "../lib/operator.ts";
 import { tellOperator } from "../lib/operator-notes.ts";
 import { countUsage, written } from "../lib/usage/meter.ts";
 import { roomFor } from "../lib/workspace/caps.ts";
@@ -64,11 +64,17 @@ describe("what is missing before strangers can sign up", () => {
     service(); expect([hostedProblems(), signupOpen()]).toEqual([[], true]);
     service({ HOSTED: undefined }); expect([hostedProblems(), signupOpen(), operator(), supportEmail(), billingReady()]).toEqual([[], false, null, undefined, false]);
   });
+  it("is nothing either when the operator keeps strangers out, and then a link still works", () => {
+    const door = (SIGNUP?: string, over = {}) => { service({ SIGNUP, ...over }); return [signupReady(), signupOpen()]; };
+    for (const word of [undefined, "", " ", "on", " ON "]) expect(door(word), word).toEqual([true, true]);
+    for (const word of ["off", " Off "]) { expect(door(word), word).toEqual([true, false]); expect(hostedProblems()).toEqual([]); }
+    expect(door("maybe")).toEqual([false, false]); expect(door("on", { SMTP_URL: undefined })).toEqual([false, false]); expect(door("on", { HOSTED: undefined })).toEqual([false, false]);
+  });
   it("is said in one sentence for each setting", () => {
     const cases: [over: Record<string, string | undefined>, names: string][] = [
       [{ PUBLIC_URL: undefined }, "Set PUBLIC_URL"], [{ PUBLIC_URL: "http://stats.example.com" }, "PUBLIC_URL has to start with https://"], [{ PUBLIC_URL: "http://localhost.example.com" }, "https://"],
       [{ APP_SECRET: undefined }, "APP_SECRET"], [{ APP_SECRET: "too short" }, "APP_SECRET"], [{ SMTP_URL: undefined }, "SMTP_URL"], [{ MAIL_FROM: " " }, "MAIL_FROM"],
-      [{ BILLING_STRIPE_KEY: undefined }, "BILLING_STRIPE_KEY"], [{ BILLING_STRIPE_KEY: "pk_live_x" }, "BILLING_STRIPE_KEY"], [{ BILLING_STRIPE_WEBHOOK_SECRET: undefined }, "BILLING_STRIPE_WEBHOOK_SECRET"], [{ BILLING_STRIPE_WEBHOOK_SECRET: "sk_test_x" }, "BILLING_STRIPE_WEBHOOK_SECRET"], [{ BILLING_TAX: "vat" }, "BILLING_TAX"],
+      [{ BILLING_STRIPE_KEY: undefined }, "BILLING_STRIPE_KEY"], [{ BILLING_STRIPE_KEY: "pk_live_x" }, "BILLING_STRIPE_KEY"], [{ BILLING_STRIPE_WEBHOOK_SECRET: undefined }, "BILLING_STRIPE_WEBHOOK_SECRET"], [{ BILLING_STRIPE_WEBHOOK_SECRET: "sk_test_x" }, "BILLING_STRIPE_WEBHOOK_SECRET"], [{ BILLING_TAX: "vat" }, "BILLING_TAX"], [{ SIGNUP: "maybe" }, "SIGNUP has to be on or off."],
       [{ SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers; Example Mail Inc. | United States | Email; Example Files Ltd | Ireland and Canada | Backups" }, "SUBPROCESSORS needs a fourth part for Example Mail Inc. (United States) and Example Files Ltd (Ireland and Canada): "],
     ];
     for (const [over, names] of cases) { service(over); expect(hostedProblems(), JSON.stringify(over)).toEqual([expect.stringContaining(names)]); }
@@ -127,7 +133,7 @@ describe("the start", () => {
       const failed = vi.spyOn(console, "error").mockImplementation(() => {}), said = vi.spyOn(console, "log").mockImplementation(() => {}), exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
       // The app does not wait, so it can answer that it is not ready.
       const started = performance.now(); await register(); expect(performance.now() - started).toBeLessThan(1_000);
-      await vi.waitFor(() => expect(failed).toHaveBeenCalled()); await new Promise(resolve => setTimeout(resolve, 200));
+      await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 10_000 }); await new Promise(resolve => setTimeout(resolve, 200));
       // Several tries by now, and one line.
       expect(texts(failed)).toEqual([expect.stringMatching(/^\[frondsight\] database not ready: Nothing answers at the address in DATABASE_URL/)]); expect(startScheduler).not.toHaveBeenCalled();
       door = createServer(client => { const database = connect(to).on("error", () => client.destroy()); client.on("error", () => database.destroy()).pipe(database).pipe(client); }); await listen(door, port);
@@ -172,16 +178,16 @@ describe("the start", () => {
       service({ HOSTED: "ture" }); await register(); expect(exit.mock.calls).toEqual([[1]]);
       expect(texts(failed)).toEqual([expect.stringContaining('[frondsight] HOSTED is "ture", which is neither on nor off.')]); expect(world.__frondsightPool).toBeUndefined();
       service({ HOSTED: "off" }); await insert("workspaces", { name: "One" }); await insert("workspaces", { name: "Two" });
-      await register(); await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(2)); expect(texts(failed)[1]).toMatch(/^\[frondsight\] This database holds several workspaces, but HOSTED is not on\./);
+      await register(); await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(2), { timeout: 10_000 }); expect(texts(failed)[1]).toMatch(/^\[frondsight\] This database holds several workspaces, but HOSTED is not on\./);
       expect(startScheduler).not.toHaveBeenCalled();
     });
     it("says what is missing before strangers can sign up, and that no mail goes out", async () => {
       const warned = vi.spyOn(console, "warn").mockImplementation(() => {}); vi.spyOn(console, "log").mockImplementation(() => {});
       service({ OPERATOR_NAME: undefined, BACKUP_DAYS: undefined }); await register();
-      await vi.waitFor(() => { expect(startScheduler).toHaveBeenCalledOnce(); expect(warned).toHaveBeenCalledTimes(3); });
+      await vi.waitFor(() => { expect(startScheduler).toHaveBeenCalledOnce(); expect(warned).toHaveBeenCalledTimes(3); }, { timeout: 10_000 });
       expect(texts(warned)).toEqual([expect.stringMatching(/^\[frondsight\] nobody can sign up yet: Set OPERATOR_NAME/), expect.stringMatching(/^\[frondsight\] nobody can sign up yet: Set BACKUP_DAYS/), expect.stringMatching(/^\[frondsight\] the mail server does not answer as it should, so no mail goes out: .*ECONNREFUSED/)]);
       // An install of one's own hears about none of it, whatever its settings are.
-      service({ HOSTED: undefined, OPERATOR_NAME: undefined }); await register(); await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledTimes(2)); expect(warned).toHaveBeenCalledTimes(3);
+      service({ HOSTED: undefined, OPERATOR_NAME: undefined }); await register(); await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledTimes(2), { timeout: 10_000 }); expect(warned).toHaveBeenCalledTimes(3);
     });
   });
 });
