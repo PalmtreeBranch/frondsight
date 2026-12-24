@@ -47,8 +47,8 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
       </Table>}
       {shown.length > 0 && <PlacesCredit by={by} />}
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>let the page say who is signed in</Link>.</p>}
-      {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Tie payments to {nouns}</Link>.</p>}
-      {twice && <p className={ui.hint}>{twiceWords(twice).title}. {twiceWords(twice).text} <Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Say which of the two counts</Link>.</p>}
+      {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={`/${site.id}/settings?tab=payments`}>Tie payments to {nouns}</Link>.</p>}
+      {twice && <p className={ui.hint}>{twiceWords(twice).title}. {twiceWords(twice).text} <Link className={ui.link} href={`/${site.id}/settings?tab=payments`}>Say which of the two counts</Link>.</p>}
       {report.otherCurrencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {report.otherCurrencies.map(row => money(row.revenue, row.currency)).join(", ")}.</p>}
       {!report.ads && !owned && <p className={ui.hint}><Link className={ui.link} href={`/${site.id}/sources?view=spend`}>Add what you spend on ads</Link> to see what a new {noun} costs and what you get back.</p>}
       {report.truncated && <p className={ui.hint}>This period has more {nouns} than one report can follow. Choose a shorter one for exact numbers.</p>}

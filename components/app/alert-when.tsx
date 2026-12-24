@@ -107,7 +107,7 @@ function OnlyFields({ kind, siteId, known, currency, event, list, onChange }: { 
 }
 
 function Untold({ siteId, title, children }: { siteId: string; title: string; children: string }) {
-  return <Alert tone="info" title={title}>{children} <Link className={ui.link} href={`/${siteId}/settings?tab=stripe`}>Bring in payments</Link></Alert>;
+  return <Alert tone="info" title={title}>{children} <Link className={ui.link} href={`/${siteId}/settings?tab=payments`}>Bring in payments</Link></Alert>;
 }
 
 /** The fields of one kind of alert. */
