@@ -420,6 +420,12 @@ describe("a door before any site", () => {
     expect([await enter(jo, "jo@example.com", "wrong"), await enter(jo, "none@example.com"), await enter(jo, "none@example.com", "x".repeat(300))]).toEqual([wrong, wrong, wrong]); expect(await jo.show(New)).toBe("/login");
     expect(await enter(jo, " Jo@Example.com ", words, "/shop?range=7d")).toBe("/shop?range=7d"); expect(await jo.show(New)).toBe("/workspace/new"); for (const next of ["https://evil.example", "//evil.example", "/\\evil.example"]) expect(await enter(jo, "jo@example.com", words, next)).toBe("/");
   });
+  it("stays shut for an account that has no password yet, whatever somebody types", async () => {
+    off = hostedOn(); await insert("members", { email: "jo@example.com" }); const jo = await signedIn();
+    // The first one stood in this file once, for addresses that nobody has.
+    for (const typed of ["no account uses this password", "", " ", "null", "undefined", words]) expect(await enter(jo, "jo@example.com", typed), typed).toEqual(wrong);
+    expect(await jo.show(New)).toBe("/login");
+  });
   it("offers a new site only to who runs a workspace, and names no other one", async () => {
     await service(); const offered = async (who: Browser, workspace?: string) => { const found = /\[(\{.*\})\]/.exec(String(await who.show(New, {}, workspace ? { workspace } : {})).replaceAll("&quot;", '"')); return found && JSON.parse(found[1]); };
     const only = "Only an editor or an admin who is in for every site can add one.", places = [{ id: ours.workspace, name: "Ours" }, { id: theirs.workspace, name: "Theirs" }], [first] = places;
