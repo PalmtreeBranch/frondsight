@@ -24,3 +24,10 @@ export function useComing<T>({ address, come }: List<T>) {
 
 /** Stands where a part of a page is still to come. */
 export function Coming({ address }: { address: string }) { usePart(true, address); return null; }
+/** The same for a whole page, on the screen that is shown until it is there. The address says which one that is. */
+export function PageComing() {
+  const [address, name] = useState("");
+  useEffect(() => name(window.location.pathname + window.location.search), []);
+  usePart(true, address);
+  return null;
+}
