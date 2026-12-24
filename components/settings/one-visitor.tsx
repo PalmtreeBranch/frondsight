@@ -24,7 +24,7 @@ export function OneVisitor({ siteId, hosts, apart, editable }: { siteId: string;
     {editable ? <form className={cx(ui.card, ui.form)} onSubmit={event => { event.preventDefault(); save(); }}>
       {apart && <Alert tone="warning" title="Some visitors may count twice">Visitors agreed to be recognised, and a browser keeps that for each host by itself. So whoever goes between {few(apart.hosts)} is new on each. {apart.known ? "Name" : "If they are yours, name"} {list(apart.name)} here to make them one.</Alert>}
       <Input label="Domains" value={text} onChange={event => setText(event.target.value)} placeholder="example.com, example.org" description="Separate several with a comma. Each one stands for everything below it, so example.com covers www and app too." autoCapitalize="none" autoComplete="off" spellCheck={false} />
-      <p className={ui.hint}>Your banner has to name all of them. The code above names them as well, so put it on all of them when this list changes.</p>
+      <p className={ui.hint}>Your banner has to name all of them. The code above names them as well, so put it on all of them when this list changes. <a className={ui.link} href="/docs/tracking#one-visitor-on-several-domains">How it works</a></p>
       {error && <Alert tone="danger" title={error} />}
       <div><Button type="submit" variant="secondary" loading={busy}>Save domains</Button></div>
     </form> : <p>{hosts.join(", ")}</p>}
