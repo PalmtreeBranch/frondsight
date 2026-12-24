@@ -1,3 +1,4 @@
+import { stillMay } from "../auth/rights.ts";
 import { one, sql, tx } from "../core/db.ts";
 import { hashPassword, hmac, randomId, safeEqual, verifyPassword } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
@@ -23,6 +24,7 @@ export async function listShares(siteId: string): Promise<Share[]> {
 export async function makeShare(siteId: string, by: string, wanted: { name: string; money: boolean; password: string; ends: string }): Promise<string> {
   const id = randomId(22), hash = wanted.password ? await hashPassword(wanted.password) : null, days = wanted.ends === "never" ? null : Number(wanted.ends);
   await tx(async db => {
+    await stillMay(db, siteId, by, "share");
     await roomFor("shares", siteId, db);
     await db.query("insert into frondsight.shares (id, site_id, name, shows, password_hash, expires_at, created_by) values ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', $7)", [id, siteId, wanted.name, ["web", ...(wanted.money ? ["money"] : [])], hash, days, by]);
   });

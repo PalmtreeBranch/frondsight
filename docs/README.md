@@ -13,6 +13,7 @@ Every install has these pages at `/docs`, with a search and its own address in t
 - [Read from your own Postgres](database.md): Customers, subscriptions and events that your database already has, with their past.
 - [Privacy](privacy.md): What is stored, what never is, and how to delete somebody.
 - [Settings](settings.md): What each tab holds, and which fields to set on the first day.
+- [People and roles](people.md): Who may open which site, what they may do there, and what happens when somebody leaves.
 
 ## Coming from another tool
 

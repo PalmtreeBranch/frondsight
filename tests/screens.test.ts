@@ -1,8 +1,10 @@
 /** What a service shows, and where: the start, the page of a workspace, the frames with their menus, and the sentences that an install of one's own says in another way. */
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { createElement, type ComponentType, type ReactNode } from "react";
+import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as people from "../app/actions/people.ts";
 import SiteLayout from "../app/[site]/layout.tsx";
@@ -14,8 +16,13 @@ import Home from "../app/page.tsx";
 import WorkspacePage, { generateMetadata } from "../app/workspace/[id]/page.tsx";
 import { Frame } from "../components/app/frame.tsx";
 import { Providers } from "../components/app/providers.tsx";
+import { SiteSwitcher, type ListedSite, type SwitcherLink } from "../components/app/site-switcher.tsx";
 import { setTheme } from "../components/app/theme.ts";
+import { Dialog } from "../components/arc/dialog/dialog.tsx";
+import { Foot } from "../components/workspace/people-dialogs.tsx";
+import { PlaceFields } from "../components/workspace/people-place.tsx";
 import { createKey } from "../lib/auth/keys.ts";
+import { orderSites } from "../lib/auth/prefs.ts";
 import * as billing from "../lib/billing/billing.ts";
 import { hosted } from "../lib/core/env.ts";
 import { supportEmail } from "../lib/operator.ts";
@@ -25,7 +32,7 @@ import { forgetStanding, type State } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 
 interface Item { id: string; label: string; items?: Item[]; detail?: string; name?: string }
-interface Shell { workspace: { name: string; activeId: string; options: Item[]; actions?: Item[] }; nav: Item[]; sections: Item[]; activeId: string; itemHref: (id: string) => string; account: { name: string; detail?: string; menu: Item[] } }
+interface Shell { workspace: { name: string; activeId: string; options: Item[]; actions?: Item[]; panel?: (close: () => void) => ReactNode }; nav: Item[]; sections: Item[]; activeId: string; itemHref: (id: string) => string; account: { name: string; detail?: string; menu: Item[] } }
 /** What the frame was given that was drawn last. Its menus are not in a page before somebody opens them. */
 let shell: Shell;
 vi.mock("@/components/arc-pro/screen-shell/screen-shell", () => ({
@@ -83,12 +90,12 @@ describe("the page of a workspace", () => {
         expect(LOCKED.includes(state), state).toBe(/reports are closed|reports and events wait/i.test(read)); expect(shell.activeId).toBe("");
       }
       // Whoever only reads has no use for that tab, also when they know its address.
-      expect(words(await page(ann, id, { tab: "data" }))).toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/Only an admin sees who else is in it, and can change that\. Ask ann@example\.com\./);
+      expect(words(await page(ann, id, { tab: "data" }))).toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "data" }))).not.toContain("The whole workspace"); expect(words(await page(vic, id, { tab: "people" }))).toMatch(/Your role: Viewer Sees every report and changes nothing\. Only an admin sees the list of people here, and can change it\. Ask ann@example\.com\./);
     }
   });
   it("tells how it goes on where there is no site", async () => {
     off = hostedOn(); const id = await workspaceIn("trial"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)), vic = await signedIn(await makeMember("vic@example.com", "viewer", id)); await makeMember("bo@example.com", "admin", id);
-    expect(await page(ann, id)).toContain(`href="/new?workspace=${id}"`); const told = await page(vic, id); expect(told).not.toContain("/new"); expect(words(told)).toContain("An admin has to add the first one. Ask ann@example.com or bo@example.com.");
+    expect(await page(ann, id)).toContain(`href="/new?workspace=${id}"`); const told = await page(vic, id); expect(told).not.toContain("/new"); expect(words(told)).toContain("An editor or an admin has to add the first one. Ask ann@example.com.");
     await makeSite("shop", { workspace_id: id }); for (const who of [ann, vic]) expect(words(await page(who, id))).not.toMatch(/first site|no site/);
     // Before there is a plan nobody can add one, so nobody is asked to.
     const over = await workspaceIn("new"); await join(over, { id: (await sql("select id from frondsight.members where email = 'ann@example.com'"))[0].id }); expect(await page(ann, over)).not.toContain("/new");
@@ -129,20 +136,24 @@ describe("the frame", () => {
 
 describe("the menu of a site", () => {
   const open = (who: Browser, site: string) => show(who, SiteLayout, { site });
+  /** What the name at the top opens. */
+  const list = () => { const { sites, siteId, to, after } = (shell.workspace.panel!(() => {}) as ReactElement<{ sites: ListedSite[]; siteId?: string; to: (id: string) => string; after: SwitcherLink[] }>).props; return { sites: sites.map(({ name, hosts, place }) => [name, hosts, place?.name]), ways: sites.map(site => to(site.id)), siteId, after: after.map(({ label, href }) => [label, href]) }; };
 
   it("leads from a site of a service to its workspace, and says in which one each site is", async () => {
     off = hostedOn(); const first = await workspaceIn("active", { name: "First" }), second = await workspaceIn("trial", { name: "Second" }), member = await makeMember("ann@example.com", "admin", first), ann = await signedIn(member);
-    await makeSite("a", { workspace_id: first, name: "A", hostnames: ["a.example"] }); expect(await open(ann, "a")).toContain("On the site now"); expect(shell.workspace.options).toMatchObject([{ name: "A", detail: "a.example" }]);
-    expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "What is new", "Dark theme", "Sign out"]); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
-    await join(second, member, "viewer"); await makeSite("b", { workspace_id: second, name: "B", hostnames: ["xn--rksmrgs-5wao1o.example"] }); await makeSite("c", { workspace_id: first, name: "C" });
-    await open(ann, "b"); expect(shell.workspace.options.map(site => [site.name, site.detail])).toEqual([["A", "First · a.example"], ["C", "First"], ["B", "Second · räksmörgås.example"]]); expect(labels(shell.workspace.actions)).toEqual(["All sites"]); expect(shell.account.detail).toBe("Viewer");
+    await makeSite("a", { workspace_id: first, name: "A", hostnames: ["a.example"] }); expect(await open(ann, "a")).toContain("On the site now"); expect(list()).toEqual({ sites: [["A", ["a.example"], undefined]], ways: ["/a"], siteId: "a", after: [["Add a site", `/new?workspace=${first}`]] });
+    expect(labels(shell.account.menu)).toEqual(["Workspace", "Your account", "Help", "What is new", "Dark theme", "Sign out"]);
+    await join(second, member, "viewer"); await makeSite("b", { workspace_id: second, name: "B", hostnames: ["xn--rksmrgs-5wao1o.example", "b.example"] }); await makeSite("c", { workspace_id: first, name: "C" });
+    await open(ann, "b"); expect(list()).toEqual({ sites: [["A", ["a.example"], "First"], ["C", [], "First"], ["B", ["räksmörgås.example", "b.example"], "Second"]], ways: ["/a", "/c", "/b"], siteId: "b", after: [["All sites", "/sites"]] }); expect(shell.account.detail).toBe("Viewer");
+    // In their own order, and those of one workspace stand next to each other all the same.
+    await orderSites(member.id, ["b", "c", "a"]); await open(ann, "a"); expect(list().sites.map(([name]) => name)).toEqual(["B", "C", "A"]); await orderSites(member.id, ["c", "b", "a"]); await open(ann, "a"); expect(list().sites.map(([name]) => name)).toEqual(["C", "A", "B"]);
   });
   it("shows no number and offers no new site while nothing can be read", async () => {
-    off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); await makeSite("shop", { workspace_id: id }); expect(await open(ann, "shop")).not.toContain("On the site now"); expect(shell.workspace.actions).toBeUndefined(); expect(labels(shell.account.menu)).toContain("Workspace");
+    off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); await makeSite("shop", { workspace_id: id }); expect(await open(ann, "shop")).not.toContain("On the site now"); expect(list().after).toEqual([]); expect(labels(shell.account.menu)).toContain("Workspace");
   });
   it("stays what it was on an install of one's own", async () => {
     await makeSite("shop", { name: "Shop", hostnames: ["shop.example"] }); const ann = await signedIn(await makeMember()), shown = await open(ann, "shop"); expect(shown).toContain("On the site now"); expect(shown).not.toMatch(/workspace/i);
-    expect(labels(shell.account.menu)).toEqual(["Your password", "Help", "What is new", "Dark theme", "Sign out"]); expect(shell.workspace).toMatchObject({ options: [{ id: "shop", name: "Shop", detail: "shop.example" }], activeId: "shop" }); expect(labels(shell.workspace.actions)).toEqual(["Add a site"]);
+    expect(labels(shell.account.menu)).toEqual(["Your password", "Help", "What is new", "Dark theme", "Sign out"]); expect(list()).toEqual({ sites: [["Shop", ["shop.example"], undefined]], ways: ["/shop"], siteId: "shop", after: [["Add a site", "/new"]] });
   });
 });
 
@@ -154,11 +165,38 @@ describe("a new site", () => {
     const second = await workspaceIn("active", { name: "Second" }); await join(second, member); const asked = await show(ann, New); expect(asked).not.toContain('type="hidden" name="workspace"'); expect(words(asked)).toContain("Workspace"); expect(shell.workspace.name).toBe("FrondSight");
     // Whoever runs one and only reads in the other is asked to turn to an admin of that other one, and gets no form for it.
     const read = await workspaceIn("active", { name: "Read" }); await join(read, member, "viewer"); await makeMember("bo@example.com", "admin", read);
-    const told = await show(ann, New, {}, { workspace: read }); expect(words(told)).toContain("Only an admin of a workspace can add a site to it. Read Ask bo@example.com."); expect(told).not.toMatch(/<form|<input/); expect(shell.workspace.name).toBe("Read");
+    const told = await show(ann, New, {}, { workspace: read }); expect(words(told)).toContain("Only an editor or an admin who is in for every site can add one. Read Ask bo@example.com."); expect(told).not.toMatch(/<form|<input/); expect(shell.workspace.name).toBe("Read");
   });
   it("is refused to a viewer in words that are true, whether there are sites or not", async () => {
-    const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toContain("No site yet An admin has to add the first site."); await makeSite("shop");
-    const told = await show(vic, New); expect(words(told)).toContain("Only an admin can do this."); expect(words(told)).not.toMatch(/No site yet|first site/); expect(told).toContain('href="/"');
+    const vic = await signedIn(await makeMember("vic@example.com", "viewer")); expect(words(await show(vic, New))).toMatch(/No site yet An editor or an admin has to add the first site\. Sign out$/); await makeSite("shop");
+    const told = await show(vic, New); expect(words(told)).toContain("Only an editor or an admin who is in for every site can add one."); expect(words(told)).not.toMatch(/No site yet|first site/); expect(told).toContain('href="/"');
+    // Somebody whose only site was deleted has no page with a menu left, and still has to get out.
+    const eve = await signedIn(await makeMember("eve@example.com", "editor", undefined, ["gone"])); expect(await show(eve, Home)).toBe("/new"); expect(words(await show(eve, New))).toMatch(/No site left None of your sites here is left\. Sign out$/);
+  });
+});
+
+it("has nothing in the list of sites but what can be chosen, and says beside it what a search found", () => {
+  const html = renderToStaticMarkup(createElement(SiteSwitcher, { sites: [], to: id => `/${id}`, after: [], onClose() {} })), list = /<div[^>]* role="listbox".*?<\/div>/.exec(html)![0];
+  expect(list).toContain('aria-hidden="true">No site is called that.</p>'); expect(list).not.toContain('role="status"'); expect(html.replace(list, "")).toMatch(/<span[^>]* role="status"><\/span>/);
+});
+
+it("shows which sites somebody is in for before the others, when there are too many to see at once", () => {
+  const order = (most: number, ticked: string[]) => { const sites = Array.from({ length: most }, (_, i) => ({ id: `s${i + 1}`, name: `Site ${i + 1}`, host: null })); return [...renderToStaticMarkup(createElement(PlaceFields, { place: { role: "viewer", all: false, ticked }, onChange() {}, sites })).matchAll(/>Site (\d+)</g)].map(([, n]) => Number(n)); };
+  expect(order(9, ["s7", "s3"])).toEqual([3, 7, 1, 2, 4, 5, 6, 8, 9]); expect(order(9, [])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]); expect(order(3, ["s3"])).toEqual([1, 2, 3]);
+});
+
+it("says why nothing was saved in the part of a long dialog that stays in sight", () => {
+  const html = renderToStaticMarkup(createElement(Dialog, { open: true }, createElement(Foot, { submit: "Save", busy: false, error: "The server did not answer." }))), css = readFileSync(new URL("../components/workspace/people-place.module.css", import.meta.url), "utf8"), foot = /^<div class="([^"]*)">/.exec(html)![1];
+  expect(foot).toContain("foot"); expect(/\n\.foot \{[^}]*\}/.exec(css)![0]).toMatch(/position: sticky;.* bottom: 0;/); expect(words(html)).toBe("The server did not answer. Save Cancel");
+});
+
+describe("a question about somebody whom another admin takes out in the meantime", () => {
+  it("is refused, and has the list behind it drawn anew all the same", async () => {
+    const id = await workspaceIn("active"), ann = await makeMember("ann@example.com", "admin", id), page = await signedIn(ann), carl = await makeMember("carl@example.com", "viewer", id), place = { role: "editor" as const, sites: null };
+    expect(await page.run(() => people.changeMember(id, carl.id, place, []))).toMatchObject({ ok: true, role: "editor" }); expect(page.drawn).toBe(1); await sql("delete from frondsight.workspace_members where member_id = $1", [carl.id]);
+    expect(await page.run(() => people.changeMember(id, carl.id, place, []))).toEqual({ ok: false, error: "This person no longer has access." }); expect(page.drawn).toBe(2);
+    // To take them out is what the other one wanted too, so that is no refusal.
+    expect(await page.run(() => people.removeMember(id, carl.id, []))).toEqual({ ok: true, withdrawn: [], ended: [] }); expect(page.drawn).toBe(3);
   });
 });
 

@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { stillMay } from "../auth/rights.ts";
 import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
-import { OutsideProblem, publicAddresses } from "../core/outside.ts";
+import { onlyOutside, OutsideProblem, publicAddresses } from "../core/outside.ts";
 import { decrypt, encrypt } from "../core/secret.ts";
 import { forgetSite, type Site } from "../core/sites.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
@@ -38,21 +39,20 @@ function shape(row: Row): Hook {
   try { to = readHook(url); } catch { /* It says so below. */ }
   return { id: row.id, name: row.name, kind: to?.kind ?? "own", host: to?.host ?? "", enabled: row.enabled, erased: row.erased, works: row.last_at !== null, lastAt: row.last_at, failingSince: row.failing_since, error: url ? row.last_error : LOST, createdAt: row.created_at, madeBy: row.created_by };
 }
-/** Those of a site, the oldest first. `maker` is the mail address of whoever put it there, as long as they are in the workspace. */
+/** Those of a site, the oldest first. `maker` is the mail address of whoever put it there, as long as they may open the site. */
 export const listHooks = async (siteId: string): Promise<(Hook & { maker: string | null })[]> => (await sql<Row & { maker: string | null }>(`select h.*, m.email as maker from frondsight.hooks h join frondsight.sites s on s.id = h.site_id
-  left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = h.created_by left join frondsight.members m on m.id = p.member_id where h.site_id = $1 order by h.created_at, h.id`, [siteId])).map(row => ({ ...shape(row), maker: row.maker }));
-export interface MadeHook { id: string; name: string; kind: Kind; host: string; site_id: string; site: string; made_by: string | null }
-/** The addresses of all sites of a workspace. They go on getting messages when whoever put them there goes, so the question before that names them beside the keys. */
-export const hooksOf = async (workspaceId: string): Promise<MadeHook[]> => (await sql<Row & { site: string }>("select h.*, s.name as site from frondsight.hooks h join frondsight.sites s on s.id = h.site_id where s.workspace_id = $1 and s.closed_at is null order by s.created_at, s.id, h.created_at, h.id", [workspaceId]))
-  .map(row => { const { id, name, kind, host, madeBy } = shape(row); return { id, name, kind, host, site_id: row.site_id, site: row.site, made_by: madeBy }; });
+  left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = h.created_by and (p.only_sites is null or s.id = any (p.only_sites)) left join frondsight.members m on m.id = p.member_id where h.site_id = $1 order by h.created_at, h.id`, [siteId])).map(row => ({ ...shape(row), maker: row.maker }));
+/** All that is shown of a stored address, for the list of what somebody leaves behind. Empty when it cannot be read any more. */
+export const hostOf = (stored: string): string => { try { return readHook(open({ url_enc: stored }).url).host; } catch { return ""; } };
 
 /** The address, once it is known that this person may have it called. */
 async function allowed(address: unknown, by: By): Promise<Address & { stored: string }> {
   const to = readHook(address);
   if (hosted() || to.kind !== "own") return { ...to, stored: encrypt(to.url) };
   if (by.admin) return { ...to, stored: encrypt(`${to.url} inside`) };
-  try { await publicAddresses(new URL(to.url).hostname); }
-  catch (error) { throw error instanceof OutsideProblem && error.why === "private" ? new Error("This address leads into your own network. Ask an admin to add it.") : error; }
+  await onlyOutside(new URL(to.url).hostname);
+  // The name can lead elsewhere between a look and the call after it. Over https nobody there could pass for it.
+  if (!to.url.startsWith("https://")) throw new OutsideProblem("address");
   return { ...to, stored: encrypt(to.url) };
 }
 const newSecret = () => `whsec_${randomBytes(32).toString("base64")}`;
@@ -71,6 +71,7 @@ async function room(siteId: string, url: string, db: Queryable, except?: string)
 export async function addHook(siteId: string, by: By, given: { name?: unknown; address: unknown }): Promise<{ hook: Hook; secret?: string }> {
   const to = await allowed(given.address, by), secret = newSecret(), name = cleanName(given.name) ?? { slack: "Slack", discord: "Discord", teams: "Teams", own: to.host.slice(0, 80) }[to.kind];
   const row = await tx(async db => {
+    await stillMay(db, siteId, by.id, "share");
     await room(siteId, to.url, db);
     return (await ask<Row>(db, "insert into frondsight.hooks (site_id, name, url_enc, secret_enc, created_by) values ($1, $2, $3, $4, $5) returning *", [siteId, name, to.stored, encrypt(secret), by.id]))[0];
   });

@@ -26,6 +26,9 @@ import * as care from "../app/actions/workspace.ts";
 import Login from "../app/login/page.tsx";
 import New from "../app/new/page.tsx";
 import SetUp from "../app/setup/page.tsx";
+import { createKey } from "../lib/auth/keys.ts";
+import { ADDS } from "../lib/auth/rights.ts";
+import { can, onlyFor, type Right, type Role } from "../lib/auth/roles.ts";
 import { closeSite, reopenSite } from "../lib/workspace/close.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { hashPassword } from "../lib/core/secret.ts";
@@ -34,19 +37,24 @@ import { forgetStanding } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 import { limits } from "../lib/ingest/ratelimit.ts";
 import { recordBrowserHit, recordServerEvents } from "../lib/ingest/record.ts";
+import { isoDate } from "../lib/query/range.ts";
 import { written } from "../lib/usage/meter.ts";
 
+/** What a page hands to a part of itself that runs in the browser arrives there as a whole, also what nobody is shown. Here it stands in the page as text. */
+const { bare } = vi.hoisted(() => ({ bare: (name: string) => async (original: () => Promise<unknown>) => { const real = (await original()) as Record<string, (props: object) => unknown>, { createElement, Fragment } = await import("react"); return { ...real, [name]: (props: object) => createElement(Fragment, null, JSON.stringify(props), createElement(real[name] as never, props)) }; } }));
+vi.mock("@/components/settings/notifications-form", bare("DeliveryForm"));
+vi.mock("@/components/app/alert-sent", bare("SentList"));
 /** The form for a new site shows here which workspaces it was given. */
 vi.mock("@/components/app/new-site", () => ({ NewSite: ({ places, chosen }: Record<string, unknown>) => `[${JSON.stringify({ places, chosen })}]` }));
 
-/** Two workspaces with the same things in them. Ann runs the first, Vic may read it, and Bob runs the other. */
-let off = () => {}, ann: Browser, vic: Browser, bob: Browser, nobody: Browser, ours: Home, theirs: Home;
+/** Two workspaces with the same things in them. Ann runs the first, Eve looks after its sites, Vic may read it, and Bob runs the other. */
+let off = () => {}, ann: Browser, eve: Browser, vic: Browser, bob: Browser, nobody: Browser, ours: Home, theirs: Home;
 /** Some of what is tried here would ask a server somewhere. Nobody answers there, so that no test calls a stranger. */
 const world = globalThis as unknown as { __frondsightOutside?: Outside; __frondsightNames?: object };
 beforeEach(async () => { await reset(); world.__frondsightOutside = { instead: () => "http://127.0.0.1:9", wait: async () => {} }; world.__frondsightNames = { dns: "127.0.0.1:9" }; });
 afterEach(() => { off(); off = () => {}; delete world.__frondsightOutside; delete world.__frondsightNames; });
 afterAll(stop);
-const refused = (error: string | RegExp) => ({ ok: false, error: typeof error === "string" ? error : expect.stringMatching(error) }), noSite = "This site no longer exists.", noWorkspace = "This workspace no longer exists.", onlyAdmin = /^Only an (editor or an )?admin can do this\.$/;
+const refused = (error: string | RegExp) => ({ ok: false, error: typeof error === "string" ? error : expect.stringMatching(error) }), noSite = "This site no longer exists.", noWorkspace = "This workspace no longer exists.", /** With whom to ask: the owner, and nobody else. */ only = (right: Right) => refused(`${onlyFor(right)} Ask ann@example.com.`);
 const JUNK = ["x", "", "x".repeat(10_000), "\0", NaN, undefined, null, {}, ["x"], 7] as string[];
 
 type Home = Awaited<ReturnType<typeof fill>>;
@@ -66,13 +74,33 @@ async function fill(id: string, workspace: string, email: string) {
 }
 async function service() {
   off = hostedOn(); ours = await fill("ours", await workspaceIn("active", { name: "Ours" }), "ann@example.com"); theirs = await fill("theirs", await workspaceIn("active", { name: "Theirs" }), "bob@example.com");
-  [ann, vic, bob, nobody] = await Promise.all([signedIn(ours.admin), signedIn(await makeMember("vic@example.com", "viewer", ours.workspace)), signedIn(theirs.admin), signedIn()]);
+  [ann, eve, vic, bob, nobody] = await Promise.all([signedIn(ours.admin), signedIn(await makeMember("eve@example.com", "editor", ours.workspace)), signedIn(await makeMember("vic@example.com", "viewer", ours.workspace)), signedIn(theirs.admin), signedIn()]);
 }
-/** Every row that belongs to a workspace, whichever table it is in. What was counted a moment ago is one of them, and would otherwise be written while somebody compares. */
+/** Pat looks after another site of the first workspace, and is in for that one alone. For the others he is a stranger. */
+async function beside(): Promise<Browser> { await makeSite("beside", { workspace_id: ours.workspace, name: "Beside", hostnames: ["beside.example.com"] }); return signedIn(await makeMember("pat@example.com", "editor", ours.workspace, ["beside"])); }
+/** Eve did something in every table that keeps who did it, at a site that Cleo and Pam are in for and Pat is not. */
+async function busy({ id: site_id, workspace }: Home): Promise<Record<"cleo" | "pam", Browser>> {
+  const by = (await sql("select id from frondsight.members where email = 'eve@example.com'"))[0].id as string, created_by = by, enc = { secret_enc: "x", created_by }, of = (table: string, row: object) => insert(table, { site_id, ...row });
+  for (const kind of ["read", "write"]) await of("api_keys", { name: `Her ${kind}`, kind, prefix: "fs_her_x", hash: `her ${kind}`, created_by });
+  for (const kind of ["page", "widget"]) await of("shares", { id: `her-${kind}`, kind, name: `Her ${kind}`, shows: ["web"], settings: { look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }, created_by });
+  for (const kind of ["github", "feed", "posts"]) await of("note_sources", { kind, settings: { name: "acme/shop" }, ...enc }); for (const service of ["google_search", "meta_ads"]) await of("outside", { service, kind: "person", ...enc });
+  await of("hooks", { name: "Hers", url_enc: "x", ...enc }); await of("imports", { source: "csv", first_day: "2026-01-01", last_day: "2026-01-02", ready: true, created_by }); await of("payment_connections", { provider: "paddle", key_enc: "x", key_end: "1234", created_by });
+  await of("notes", { at: new Date(), kind: "note", body: "Her note", made_by: "person", member_id: by }); await of("oauth_grants", { client_id: "app", member_id: by, workspace_id: workspace, redirect_uri: "https://claude.ai/cb", turn: 1, refresh_expires_at: new Date(Date.now() + 1e9) });
+  await sql("update frondsight.sites set alert_emails = '{ann@example.com,eve@example.com,pat@example.com}' where id = $1", [site_id]); forgetSite(site_id);
+  const only = async (email: string, role: Role) => signedIn(await makeMember(email, role, workspace, [site_id])); await beside(); const pat = (await sql("select id from frondsight.members where email = 'pat@example.com'"))[0].id as string;
+  // Pat could open this site once, and added a chat. An alert is for her and for Pat, and it says why nothing arrived.
+  await of("hooks", { name: "His", url_enc: "x", ...enc, created_by: pat });
+  const rule_id = await of("alert_rules", { name: "For two", kind: "event", config: { event: { event: "order" }, once: false, only: [] }, to_whom: { members: [by, pat], phones: [by, pat] } }).then(row => row.id), failed = (place: string, last_error: string) => of("sent", { rule_id, kind: "event", key: "two", place, try_at: null, attempts: 1, last_error, about: { type: "alert.event", path: `/${site_id}`, words: { subject: "Order", body: "x", ready: true } } });
+  await failed(`mail:${by}`, "eve@example.com stopped alerts."); await failed(`mail:${pat}`, "The mail server takes nothing for pat@example.com."); await failed(`phone:${pat}`, "Nothing took it."); await of("sent", { kind: "event", key: "none", place: "none", try_at: null, last_error: "pat@example.com stopped alerts." });
+  return { cleo: await only("cleo@example.com", "viewer"), pam: await only("pam@example.com", "editor") };
+}
+/** Whose addresses stand in an answer, apart from where it says whom to ask and where to get help. */
+const named = (answer: unknown) => [...new Set(String(answer).replace(/Ask <a [^>]*>ann@example\.com<\/a>/g, "").match(/\b\w+(?=@example\.com)/g))].filter(name => name !== "support").sort();
+/** Every row that belongs to a workspace, whichever table it is in, apart from what is Pat's to change. What was counted a moment ago is one of them, and would otherwise be written while somebody compares. */
 async function everything({ workspace, id }: Home) {
   const write: (now: boolean) => Promise<void> = written; await write(true);
   const tables = await sql("select distinct table_name as name from information_schema.columns where table_schema = 'frondsight' and (column_name in ('site_id', 'workspace_id') or table_name = 'workspaces')"), found: Record<string, unknown> = {};
-  for (const { name } of tables) found[name] = await sql(`select r from (select to_jsonb(t) as r from frondsight.${name} t) x where r ->> 'site_id' = $1 or $2 in (r ->> 'workspace_id', r ->> 'id') order by r::text`, [id, workspace]);
+  for (const { name } of tables) found[name] = await sql(`select r from (select to_jsonb(t) as r from frondsight.${name} t) x where (r ->> 'site_id' = $1 or $2 in (r ->> 'workspace_id', r ->> 'id')) and r ->> 'id' is distinct from 'beside' order by r::text`, [id, workspace]);
   return found;
 }
 /** Changes how a workspace stands, and forgets what is remembered about it. */
@@ -108,9 +136,18 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   joinCosts: site => ads.joinCosts(site, { kind: "source", says: "a", source: null }, "b"), keepCosts: site => ads.keepCosts(site, { kind: "source", says: "a", source: null }), partCosts: site => ads.partCosts(site, "source a"),
   addOwnName: site => names.addOwnName(site, "taken.acme.com"), checkOwnName: site => names.checkOwnName(site, "stats.acme.com"), removeOwnName: site => names.removeOwnName(site, "stats.acme.com"), testPath: site => names.testPath(site, "nginx", ""),
   makeWidget: site => shares.makeWidget(site, { name: "x", look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }), shareSite: site => shares.shareSite(site, { name: "Board", money: true, password: "", ends: "never" }), endSharing: site => shares.endSharing(site, "a"),
-  saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), endSearchConsole: site => search.endSearchConsole(site),
+  saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), takeInSearch: site => search.takeInSearch(site, ["example.com"]), endSearchConsole: site => search.endSearchConsole(site),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
 };
+/** What each of them needs. Whoever adds an action decides it here once more. */
+const NEEDS: Record<Right, string[]> = {
+  read: [], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
+  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions"],
+  share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "saveProviderSecret",
+    "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "endSearchConsole"],
+  export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: ["createKey", "deleteKey"], plan: [],
+};
+const neededFor = (name: string) => (Object.keys(NEEDS) as Right[]).find(right => NEEDS[right].includes(name))!;
 
 describe("an action about a site", () => {
   beforeEach(service);
@@ -120,17 +157,45 @@ describe("an action about a site", () => {
   it("is known to this test, whichever file it is in", () => {
     const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, alerts, names].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
-  it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
-    const before = await everything(ours);
+  it("does nothing for a stranger, for whoever is in for another site, for a viewer, or for somebody who is not signed in", async () => {
+    const pat = await beside(), before = await everything(ours); expect(Object.values(NEEDS).flat().sort()).toEqual(Object.keys(ACTIONS).sort());
     for (const name of Object.keys(ACTIONS)) {
+      expect(await call(pat, name, "ours", ours), name).toEqual(refused(noSite));
       expect(await call(bob, name, "ours", ours), name).toEqual(refused(noSite)); expect(await call(bob, name, "none", ours), name).toEqual(refused(noSite));
-      expect(await call(nobody, name, "ours", ours), name).toBe("/login"); expect(await call(vic, name, "ours", ours), name).toEqual(refused(onlyAdmin));
+      expect(await call(nobody, name, "ours", ours), name).toBe("/login"); expect(await call(vic, name, "ours", ours), name).toEqual(only(neededFor(name)));
     }
     expect(await everything(ours)).toEqual(before);
   });
+  it("goes as far as the role of an editor, who deletes nothing for good, takes no rows along and ends no key", async () => {
+    const before = await everything(ours), may = Object.keys(ACTIONS).filter(name => can("editor", neededFor(name)));
+    for (const name of Object.keys(ACTIONS).filter(name => !may.includes(name))) expect(await call(eve, name, "ours", ours), name).toEqual(only(neededFor(name)));
+    expect(await everything(ours)).toEqual(before); expect(may.length).toBeGreaterThan(70);
+    // What each of them says comes from behind the door: it worked, or there is no such thing over there. A form that sends back how long data is kept changes nothing about it.
+    await sql("update frondsight.sites set retention_months = 12"); forgetSite("ours");
+    for (const name of may) { const said = await call(eve, name, "ours", ours); expect(said.error ?? "", name).not.toMatch(/^Only an |no longer exists\.$/); }
+  });
+  it("needs more where numbers would go for good", async () => {
+    const own = await insert("sources", { site_id: "ours", name: "Shop", url_env: "SOURCE_SHOP_URL", mapping: "{}" }), history = async (ready: boolean) => Number((await insert("imports", { site_id: "ours", source: "csv", first_day: "2026-01-01", last_day: "2026-01-02", ready, days: null })).id), left = async (table: string) => (await sql(`select count(*)::int as n from frondsight.${table} where site_id = 'ours'`))[0].n;
+    // A database can be let go. Whatever it brought stays, until somebody who may delete says otherwise.
+    expect(await eve.run(() => sources.deleteSource("ours", own.id, true))).toEqual(only("delete")); expect(await eve.run(() => sources.saveSource("ours", own.id, { ...input, forget: true }))).toEqual(only("delete")); expect(await left("sources")).toBe(2);
+    expect(await eve.run(() => sources.deleteSource("ours", own.id))).toMatchObject({ ok: true }); expect(await left("sources")).toBe(1);
+    // So it is with numbers of another tool: what does not count yet may go, and what stands in the reports is for an admin.
+    const [counts, waits] = [await history(true), await history(false)]; expect(await eve.run(() => imports.undoImport("ours", counts))).toEqual(only("delete")); expect(await eve.run(() => imports.undoImport("ours", waits))).toEqual({ ok: true }); expect(await left("imports")).toBe(1);
+    expect(await ann.run(() => imports.undoImport("ours", counts))).toEqual({ ok: true }); expect(await left("imports")).toBe(0);
+  });
+  it("leaves how long data is kept to whoever looks after the plan", async () => {
+    const saved = async () => (await sql("select name, retention_months, privacy_guard from frondsight.sites where id = 'ours'"))[0], fields = { name: "Shop", currency: "SEK", timezone: "Europe/Stockholm", hostnames: "acme.com" }; await sql("update frondsight.sites set retention_months = 12 where id = 'ours'"); forgetSite("ours");
+    // Their form does not have the field, and nothing changes behind their back. One that was made up is refused.
+    expect(await eve.run(() => sites.saveSite("ours", form(fields)))).toEqual({ ok: true }); expect(await saved()).toEqual({ name: "Shop", retention_months: 12, privacy_guard: true });
+    for (const months of ["6", "24", "0"]) expect(await eve.run(() => sites.saveSite("ours", form({ ...fields, name: "Other", retention_months: months })))).toEqual(only("plan")); expect(await saved()).toEqual({ name: "Shop", retention_months: 12, privacy_guard: true });
+    expect(await ann.run(() => sites.saveSite("ours", form({ ...fields, retention_months: "6" })))).toEqual({ ok: true }); expect((await saved()).retention_months).toBe(6);
+  });
   it("finds nothing of another site by its id", async () => {
-    const before = await everything(ours);
+    const pat = await beside(), before = await everything(ours);
     for (const name of Object.keys(ACTIONS)) { await call(bob, name, "theirs", ours); expect(await everything(ours), name).toEqual(before); }
+    // Not from a site of the same workspace either. There an editor gets as far as their role goes, and only what the workspace uses in all grows with it.
+    await sql("update frondsight.sites set retention_months = 12 where id = 'beside'"); forgetSite("beside");
+    for (const name of Object.keys(ACTIONS)) { const said = await call(pat, name, "beside", ours); expect({ ...(await everything(ours)), usage: before.usage }, name).toEqual(before); if (!can("editor", neededFor(name))) expect(said, name).toEqual(only(neededFor(name))); else expect(said.error ?? "", name).not.toMatch(/^Only |This site no longer/); }
   });
   it("says for an id of somebody else's what it says for one that never was", async () => {
     const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, sent: "123456789", key: ours.workspace, source: ours.workspace, link: ours.workspace };
@@ -151,7 +216,7 @@ describe("an action about a site", () => {
       const said = await call(ann, name, "ours", ours);
       if (open.includes(name)) expect(said.ok ?? true, name).toBe(true); else expect(said, name).toEqual(refused(/^The trial of this workspace has ended\./));
       // Who may not do it at all reads that first.
-      expect(await call(vic, name, "ours", ours), name).toEqual(refused(["removeSite", "deleteSite"].includes(name) ? noSite : onlyAdmin));
+      expect(await call(vic, name, "ours", ours), name).toEqual(["removeSite", "deleteSite"].includes(name) ? refused(noSite) : only(neededFor(name)));
       if (name === "removeSite") await reopenSite("ours");
     }
   });
@@ -162,28 +227,40 @@ describe("an action about a site", () => {
   });
 });
 
+/** What somebody reads on a page, without its tags. */
+const text = (page: unknown) => String(page).replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "");
+
 describe("an action about a workspace", () => {
   beforeEach(service);
-  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })),
+  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: (workspace, member) => people.removeMember(workspace, member, []), changeMember: (workspace, member) => people.changeMember(workspace, member, { role: "admin", sites: null }, []), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })),
+    giveOwnership: (workspace, member) => people.giveOwnership(workspace, member, "x"), invite: workspace => people.invite(workspace, { email: "new@example.com", role: "admin", sites: null }), resendInvitation: people.resendInvitation, withdrawInvitation: people.withdrawInvitation,
     deleteWorkspace: workspace => care.deleteWorkspace(workspace, "Ours", "x"), saveDetails: workspace => care.saveDetails(workspace, { company: "Taken", country: "Sweden", address: "", number: "" }), readAgreement: workspace => care.readAgreement(workspace, workspace), ...PLAN };
 
-  it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
-    const before = await everything(ours), { id } = await makeMember("vic@example.com", "viewer", null);
+  it("does nothing for a stranger, a viewer, whoever is in for some sites, or somebody who is not signed in", async () => {
+    const pat = await beside(), before = await everything(ours), { id } = await makeMember("vic@example.com", "viewer", null);
     for (const [name, act] of Object.entries(ACTS)) {
       for (const workspace of [ours.workspace, id, ...JUNK.filter(Boolean)]) expect(await bob.run(() => act(workspace, id)), name).toEqual(refused(noWorkspace));
-      expect(await vic.run(() => act(ours.workspace, id)), name).toEqual(refused(onlyAdmin)); expect(await nobody.run(() => act(ours.workspace, id)), name).toBe("/login");
+      const right: Right = ["removeMember", "changeMember", "giveOwnership", "invite", "resendInvitation", "withdrawInvitation"].includes(name) ? "people" : name === "createSite" ? "manage" : "plan";
+      expect(await vic.run(() => act(ours.workspace, id)), name).toEqual(only(right)); expect(await nobody.run(() => act(ours.workspace, id)), name).toBe("/login");
+      // An editor adds sites, and has no say about people and the plan.
+      if (right !== "manage") expect(await eve.run(() => act(ours.workspace, id)), name).toEqual(only(right));
+      // Whoever would not see the new site does not add one.
+      expect(await pat.run(() => act(ours.workspace, id)), name).toEqual(right === "manage" ? refused(`${ADDS} Ask ann@example.com.`) : only(right));
     }
-    // Somebody from another workspace is nobody here.
-    for (const member of [id, ours.member, ...JUNK]) for (const act of [ACTS.removeMember, ACTS.setRole]) expect(await bob.run(() => act(theirs.workspace, member))).toEqual({ ok: true });
+    // Somebody from another workspace is nobody here, and reads like an id that never was.
+    for (const member of [id, ours.member, ...JUNK]) {
+      expect(await bob.run(() => ACTS.removeMember(theirs.workspace, member))).toEqual({ ok: true, withdrawn: [], ended: [] });
+      expect(await bob.run(() => ACTS.changeMember(theirs.workspace, member))).toEqual(refused("This person no longer has access."));
+    }
     expect(await everything(ours)).toEqual(before);
   });
   it("is not there at all for what only an install of one's own has", async () => {
-    for (const who of [ann, bob, nobody]) for (const act of [() => people.addMember(form({ email: "new@example.com" })), () => people.resetPassword(ours.member)]) expect(await who.run(act)).toEqual(refused("This install does not offer that."));
-    expect((await sql("select count(*) as n from frondsight.members"))[0].n).toBe(3);
+    for (const who of [ann, bob, nobody]) for (const act of [() => people.addMember({ email: "new@example.com", role: "viewer", sites: null }), () => people.resetPassword(ours.member)]) expect(await who.run(act)).toEqual(refused("This install does not offer that."));
+    expect((await sql("select count(*) as n from frondsight.members"))[0].n).toBe(4);
   });
   it("ends the connection of an app for whoever made it, and for an admin of its workspace", async () => {
     const left = async () => (await sql("select id from frondsight.oauth_grants order by id")).map(({ id }) => id), { id } = await makeMember("vic@example.com", "viewer", null), end = (who: Browser, grant: string) => who.run(() => apps.disconnectApp(grant)), all = [ours.app, theirs.app].sort();
-    for (const who of [bob, vic]) expect(await end(who, ours.app)).toEqual({ ok: true }); for (const junk of JUNK) await end(ann, junk); expect(await end(nobody, ours.app)).toBe("/login"); expect(await left()).toEqual(all);
+    for (const who of [bob, vic, eve]) expect(await end(who, ours.app)).toEqual({ ok: true }); for (const junk of JUNK) await end(ann, junk); expect(await end(nobody, ours.app)).toBe("/login"); expect(await left()).toEqual(all);
     const own = await insert("oauth_grants", { client_id: "app", member_id: id, workspace_id: ours.workspace, site_id: null, turn: 1 }), other = await insert("oauth_grants", { client_id: "app", member_id: id, workspace_id: ours.workspace, site_id: null, turn: 1 });
     await end(vic, own.id); await end(ann, other.id); expect(await left()).toEqual(all); await stand(ours, "suspended_at = now()"); await end(ann, ours.app.toUpperCase()); expect(await left()).toEqual([theirs.app]);
   });
@@ -194,16 +271,17 @@ describe("a page", () => {
   const pages = Object.fromEntries(files.map(name => [name, { load: () => import(/* @vite-ignore */ `${folder}${name}`), params: (of: Home) => ({ id: name.startsWith("funnels") ? of.funnel : name.startsWith("alerts") ? of.rule : "acme", name: "order" }) }]));
   const idOf = async (name: string, of: Home) => (name.startsWith("visits") ? { id: (await sql("select s.id from frondsight.sessions s join frondsight.sites t on t.id = s.site_id where t.workspace_id = $1 limit 1", [of.workspace]))[0].id } : {});
   const see = async (who: Browser, name: string, site: string, of: Home) => who.show((await pages[name].load()).default, { site, ...pages[name].params(of), ...await idOf(name, of) }), free = ["layout.tsx", "settings/page.tsx"];
-  /** Where somebody is led who may not write there. */
-  const FOR_EDITORS: Record<string, (of: Home) => RegExp> = { "funnels/new/page.tsx": () => /^\/ours\/funnels$/, "funnels/[id]/edit/page.tsx": of => new RegExp(`^/ours/funnels/${of.funnel}$`), "alerts/new/page.tsx": () => /^\/ours\/alerts$/, "alerts/[id]/edit/page.tsx": of => new RegExp(`^/ours/alerts/${of.rule}$`) };
   beforeEach(service);
 
-  it("is not there for a stranger, asks who is not signed in, and shows itself to a viewer", async () => {
-    expect(files.length).toBeGreaterThan(15);
+  it("is not there for a stranger or for whoever is in for another site, asks who is not signed in, and shows itself to a viewer", async () => {
+    const pat = await beside(); expect(files.length).toBeGreaterThan(15);
     for (const name of files) {
+      expect(await see(pat, name, "ours", ours), name).toBe(404);
       expect(await see(bob, name, "ours", ours), name).toBe(404); expect(await see(bob, name, "none", ours), name).toBe(404); expect(await see(nobody, name, "ours", ours), name).toBe("/login");
-      const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(FOR_EDITORS[name]?.(ours) ?? /^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
-      expect(await see(ann, name, "ours", ours), name).toMatch(/^(<!--.*?-->)*</);
+      const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
+      // A page that is not for their role says so, and leads on. Every other one is there.
+      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toContain(`href="/ours${name.startsWith("import") ? "/settings" : ""}"`);
+      for (const who of [ann, eve]) { const whole = String(await see(who, name, "ours", ours)); expect(whole, name).toMatch(/^(<!--.*?-->)*</); expect(text(whole), name).not.toContain(onlyFor("manage")); }
     }
   });
   it("shows nothing of another site by its id, and does not name it in the tab", async () => {
@@ -212,6 +290,28 @@ describe("a page", () => {
       const title = (who: Browser, site: string) => who.run(async () => (await generateMetadata({ params: Promise.resolve({ site, ...pages[name].params(ours) }) })).title);
       expect(await title(vic, "ours")).toMatch(/ ours$/); for (const [who, site] of [[bob, "ours"], [bob, "theirs"], [nobody, "ours"]] as const) expect(await title(who, site)).toMatch(/^(Funnel|Alert)$/);
     }
+  });
+  it("shows whoever is in for one site that site, and no trace of the others or of the people there", async () => {
+    const pat = await beside(); let there = 0;
+    for (const name of files) {
+      const shown = await see(pat, name, "beside", ours); if (shown === 404) { expect(name).toMatch(/\[(id|name)\]/); continue; } there++;
+      // The owner is whom to ask, and the only one of the others who is ever named.
+      expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(shown.replace(/Ask <a [^>]*>ann@example\.com<\/a>/g, "").match(/.{60}(\/ours|ann@|eve@|vic@|\/workspace\/|Add a site).{60}/)?.[0] ?? "", name).toBe(""); expect(text(shown), name).not.toMatch(/of the trial|Choose a plan/);
+    }
+    expect(there).toBeGreaterThan(15);
+  });
+  it("does not tell whoever is in for some sites who else did something there", async () => {
+    const who = await busy(ours), tabs = ["site", "install", "database", "stripe", "exclusions", "bots", "sharing", "claude", "notifications"], { default: Page } = await pages["settings/page.tsx"].load();
+    // To show that all of it is there: whoever is in for every site reads who wrote the note.
+    expect(named(await see(vic, "notes/page.tsx", "ours", ours))).toEqual(["eve"]); expect(named(await vic.show(Page, { site: "ours" }, { tab: "install" }))).toEqual(["eve"]);
+    for (const me of ["cleo", "pam"] as const) {
+      // An editor chooses who gets the messages of a site and of an alert, among those who may open it.
+      for (const name of files) { const shown = await see(who[me], name, "ours", ours), others = named(shown).filter(name => name !== me); expect(shown, name).toMatch(/^(<!--.*?-->)*</); if (me === "pam" && name.startsWith("alerts/")) expect(["ann", "cleo", "eve", "vic"], name).toEqual(expect.arrayContaining(others)); else expect(others, `${me} at ${name}`).toEqual([]); }
+      for (const tab of tabs) expect(named(await who[me].show(Page, { site: "ours" }, { tab })), `${me} at ${tab}`).toEqual(me === "pam" && tab === "notifications" ? ["ann", "cleo", "eve", "pam", "vic"] : []);
+    }
+    // What was sent names nobody who may not open the site any more.
+    const sent = async (me: Browser) => me.show((await pages["alerts/page.tsx"].load()).default, { site: "ours" }, { tab: "sent" }); expect(named(await sent(who.cleo))).toEqual([]);
+    for (const me of [who.pam, eve]) expect(named(await sent(me))).toEqual(["eve"]);
   });
   it("leads to the plan while the workspace is locked, apart from the settings", async () => {
     await lock(ours);
@@ -228,10 +328,20 @@ describe("a page", () => {
     const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => String(await who.show((await load()).default, { site: "ours" }, { tab }));
     for (const tab of ["site", "team", "server"]) { const shown = await open(ann, tab); expect(shown).toContain("Delete this site"); expect(shown).not.toMatch(/>(Team|Server|This server|People)</); expect(shown).not.toContain("Drop values that look personal"); }
     process.env.SOURCE_MAIN_URL = "postgres://reader:secret@127.0.0.1:1/x"; try { expect(await open(ann, "database")).not.toContain("SOURCE_OTHER_URL"); } finally { delete process.env.SOURCE_MAIN_URL; }
-    for (const tab of ["", "site", "database", "stripe", "notifications", "team", "server"]) { const shown = await open(vic, tab); expect(shown, tab).toMatch(/>Tracking</); expect(shown, tab).not.toMatch(/Delete this site|>(Site|Database|Stripe|Notifications|Team|Server)</); }
+    for (const tab of ["", "team", "server", "nonsense", "site", "database", "stripe", "exclusions", "bots", "sharing", "notifications"]) {
+      const shown = await open(vic, tab), barred = ["site", "database", "stripe", "exclusions", "bots", "sharing", "notifications"].includes(tab); expect(shown, tab).toMatch(/>Tracking</); expect(shown, tab).not.toMatch(/Delete this site|>(Site|Database|Stripe|Notifications|Team|Server)</);
+      expect(text(shown).includes(`${onlyFor("share")} Ask ann@example.com.`), tab).toBe(barred); expect(shown.includes("On your website"), tab).toBe(!barred);
+    }
+  });
+  it("offers an editor what editors may do, and says who does the rest", async () => {
+    const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => String(await who.show((await load()).default, { site: "ours" }, { tab })), told = "An admin has to do this. Ask ann@example.com.";
+    const site = await open(eve, "site"); expect(site).toContain("Save changes"); expect(site).toContain("Delete this site"); expect(text(site)).toContain(told); expect(site).not.toContain(">Delete site<"); expect(site).not.toContain('name="retention_months"'); expect(text(site)).toContain("Keep visits and events"); expect(await open(ann, "site")).toContain(">Delete site<");
+    for (const tab of ["database", "stripe", "exclusions", "bots", "sharing", "notifications"]) expect(text(await open(eve, tab)), tab).not.toMatch(/Only an |has to do this/);
+    // Apps and keys of others are for whoever manages keys.
+    expect(await open(eve, "claude")).toContain("The apps that you connected."); expect(await open(ann, "claude")).toContain("You see all of them.");
   });
   it("starts with a site that can be read", async () => {
-    const start = async (who: Browser) => who.show((await import("../app/page.tsx")).default); expect([await start(ann), await start(vic), await start(bob)]).toEqual(["/ours", "/ours", "/theirs"]); expect(await start(nobody)).toContain('href="/login"');
+    const start = async (who: Browser) => who.show((await import("../app/page.tsx")).default); expect([await start(ann), await start(vic), await start(bob)]).toEqual(["/ours", "/ours", "/theirs"]); expect(await start(eve)).toBe("/ours"); expect(await start(nobody)).toContain('href="/login"');
     await sql("insert into frondsight.workspace_members (workspace_id, member_id) values ($1, $2)", [theirs.workspace, ours.member]); await stand(ours, "suspended_at = now()"); expect(await start(ann)).toBe("/theirs"); expect(await start(vic)).toBe(`/workspace/${ours.workspace}`);
     await closeSite("ours"); expect(await start(vic)).toBe(`/workspace/${ours.workspace}`);
   });
@@ -242,20 +352,54 @@ describe("a route of the dashboard", () => {
   // Files, pieces of an import and the way to Google are for admins only, so tests/data.test.ts, tests/import-page.test.ts and tests/search-page.test.ts have them.
   const ask = async (who: Browser, name: string, site: string, query = "report=accounts&account=acme&event=order") => { const route = await import(/* @vite-ignore */ `${folder}${name}/route.ts`), method = Object.keys(route)[0]; return who.ask(route[method], `/api/app/${site}/${name}?${query}`, { site }, { method, ...(method === "POST" ? { body: JSON.stringify({ report: "get_overview", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "order" }], ...quiet }) } : {}) }); };
   const said = async (answer: Response) => ({ status: answer.status, body: await answer.text() });
+  const pictures = () => sql("insert into frondsight.site_icons (site_id, host, type, body) select id, 'example.com', 'image/png', 'x' from frondsight.sites");
   beforeEach(service);
 
   it("answers whoever may see the site, and says to a stranger what it says about no site", async () => {
     expect(names.length).toBeGreaterThan(6);
+    const pat = await beside(); await pictures();
     for (const name of names) {
-      const no = { status: 404, body: JSON.stringify({ error: noSite }) }; expect(await said(await ask(bob, name, "ours")), name).toEqual(no); expect(await said(await ask(bob, name, "none")), name).toEqual(no);
+      const no = { status: 404, body: JSON.stringify({ error: noSite }) }; expect(await said(await ask(pat, name, "ours")), name).toEqual(no); expect((await said(await ask(pat, name, "beside"))).status, name).toBe(200);
+      expect(await said(await ask(bob, name, "ours")), name).toEqual(no); expect(await said(await ask(bob, name, "none")), name).toEqual(no);
       expect(await said(await ask(nobody, name, "ours")), name).toEqual({ status: 401, body: JSON.stringify({ error: "Sign in again." }) }); expect((await said(await ask(vic, name, "ours"))).status, name).toBe(200);
     }
+  });
+  it("does not tell whoever is in for some sites who else did something there", async () => {
+    const who = await busy(ours), today = isoDate(new Date(), "Europe/Stockholm"), query = `report=accounts&account=acme&event=order&from=${today}&to=${today}`; await pictures();
+    expect(named((await said(await ask(vic, "notes", "ours", query))).body)).toEqual(["eve"]);
+    for (const name of names) for (const me of ["cleo", "pam"] as const) { const { status, body } = await said(await ask(who[me], name, "ours", query)); expect(status, name).toBe(200); expect(named(body), `${me} at ${name}`).toEqual([]); }
+    // Nor does it name somebody who may not open the site any more, where it says why a message did not arrive.
+    const sent = async (me: Browser) => (await said(await ask(me, "export", "ours", "report=sent"))).body; expect(named(await sent(who.cleo))).toEqual([]);
+    for (const me of [who.pam, eve]) { const table = await sent(me); expect(named(table)).toEqual(["eve"]); for (const line of ["eve@example.com stopped alerts.", "The mail server takes nothing for this address.", "This address stopped alerts."]) expect(table).toContain(line); }
   });
   it("exports nothing of another site by its id", async () => {
     for (const query of [`report=alert&id=${ours.rule}`, `report=stopped&id=${ours.funnel}&step=1`]) { expect((await said(await ask(vic, "export", "ours", query))).status).toBe(200); expect((await said(await ask(bob, "export", "theirs", query))).status).toBe(404); }
   });
   it("says why while the workspace is locked, apart from what the settings show", async () => {
-    await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(["status", "names"].includes(name) ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }
+    await pictures(); await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(["icon", "names", "status"].includes(name) ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }
+  });
+});
+
+describe("an address that takes a key", () => {
+  // What programs read to make their own calls holds nothing of any site, so it asks for no key.
+  const folder = fileURLToPath(new URL("../app/api/", import.meta.url)), names = [...readdirSync(`${folder}v1/`, { recursive: true }).map(String).filter(name => name.endsWith("route.ts") && !name.startsWith("openapi.json")).map(name => `v1/${name}`), "mcp/route.ts"], reads = names.filter(name => /reports|mcp/.test(name));
+  beforeEach(service);
+
+  it("opens what whoever made the key may do at that very moment, and nothing once the site is not theirs", async () => {
+    expect(names.length).toBeGreaterThan(9); expect(reads.length).toBe(2);
+    const { id } = (await sql("select id from frondsight.members where email = 'eve@example.com'"))[0], keys = { read: await createKey("ours", "Hers", "read", id), write: await createKey("ours", "Hers", "write", id) };
+    /** The addresses that take one of the two keys. What each of them says to an empty question is its own affair. */
+    const open = async () => {
+      const taken: string[] = []; for (const name of names) {
+        const route = await import(/* @vite-ignore */ `${folder}${name}`), method = route.POST ? "POST" : "GET", init = { method, headers: { authorization: `Bearer ${keys[reads.includes(name) ? "read" : "write"]}`, "content-type": "application/json" }, ...(method === "POST" ? { body: "{}" } : {}) };
+        if ((await nobody.run(() => route[method](new Request(`https://stats.example.com/api/${name.replace("/route.ts", "")}`, init), { params: Promise.resolve({ name: "get_overview" }) }))).status !== 401) taken.push(name);
+      }
+      return taken;
+    };
+    const change = (what: string) => sql(`update frondsight.workspace_members set ${what} where member_id = $1`, [id]);
+    expect(await open()).toEqual(names.filter(name => name !== "v1/erase/route.ts")); await change("role = 'admin'"); expect(await open()).toEqual(names); await change("role = 'viewer'"); expect(await open()).toEqual(reads);
+    await beside(); await change("role = 'editor', only_sites = '{beside}'"); expect(await open()).toEqual([]); await change("only_sites = '{beside,ours}'"); expect(await open()).toEqual(names.filter(name => name !== "v1/erase/route.ts"));
+    await sql("delete from frondsight.workspace_members where member_id = $1", [id]); expect(await open()).toEqual([]);
   });
 });
 
@@ -278,8 +422,8 @@ describe("a door before any site", () => {
   });
   it("offers a new site only to who runs a workspace, and names no other one", async () => {
     await service(); const offered = async (who: Browser, workspace?: string) => { const found = /\[(\{.*\})\]/.exec(String(await who.show(New, {}, workspace ? { workspace } : {})).replaceAll("&quot;", '"')); return found && JSON.parse(found[1]); };
-    const only = "Only an admin of a workspace can add a site to it.", places = [{ id: ours.workspace, name: "Ours" }, { id: theirs.workspace, name: "Theirs" }], [first] = places;
-    const told = await vic.show(New); expect(told).toContain(only); expect(told).toContain("mailto:ann@example.com"); expect(told).not.toMatch(/bob@|Theirs/); expect(await offered(ann)).toEqual({ places: [first] }); expect(await offered(ann, theirs.workspace)).toEqual({ places: [first] });
+    const only = "Only an editor or an admin who is in for every site can add one.", places = [{ id: ours.workspace, name: "Ours" }, { id: theirs.workspace, name: "Theirs" }], [first] = places;
+    const told = await vic.show(New); expect(told).toContain(only); expect(told).toContain("mailto:ann@example.com"); expect(told).not.toMatch(/bob@|Theirs/); expect(await offered(ann)).toEqual({ places: [first] }); expect(await offered(eve)).toEqual({ places: [first] }); expect(await offered(ann, theirs.workspace)).toEqual({ places: [first] });
     // Somebody who only reads one of them is not led to put a site into the other by mistake.
     await sql("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'viewer')", [theirs.workspace, ours.member]); expect(await offered(ann)).toEqual({ places: [first] }); expect(await ann.show(New, {}, { workspace: theirs.workspace })).toContain(only); await sql("update frondsight.workspace_members set role = 'admin'");
     const third = await workspaceIn("active"); expect(await offered(ann)).toEqual({ places }); expect(await offered(ann, theirs.workspace)).toEqual({ places, chosen: theirs.workspace }); expect(await offered(ann, third)).toEqual({ places });
@@ -303,16 +447,19 @@ describe("a workspace that asks for too much", () => {
 });
 
 describe("an install of one's own", () => {
-  beforeEach(async () => { ours = await fill("ours", await homeWorkspace(), "ann@example.com"); [ann, vic, nobody] = await Promise.all([signedIn(ours.admin), signedIn(await makeMember("vic@example.com", "viewer")), signedIn()]); });
+  beforeEach(async () => { ours = await fill("ours", await homeWorkspace(), "ann@example.com"); [ann, eve, vic, nobody] = await Promise.all([signedIn(ours.admin), signedIn(await makeMember("eve@example.com", "editor")), signedIn(await makeMember("vic@example.com", "viewer")), signedIn()]); });
 
   it("has no plan, and nothing to do about one", async () => {
     expect(Object.keys(PLAN)).toHaveLength(6); for (const who of [ann, vic, nobody]) for (const [name, act] of Object.entries(PLAN)) expect(await who.run(() => act(ours.workspace)), name).toEqual(refused("This install does not offer that."));
   });
   it("lets a viewer change nothing, and shows the whole team in the settings", async () => {
-    const before = await everything(ours); for (const name of Object.keys(ACTIONS).filter(name => !(name in care))) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(refused(onlyAdmin)); }
-    const acts: (() => Promise<unknown>)[] = [() => people.addMember(form({ email: "new@example.com" })), () => people.resetPassword(ours.member), () => people.removeMember(ours.workspace, ours.member), () => people.setRole(ours.workspace, ours.member, "viewer"), () => sites.createSite(null, form({ name: "Shop" }))];
-    for (const act of acts) { expect(await vic.run(act)).toEqual(refused(onlyAdmin)); expect(await nobody.run(act)).toBe("/login"); }
+    const before = await everything(ours); for (const name of Object.keys(ACTIONS).filter(name => !(name in care))) { expect(await nobody.run(() => ACTIONS[name]("ours", ours)), name).toBe("/login"); expect(await vic.run(() => ACTIONS[name]("ours", ours)), name).toEqual(only(neededFor(name))); }
+    const acts: (() => Promise<unknown>)[] = [() => people.addMember({ email: "new@example.com", role: "viewer", sites: null }), () => people.resetPassword(ours.member), () => people.removeMember(ours.workspace, ours.member, []), () => people.changeMember(ours.workspace, ours.member, { role: "viewer", sites: null }, []), () => people.giveOwnership(ours.workspace, ours.member, "x")];
+    for (const act of acts) { for (const who of [vic, eve]) expect(await who.run(act)).toEqual(only("people")); expect(await nobody.run(act)).toBe("/login"); }
+    expect(await vic.run(() => sites.createSite(null, form({ name: "Shop" })))).toEqual(refused("Only an editor or an admin who is in for every site can add one."));
     expect(await everything(ours)).toEqual(before);
-    const open = async (who: Browser, tab: string) => String(await who.show((await import("../app/[site]/settings/page.tsx")).default, { site: "ours" }, { tab })), team = await open(vic, "team"); expect(team).toContain("ann@example.com"); expect(team).toContain("Everyone here can see every site of this install."); expect(await open(ann, "server")).toContain("This server"); expect(await open(ann, "site")).toContain("Drop values that look personal");
+    const open = async (who: Browser, tab: string) => String(await who.show((await import("../app/[site]/settings/page.tsx")).default, { site: "ours" }, { tab })), team = await open(vic, "team"); expect(team).toContain("ann@example.com"); expect(team).toContain("Everybody sees all sites, or only those that an admin chose for them."); expect(team).not.toContain("Add somebody"); expect(await open(ann, "team")).toContain("Add somebody"); expect(await open(ann, "server")).toContain("This server"); expect(await open(ann, "site")).toContain("Drop values that look personal");
+    // The guard for personal data and the state of the server are for whoever runs the install.
+    expect(await open(eve, "site")).not.toContain("Drop values that look personal"); expect(text(await open(eve, "server"))).toContain("Only an admin can do this. Ask ann@example.com."); expect(await eve.run(() => sites.saveSite("ours", form({ name: "Shop", currency: "SEK" })))).toEqual({ ok: true }); expect((await sql("select privacy_guard from frondsight.sites"))[0].privacy_guard).toBe(true);
   });
 });

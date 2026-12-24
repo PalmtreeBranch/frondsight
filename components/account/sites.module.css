@@ -1,0 +1,21 @@
+/* The order of one's sites. Each row can be taken by its handle, and where there is little room each is a card with two buttons. */
+
+section:has(> * > .rows) { scroll-margin-top: 72px; }
+.rows { margin: 0; padding: 0; list-style: none; }
+.row { position: relative; gap: 12px; padding-left: 10px; background: var(--surface); }
+.row:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+.row:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+/* The one that was taken lies above the others. */
+.row[data-held] { z-index: 1; border-color: transparent; border-radius: var(--radius-control); outline: 1px solid var(--border-strong); background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+/* What went wrong is said where one is, however long the list is. */
+.problem { position: sticky; z-index: 2; bottom: 12px; background: var(--surface-raised); box-shadow: var(--shadow-raised); }
+.handle { flex: none; }
+.steps { display: none; }
+
+@container screen-main (max-width: 640px) {
+  .rows { display: grid; gap: 12px; border: 0; background: none; }
+  .row, .row + .row { flex-wrap: wrap; align-items: flex-start; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 14px 16px; }
+  .handle { display: none; }
+  .steps { display: flex; flex: 1 0 100%; gap: 8px; }
+  .steps > * { flex: 1; }
+}

@@ -12,7 +12,7 @@ Do this before you cancel. DataFast deletes your data 30 days after you cancel, 
 2. Make a token with `websites:read` and `analytics:read`.
 3. Paste it on the page and choose the website.
 
-DataFast has no export, so FrondSight asks for each day and each list, at the speed that DataFast allows: 60 questions a minute. Some years with many pages can take an hour. You can close the page, and the admins get a message when it is done. The token is stored encrypted while the numbers are read, and deleted afterwards.
+DataFast has no export, so FrondSight asks for each day and each list, at the speed that DataFast allows: 60 questions a minute. Some years with many pages can take an hour. You can close the page, and whoever gets the alerts of the site hears when it is done. The token is stored encrypted while the numbers are read, and deleted afterwards.
 
 This was built from the documents of DataFast and has not been tried with a real account yet. Compare the totals of a month.
 

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fill, type Values } from "../lib/alerts/fill.ts";
 import type { Outside } from "../lib/core/outside.ts";
-import { addHook, changeHook, hooksOf, listHooks, removeHook, renewSecret, sendToHook, testHook, type By, type Delivery } from "../lib/hooks/hooks.ts";
+import { addHook, changeHook, hostOf, listHooks, removeHook, renewSecret, sendToHook, testHook, type By, type Delivery } from "../lib/hooks/hooks.ts";
 import { readHook, sendChat } from "../lib/hooks/send.ts";
 import { slackBody, teamsBody, discordBody, ownBody, type Note } from "../lib/hooks/shapes.ts";
 import { openChats, type Channel } from "./chat-services.ts";
@@ -250,7 +250,7 @@ describe("the list of a site", () => {
     for (let n = 0; n < 9; n++) await add("s2");
     expect((await Promise.allSettled([add("s2"), add("s3")])).map(one => one.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(await failed(add("s3"))).toBe("A workspace has room for 20 addresses for messages. Remove what you no longer need, or write to support@example.com.");
-    const trial = await workspaceIn("trial"); await makeSite("t1", { workspace_id: trial });
+    const trial = await workspaceIn("trial"); await makeSite("t1", { workspace_id: trial }); await makeMember("jo@example.com", "admin", trial);
     for (let n = 0; n < 5; n++) await add("t1");
     expect(await failed(add("t1"))).toBe("During the trial a workspace has room for 5 addresses for messages. Choose a plan to add more.");
   });
@@ -282,9 +282,7 @@ describe("the list of a site", () => {
     // Whoever puts in another address has it from then on.
     expect((await changeHook("s1", hook.id, { id: sam.id, admin: true }, { address: own().url })).hook.madeBy).toBe(sam.id);
     await makeSite("s2", { workspace_id: site.workspace_id, name: "Blog" }); await addHook("s2", by, { address: chats.slack().url });
-    await makeSite("s3"); await addHook("s3", by, { address: own().url });
-    expect(await hooksOf(site.workspace_id)).toEqual([{ id: hook.id, name: "Till", kind: "own", host: "hooks.example.com", site_id: "s1", site: "Shop", made_by: sam.id }, expect.objectContaining({ id: other.id, made_by: by.id }), expect.objectContaining({ name: "Slack", kind: "slack", host: "hooks.slack.com", site: "Blog" })]);
-    await sql("update frondsight.sites set closed_at = now() where id = 's2'"); expect(await hooksOf(site.workspace_id)).toHaveLength(2);
+    expect((await sql("select url_enc from frondsight.hooks order by created_at, id")).map(row => hostOf(row.url_enc))).toEqual(["hooks.example.com", "hooks.example.com", "hooks.slack.com"]); expect(hostOf("bm90IG91cnMgYXQgYWxsLCBub3Qgb3VycyBhdCBhbGw=")).toBe("");
     await sql("delete from frondsight.workspace_members where member_id = $1", [sam.id]); expect((await makers())[0]).toEqual(["Till", sam.id, null]);
     await sql("delete from frondsight.members where id = $1", [sam.id]); expect(await listHooks("s1")).toMatchObject([{ name: "Till", madeBy: null, maker: null, enabled: true }, { maker: "jo@example.com" }]);
   });
@@ -375,6 +373,8 @@ describe("an install of one's own", () => {
       channel.secret = secret;
       expect(await testHook(site, hook.id)).toMatchObject({ ok: true });
       const outside = chats.channel("https://moves.example.com/in"); find("93.184.216.34");
+      // Without https the name could lead there between the look and the call.
+      expect(await failed(addHook("s1", { id: member.id, admin: false }, { address: "http://moves.example.com/in" }))).toBe("This is not an address that can be called. It has to begin with https://."); expect(await listHooks("s1")).toHaveLength(1);
       const { hook: moving, secret: second } = await addHook("s1", { id: member.id, admin: false }, { address: outside.url });
       outside.secret = second;
       expect(await testHook(site, moving.id)).toMatchObject({ ok: true });

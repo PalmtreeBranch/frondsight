@@ -5,6 +5,7 @@ import { FilterChips, QueryTabs } from "@/components/app/controls";
 import { cx, Section, Table, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import type { Insider } from "@/lib/auth/rights.ts";
+import { can } from "@/lib/auth/roles.ts";
 import { hosted } from "@/lib/core/env.ts";
 import type { Site } from "@/lib/core/sites.ts";
 import { ago, count, date, money, percent, pointLabels } from "@/lib/format.ts";
@@ -28,11 +29,11 @@ const place = (value: number | null) => (value === null ? null : Math.round(valu
 
 /** What people typed at Google, and what it earned. Google is asked when somebody looks, and nothing of it is stored for longer than a day. */
 export async function SearchTerms({ site, member, range, query }: { site: Site; member: Insider; range: Range; query: Query }) {
-  const state = await searchState(site.id), admin = member.role === "admin", why = text(query.search), said = why && Object.hasOwn(SEARCH_SAID, why) ? SEARCH_SAID[why as SearchWhy] : null;
+  const state = await searchState(site.id), connects = can(member.role, "share"), why = text(query.search), said = why && Object.hasOwn(SEARCH_SAID, why) ? SEARCH_SAID[why as SearchWhy] : null;
   if (!state.connected) return <>
-    {said && admin && <Alert tone="warning" title={said} />}
+    {said && connects && <Alert tone="warning" title={said} />}
     <Section title="See what people typed at Google" hint="With Google Search Console connected, this page shows the words that brought people, on which place you stand, and an estimate of what each one earned.">
-      {admin ? <ConnectSearch siteId={site.id} signIn={state.signIn} back={state.returnAddress} hosted={hosted()} /> : <p className={ui.hint}>Search Console is not connected. An admin can do that here.</p>}
+      {connects ? <ConnectSearch siteId={site.id} hosts={site.hostnames} signIn={state.signIn} back={state.returnAddress} hosted={hosted()} /> : <p className={ui.hint}>Search Console is not connected. An editor or an admin can do that here.</p>}
     </Section></>;
 
   const given = text(query.by), by = isSearchList(given) ? given : "query", term = text(query.term)?.slice(0, 2_000) || null, filters = readFilters(query);
@@ -42,7 +43,7 @@ export async function SearchTerms({ site, member, range, query }: { site: Site; 
   return <>
     <FilterChips />
     {term && <p><Link className={ui.link} href={withQuery(`/${site.id}/sources`, query, { term: null, by: null })}>Back to all terms</Link> Only people who typed <strong>{term}</strong>.</p>}
-    {!admin && (problem ?? state.problem?.text) && <Alert tone="info" title={problem ?? state.problem!.text} />}
+    {!connects && (problem ?? state.problem?.text) && <Alert tone="info" title={problem ?? state.problem!.text} />}
     {props && <Section title="From Google's search" hint={props.report.notes.join(" ") || undefined}>
       {days.length > 0 && <MetricBoard label="From Google's search" metrics={METRICS} totals={values(props.report.total)} previousTotals={props.report.before ? values(props.report.before) : {}} canCompare={false} currency={site.currency} openFrom={null}
         points={days.map(day => ({ ...pointLabels(`${day.day}T00:00`, "day"), day: day.day, values: values({ clicks: day.clicks!, shown: day.shown ?? 0, rate: day.rate, position: day.position }), previous: {} }))}
@@ -51,10 +52,11 @@ export async function SearchTerms({ site, member, range, query }: { site: Site; 
       {/* Google has to be asked once more for the estimate, and nobody should wait for that to see the list. */}
       {member.role && (by === "query" || by === "page") && !term ? <Suspense fallback={<Rows {...props} />}><Earned {...props} site={site} range={range} filters={filters} /></Suspense> : <Rows {...props} />}
     </Section>}
-    {admin && <Section title="Connection">{said && <Alert tone="warning" title={said} />}<SearchConnection siteId={site.id} now={{
+    {connects && <Section title="Connection">{said && <Alert tone="warning" title={said} />}<SearchConnection siteId={site.id} now={{
       property: state.property?.name ?? null, siteUrl: state.property?.siteUrl ?? null, key: state.address, signIn: state.signIn && state.kind === "person",
       problem: state.problem || problem ? { text: state.problem?.text ?? problem!, link: state.problem?.link ?? null, choose: state.problem?.why === "choose", again: state.problem ? AGAIN.includes(state.problem.why) : false } : null,
-      text: `${state.by ? `Connected by ${state.by.email}. It ends when they leave the workspace. ` : state.kind === "key" ? "Connected with a key. " : ""}${state.okAt ? `Google last answered ${ago(state.okAt, now).toLowerCase()}.` : ""}${state.until ? ` The permission ends on ${date(state.until, site.timezone)}.` : ""}`,
+      text: `${state.part ? `Only the terms of ${new Intl.ListFormat("en-GB").format(state.part)} are shown here. ` : ""}${state.by ? `Connected by ${state.by.email}${state.kind === "key" ? " with a key. " : ". It ends when they can no longer open this site. "}` : state.kind === "key" ? "Connected with a key. " : ""}${state.okAt ? `Google last answered ${ago(state.okAt, now).toLowerCase()}.` : ""}${state.until ? ` The permission ends on ${date(state.until, site.timezone)}.` : ""}`,
+      mine: state.by?.id === member.id, by: state.by?.email ?? null, later: state.later,
     }} /></Section>}
   </>;
 }

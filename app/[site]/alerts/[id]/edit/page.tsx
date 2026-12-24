@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { AlertForm } from "@/components/app/alert-form";
+import { NotAllowed } from "@/components/app/ask-admin";
 import { Page } from "@/components/app/ui";
 import { draftOf, formOf } from "@/lib/alerts/form.ts";
 import { getRule } from "@/lib/alerts/rules.ts";
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Edit alert" };
 export default async function EditAlert({ params }: { params: Promise<{ site: string; id: string }> }) {
   const { site, member } = await openPage(params), rule = await getRule(site.id, (await params).id);
   if (!rule) notFound();
-  if (!can(member.role, "manage")) redirect(`/${site.id}/alerts/${rule.id}`);
+  if (!can(member.role, "manage")) return <NotAllowed site={site} right="manage" title="Edit alert" />;
   const form = await formOf(site, member.role, rule.kind);
   return <Page title={`Edit "${rule.name}"`} back={{ href: `/${site.id}/alerts/${rule.id}`, label: rule.name }}><AlertForm key={rule.id} {...form} id={rule.id} draft={draftOf(rule, form.places)} nouns={plural(site.account_noun)} /></Page>;
 }

@@ -22,6 +22,8 @@ Then run `docker compose up -d`. The address stays on your server: FrondSight do
 
 **5. Select Connect database.** All rows are read at once. After that, new and changed ones are read every five minutes. `SYNC_EVERY_MINUTES` changes that.
 
+The databases in `.env` belong to the whole install. Somebody who is in for some of its sites works with those that are connected to these, and [finds no other](people.md#what-a-connection-may-show).
+
 ## On a service
 
 Where somebody else runs FrondSight for you, there is no `.env`. You paste the address on the page, and it is only kept when its user can do nothing but read.

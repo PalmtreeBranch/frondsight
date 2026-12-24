@@ -13,7 +13,7 @@ const ServiceContext = createContext<Service>({ hosted: false, support: null });
 export const useService = () => useContext(ServiceContext);
 
 const ToastContext = createContext<(title: string, description?: string) => void>(() => {});
-/** Confirms something that finished. Problems are shown next to what caused them instead. */
+/** Confirms something that finished. Problems are shown next to what caused them instead. What takes longer to read stays longer. */
 export const useToast = () => useContext(ToastContext);
 
 const NewsContext = createContext({ fresh: false, open: () => {} });
@@ -29,7 +29,7 @@ export function Providers({ service, news = false, children }: { service: Servic
   useLayoutEffect(() => { if (!document.documentElement.dataset.theme) setTheme(); }, []);
   return <ArcProvider link={Link}>
     <ServiceContext.Provider value={service}><NewsContext.Provider value={useMemo(() => ({ fresh, open }), [fresh, open])}><ToastContext.Provider value={show}>{children}</ToastContext.Provider></NewsContext.Provider></ServiceContext.Provider>
-    <div className={ui.toaster}>{toast && <Toast title={toast.title} description={toast.description} open={toast.open} onOpenChange={open => setToast(current => current && { ...current, open })} />}</div>
+    <div className={ui.toaster}>{toast && <Toast title={toast.title} description={toast.description} open={toast.open} duration={Math.max(4_500, 60 * `${toast.title} ${toast.description ?? ""}`.length)} onOpenChange={open => setToast(current => current && { ...current, open })} />}</div>
   </ArcProvider>;
 }
 

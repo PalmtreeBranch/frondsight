@@ -1,0 +1,20 @@
+/* The list of sites behind the name at the top. The shell gives it its place, its frame and its height. */
+
+[data-ss-menu]:has(> .box) { display: flex; overflow: hidden; }
+.box { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; gap: 6px; }
+/* The words stand in the field, and a screen reader still has them as its name. */
+.find label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: 0; }
+.place { padding: 8px 10px 4px; color: var(--text-secondary); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.entry { display: flex; min-width: 0; min-height: 44px; align-items: center; gap: 10px; border-radius: 10px; padding: 4px 10px 4px 8px; color: var(--foreground); font-size: var(--text-sm); text-decoration: none; }
+.entry[data-active] { background: var(--surface-muted); }
+.entry > svg { flex: none; }
+.text { display: grid; min-width: 0; flex: 1; line-height: 1.35; }
+.text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.text > strong { font-weight: 500; }
+.text > span { color: var(--text-secondary); font-size: var(--text-xs); }
+.glyph { display: grid; flex: none; width: 22px; place-items: center; color: var(--text-secondary); }
+/* What is no site stays in sight below a long list. */
+.after { position: sticky; bottom: 0; margin-top: 4px; border-top: 1px solid var(--border-subtle); padding-top: 4px; background: var(--surface-raised); }
+.after > .entry { min-height: 36px; }
+.none { padding: 10px; color: var(--text-secondary); font-size: var(--text-sm); }

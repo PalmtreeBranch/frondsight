@@ -32,6 +32,8 @@ export const OTHERS: Record<string, string> = { alerts: "Message", weekly: "Summ
 /** What stands in an address, as the page and the download read it. An alert that is not there is no alert, and never every alert. */
 export const askedOf = ({ rule, result }: { rule?: string; result?: string }): { rule: string | null; summaries: boolean; result: Result | null } => ({ rule: isUuid(rule) ? rule : null, summaries: rule === "summaries", result: Object.hasOwn(RESULTS, result ?? "") ? (result as Result) : null });
 const at = (id: unknown) => { const n = Number(id); return Number.isSafeInteger(n) && n > 0 ? n : null; };
+/** Why something did not arrive can say whose mail it was, also in the words of a mail server. Only the addresses in `known` stay. */
+export const unnamed = (why: string, known: string[] = []): string => why.replace(/[^\s"<>()]+@[^\s"<>()]+[^\s"<>().,;:]/g, (address, start: number) => (known.includes(address.toLowerCase()) ? address : start ? "this address" : "This address"));
 
 /** The latest first. One message to three places is one line. */
 export async function listSent(site: Site, { rule = null, summaries = false, result = null, from, to, limit = 50, offset = 0, after }: Asked = {}): Promise<{ rows: Message[]; total: number }> {
@@ -40,14 +42,15 @@ export async function listSent(site: Site, { rule = null, summaries = false, res
   if (!found.length) return { rows: [], total: 0 };
   const [rows, ways, named] = await Promise.all([sql<Row>(`select s.id, s.key, s.place, s.kind, s.rule_id, coalesce(r.name, s.rule) as rule, s.at, s.delivered_at, s.try_at, s.last_error, s.attempts, s.events, s.account_id, s.about, r.subject, r.body
     from frondsight.sent s left join frondsight.alert_rules r on r.id = s.rule_id where s.site_id = $1 and s.place <> 'raised' and s.key = any($2) order by s.id`, [site.id, found.map(row => row.key)]), waysOf(site), hasOthers(site)]);
-  const byKey = Map.groupBy(rows, row => row.key), messages: Message[] = [];
+  // Somebody who may not open the site any more is named nowhere, or an editor of this one site would learn who else is there.
+  const byKey = Map.groupBy(rows, row => row.key), messages: Message[] = [], known = ways.filter(way => way.kind === "mail").map(way => way.name.toLowerCase());
   for (const { key } of found) {
     const all = byKey.get(key); if (!all) continue;
     // What went to a phone says less, so the words are taken from another place where there is one.
     const full = all.find(row => row.about?.went && !row.place.startsWith("phone:")) ?? all.find(row => row.about && !row.place.startsWith("phone:")) ?? all.find(row => row.about), [first] = all;
     messages.push({
       key, at: first.at, kind: first.kind, rule: first.rule ? { id: first.rule_id, name: first.rule } : null, events: first.events, account: all.find(row => row.account_id)?.account_id ?? null, held: /(^|:)held:/.test(key), words: full ? await wordsOf(site, full, named) : null,
-      places: all.map(row => ({ id: Number(row.id), name: nameOf(row.place, ways), sort: ways.find(way => way.place === row.place)?.sort ?? SORTS[sortOf(row.place)] ?? row.place, kind: row.place === "before" ? "unknown" : sortOf(row.place), state: row.delivered_at ? "sent" : row.try_at ? "waiting" : "failed", at: row.delivered_at ?? row.try_at, why: row.last_error, tried: row.attempts > 0, again: !!row.about && row.place !== "before" && (row.place === "none" || ways.some(way => way.place === row.place)) && !(row.place === "none" && row.about.held) } satisfies Came)),
+      places: all.map(row => ({ id: Number(row.id), name: nameOf(row.place, ways), sort: ways.find(way => way.place === row.place)?.sort ?? SORTS[sortOf(row.place)] ?? row.place, kind: row.place === "before" ? "unknown" : sortOf(row.place), state: row.delivered_at ? "sent" : row.try_at ? "waiting" : "failed", at: row.delivered_at ?? row.try_at, why: row.last_error && unnamed(row.last_error, known), tried: row.attempts > 0, again: !!row.about && row.place !== "before" && (row.place === "none" || ways.some(way => way.place === row.place)) && !(row.place === "none" && row.about.held) } satisfies Came)),
     });
   }
   return { rows: messages, total: found[0].total };

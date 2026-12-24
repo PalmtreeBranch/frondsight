@@ -1,6 +1,6 @@
 # Settings
 
-**Settings** stands at the end of the menu and belongs to one site. An admin sees all of its tabs and can change them. A viewer sees the script and the way to connect Claude.
+**Settings** stands at the end of the menu and belongs to one site. An admin or an editor changes what stands there. A viewer sees the script and the way to connect Claude. [Who may do what](people.md#three-roles).
 
 Three fields are worth a look on the first day: the time zone, the currency and the signup event. Every report depends on them.
 
@@ -39,7 +39,7 @@ Below the form you switch [the score](score.md) and [single visits](visits.md) o
 
 ## Team
 
-On an install of your own, this tab lists everybody who may sign in. An admin invites somebody by entering an address, and gets a password to pass on, which is shown once. Everybody sees every site of the install.
+On an install of your own, this tab lists everybody who may sign in. An admin invites somebody by entering an address, and gets a password to pass on, which is shown once. They see all sites, or only those that the admin ticked. [People and roles](people.md) has the rest.
 
 You change your own password here, and see the phones and browsers that get your messages. On a service both stand on [your account](#your-account), and people belong to [the workspace](#workspace).
 
@@ -51,7 +51,7 @@ On an install of your own, this tab looks up what usually goes wrong when FrondS
 
 ## Workspace
 
-On a service your sites belong to a workspace, which has a page of its own in the menu. A viewer reads every report and changes nothing. An admin does the rest.
+On a service your sites belong to a workspace, which has a page of its own in the menu. [Three roles](people.md#three-roles) say what somebody may do there: a viewer only reads, an editor changes settings, and an admin does the rest.
 
 ### Plan and invoices
 
@@ -61,7 +61,7 @@ A cancelled plan runs to the end of the time that is paid. The page **Pricing** 
 
 ### People and invitations
 
-Under **Workspace → People** an admin invites a colleague, changes what somebody may do, or removes them. The invitation comes by mail and works for seven days.
+Under **Workspace → People** an admin invites a colleague, changes what somebody may do, or removes them. The invitation comes by mail and works for seven days. [People and roles](people.md#let-somebody-in) says what goes on without them when they leave.
 
 ### Your data
 

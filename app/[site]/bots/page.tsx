@@ -11,6 +11,7 @@ import { SeriesChart } from "@/components/app/series-chart";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Icon } from "@/components/arc/lib/icons";
+import { can } from "@/lib/auth/roles.ts";
 import { CLASSES, type BotClass } from "@/lib/bots/data.ts";
 import { idsOf, nameOf, wordsIn } from "@/lib/bots/groups.ts";
 import { count, percent, pointLabels } from "@/lib/format.ts";
@@ -25,7 +26,7 @@ const TABS = [{ value: "all", label: "All" }, ...Object.entries(CLASSES).map(([v
 export default async function Bots({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, range, query } = await openPage(params, searchParams), path = `/${site.id}/bots`, state = await botState(site);
   if (!state.last) return <Page title="Bots" lead={LEAD}><EmptyState icon={<Icon icon={AiBrain01Icon} size={20} />} title="See which assistants read your site" description="ChatGPT, Claude, Google and others run no scripts, so your own server has to tell which of them opened which page. One file or one setting does it."
-    action={member.role === "admin" ? <LinkButton href={`/${site.id}/settings?tab=bots`}>Connect it</LinkButton> : <AskAdmin workspace={site.workspace_id} />} /></Page>;
+    action={can(member.role, "manage") ? <LinkButton href={`/${site.id}/settings?tab=bots`}>Connect it</LinkButton> : <AskAdmin workspace={site.workspace_id} />} /></Page>;
 
   const type = Object.hasOwn(CLASSES, text(query.class) ?? "") ? (text(query.class) as BotClass) : undefined, bot = wordsIn([text(query.bot)])[0], doubted = text(query.unconfirmed) === "1", asked = text(query.q)?.slice(0, 200).trim(), number = pageNumber(query.p);
   // A class and a company together mean what is in both, and nothing when there is no such bot.

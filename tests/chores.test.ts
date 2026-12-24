@@ -15,10 +15,13 @@ const run = (chores: Chore[], lane: Lane = "quick", over: Partial<typeof times> 
 const due = async (...ids: string[]) => { for (const [i, id] of ids.entries()) await sql("update frondsight.chores set next_at = now() - $2::int * interval '1 minute' where coalesce(site_id, id) = $1", [id, ids.length - i]); };
 const minutes = async (id = "test", site: string | null = "s1") => (await sql("select extract(epoch from next_at - now()) / 60 as n from frondsight.chores where id = $1 and site_id is not distinct from $2", [id, site]))[0]?.n as number;
 
+/** The clock that a round looks at stands still then, and only the test moves it on. With `calm` nobody is cut short either, so a busy machine changes nothing. */
+const still = () => { vi.useFakeTimers({ toFake: ["performance"] }); }, calm = { chore: 10_000 };
+
 const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 let back: (() => void) | undefined;
 beforeEach(async () => { await reset(); await sql("delete from frondsight.chores"); errors.mockClear(); });
-afterEach(() => { back?.(); back = undefined; });
+afterEach(() => { back?.(); back = undefined; vi.useRealTimers(); });
 afterAll(stop);
 
 describe("every one of them", () => {
@@ -82,10 +85,10 @@ describe("whose turn it is", () => {
   });
 
   it("goes to six at once where somebody is called, and to two of the others", async () => {
-    back = hostedOn(); for (let n = 0; n < 9; n++) await makeSite(`s${n}`);
+    back = hostedOn(); still(); for (let n = 0; n < 9; n++) await makeSite(`s${n}`);
     for (const [lane, want] of [["outside", 6], ["quick", 2]] as const) {
-      let now = 0, most = 0; const chore = make({ id: lane, ...(lane === "outside" ? { outside: true as const } : {}) }, async () => { most = Math.max(most, ++now); await wait(25); now--; });
-      await run([chore], lane); await sql("update frondsight.chores set next_at = now()"); expect(await run([chore], lane)).toBe(9); expect(most).toBe(want);
+      let now = 0, most = 0; const chore = make({ id: lane, ...(lane === "outside" ? { outside: true as const } : {}) }, async () => { most = Math.max(most, ++now); for (let i = 0; i < 400 && most < want; i++) await wait(5); await wait(25); now--; });
+      await run([chore], lane); await sql("update frondsight.chores set next_at = now()"); expect(await run([chore], lane, calm)).toBe(9); expect(most).toBe(want);
       expect(await run([chore], lane === "quick" ? "outside" : "quick")).toBe(0);
     }
   });
@@ -101,11 +104,11 @@ describe("what it leaves behind", () => {
   });
 
   it("goes on in pieces after the others had their turn, until the round is over", async () => {
-    back = hostedOn(); await makeSite("s1"); await makeSite("s2"); await makeSite("s3");
-    const order: string[] = [], pieces = make({ id: "pieces", sites: "select 's1'" }, async (_, { state }) => { order.push(`piece ${state.n ?? 0}`); await wait(5); return { state: { n: ((state.n as number) ?? 0) + 1 }, again: 0 }; }), other = make({ id: "other", sites: "select id from frondsight.sites where id <> 's1'" }, async site => { order.push(site!.id); await wait(20); });
+    back = hostedOn(); still(); await makeSite("s1"); await makeSite("s2"); await makeSite("s3");
+    const order: string[] = [], pieces = make({ id: "pieces", sites: "select 's1'" }, async (_, { state }) => { order.push(`piece ${state.n ?? 0}`); await wait(5); vi.advanceTimersByTime(20); return { state: { n: ((state.n as number) ?? 0) + 1 }, again: 0 }; }), other = make({ id: "other", sites: "select id from frondsight.sites where id <> 's1'" }, async site => { order.push(site!.id); await wait(20); });
     await run([pieces, other]); await due("s1", "s2", "s3"); order.length = 0;
-    const began = performance.now(), done = await run([pieces, other], "quick", { round: 200 });
-    expect(order.slice(0, 2)).toEqual(["piece 0", "s2"]); expect(order).toContain("s3"); expect(done).toBeGreaterThan(5); expect(performance.now() - began).toBeLessThan(900);
+    const began = performance.now(), done = await run([pieces, other], "quick", { ...calm, round: 200 });
+    expect(order.slice(0, 2)).toEqual(["piece 0", "s2"]); expect(order).toContain("s3"); expect(done).toBe(12); expect(performance.now() - began).toBe(200);
     expect((await choreRow("pieces", "s1"))!.state.n).toBe(order.filter(name => name.startsWith("piece")).length); expect(await minutes("pieces")).toBeLessThanOrEqual(0);
   });
 
