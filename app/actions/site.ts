@@ -121,7 +121,7 @@ export const leaveOutShort = async (id: string, days: number) => run(async () =>
 /** The domains between which the id of a visitor who agreed goes along. Visits on all of them are let in. */
 export const joinHosts = async (siteId: string, value: string) => run(async () => {
   const { site } = await openSite(siteId, "admin"), { joined, added } = joinDomains(site.hostnames, hostnames(value));
-  await sql("update frondsight.sites set joined = $2, hostnames = hostnames || $3::text[] where id = $1", [site.id, joined, added]);
+  await sql("update frondsight.sites set joined = $2, hostnames = hostnames || array(select x from unnest($3::text[]) x where x <> all (hostnames)) where id = $1", [site.id, joined, added]);
   forgetSite(site.id); refresh(); return { joined: joined.map(domainToUnicode), added: added.map(domainToUnicode) };
 });
 
@@ -129,7 +129,8 @@ export const joinHosts = async (siteId: string, value: string) => run(async () =
 export const acceptHost = async (id: string, host: string) => run(async () => {
   const { site } = await openSite(id, "admin"), [name] = hostnames(host);
   if (!name) throw new Error("Choose a domain.");
-  await sql("update frondsight.sites set hostnames = array_append(hostnames, $2) where id = $1 and not ($2 = any(hostnames)) and cardinality(hostnames) between 1 and 19", [site.id, name]);
+  const [now] = await sql<{ in: boolean }>("update frondsight.sites set hostnames = case when cardinality(hostnames) between 1 and 19 and $2 <> all (hostnames) then array_append(hostnames, $2) else hostnames end where id = $1 returning hostnames = '{}' or $2 = any (hostnames) as in", [site.id, name]);
+  if (now && !now.in) throw new Error("A site can have 20 domains at most. Take one off the list first, under Settings, Site.");
   forgetSite(site.id); refresh();
 });
 export const hideSetup = async (id: string, hidden: boolean) => run(async () => { const { site } = await openSite(id, "admin"); await sql("update frondsight.sites set setup_hidden = $2 where id = $1", [site.id, hidden === true]); forgetSite(site.id); refresh(); });

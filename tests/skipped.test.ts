@@ -129,4 +129,12 @@ describe("the page about the script", () => {
     expect(await ann.run(() => acceptHost("s1", "staging.example.org"))).toEqual({ ok: true }); const after = await page(); expect(after).toContain("Visits on shop.example.net are not counted"); expect(after).toContain("Turned away in the last seven days: 1 time."); expect(after).not.toContain("staging.example.org"); expect((await notStored("s1")).refused).toHaveLength(1);
     expect((await sums())["refused:staging.example.org"]).toBe(3);
   });
+  it("lets in no more domains than a site can have, and says so", async () => {
+    const full = Array.from({ length: 20 }, (_, i) => `shop${i}.example.com`); await makeSite("s1", { hostnames: full.slice(1) }); await makeSite("s2"); const ann = await signedIn(await makeMember("ann@example.com")), list = async (id = "s1") => (await sql("select hostnames from frondsight.sites where id = $1", [id]))[0].hostnames;
+    // Twice, as from two tabs: the second finds it done.
+    for (let i = 0; i < 2; i++) expect(await ann.run(() => acceptHost("s1", "shop0.example.com"))).toEqual({ ok: true });
+    expect(await ann.run(() => acceptHost("s1", "shop.example.net"))).toEqual({ ok: false, error: "A site can have 20 domains at most. Take one off the list first, under Settings, Site." }); expect(await list()).toEqual([...full.slice(1), full[0]]);
+    // A site without a list lets every domain in, and must not begin one.
+    expect(await ann.run(() => acceptHost("s2", "shop.example.net"))).toEqual({ ok: true }); expect(await list("s2")).toEqual([]);
+  });
 });

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { form, signedIn } from "./signed-in.ts";
 import { event, session } from "./fake-stripe.ts";
-import { everything } from "./races.ts";
+import { everything, whileItWaits } from "./races.ts";
 import { at, from, hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { joinHosts, saveSite } from "../app/actions/site.ts";
 import { POST as openErase } from "../app/api/v1/erase/route.ts";
@@ -703,6 +703,9 @@ describe("domains whose visitors are one after a yes", () => {
     const prompt = (hosts: string[]) => assistantPrompt({ origin: "https://stats.example", siteId: "s1", noun: "account", signup: "signup_completed", extras: { hosts } }); expect(prompt(hosts)).toContain('frondsight("consent", false), on every page. The two tags go on each of these domains: shop.example, xn--re-xia.example.'); expect(prompt([])).not.toMatch(/consent|domains/);
     // Nothing of it stands in the code of a site that did not ask for it, because the script then needs its second file on every page.
     expect(await save("  ")).toEqual({ ok: true, joined: [], added: [] }); expect(await now()).toMatchObject({ joined: [], hostnames: ["shop.example", "other.example", "xn--re-xia.example"] }); for (const guide of GUIDES) expect(guide.code("https://stats.example", "s1", { hosts: [] })).not.toContain("data-hosts");
+    // Two tabs at once bring a domain onto the list once.
+    expect(await whileItWaits(() => save("shop.example, new.example"), "frondsight.sites where id = 's1'", "update frondsight.sites set hostnames = hostnames || '{new.example}' where id = 's1'")).toBe("done");
+    expect((await now()).hostnames).toEqual(["shop.example", "other.example", "xn--re-xia.example", "new.example"]);
   });
 });
 
