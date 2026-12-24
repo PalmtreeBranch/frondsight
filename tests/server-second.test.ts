@@ -115,14 +115,16 @@ describe("somebody who was erased", () => {
   });
 });
 
-describe("a payment that goes on with something", () => {
+describe("a renewal from a server", () => {
   it("wins no customer, wherever customers are counted, and is income as any other", async () => {
     const at = new Date(Date.now() - 60_000).toISOString(), before = new Date(Date.now() - 120_000).toISOString();
-    // Two who paid before anything was told, one who bought here, one who bought here and went on, and one who upgraded.
-    await pay([{ id: 1, amount: 10, accountId: "old", renewal: true, timestamp: at }, { id: 2, amount: 10, userId: "older", renewal: "true", timestamp: at }, { id: 3, amount: 20, accountId: "new", timestamp: at }, { id: 4, amount: 5, accountId: "both", timestamp: before }, { id: 5, amount: 5, accountId: "both", renewal: true, timestamp: at }, { id: 6, amount: 7, accountId: "up", timestamp: at, props: { reason: "change" } }]);
-    const range = resolveRange({ range: "7d" }, "UTC"); expect(await moneyTotals(await site(), range)).toMatchObject({ customers: 2, payers: 5, revenue: 57, fresh: 25, repeat: 32 });
-    const told = await reportByName("get_revenue")!.run(await site(), { range: "7d" }, memberView("admin")) as any; expect(told.totals).toMatchObject({ customers: 2, revenue: 57 });
-    const sources = await reportByName("get_sources")!.run(await site(), { range: "7d", by: "channel" }, memberView("admin")); expect(JSON.stringify(sources)).toContain('"customers":2');
+    // Two who paid before anything was told, one who bought here, one who bought here and went on.
+    await pay([{ id: 1, amount: 10, accountId: "old", renewal: true, timestamp: at }, { id: 2, amount: 10, userId: "older", renewal: "true", timestamp: at }, { id: 3, amount: 20, accountId: "new", timestamp: at }, { id: 4, amount: 5, accountId: "both", timestamp: before }, { id: 5, amount: 5, accountId: "both", renewal: true, timestamp: at }]);
+    // What Stripe calls a renewal can be the first payment after a trial, so it wins one as before.
+    await insert("events", { site_id: "s1", ts: new Date(at), name: "invoice_paid", source: "stripe", account_id: "trial", props: JSON.stringify({ reason: "renewal", customer: "trial" }), revenue: 7, currency: "USD", dedupe_key: "st:in_1" });
+    const range = resolveRange({ range: "7d" }, "UTC"); expect(await moneyTotals(await site(), range)).toMatchObject({ customers: 3, payers: 5, revenue: 57, fresh: 32, repeat: 25 });
+    const told = await reportByName("get_revenue")!.run(await site(), { range: "7d" }, memberView("admin")) as any; expect(told.totals).toMatchObject({ customers: 3, revenue: 57 });
+    const sources = await reportByName("get_sources")!.run(await site(), { range: "7d", by: "channel" }, memberView("admin")); expect(JSON.stringify(sources)).toContain('"customers":3');
   });
 });
 

@@ -138,6 +138,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **Payments from any provider, sent by your server.** `/api/v1/payments` takes payments, refunds and trials, also without an account or a visit, and what was written for DataFast works there as it is. `/api/v1/subscriptions` takes how a subscription stands now, for recurring revenue. [From your own server](docs/payments.md#from-your-own-server) has examples.
 - **A payment can be taken out of the numbers,** such as a test: one on Revenue or on the page of its account or visit, or many under **Settings → Payments**. What your server sent is deleted. What a provider tells of stops counting, also when everything is read again, and can count again, one by one or all at once. Programs have `DELETE /api/v1/payments` and `delete_payments`.
 - **`/api/v1/events` refuses `refunded: true` with an amount above zero.** Until now it counted as income. Send the amount below zero, or the refund to `/api/v1/payments`.
+- **A renewal that your server sends brings no new customer,** also when it is the first payment that FrondSight hears of. Until now it counted as one, and its amount as a first payment.
 
 ## 0.2.0, 22 December 2026
 
