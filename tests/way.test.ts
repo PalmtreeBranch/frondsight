@@ -128,8 +128,8 @@ describe("who pays, and who somebody is", () => {
     const s1 = await site(); expect((await listAccounts(s1)).rows[0].activeDays).toBe(30); expect((await reportByName("get_account")!.run(s1, { account_id: "acme" }) as any).account.activeDays).toBe(30);
   });
   it("tells two people of one account apart, also where every id begins with the same word and month", () => {
-    expect(["user_2pXkQa7Zr9mN4bVc8sTd3Lw1Ye", "user_2pXkQb1Hf6kP2nGj5xRq7Mu0Ea"].map(shortId)).toEqual(["user_…3Lw1Ye", "user_…7Mu0Ea"]); expect(shortId("auth0|64f1c2a9b8d7e6f5a4b3c2d1")).toBe("auth0|…b3c2d1");
-    expect(["user_17", "order-4711", "7c8ae8cd-3f14-4e1d-99d0-177ed4a84b8d"].map(shortId)).toEqual(["user_17", "order-4711", "7c8ae8cd"]); expect(shortId("user_abcdefgh\u{1F600}12345").isWellFormed()).toBe(true);
+    expect(["user_2pXkQa7Zr9mN4bVc8sTd3Lw1Ye", "user_2pXkQb1Hf6kP2nGj5xRq7Mu0Ea"].map(shortId)).toEqual(["user_2pXkQa7Z", "user_2pXkQb1H"]); expect(["auth0|64f1c2a9b8d7e6f5a4b3c2d1", "google-oauth2|115023401234567890123"].map(shortId)).toEqual(["auth0|64f1c2a9", "google-oauth2|11502340"]);
+    expect(["user_17", "order-4711", "7c8ae8cd-3f14-4e1d-99d0-177ed4a84b8d"].map(shortId)).toEqual(["user_17", "order-4711", "7c8ae8cd"]); expect(["shopify_7654321098765", "shopify_7654321098799"].map(shortId)).toEqual(["shopify_7654321098765", "shopify_7654321098799"]); expect(shortId("user_abcdefg\u{1F600}12345").isWellFormed()).toBe(true);
   });
   it("says when an event happened in a visit, and how long it took", async () => {
     await visit(1, 50, { pages: ["/", "/x"] }); await insert("events", { site_id: "s1", session_id: id(1), visitor_id: "v1", account_id: "acme", source: "browser", ts: ago(47), name: "asked" });
