@@ -20,14 +20,14 @@ beforeAll(() => { home = mkdtempSync(join(tmpdir(), "fs-server-")); mkdirSync(jo
 afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
 interface Answer { code: number | null; out: string; wrong: string; /** What stands behind the name of a step. */ step(name: string): string | undefined }
-interface Desk { company: Company; run(args: string[], env?: Record<string, string>): Promise<Answer>; /** What was made or changed. */ made(): Exchange[]; /** There is one of each, and all of it is as it should be. */ complete(size?: string): void }
+interface Desk { company: Company; /** With `until`, somebody presses Ctrl-C as soon as that stands there. */ run(args: string[], env?: Record<string, string>, until?: string): Promise<Answer>; /** What was made or changed. */ made(): Exchange[]; /** There is one of each, and all of it is as it should be. */ complete(size?: string): void }
 async function open(): Promise<Desk> {
   const company = await openCompany();
   return {
     company, made: () => company.seen.filter(one => one.method !== "GET" && one.status < 300),
-    async run(args, env = {}) {
+    async run(args, env = {}, until) {
       const child = spawn(process.execPath, ["--import", QUICK, script, ...args], { env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, HCLOUD_ENDPOINT: company.url, HCLOUD_TOKEN: TOKENS.full, ...env } as unknown as NodeJS.ProcessEnv });
-      let out = "", wrong = ""; child.stdout.on("data", part => { out += part; }); child.stderr.on("data", part => { wrong += part; });
+      let out = "", wrong = ""; child.stdout.on("data", part => { out += part; if (until && out.includes(until)) child.kill("SIGINT"); }); child.stderr.on("data", part => { wrong += part; });
       const code = await new Promise<number | null>(done => child.on("close", done));
       for (const token of [TOKENS.full, TOKENS.read, env.HCLOUD_TOKEN].filter(Boolean)) expect(out + wrong).not.toContain(token);
       return { code, out, wrong, step: name => out.split("\n").find(line => line.startsWith(name.padEnd(22)))?.slice(22) };
@@ -117,6 +117,12 @@ describe.concurrent("the second time", () => {
 });
 
 describe.concurrent("what gets in the way", () => {
+  test("whoever stops it hears that something is there by now, and costs money", async ({ desk: { company, run, complete } }) => {
+    expect(await run(ALL, {}, "Firewall")).toMatchObject({ code: 130, wrong: expect.stringContaining("What was made so far is there, and a server or an address costs money from the first hour.") });
+    company.trouble = (_method, path) => (path.endsWith("/change_type") ? { status: 423, code: "locked" } : undefined);
+    const { code, out, wrong } = await run(ALL, {}, "Size"); expect(code).toBe(130); expect(out).toMatch(/\nSize {18}stopped\n$/); expect(wrong).toContain("The same line goes on from there, and makes nothing twice."); expect(company.servers).toHaveLength(1);
+    company.trouble = () => undefined; expect((await run(ALL)).code).toBe(0); complete();
+  });
   test("it waits for something that is busy, and asks again when an answer got lost and asking changes nothing", async ({ desk: { company, run, complete } }) => {
     let busy = 0, lost = 0;
     company.trouble = (method, path) => (path.endsWith("/change_type") && busy++ < 3 ? { status: 423, code: "locked" } : method === "GET" && path === "/firewalls" && lost++ < 2 ? "lost before" : undefined);

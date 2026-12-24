@@ -232,9 +232,16 @@ What is left for you:
 3. Delete the token in the console. Whoever has it can do everything with this server.`);
 }
 
+const LEFT = "\nWhat was made so far is there, and a server or an address costs money from the first hour. The same line goes on from there, and makes nothing twice.";
+// Whoever stops it does not see an answer any more, and what was just asked for can be made all the same.
+process.on("SIGINT", () => {
+  if (begun) { say("stopped"); made = true; }
+  if (made) console.error(LEFT);
+  process.exit(130);
+});
 main().catch(error => {
   if (begun) say("not done");
   console.error(clean(error instanceof Stop ? error.message : error.stack));
-  if (made) console.error("\nWhat was made so far is there, and a server or an address costs money from the first hour. The same line goes on from there, and makes nothing twice.");
+  if (made) console.error(LEFT);
   process.exitCode = 1;
 });
