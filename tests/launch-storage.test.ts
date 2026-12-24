@@ -100,6 +100,14 @@ describe("a storage that is not in order", () => {
     }
   });
 
+  it("repeats the key and the secret in what it says, and neither is shown", async () => {
+    made.instead = { status: 403, body: "<Error><Code>Odd</Code><Message>key-of-acme with secret/of+acme= and secret%2Fof%2Bacme%3D has no place here.</Message></Error>" };
+    expect(await look()).toMatchObject({ fine: false, said: 'The storage does not let this key into the bucket "backups". Either the key lacks a right, or the bucket belongs to somebody else. It says: (left out) with (left out) and (left out) has no place here.' });
+  });
+  it("changes files on their way", async () => {
+    const { files } = made.buckets.backups; files.set = (name, body) => Map.prototype.set.call(files, name, body.replaceAll("\n", "\r\n")) as typeof files;
+    expect(await look()).toMatchObject({ fine: false, said: "What was read is not what was written. A storage that changes files on their way is of no use for backups." }); expect(left()).toEqual([]);
+  });
   it("does not know how to delete many files at once", async () => {
     made.many = false;
     expect(await look()).toMatchObject({ fine: false, said: "This storage deletes single files, but not many at once, which is how old backups are cleared away. Take another storage." });

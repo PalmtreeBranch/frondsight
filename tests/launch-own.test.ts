@@ -80,8 +80,10 @@ describe("the account of whoever runs the service", () => {
     await insert("agreements", { workspace_id: workspace, company: "Example Ltd", country: "Sweden", accepted_by: "jo@example.com", terms: "x", dpa: "x" });
     expect(await ownWorkspace()).toBeUndefined(); expect(await refused("account")).toMatch(/^You have no account of your own/);
     expect(await run("account", "jo@example.com")).toEqual(["Acme AB is your own workspace. It has no limit and no end, and jo@example.com is its admin.", "For a new password here. The link works once, for 1 hour:", expect.any(String), "Whoever opens it gets in as jo@example.com. Until then the password of before counts."]);
-    await makeMember("kim@example.com", "viewer", (await ownWorkspace())!.id);
+    // An admin sees every site, also one who was there for a single one before.
+    await makeMember("kim@example.com", "viewer", (await ownWorkspace())!.id, ["shop"]);
     expect(await refused("account", "kim@example.com")).toContain("account kim@example.com --yes"); await run("account", "kim@example.com", "--yes");
+    expect(await sql("select distinct only_sites from frondsight.workspace_members")).toEqual([{ only_sites: null }]);
     expect(await people()).toEqual([{ email: "jo@example.com", password: true, name: "Acme AB", role: "admin" }, { email: "jo@example.com", password: true, name: "Example Ltd", role: "admin" }, { email: "kim@example.com", password: true, name: "Acme AB", role: "admin" }]);
   });
   it("is the one of before, where an install of one's own became a service", async () => {
@@ -103,8 +105,8 @@ describe("the site of the service itself", () => {
   it("is made once, in one's own workspace, for the address of the service", async () => {
     expect(await refused("own-site")).toBe("A site needs a workspace, and you have none of your own yet. First: account you@example.com");
     await run("account", "jo@example.com");
-    const both = await Promise.all([run("own-site"), run("own-site")]), id = both[0][1].slice("OWN_SITE=".length);
-    expect(both.map(lines => lines[0]).sort()).toEqual(["Made", "There is"].map(word => `${word} a site for the public pages of this service in your own workspace. It counts their visits once .env has this line, and after a start:`)); expect(both[1][1]).toBe(`OWN_SITE=${id}`);
+    const all = await Promise.all(Array.from({ length: 8 }, () => run("own-site"))), id = all[0][1].slice("OWN_SITE=".length), said = (word: string) => `${word} a site for the public pages of this service in your own workspace. It counts their visits once .env has this line, and after a start:`;
+    expect(all.map(lines => lines[0]).sort()).toEqual([said("Made"), ...Array(7).fill(said("There is"))]); expect(new Set(all.map(lines => lines[1]))).toEqual(new Set([`OWN_SITE=${id}`]));
     expect(await sql("select id, name, hostnames, timezone, retention_months from frondsight.sites")).toEqual([{ id, name: "stats.example.com", hostnames: ["stats.example.com"], timezone: "UTC", retention_months: 24 }]);
     expect((await siteById(id))!.workspace_id).toBe((await ownWorkspace())!.id);
   });

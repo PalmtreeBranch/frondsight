@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { tryStripe } from "../lib/launch/stripe.ts";
 import { FakeBilling } from "./fake-billing.ts";
@@ -26,6 +28,11 @@ it("does not take a wrong one", async () => {
   expect((await look(`sk_live_${KEY} x`)).said).toMatch(/^A key of Stripe starts with/);
   vi.stubEnv("BILLING_STRIPE_KEY", `sk_test_${KEY}`); stripe.key = "another";
   const { fine, text } = await tryStripe(); expect(fine).toBe(false); expect(text).toEqual(["Stripe does not know the key in BILLING_STRIPE_KEY. Was it deleted or replaced there?"]);
+});
+it("never repeats the key, whatever Stripe says", async () => {
+  const odd = createServer(({ headers }, response) => { response.writeHead(402, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: `Nothing goes with ${headers.authorization}.` } })); });
+  await new Promise<void>(resolve => odd.listen(0, "127.0.0.1", resolve)); vi.stubEnv("BILLING_STRIPE_ADDRESS", `http://127.0.0.1:${(odd.address() as AddressInfo).port}`);
+  try { expect(await look(`sk_test_${KEY}`)).toMatchObject({ fine: false, said: expect.stringMatching(/ was refused with 402: Nothing goes with Bearer the key\.$/) }); } finally { odd.closeAllConnections(); odd.close(); }
 });
 it("says when Stripe takes no payments for the account yet, or does not answer", async () => {
   stripe.account.charges_enabled = false;
