@@ -1,7 +1,8 @@
 /** Payments from a server, spam protection and taking things out, tried by somebody who did not build them: what strangers send, what comes at the same moment, and what is left when it is over. */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, hostedOn, insert, keyTo, makeMember, makeSite, reset, sql, stop, UA, workspaceIn } from "./helpers.ts";
-import { Browser } from "./signed-in.ts";
+import { Browser, signedIn } from "./signed-in.ts";
+import Settings from "../app/[site]/settings/page.tsx";
 import { DELETE, POST } from "../app/api/v1/payments/route.ts";
 import { DELETE as dropSub, POST as sendSubs } from "../app/api/v1/subscriptions/route.ts";
 import { POST as sendEvents } from "../app/api/v1/events/route.ts";
@@ -105,7 +106,7 @@ describe("at the same moment", () => {
     for (const work of [() => dropPayment({ id: "s1" }, { event: id }), async () => { const want = await wantPayments(await site(), { from: "2026-05-04", to: "2026-05-04" }); return takeNow("s1", want.want, 10); }]) {
       await sql("delete from frondsight.erased"); await sql("update frondsight.events set revenue = 30, currency = 'USD', was = null, was_currency = null"); let open = () => {}; const gate = new Promise<void>(done => { open = done; }); let held = () => {}; const holds = new Promise<void>(done => { held = done; });
       const reading = tx(async db => { await hold(db); held(); await gate; await db.query("update frondsight.events set revenue = 31, currency = 'USD', was = null, was_currency = null"); }); await holds;
-      const out = work(); expect(await Promise.race([out, wait(400)]), source).toBe("waits"); open(); await reading; await out; expect(await sql("select revenue, was::float8 as was from frondsight.events")).toEqual([{ revenue: null, was: 31 }]);
+      const out = work(), first = await Promise.race([out, wait(400)]); open(); await reading; await out; expect(first, source).toBe("waits"); expect(await sql("select revenue, was::float8 as was from frondsight.events")).toEqual([{ revenue: null, was: 31 }]);
     }
   };
   it("a provider, Stripe and a database are waited for, or what they just read would count again for good", async () => {
@@ -146,5 +147,7 @@ describe("taken out", () => {
   it("in the background goes through to the end, and what came in meanwhile stays", async () => {
     await polar(40); const wanted = await wantPayments(await site(), { source: "polar", from: "2026-05-01", to: "2026-05-31" }); expect(Number(wanted.want.last)).toBe(Number(await newest("s1"))); await polar(5, 100);
     const { removeSome } = await import("../lib/ingest/remove.ts"); await startRemoval(await site(), wanted); while (await removeSome("s1", new AbortController().signal)); expect(await total()).toBeCloseTo(5 * 20.01 - 5.5, 6); expect(await removalOf("s1")).toMatchObject({ done: 40, over: expect.any(String) });
+    // How it went stands where it was asked for, and not beside the visits.
+    const person = await signedIn(await makeMember("bea@example.com")), tab = async (tab: string) => String(await person.show(Settings, { site: "s1" }, { tab })); person.finishes = false; expect(await tab("payments")).toContain("40 payments were removed"); expect(await tab("exclusions")).not.toContain("payments were removed");
   });
 });

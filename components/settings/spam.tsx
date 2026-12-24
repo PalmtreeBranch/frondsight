@@ -19,7 +19,7 @@ export const runningOf = (removal: Removal, timeZone: string) => ({ what: remova
 
 /** Protection from made-up visits, and taking out those that were counted. `rush` fills the form in with the last rush. */
 export async function SpamSettings({ site, role, rush }: { site: Site; role: Role; rush: boolean }) {
-  const [now, lists, removal] = await Promise.all([shieldNow(site), offered(site.id), removalOf(site.id)]), since = rush ? site.shield_since : null, source = since && (await mostOf(site, since)).source?.[0], today = new Date();
+  const [now, lists, last] = await Promise.all([shieldNow(site), offered(site.id), removalOf(site.id)]), removal = last && (last.want.kind !== "payments" || !last.over) ? last : null, since = rush ? site.shield_since : null, source = since && (await mostOf(site, since)).source?.[0], today = new Date();
   return <>
     <ShieldSwitch siteId={site.id} mode={site.shield} said={now && sayShield(now, site.timezone)} />
     <RemoveVisits key={`${rush} ${removal?.id}`} siteId={site.id} name={site.name} lists={{ ...lists, service: [...lists.service, "Direct"] }}
