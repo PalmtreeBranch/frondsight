@@ -76,7 +76,8 @@ export function Blocks({ blocks, around, about }: { blocks: Block[]; around: Aro
     const like = (cell: Words, i: number) => short[i] ?? (plain(cell).length <= 20 ? styles.brief : undefined);
     // Whoever hears the page tells two tables under one heading apart by their number.
     return <div key={i} className={`${ui.tableScroll} ${styles.table}`} tabIndex={0} role="region" aria-label={`${said}, ${++tables > 1 ? `table ${tables}` : "a table"}`}><table>
-      <thead><tr>{block.head.map((cell, i) => (cell.length ? <th key={i} className={short[i]} scope="col"><Say words={cell} around={around} /></th> : <td key={i} className={short[i]} />))}</tr></thead>
+      {/* Markdown needs that row also where the columns have no names. */}
+      {block.head.some(cell => cell.length) && <thead><tr>{block.head.map((cell, i) => (cell.length ? <th key={i} className={short[i]} scope="col"><Say words={cell} around={around} /></th> : <td key={i} className={short[i]} />))}</tr></thead>}
       <tbody>{block.rows.map((row, i) => <tr key={i}>{row.map((cell, i) => (i ? <td key={i} className={like(cell, i)}><Say words={cell} around={around} /></td> : <th key={i} className={like(cell, i)} scope="row"><Say words={cell} around={around} /></th>))}</tr>)}</tbody>
     </table></div>;
   });

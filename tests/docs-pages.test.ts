@@ -223,6 +223,10 @@ describe("the examples", () => {
     off = hostedOn(); const html = await open("/docs/alerts", await signedIn()), codes = [...html.matchAll(/<code>(.*?)<\/code>/g)].map(match => match[1]);
     expect(codes).toContain("/api/<wbr/>v1/<wbr/>changes/<wbr/>save_alert"); expect(codes).toContain("/pricing"); expect(codes).toContain("/blog/*"); expect(codes.filter(code => code.includes("<wbr/>")).every(code => code.startsWith("/api/"))).toBe(true);
   });
+  it("have no empty row above a table that names no columns", () => {
+    const draw = (head: string) => renderToStaticMarkup(createElement(Blocks, { blocks: parse(`${head}\n| --- | --- |\n| Pages | Host |`).blocks, about: "", around: { from: "filters", filling: {}, way: (to: string) => to } }));
+    expect(draw("| | |")).not.toContain("<thead>"); expect(draw("| | |")).toMatch(/<table><tbody><tr><th[^>]* scope="row">Pages<\/th>/); expect(draw("| | Asks |")).toMatch(/<thead><tr><td[^>]*><\/td><th[^>]*>Asks<\/th><\/tr><\/thead>/);
+  });
   it("have columns of short words that take no more room than they need, and long hosts that go on after a dot", async () => {
     off = hostedOn(); const browser = await signedIn(), tables = (html: string) => [...html.matchAll(/<table>(.*?)<\/table>/gs)].map(([, table]) => [...table.matchAll(/<tr>(.*?)<\/tr>/gs)].map(([, row]) => [...row.matchAll(/<t[hd]\b([^>]*)>(.*?)<\/t[hd]>/gs)].map(([, tag, said]) => ({ short: /class="[^"]*short/.test(tag), said: said.replace(/<[^>]+>/g, "") }))));
     const [roles] = tables(await open("/docs/people", browser)); expect(roles[0]).toEqual([{ short: false, said: "" }, { short: true, said: "Viewer" }, { short: false, said: "Editor" }, { short: true, said: "Admin" }]); let looked = 0;
