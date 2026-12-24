@@ -37,14 +37,14 @@ export function InstallGuide({ siteId, origin, noun, signup, hosts }: InstallPro
 
 /** Visits that were turned away because their domain is not on the list, with the way to let them in. */
 export function RefusedHosts({ siteId, hosts, editable }: { siteId: string; hosts: SetupState["refused"]; editable: boolean }) {
-  const { busy, error, act } = useAct(), toast = useToast(), most = hosts.slice(0, 5), more = hosts.length - most.length;
-  const letIn = (host: string, label: string) => <Button variant="secondary" size="sm" aria-label={`Let in ${host}`} disabled={busy} onClick={() => act(() => acceptHost(siteId, host), () => toast("Visits count from now on", host))}>{label}</Button>;
+  const { busy, error, act } = useAct(), [asked, ask] = useState(""), toast = useToast(), most = hosts.slice(0, 5), more = hosts.length - most.length;
+  const letIn = (host: string) => <Button variant="secondary" size="sm" aria-label={`Let in ${host}`} loading={busy && asked === host} disabled={busy && asked !== host} onClick={() => { ask(host); act(() => acceptHost(siteId, host), () => toast("Visits count from now on", host)); }}>Let in</Button>;
   if (!hosts.length) return null;
   return <Alert tone="warning" title={hosts.length === 1 ? `Visits on ${hosts[0].name} are not counted` : "Visits on some domains are not counted"}>
     {hosts.length === 1 ? "That domain is not on the list for this site." : "These domains send visits, but are not on the list for this site."}{" "}{editable ? (hosts.length === 1 ? "If it is yours, let it in." : "Let in the ones that are yours.") : "An admin can let them in."}
-    {hosts.length === 1 ? <><p>Turned away in the last seven days: {several(hosts[0].hits, "time")}.</p>{editable && <div style={{ marginTop: 10 }}>{letIn(hosts[0].name, "Let in")}</div>}</> : <>
+    {hosts.length === 1 ? <><p>Turned away in the last seven days: {several(hosts[0].hits, "time")}.</p>{editable && <div style={{ marginTop: 10 }}>{letIn(hosts[0].name)}</div>}</> : <>
       <p>Turned away in the last seven days:</p>
-      <ul className={ui.list} style={{ marginTop: 10 }}>{most.map(({ name, hits }) => <li key={name} style={{ alignItems: "center" }}><span>{name}, {several(hits, "time")}</span>{editable && letIn(name, "Let in")}</li>)}{more > 0 && <li><span>And {several(more, "other")}</span></li>}</ul></>}
+      <ul className={ui.list} style={{ marginTop: 10 }}>{most.map(({ name, hits }) => <li key={name} style={{ alignItems: "center" }}><span>{name}, {several(hits, "time")}</span>{editable && letIn(name)}</li>)}{more > 0 && <li><span>And {several(more, "other")}</span></li>}</ul></>}
     {error && <p>{error}</p>}
   </Alert>;
 }
