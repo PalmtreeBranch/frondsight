@@ -174,6 +174,12 @@ describe("Stripe", () => {
 });
 
 /** Two people paste a key at the same moment, and one of them is wrong. */
+it("tells the team two weeks before a key ends, once, and what to do about it", async () => {
+  Object.assign(process.env, { SMTP_URL: box.url, MAIL_FROM: "stats@example.com", PUBLIC_URL: HERE }); await sql("update frondsight.sites set alert_emails = '{ann@example.com}'"); const shop = await only(new FakePolar(false)); shop.sell(1, Date.now() - DAY); await connect("polar", shop.given); await read();
+  let told: Record<string, string> = {}; const until = async (days: number) => { await sql("update frondsight.payment_connections set key_until = $1", [before(-days)]); }, letters = async (days: number) => { ({ told } = await readProviders((await siteById("s1", true))!, { signal: new AbortController().signal, now: before(-days), told })); await sendDue(async () => {}); return box.letters.splice(0).map(letter => `${letter.to}: ${letter.headers.subject}\n${letter.text}`); };
+  await until(20); expect(await letters(5)).toEqual([]); const [letter, ...more] = await letters(7); expect(more).toEqual([]); expect(letter).toContain("The key for Polar ends soon"); expect(letter).toMatch(/The key ends on .+\. Make a new one, and paste it under Use another key\./); expect(letter).toContain("/s1/settings?tab=payments&open=polar"); expect(letter).not.toMatch(/polar_oat/);
+  expect(await letters(8)).toEqual([]); await until(60); expect(await letters(9)).toEqual([]); expect(await letters(50)).toEqual([expect.stringContaining("The key for Polar ends soon")]);
+});
 it("ends with one of two keys that come at once, and with the payments of that one", async () => {
   const shop = await only(new FakePolar(false)), second = `polar_oat_${"d".repeat(43)}`; shop.sell(3, Date.now() - 10 * DAY, DAY); shop.keys.set(second, { rights: ["orders:read", "subscriptions:read", "refunds:read", "disputes:read"] });
   const both = await Promise.allSettled([connect("polar", shop.given), connect("polar", { key: second })]); expect(both.some(({ status }) => status === "fulfilled")).toBe(true); await read(); expect(await total()).toEqual({ n: 3, sum: 37.5 }); expect(await sql("select count(*)::int as n from frondsight.payment_connections")).toEqual([{ n: 1 }]); await expectCounted(workspace);

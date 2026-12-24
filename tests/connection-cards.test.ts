@@ -10,8 +10,10 @@ import { Providers } from "../components/app/providers.tsx";
 import { OnlySome } from "../components/settings/products.tsx";
 import { hosted } from "../lib/core/env.ts";
 import { encrypt } from "../lib/core/secret.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { clock, date } from "../lib/format.ts";
 import { MOST, type Choice } from "../lib/payments/sold.ts";
+import { lookTwice, toldAll } from "../lib/payments/twice.ts";
 import type { State } from "../lib/workspace/standing.ts";
 
 /** What the parts that run in the browser are given. All of it stands in the page, shown or not. */
@@ -138,10 +140,19 @@ describe("the row of a payment provider", () => {
     process.env.PUBLIC_URL = "https://stats.example.com"; words = await said(); delete process.env.PUBLIC_URL; expect(words).toContain("What Creem has to say waits over there, and is fetched each time it is asked. Paste the key once more, and it tells us at once."); expect(words).not.toContain("cannot reach");
   });
 
+  it("shows payments that count twice side by side, with the short name that an account has everywhere", async () => {
+    const { workspace, tab } = await siteIn("active"), account = "7f4d7560-65db-4bd0-87f3-c17a59f77099"; await link({ connected_at: ago(90_000) }); for (const [source, key] of [["server", "s"], ["stripe", "st"]]) await paid(source, 3, { account_id: account, dedupe_key: `${key}:in_1MtHbELkdIwHu7` });
+    await toldAll("s1"); await lookTwice((await siteById("s1"))!); const { words } = await tab("payments"); expect(words).toMatch(/One payment came from your server and from Stripe Both are counted, so revenue is EUR 20 too high\. Look at the newest ones When Amount Yours Theirs .*EUR 20 Payment received 7f4d7560 Payment received Stripe .*Count only Stripe's from now on.*They are different payments/); expect(words).not.toContain(account);
+    // Whoever may not say which of the two counts is told all the same.
+    const vic = (await tab("payments", undefined, await signedIn(await makeMember("vic@example.com", "viewer", workspace)))).words; expect(vic).toContain("One payment came from your server and from Stripe"); expect(vic).not.toMatch(/Count only|They are different/);
+  });
+
   it("names another site with the same account, to whoever may open that one", async () => {
     const { workspace, tab } = await siteIn("active"), also = async (over: Record<string, unknown> = {}) => { await other({ counts: '{"shop": "org_1"}', ...over }); };
     await makeSite("s2", { workspace_id: workspace, name: "Acme Shop" }); await also(); await also({ site_id: "s2" }); await link(); await link({ site_id: "s2" }); for (const site_id of ["s1", "s2"]) await paid("stripe", 3, { site_id });
     const { words } = await tab("payments"); for (const name of ["Stripe", "Polar"]) expect(words).toContain(`This ${name} account is also connected to Acme Shop. Both sites count all of its payments.`);
+    // The same number in the sandbox is another account, whose payments are not real ones.
+    await sql("update frondsight.payment_connections set test = true where site_id = 's2'"); const real = (await tab("payments")).words; expect(real).toContain("This Stripe account is also connected"); expect(real).not.toContain("This Polar account"); await sql("update frondsight.payment_connections set test = false");
     // An editor of this site alone does not learn that there is another one.
     const pam = await makeMember("pam@example.com", "editor", workspace); await sql("update frondsight.workspace_members set only_sites = '{s1}' where member_id = $1", [pam.id]);
     const page = String(await (await signedIn(pam)).show(props => createElement(Providers, { service: { hosted: true, support: null }, children: createElement(Settings as ComponentType<any>, props) }), { site: "s1" }, { tab: "payments" })); expect(page).toContain("Polar"); expect(page).not.toMatch(/Acme Shop|also connected/);

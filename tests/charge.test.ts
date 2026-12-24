@@ -192,6 +192,20 @@ describe("an order of which nobody knows the number at Stripe", () => {
     // Or by when it was taken, which is what a message says.
     await shopify(sale(3, held(40, 7))); await paid(729, 4, 4_900); expect(await rows()).toEqual(["shopify sh:21 49 shopify_7001", "shopify sh:31 49 shopify_7001", "shopify sh:41 49 shopify_7001"]);
   });
+  it("leaves alone what cannot be its money, although it is as much", async () => {
+    const minute = 1 / 1_440, near = minute / 10, here = async (id: string) => (await rows()).filter(row => row.includes(id));
+    // The shop knows the number, and Stripe has not told of it yet. What is there was paid by somebody else at that moment.
+    await paid(999, 9 - near, 4_900); await shop([order(727, 9, "49.00")]); const both = ["woocommerce s:wc:727 49 wc_26", "stripe st:pi_999 49 cus_999"];
+    expect(await rows()).toEqual(both); expect(await words("s:wc:727")).toMatchObject({ charge: "pi_727" }); expect(await words("s:wc:727")).not.toHaveProperty("guess"); await paid(727, 9, 4_900); expect(await rows()).toEqual(both);
+    // Ten minutes apart they are two sales, whichever of them is told first.
+    await paid(801, 8 + 10 * minute, 4_900); await shopify(sale(1, [move(11, "SALE", 8, "49.0")])); await paid(802, 8 - 10 * minute, 4_900); expect([await here("sh:11"), await here("pi_801"), await here("pi_802")].map(found => found.length)).toEqual([1, 1, 1]); expect(await words("sh:11")).toMatchObject({ charge: "stripe" });
+    // This one was for an invoice, which comes a little later. The order has a payment of its own.
+    await paid(803, 7, 4_900, { invoice: "in_803" }); await shopify(sale(3, [move(31, "SALE", 7, "49.0")], 7003)); await recordStripe(site, event("invoice.paid", { id: "in_803", object: "invoice", amount_paid: 4_900, created: ago(7).getTime() / 1000, currency: "eur", customer: "cus_803", status_transitions: { paid_at: ago(7).getTime() / 1000 } }, ago(7)));
+    await paid(804, 7 - near, 4_900); expect([await here("sh:31"), await here("in_803"), await here("pi_80").then(found => found.filter(row => /pi_80[34]/.test(row)))]).toEqual([["shopify sh:31 49 shopify_7003"], ["stripe st:in_803 49 cus_803"], []]); expect(await words("sh:31")).toMatchObject({ charge: "pi_804", guess: true });
+    // Two orders that are told in one go share no payment. The second one waits for its own.
+    await paid(805, 6, 4_900); await shopify(sale(5, [move(51, "SALE", 6, "49.0")], 7005), sale(6, [move(61, "SALE", 6 - near, "49.0")], 7006)); expect([await words("sh:51"), await words("sh:61")].map(props => props?.charge).sort()).toEqual(["pi_805", "stripe"]);
+    await paid(806, 6 - near, 4_900); expect([await words("sh:51"), await words("sh:61")].map(props => props?.charge).sort()).toEqual(["pi_805", "pi_806"]); expect([...await here("sh:51"), ...await here("sh:61"), ...await here("pi_805"), ...await here("pi_806")]).toHaveLength(2);
+  });
   it("counts each of two that are alike once, and a sale beside them as well, in whatever order all of it comes", async () => {
     let n = 0; const expected: string[] = [];
     for (const way of orders(["A", "B", "a", "b", "c"])) {

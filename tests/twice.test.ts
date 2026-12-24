@@ -159,6 +159,15 @@ describe("on a site", () => {
     expect(await total()).toEqual({ n: 5, sum: 3649 });
   });
 
+  it("says nothing of an account that is ignored, whose payments are in no sum, and still counts them once", async () => {
+    await makeSite("s1", { currency: "EUR" }); await stripe(); const both = [["in_1MtHbELkdIwHu7", 49, "acme"], ["in_2NtHbELkdIwHu7", 20, "team"]] as const;
+    for (const [id, revenue, accountId] of both) { await send(paid(id, revenue, inDays(-3), { accountId })); await told({ dedupe: `st:${id}`, revenue, ts: inDays(-3), accountId }); }
+    await send(paid("bank-1", 900, inDays(-2), { accountId: "team" })); await told({ dedupe: "st:in_3PtHbELkdIwHu7", revenue: 5, ts: inDays(-9), accountId: "acme" }); await sql("update frondsight.accounts set excluded = true where id = 'team'");
+    expect(await seen()).toMatchObject({ found: { payments: 1, amounts: { EUR: 49 }, alone: 0 }, some: [{ account: "acme" }] });
+    // Somebody may count the account again one day.
+    await countOnce(await site(), true); expect(await sql("select source, account_id, revenue::float8 from frondsight.events where revenue is not null order by revenue")).toEqual([["stripe", "acme", 5], ["stripe", "team", 20], ["stripe", "acme", 49], ["server", "team", 900]].map(([source, account_id, revenue]) => ({ source, account_id, revenue })));
+  });
+
   it("a payment that only the shop tells of is spoken of as one, before the choice and after it", () => {
     const found = { alone: 1, aloneAmounts: { EUR: 900 }, own: ["server" as const], days: 90 }, several = { ...found, alone: 3, aloneAmounts: {}, own: [] };
     expect(aloneWords(found, ["stripe"], false)).toEqual({ title: "One payment came only from your server", text: "It came to EUR 900, and Stripe does not know it. It stays as it is. Later ones like it, such as bank transfers, would not be counted any more." });
@@ -250,6 +259,12 @@ describe("on a site", () => {
     expect(await sql("select customer_id, account_id from frondsight.stripe_customers order by 1")).toEqual([{ customer_id: "cus_1", account_id: "acme" }, { customer_id: "polar:c1", account_id: "globex" }]);
     expect(await sql("select source, account_id from frondsight.events where revenue is not null order by 1")).toEqual([{ source: "polar", account_id: "globex" }, { source: "stripe", account_id: "acme" }]);
     expect(await sql("select id from frondsight.accounts order by 1")).toEqual([{ id: "acme" }, { id: "globex" }]);
+  });
+  it("leaves a customer alone who pays for two accounts, because nobody can say which of them that is", async () => {
+    await makeSite("s1", { currency: "EUR" }); await stripe(); await sql("insert into frondsight.accounts (site_id, id) values ('s1', 'cus_1')"); await tx(db => tieCustomer(db, "s1", "cus_1", "cus_1"));
+    for (const [id, accountId] of [["in_1MtHbELkdIwHu7", "acme"], ["in_2NtHbELkdIwHu7", "globex"]]) { await told({ dedupe: `st:${id}`, revenue: 49, ts: inDays(-3), accountId: "cus_1", props: { customer: "cus_1" } }); await send(paid(id, 49, inDays(-3), { accountId })); }
+    expect(await seen()).toMatchObject({ found: { payments: 2 } }); await countOnce(await site(), true); expect(await total()).toEqual({ n: 2, sum: 98 });
+    expect(await sql("select customer_id, account_id from frondsight.stripe_customers")).toEqual([{ customer_id: "cus_1", account_id: "cus_1" }]); expect(await sql("select distinct account_id from frondsight.events where source = 'stripe'")).toEqual([{ account_id: "cus_1" }]);
   });
   it("and with them whoever paid in the same visit, when that is all that was known", async () => {
     await makeSite("s1", { currency: "EUR" }); await stripe(); const guest = "buyer_0123456789ab"; await sql("insert into frondsight.accounts (site_id, id) values ('s1', $1)", [guest]);
