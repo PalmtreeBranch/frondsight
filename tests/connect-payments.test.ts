@@ -104,4 +104,11 @@ describe("a message", () => {
     // Another key for the same shop does not ask anybody to paste the secret over there once more.
     await connect("woocommerce", shop.given); expect((await state("woocommerce")).secret).toBe(secret);
   });
+  it("without a time in its signature counts once, however often somebody sends it again", async () => {
+    const shop = await start(new FakeWooCommerce(false)); shop.sell(1, Date.now() - DAY); await connect("woocommerce", shop.given); const { secret } = await state("woocommerce"), who = await signedIn(await makeMember("cy@example.com", "viewer", (await siteById("s1"))!.workspace_id));
+    const says = async (order: unknown, delivery: string) => { const body = JSON.stringify(order); return (await (who.run(() => send("woocommerce", body, { "x-wc-webhook-topic": "order.updated", "x-wc-webhook-delivery-id": delivery, "x-wc-webhook-signature": sign(secret!, body, "base64") })) as Promise<Response>)).status; };
+    for (const delivery of ["d1", "d1", "d1", "d2"]) expect(await says(shop.orders[0], delivery)).toBe(200); expect(await total()).toEqual({ n: 1, sum: 12.5 }); expect(await state("woocommerce")).toMatchObject({ messages: 2, payments: 1 });
+    // Five hundred of them are remembered, and the oldest ones go.
+    await sql("update frondsight.payment_connections set heard = (select array_agg('x' || i) from generate_series(1, 499) i)"); for (const delivery of ["d3", "d4", "d3", "x499", "x1"]) await says(shop.orders[0], delivery); expect(await state("woocommerce")).toMatchObject({ messages: 5 }); expect((await sql("select cardinality(heard) as n from frondsight.payment_connections"))[0].n).toBeLessThanOrEqual(500);
+  });
 });

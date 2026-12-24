@@ -14,6 +14,7 @@ import { stripeClient } from "../lib/stripe/client.ts";
 import { connectStripe, stripeState } from "../lib/stripe/connect.ts";
 import { readDueStripe } from "../lib/stripe/due.ts";
 import { readStripe, stripeMinutes } from "../lib/stripe/run.ts";
+import { written } from "../lib/usage/meter.ts";
 import { GET as live } from "../app/api/app/[site]/live/route.ts";
 import { FakeCreem, FAKES, type FakeProvider } from "./fake-providers.ts";
 import { event, FakeStripe, seconds, session } from "./fake-stripe.ts";
@@ -151,6 +152,11 @@ describe("on a service", () => {
     const shop = await withStripe(), later = vi.fn(); await pass(1); expect(ago((await askPaymentsSoon("s1", later))!.at)).toBe(1); expect(later).not.toHaveBeenCalled(); expect(await waits()).toEqual(["stripe"]);
     shop.add("/v1/events", event("checkout.session.completed", session(new Date().toISOString(), { id: "cs_live_new1", amount_total: 900, currency: "eur" }), new Date().toISOString()));
     await readDueStripe(new Date(), site => readStripe(site, { client: quick })); expect(await here("st:cs_live_new1")).toBe(true); expect(shop.asked).toHaveLength(1); expect(ago((await soon())!.at)).toBe(0); expect(await waits()).toEqual([]);
+  });
+  it("reads no other provider while the month has no room, and goes on where it was once it has", async () => {
+    const shop = await sells("polar"), paid = shop.sold(900, Date.now() - 1_000), room = async (events: number) => { await written(true); await sql("insert into frondsight.usage as u (workspace_id, day, events) values ($1, current_date, $2) on conflict (workspace_id, day) do update set events = u.events + excluded.events", [workspace, events]); (globalThis as any).__frondsightMeter.seen.clear(); (globalThis as any).__frondsightStandings.clear(); };
+    await pass(31); await room(1e9); await readAll(); expect(shop.asked).toEqual([]); expect(await here(keyOf("polar", paid))).toBe(false); expect(await stands()).toMatchObject({ error: null, stage: null });
+    await room(-1e9); await readAll(); expect(await here(keyOf("polar", paid))).toBe(true);
   });
   it("asks nobody for a workspace that takes nothing in, and says until when it knows", async () => {
     await withStripe(); await sells("polar"); await pass(3); await sql("update frondsight.workspaces set ended_at = $1", [new Date(Date.now() - 20 * DAY)]); await sql("update frondsight.billing set status = 'canceled'");

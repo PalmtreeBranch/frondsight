@@ -179,6 +179,14 @@ describe("the past", () => {
     expect(await money()).toEqual(["2026-10-05 invoice_paid 400 org_a", "2026-10-20 invoice_paid 600 org_a", "2026-11-15 invoice_paid 1000 org_a"]);
     expect(await worth(sub.id)).toEqual(["2026-10-01 1000 null bill"]);
   });
+
+  it("counts all of an invoice that names only some of its payments, as Stripe does after the first ten", async () => {
+    await makeSite(); const buyer = shop.add("/v1/customers", customer("2026-10-01", { account_id: "org_a" })), plan = price(100000), sub = shop.add("/v1/subscriptions", subscription(buyer, [[plan]], "2026-10-01"));
+    const bill = shop.add("/v1/invoices", invoice(sub, [{ amount: 100000, from: "2026-10-01", to: "2026-11-01", price: plan }], { payment: "pi_part1", paid_at: "2026-10-20" })), [one] = bill.payments.data, part = (name: string, amount: number, day: string) => ({ ...one, id: `inpay_${name}`, amount_paid: amount, payment: { type: "payment_intent", payment_intent: `pi_${name}` }, status_transitions: { canceled_at: null, paid_at: seconds(day) } });
+    bill.payments.data = [part("part2", 35000, "2026-10-20"), part("part1", 40000, "2026-10-05")]; await connect(); await read();
+    // Nobody says when the rest came in, so it stands with the first of them.
+    expect(await money()).toEqual(["2026-10-05 invoice_paid 650 org_a", "2026-10-20 invoice_paid 350 org_a"]);
+  });
 });
 
 describe("what is new", () => {

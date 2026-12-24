@@ -88,6 +88,21 @@ describe("what several messages tell of one payment", () => {
     expect(await only(it => [it.pi("a", 5_000), it.cs("x", "a", 5_000), it.pi("b", 5_000), it.bill("in1", 5_000)])).toBe("cs_x 5000 a, in1 5000 b guess");
     for (const state of (await every(it => [it.pi("a", 5_000), it.pi("b", 5_000), it.bill("in1", 5_000)])).keys()) expect(["alone 5000 a, in1 5000 b guess", "alone 5000 b, in1 5000 a guess"]).toContain(state);
   });
+  it("takes nothing for the payment of an invoice that came in minutes away from it", async () => {
+    expect(await only(it => [it.pi("a", 5_000, { at: AT - 600 }), it.bill("in1", 5_000)])).toBe("alone 5000 a, in1 5000 ?");
+    expect(await only(it => [it.pi("a", 5_000, { at: AT - 600 }), it.pi("b", 5_000), it.bill("in1", 5_000), it.back("a", 1_000)])).toBe("alone 5000 a, back -1000 a, in1 5000 b guess");
+  });
+  it("lets an invoice wait for its own payment again when the one it seemed to have was for another", async () => {
+    expect(await only(it => [it.pi("a", 5_000), it.bill("in1", 5_000), it.inpay("a", "in2", 5_000), it.bill("in2", 5_000), it.pi("b", 5_000)])).toBe("in1 5000 b guess, in2 5000 a");
+    // The other one has not come yet, and its payment waits for it.
+    expect(await only(it => [it.pi("a", 5_000), it.bill("in1", 5_000), it.inpay("a", "in2", 5_000), it.pi("b", 5_000)])).toBe("alone 5000 a, in1 5000 b guess");
+  });
+  it("takes the fewest payments that make up an invoice where several would, and counts the others as sales", async () => {
+    const day = 86_400, found = await every(it => [it.pi("a", 6_000, { at: AT - day }), it.pi("b", 4_000), it.pi("c", 3_000, { at: AT - 2 * day }), it.pi("d", 3_000, { at: AT - 3 * day }), it.bill("in1", 10_000)]), few = "alone 3000 c, alone 3000 d, in1 4000 b guess, in1 6000 a guess";
+    expect([...found.values()].flat()).toHaveLength(120); expect(found.get(few)!.filter(order => order.endsWith("invoice.paid"))).toHaveLength(24);
+    // Where the invoice comes first, the first ones that fit are taken, and it is never one more or one less.
+    for (const state of found.keys()) expect([few, "alone 6000 a, in1 3000 c guess, in1 3000 d guess, in1 4000 b guess"]).toContain(state);
+  });
   it("puts an invoice together that was paid in parts, on different days", async () => {
     const parts = (it: World) => [it.pi("a", 6_000, { at: AT - 86_400 }), it.inpay("a", "in1", 6_000, AT - 86_400), it.pi("b", 4_000), it.inpay("b", "in1", 4_000), it.bill("in1", 10_000)];
     expect(await only(parts)).toBe("in1 4000 b, in1 6000 a"); expect(await sql("select distinct (extract(epoch from ts))::int - $1::int as at, coalesce(was, revenue)::float8 as amount from frondsight.events order by 1", [AT])).toEqual([{ at: -86_400, amount: 60 }, { at: 0, amount: 40 }]);
