@@ -203,6 +203,11 @@ describe("what a link shows", () => {
     expect(String(await see(id, nobody, { range: "30d", country: "NO" }))).toContain("A page with a filter says nothing about money"); expect(JSON.stringify(await list(id, "browser", "&country=NO"))).not.toMatch(/revenue|customers/);
     // All together may be read, as whoever ticked the amounts wanted.
     expect(await ask({})).toMatchObject({ unpaid: false, board: { totals: { revenue: 4321 + 28_076 }, previousTotals: { revenue: 21 } } }); expect(String(await see(id))).not.toContain("says nothing about money");
+    // What is in no sum is said without the amount, and only to those who see amounts.
+    const plain = await make({ shows: ["web"] }), told = async (link: string, query?: object) => { forget(); return String(await see(link, nobody, { range: "30d", ...query })); }; expect(await told(id)).not.toContain("another currency");
+    await insert("events", { site_id: "s1", ts: at(28), name: "payment", source: "server", revenue: 777, currency: "NOK" });
+    expect(await told(id)).toContain("The amounts are in EUR. What was paid in another currency is not in them."); expect(await told(id)).not.toMatch(/777|NOK/);
+    for (const page of [await told(plain), await told(id, { country: "NO" })]) expect(page).not.toContain("another currency");
     // What is not known is no zero.
     expect(rateOf({ key: "revenue", unit: "money" }, some.board.totals)).toBeNull();
   });
