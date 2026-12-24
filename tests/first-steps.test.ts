@@ -4,19 +4,21 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { openMailbox } from "./mailbox.ts";
 import { askForSignup } from "../app/actions/auth.ts";
-import { createSite } from "../app/actions/site.ts";
+import { createSite, saveSite } from "../app/actions/site.ts";
 import { GET as status } from "../app/api/app/[site]/status/route.ts";
 import New from "../app/new/page.tsx";
 import SignupPage from "../app/signup/page.tsx";
 import WelcomePage from "../app/welcome/page.tsx";
 import { InstallStatus } from "../components/app/install-guide.tsx";
 import { PolicyRules } from "../components/app/policy-rules.tsx";
+import { zoneHere } from "../components/app/time-zone.tsx";
 import { hostIn } from "../lib/core/typed.ts";
 import { NO_WEBSITE, readable, websiteOf } from "../lib/core/website.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { search } from "../lib/docs/search.ts";
 import { countLeftOut } from "../lib/ingest/left-out.ts";
 import { notStored, skip, skippedWritten } from "../lib/ingest/skipped.ts";
@@ -24,6 +26,7 @@ import { GUIDES, assistantPrompt, troublePrompt } from "../lib/install.ts";
 import { currencyAt } from "../lib/money/guess.ts";
 import { COUNTRIES, homeMoney } from "../lib/money/home.ts";
 import { ZONES } from "../lib/places/zones.ts";
+import { reportByName } from "../lib/reports/registry.ts";
 import { additions, POLICIES } from "../lib/policy.ts";
 import { LEAD_TAGS } from "../lib/lead-tags.ts";
 import { QUEUE, QUEUE_HASH } from "../lib/snippet.ts";
@@ -97,6 +100,24 @@ describe("what a site begins with", () => {
     for (const [currency, codes] of Object.entries(COUNTRIES)) for (const code of codes.split(" ")) for (const zone of ZONES[code].split(" ")) expect(at(zone), zone).toBe(currency);
     // It goes along with the page.
     expect(JSON.stringify(money).length).toBeLessThan(4_000);
+  });
+});
+
+describe("the time zone of a new site", () => {
+  it("is one that the database knows too, by whatever name a browser calls it", async () => {
+    const ann = await signedIn(await makeMember("ann@example.com")); let n = 0;
+    // As Chrome names them in India, Ukraine, Vietnam, Argentina and Nepal. Many servers only have the new names, and there retention and the accounts of such a site would fail.
+    for (const [zone, city, hours] of [["Asia/Calcutta", /^Asia\/(Calcutta|Kolkata)$/, 5.5], ["Europe/Kiev", /^Europe\/(Kiev|Kyiv)$/, 2], ["Asia/Saigon", /^Asia\/(Saigon|Ho_Chi_Minh)$/, 7], ["America/Buenos_Aires", /Buenos_Aires$/, -3], ["Asia/Katmandu", /mandu$/, 5.75], ["Europe/Stockholm", /^Europe\/Stockholm$/, 1], ["UTC", /^UTC$/, 0]] as const) {
+      expect(await add(ann, { website: `shop-${++n}.example`, timezone: zone }), zone).toMatch(/^\/shop-/);
+      const [made] = await sql("select timezone, extract(epoch from '2026-12-01T00:00Z'::timestamptz at time zone timezone - '2026-12-01'::timestamp) / 3600 as hours from frondsight.sites where hostnames = $1", [[`shop-${n}.example`]]); expect(made.timezone).toMatch(city); expect(Number(made.hours), zone).toBe(hours);
+    }
+    // Saving the settings does the same, also for a site from before.
+    await makeSite("old", { timezone: "Asia/Calcutta" }); expect(await ann.run(() => saveSite("old", form({ name: "Old", timezone: "Asia/Calcutta", currency: "INR" })))).toEqual({ ok: true }); const [old] = await sql("select timezone, now() at time zone timezone as there from frondsight.sites where id = 'old'"); expect(old.timezone).toMatch(/^Asia\/(Calcutta|Kolkata)$/);
+    const at = inDays(-1); await insert("accounts", { site_id: "old", id: "a1", created_at: at, first_seen_at: at, last_seen_at: at }); await insert("events", { site_id: "old", name: "made", source: "server", ts: at, account_id: "a1" });
+    for (const [name, args] of [["get_retention", {}], ["list_accounts", {}], ["get_account", { account_id: "a1" }]] as const) await expect(siteById("old", true).then(site => reportByName(name)!.run(site!, args as never)), name).resolves.toBeTruthy();
+    // A computer that does not say where it is.
+    const said = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions"); for (const nothing of ["Etc/Unknown", "", undefined]) { said.mockReturnValue({ timeZone: nothing } as Intl.ResolvedDateTimeFormatOptions); expect(zoneHere()).toBe("UTC"); } said.mockRestore(); expect(zoneHere()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(await add(ann, { website: "other.example", timezone: "Atlantis/Capital" })).toEqual(refused('"Atlantis/Capital" is not a time zone. Write it like Europe/Stockholm.'));
   });
 });
 

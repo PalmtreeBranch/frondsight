@@ -11,7 +11,7 @@ import { useAct } from "./act";
 import { AuthLayout } from "./auth-layout";
 import { LinkButton } from "./link-button";
 import type { Place } from "./member-shell";
-import { TimeZone } from "./time-zone";
+import { TimeZone, zoneHere } from "./time-zone";
 import { cx, Page, ui } from "./ui";
 import { useHydrated } from "./use-hydrated";
 
@@ -24,7 +24,7 @@ const title = "Add a site", lead = "A site is one product: its website, its app 
  */
 export function NewSite({ foot, places, chosen, website = "", problem, money }: { foot?: ReactNode; places?: Place[]; chosen?: string; /** The one that they wrote down before they signed up. */ website?: string; /** What is wrong with it. */ problem?: string; money: HomeMoney }) {
   // The browser knows the time zone, the server does not. Until it has said so, nothing can be sent, or the days of the site would begin at the wrong hour.
-  const zone = useHydrated() ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" : "", unit = currencyAt(zone, money);
+  const zone = useHydrated() ? zoneHere() : "", unit = currencyAt(zone, money);
   const [typed, setTyped] = useState(website), [open, setOpen] = useState(false), [twin, setTwin] = useState<Twin>(), [tried, setTried] = useState(false), { busy, error, setError, act } = useAct(), form = useRef<HTMLFormElement>(null), name = useRef<HTMLInputElement>(null), address = useRef<HTMLInputElement>(null), found = useRef<HTMLDivElement>(null);
   const host = hostIn(typed), wrong = tried ? error : problem, unknown = !open && wrong === NO_WEBSITE;
   useEffect(() => { if (open) name.current?.focus(); }, [open]);
