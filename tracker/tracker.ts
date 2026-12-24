@@ -222,10 +222,10 @@ declare const WHOLE: boolean;
   if (handed) history.replaceState(history.state, "", address);
   let asking: Promise<unknown> | undefined, planned: any = 0;
   // In this order for good: a browser can keep an older file of the two for a day.
-  const load = () => WHOLE || (asking ||= import(beside("f-more.js")).then(file => { more = file.default(send, data, run, scrub, details, local, handed); }, () => {}));
+  const load = () => WHOLE || (asking ||= import(beside("f-more.js")).then(file => { more = file.default(send, data, scrub, details, local, handed); }, () => {}));
   // Much of a page often arrives after this script, and all sites with such a mark need the second file.
   const seek = () => { planned = 0; if (document.querySelector("[data-frondsight-seen]")) load(); more(Tell.Look); };
-  if (WHOLE) more = second(send, data, run, scrub, details, local, handed);
+  if (WHOLE) more = second(send, data, scrub, details, local, handed);
   new MutationObserver(() => { planned ||= setTimeout(seek, 500); }).observe(document, { childList: true, subtree: true });
   seek();
   const asks = JSON.stringify(data) + location.hash;

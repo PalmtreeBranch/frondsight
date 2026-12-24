@@ -31,7 +31,7 @@ const PASS = /^([\w-]*)_([A-Za-z0-9-]{16,40})_([0-9a-z]+)$/, LASTS = 120_000;
 /** The same as the page of an app that has its pages behind #. */
 const PAGE = /\/frondsight_id_[\w-]+$/;
 
-export default function second(send: Send, data: Record<string, string | undefined>, run: (command: string, ...args: any[]) => unknown, scrub: (path: string) => string, details: (element: HTMLElement) => object, /** The address is one for trying things out, and the tag does not say that it counts. */ local: boolean, handed?: string): More {
+export default function second(send: Send, data: Record<string, string | undefined>, scrub: (path: string) => string, details: (element: HTMLElement) => object, /** The address is one for trying things out, and the tag does not say that it counts. */ local: boolean, handed?: string): More {
   const w = window as any, nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const tried = <T>(what: () => T): T | undefined => { try { return what(); } catch { /* there is none then */ } };
   const kept = (key: string) => tried(() => localStorage.getItem("frondsight_" + key)) || undefined;
