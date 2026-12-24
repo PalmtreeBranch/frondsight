@@ -11,6 +11,7 @@ import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Select } from "@/components/arc/select/select";
 import { StatusDot } from "@/components/arc/status-dot/status-dot";
 import { several } from "@/lib/format.ts";
+import { carry } from "@/lib/href.ts";
 import { assistantPrompt, EXTRAS, GUIDES, troublePrompt, type Extras } from "@/lib/install.ts";
 import type { SetupState } from "@/lib/setup-steps.ts";
 import { useAct } from "./act";
@@ -21,6 +22,7 @@ import { useService, useToast } from "./providers";
 import { toTop } from "./to-top";
 import { cx, ui } from "./ui";
 import { usePolling } from "./use-polling";
+import { useQuery } from "./use-query.ts";
 
 export interface InstallProps { siteId: string; origin: string; /** Where the tag loads the script from: a name of the site's own, or the same. */ tag?: string; noun: string; signup: string; /** The domains whose visitors are one after a yes. */ hosts?: string[] }
 const LOCAL = /^https?:\/\/(localhost|127\.|\[::1\]|[^/]*\.(local|localhost)(:|$))/;
@@ -65,6 +67,7 @@ const PATIENCE = 60_000;
  * On a service it says instead when nothing is taken in.
  */
 export function InstallStatus({ siteId, origin, own, domains = [], editable = true, stopped: known }: { siteId: string; /** Where the script comes from. */ origin: string; /** That is a name of the site's own. */ own?: boolean; /** Where visits count. None means everywhere. */ domains?: string[]; editable?: boolean; /** Why nothing is taken in, as far as the server knew when it made the page. */ stopped?: string }) {
+  const { search } = useQuery(), settings = (own: Record<string, string>) => carry(`/${siteId}/settings`, search, own);
   const router = useRouter(), toast = useToast(), { data } = usePolling<SetupState>(`/api/app/${siteId}/status`, 4_000), stopped = data ? data.stopped : known, arrived = !!data?.visit && !stopped, website = websiteIn(domains), [late, setLate] = useState(false);
   useEffect(() => { const timer = setTimeout(() => setLate(true), PATIENCE); return () => clearTimeout(timer); }, []);
   // The page grows its charts now, and whoever waited at the end of the guide should see them.
@@ -76,11 +79,11 @@ export function InstallStatus({ siteId, origin, own, domains = [], editable = tr
     {!!data?.refused.length && <RefusedHosts siteId={siteId} hosts={data.refused} editable={editable} />}
     {/* It opens by itself once, and stays as somebody leaves it after that. */}
     {!arrived && <details open={late}><summary className={ui.link}>{late ? "Nothing yet? One of these usually keeps it away" : "Nothing arriving?"}</summary><div className={cx(ui.stack, styles.causes)}><ol className={ui.bullets}>
-      <li><strong>This browser is left out.</strong> If you once did that yourself, open your site with <span className={ui.code}>?frondsight=count</span> after the address. What stands under <Link className={ui.link} href={`/${siteId}/settings?tab=exclusions`}>Exclusions</Link> is left out too{data?.left ? `. In the last seven days that happened ${several(data.left, "time")}` : ""}.</li>
-      <li><strong>A blocker stops the script.</strong> Try a private window without extensions. If that helps, load the script <Link className={ui.link} href={`/${siteId}/settings?tab=domain`}>from your own domain</Link>.</li>
+      <li><strong>This browser is left out.</strong> If you once did that yourself, open your site with <span className={ui.code}>?frondsight=count</span> after the address. What stands under <Link className={ui.link} href={settings({ tab: "exclusions" })}>Exclusions</Link> is left out too{data?.left ? `. In the last seven days that happened ${several(data.left, "time")}` : ""}.</li>
+      <li><strong>A blocker stops the script.</strong> Try a private window without extensions. If that helps, load the script <Link className={ui.link} href={settings({ tab: "domain" })}>from your own domain</Link>.</li>
       <li><strong>Your banner waits for a yes.</strong> If it loads scripts only after somebody has agreed, agree on your own site first.</li>
       <li><strong>A content security policy forbids it.</strong> Then the browser console on your site names it.<details><summary className={ui.link}>What to add to the policy</summary><div className={styles.causes}><PolicyRules origin={origin} /></div></details></li>
-      <li><strong>The domain is not on the list.</strong> {domains.length ? <>Visits count only on {new Intl.ListFormat("en-GB").format([...domains.slice(0, 5), ...(domains.length > 5 ? [several(domains.length - 5, "other")] : [])])}, with all subdomains.{editable && <> Add others under <Link className={ui.link} href={`/${siteId}/settings`}>Site</Link>.</>}</> : "This site accepts any domain."} On localhost they count only with <span className={ui.code}>data-local="true"</span> on the script tag.</li>
+      <li><strong>The domain is not on the list.</strong> {domains.length ? <>Visits count only on {new Intl.ListFormat("en-GB").format([...domains.slice(0, 5), ...(domains.length > 5 ? [several(domains.length - 5, "other")] : [])])}, with all subdomains.{editable && <> Add others under <Link className={ui.link} href={settings({})}>Site</Link>.</>}</> : "This site accepts any domain."} On localhost they count only with <span className={ui.code}>data-local="true"</span> on the script tag.</li>
       <li><strong>Your site still shows an old page.</strong> Publish it again, and empty its cache. A caching plugin can also delay scripts until somebody moves the mouse, or put them all into one file. Leave f.js out of both.</li>
       <li><strong>This device cannot reach the script.</strong> <a className={ui.link} href={`${origin}/f.js`} target="_blank" rel="noreferrer">Open it</a> on the device where you try your site. If no code shows up, something on the way blocks it.</li>
     </ol>
