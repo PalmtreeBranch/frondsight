@@ -2,9 +2,9 @@ import { sha256 } from "../core/secret.ts";
 import { tx, type Queryable } from "../core/db.ts";
 import { forgetMessages, tellErased } from "../alerts/forget.ts";
 
-type Kind = "account" | "user" | "customer" | "lead";
+export type Kind = "account" | "user" | "customer" | "lead" | "visitor";
 /** What is left of an erased id: enough to recognise it when it is sent again, and nothing that says whose it was. */
-const mark = (siteId: string, kind: Kind, id: string) => sha256(`${siteId}:${kind}:${id}`);
+export const mark = (siteId: string, kind: Kind, id: string) => sha256(`${siteId}:${kind}:${id}`);
 
 export type Gone = (kind: Kind, id: string | null | undefined) => boolean;
 
@@ -32,37 +32,80 @@ const NOTHING: Erased = { found: false, events: 0 };
 const holds = async (db: Queryable, siteId: string, table: "accounts" | "users", column: "account_id" | "user_id", id: string) =>
   !!(await db.query(`select 1 where exists (select 1 from frondsight.${table} where site_id = $1 and id = $2) or exists (select 1 from frondsight.events where site_id = $1 and ${column} = $2)${table === "accounts" ? " or exists (select 1 from frondsight.stripe_customers where site_id = $1 and account_id = $2)" : ""}`, [siteId, id])).rowCount;
 
+/** Removes an account with all that is under it, and gives back how many events that were. */
+async function dropAccount(db: Queryable, siteId: string, accountId: string, people: string[]): Promise<number> {
+  const customers = (await db.query("select customer_id from frondsight.stripe_customers where site_id = $1 and account_id = $2", [siteId, accountId])).rows.map(row => row.customer_id as string);
+  // The marks go in first, so an event that arrives while the rest is being removed is already refused.
+  await forget(db, siteId, "account", [accountId]);
+  await forget(db, siteId, "user", people);
+  await forget(db, siteId, "customer", customers);
+  const events = await db.query("delete from frondsight.events where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
+  await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
+  await dropLeads(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
+  for (const table of ["users", "alert_firings", "sent", "stripe_customers", "subscriptions"]) await db.query(`delete from frondsight.${table} where site_id = $1 and account_id = $2`, [siteId, accountId]);
+  // Until somebody signed up, a message can have named them by their number at the payment company.
+  await forgetMessages(db, siteId, [accountId, ...customers], people);
+  await db.query("delete from frondsight.accounts where site_id = $1 and id = $2", [siteId, accountId]);
+  await tellErased(db, siteId, accountId);
+  return events.rowCount ?? 0;
+}
+
 /** Everything known about one account and the people in it, removed for good. */
 export async function eraseAccount(siteId: string, accountId: string): Promise<Erased> {
   return tx(async db => {
     if (!(await holds(db, siteId, "accounts", "account_id", accountId))) return NOTHING;
-    const people = (await db.query("select id from frondsight.users where site_id = $1 and account_id = $2", [siteId, accountId])).rows.map(row => row.id as string);
-    const customers = (await db.query("select customer_id from frondsight.stripe_customers where site_id = $1 and account_id = $2", [siteId, accountId])).rows.map(row => row.customer_id as string);
-    // The marks go in first, so an event that arrives while the rest is being removed is already refused.
-    await forget(db, siteId, "account", [accountId]);
-    await forget(db, siteId, "user", people);
-    await forget(db, siteId, "customer", customers);
-    const events = await db.query("delete from frondsight.events where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
-    await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
-    await dropLeads(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
-    for (const table of ["users", "alert_firings", "sent", "stripe_customers", "subscriptions"]) await db.query(`delete from frondsight.${table} where site_id = $1 and account_id = $2`, [siteId, accountId]);
-    // Until somebody signed up, a message can have named them by their number at the payment company.
-    await forgetMessages(db, siteId, [accountId, ...customers], people);
-    await db.query("delete from frondsight.accounts where site_id = $1 and id = $2", [siteId, accountId]);
-    await tellErased(db, siteId, accountId);
-    return { found: true, events: events.rowCount ?? 0 };
+    const people = (await db.query("select id from frondsight.users where site_id = $1 and account_id = $2 union select id from frondsight.accounts where site_id = $1 and id = $2 and is_user", [siteId, accountId])).rows.map(row => row.id as string);
+    return { found: true, events: await dropAccount(db, siteId, accountId, people) };
   }, { slow: true });
 }
 
 export async function eraseUser(siteId: string, userId: string): Promise<Erased> {
   return tx(async db => {
-    if (!(await holds(db, siteId, "users", "user_id", userId))) return NOTHING;
+    // Who is an account by themself goes with all that is under it, such as payments.
+    const alone = !!(await db.query("select 1 from frondsight.accounts where site_id = $1 and id = $2 and is_user", [siteId, userId])).rowCount;
+    if (!alone && !(await holds(db, siteId, "users", "user_id", userId))) return NOTHING;
+    const paid = alone ? await dropAccount(db, siteId, userId, [userId]) : 0;
     await forget(db, siteId, "user", [userId]);
     const events = await db.query("delete from frondsight.events where site_id = $1 and user_id = $2", [siteId, userId]);
     await db.query("delete from frondsight.sessions where site_id = $1 and user_id = $2", [siteId, userId]);
     await dropLeads(db, siteId, "user_id = $2", [userId]);
     await forgetMessages(db, siteId, [], [userId]);
     await db.query("delete from frondsight.users where site_id = $1 and id = $2", [siteId, userId]);
-    return { found: true, events: events.rowCount ?? 0 };
+    return { found: true, events: paid + (events.rowCount ?? 0) };
+  }, { slow: true });
+}
+
+/** The id of a day, which our reports write like this. The one that stays has the letter p in front. */
+const OF_A_DAY = /^d[\w-]{21}$/, TAKE = "Take the one that the script keeps in the browser of somebody who agreed, as frondsight_id.";
+/** What somebody sent as the id of a visitor, or what is wrong with it. */
+export function visitorNamed(value: unknown): { id: string } | { error: string } {
+  const id = typeof value === "string" ? value.trim() : "";
+  if (OF_A_DAY.test(id)) return { error: `This id lasts one day and can belong to several people. ${TAKE}` };
+  return /^[A-Za-z0-9-]{16,41}$/.test(id) ? { id } : { error: `This is not the id of a visitor. ${TAKE}` };
+}
+
+/** What was seen of a visitor: all that their browser sent, and what names nobody else. The event of a lead goes and stays with the lead, which a page and a server can have told of together. */
+export const SEEN = "(source = 'browser' or (account_id is null and user_id is null))";
+export const SEEN_EVENTS = `${SEEN} and not (dedupe_key is not null and starts_with(dedupe_key, 'l:') and exists (select 1 from frondsight.leads l where l.site_id = t.site_id and l.id = substr(t.dedupe_key, 3) and not (l.source = 'browser' or (l.account_id is null and l.user_id is null))))`;
+/**
+ * A visitor who agreed to be recognised, by the id in their browser, with or without the p. An app has the same id under another
+ * letter for as long as nobody agreed to it. What your server, your database or a payment company said about an account or a
+ * user stays with these, and leads to no visit any more.
+ */
+export async function eraseVisitor(siteId: string, given: string): Promise<Erased & { visits: number }> {
+  return tx(async db => {
+    const ids = [`p${given}`, `a${given}`, ...(/^[pa]/.test(given) ? [given] : [])], own = "from frondsight.$ where site_id = $1 and visitor_id = any($2)";
+    const found: string[] = (await db.query(`${["sessions", "events", "leads"].map(table => `select visitor_id ${own.replace("$", table)}`).join(" union ")} order by 1`, [siteId, ids])).rows.map(row => row.visitor_id);
+    if (!found.length) return { ...NOTHING, visits: 0 };
+    // Whatever their browser sends now waits until this is through, and then finds the mark.
+    for (const id of found) await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${siteId}:${id}`]);
+    // A phone goes on with its id under either letter.
+    await forget(db, siteId, "visitor", [...new Set(found.flatMap(id => [`p${id.slice(1)}`, `a${id.slice(1)}`]))]);
+    await dropLeads(db, siteId, `visitor_id = any($2) and ${SEEN}`, [found]);
+    const events = await db.query(`delete ${own.replace("$", "events t")} and ${SEEN_EVENTS}`, [siteId, found]);
+    for (const table of ["events", "leads"]) await db.query(`update frondsight.${table} set visitor_id = null, session_id = null where site_id = $1 and visitor_id = any($2)`, [siteId, found]);
+    await forgetMessages(db, siteId, [], [], found);
+    const visits = await db.query(`delete ${own.replace("$", "sessions")}`, [siteId, found]);
+    return { found: true, events: events.rowCount ?? 0, visits: visits.rowCount ?? 0 };
   }, { slow: true });
 }

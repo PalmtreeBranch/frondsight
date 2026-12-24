@@ -5,7 +5,7 @@ import { ICON } from "@/lib/chores/icons.ts";
 import { runSoon } from "@/lib/chores/soon.ts";
 import { forgetScores } from "@/lib/insights/score.ts";
 import { forgetLearned, SCORES } from "@/lib/insights/shown.ts";
-import { domainToASCII } from "node:url";
+import { domainToASCII, domainToUnicode } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
@@ -13,11 +13,12 @@ import { ADDS, mayAddSite, openSite, openWorkspace, outOfLists, refusedText, wor
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
-import { sql, tx } from "@/lib/core/db.ts";
+import { sql, tx, type Queryable } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { randomId, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
+import { joinDomains } from "@/lib/ingest/joined.ts";
 import { countAgain, moneyChanged } from "@/lib/money/counted.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
 import { endSearch } from "@/lib/search/connection.ts";
@@ -84,6 +85,9 @@ export const showVisits = async (siteId: string, on: boolean) => run(async () =>
   await sql("update frondsight.sites set single_visits = $2 where id = $1", [site.id, on === true]); forgetSite(site.id); forgetKept(site.id); refresh();
 });
 
+/** Whether several people share an account. By itself it goes by whether somebody is in one that goes by another id. A form from before an update does not ask. */
+const shared = (value: unknown, siteId: string, db: Queryable) => (["auto", "shared", "user"].includes(String(value)) ? db.query(`update frondsight.sites s set accounts_fixed = $2 <> 'auto',
+  own_accounts = case $2 when 'shared' then true when 'user' then false else (own_accounts and not accounts_fixed) or exists (select 1 from frondsight.users u where u.site_id = s.id and u.account_id <> u.id) end where id = $1`, [siteId, value]) : undefined);
 const shortDays = (value: unknown) => { const days = Math.trunc(Number(value)); return days >= 1 && days <= 90 ? days : 0; };
 
 export const saveSite = async (id: string, form: FormData) => run(async () => {
@@ -102,6 +106,7 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   const counts = await tx(async db => {
     const { rows: [was] } = await db.query("select currency, convert from frondsight.sites where id = $1 for update", [site.id]);
     await db.query("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12, aim = $13, convert = $14 where id = $1", values);
+    await shared(form.get("shares"), site.id, db);
     if (was.currency === unit && was.convert === convert) return false;
     await moneyChanged(db, site.id, was.currency, unit); return true;
   });
@@ -119,12 +124,19 @@ export const leaveOutShort = async (id: string, days: number) => run(async () =>
   forgetSite(site.id); refresh();
 });
 
+/** The domains between which the id of a visitor who agreed goes along. Visits on all of them are let in. */
+export const joinHosts = async (siteId: string, value: string) => run(async () => {
+  const { site } = await openSite(siteId, "manage"), { joined, added } = joinDomains(site.hostnames, hostnames(value));
+  await sql("update frondsight.sites set joined = $2, hostnames = hostnames || array(select x from unnest($3::text[]) x where x <> all (hostnames)) where id = $1", [site.id, joined, added]);
+  forgetSite(site.id); refresh(); return { joined: joined.map(domainToUnicode), added: added.map(domainToUnicode) };
+});
+
 /** Lets a domain in that already sends visits. Everything on its subdomains counts too. */
 export const acceptHost = async (id: string, host: string) => run(async () => {
   const { site } = await openSite(id, "manage"), [name] = hostnames(host);
   if (!name) throw new Error("Choose a domain.");
-  await sql("update frondsight.sites set hostnames = array_append(hostnames, $2) where id = $1 and not ($2 = any(hostnames)) and cardinality(hostnames) between 1 and 19", [site.id, name]);
-  await sql("delete from frondsight.signals where site_id = $1 and kind = 'host' and detail = $2", [site.id, String(host)]);
+  const [now] = await sql<{ in: boolean }>("update frondsight.sites set hostnames = case when cardinality(hostnames) between 1 and 19 and $2 <> all (hostnames) then array_append(hostnames, $2) else hostnames end where id = $1 returning hostnames = '{}' or $2 = any (hostnames) as in", [site.id, name]);
+  if (now && !now.in) throw new Error("A site can have 20 domains at most. Take one off the list first, under Settings, Site.");
   forgetSite(site.id); refresh();
 });
 export const hideSetup = async (id: string, hidden: boolean) => run(async () => { const { site } = await openSite(id, "manage"); await sql("update frondsight.sites set setup_hidden = $2 where id = $1", [site.id, hidden === true]); forgetSite(site.id); refresh(); });

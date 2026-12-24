@@ -32,6 +32,8 @@ export const isLog = (table: string) => LOG.test(base(table)) && !/(^|_)(webhook
 
 /* Whose it is */
 
+export const PEOPLE = new Set("user profile member person subscriber player patient student".split(" "));
+export const isPeople = (table: string) => PEOPLE.has(last(singular(base(table))));
 /** How other tables may name the customer, when no foreign key says it. */
 export const ORG_IDS = "organization_id organisation_id org_id tenant_id workspace_id company_id business_id team_id account_id".split(" ");
 export const USER_IDS = "user_id member_id profile_id created_by_id created_by author_id actor_id owner_id performed_by performed_by_id created_by_user_id".split(" ");

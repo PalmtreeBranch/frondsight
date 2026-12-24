@@ -1,5 +1,7 @@
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { BOTS } from "../lib/bots/data.ts";
 import { cleanId, cleanProps, looksLikePhone, scrubPath } from "../lib/ingest/privacy.ts";
 import { classify } from "../lib/ingest/channel.ts";
 import { isBot, parseUa } from "../lib/ingest/client.ts";
@@ -18,6 +20,7 @@ describe("privacy", () => {
     expect(scrubPath("https://x.se/app/3f2b8c1e-1111-4222-8333-abcdefabcdef/calls?token=1#a")).toBe("/app/:id/calls");
     expect(scrubPath("/invite/eyJhbGciOiJIUzI1NiJ9.abc")).toBe("/invite/:id");
     expect(scrubPath("/b/Ab3dEf6hIj9kLmN0pQ")).toBe("/b/:id");
+    expect(scrubPath("/app/frondsight_id_s1_49232860897379240012899640373301210841_my0jp97y")).toBe("/app/:id");
     expect(scrubPath("/orders/123456/")).toBe("/orders/:id");
     expect(scrubPath("/u/anna%40example.com")).toBe("/u/:redacted");
     expect(scrubPath("/blogg/hur-du-valjer-en-telefonsvarare-2026")).toBe("/blogg/hur-du-valjer-en-telefonsvarare-2026");
@@ -36,21 +39,30 @@ describe("privacy", () => {
     expect(cleanId("org_123").id).toBe("org_123");
   });
   it("lets versions, dates, prices, times and your own numbers through, as a property and as an id", () => {
-    const fine = ["1.24.3", "10.0.19045.3803", "2026.12.22", "2026-01-01 - 2026-03-31", "2026-0042", "3f2b8c1e-1111-4222-8333-abcdefabcdef", "1 499 kr", "1 499 000", "1200x800", "INV-2026-000123", "A-100-200-300", "00012345", "0-7645-2641-3", "12:30-14:00", "2026-12-22T10:00:00+01:00", "1797955835000", "v2.0.0-rc.1", "1,234,567.89", "50.1109, 8.6821", "Q1 2026", "cus_Nx1234567890ab", "ord 1234-5678"];
+    const fine = ["1.24.3", "10.0.19045.3803", "2026.12.22", "2026-01-01 - 2026-03-31", "2026-0042", "3f2b8c1e-1111-4222-8333-abcdefabcdef", "1 499 kr", "1 499 000", "1200x800", "INV-2026-000123", "A-100-200-300", "00012345", "0-7645-2641-3", "12:30-14:00", "2026-12-22T10:00:00+01:00", "1797955835000", "v2.0.0-rc.1", "1,234,567.89", "50.1109, 8.6821", "Q1 2026", "cus_Nx1234567890ab", "ord 1234-5678", "12::34", "23ab::12", "fd12::34", "2026:12:31", "12:34:56:78:9a:bc"];
     for (const value of fine) { expect(cleanProps({ value }).props.value, value).toBe(value); expect(cleanId(value).id, value).toBe(value); }
   });
   it("stops what says who somebody is, wherever it stands", () => {
-    const personal = ["anna@example.com", "+46 70 123 45 67", "0701234567", "08-123 456 78", "(555) 123-4567", "+1 (555) 123-4567", "19850101-1234", "850101-1234", "192.168.1.14", "0046701234567", "call 070-123 45 67 now", "mail anna@example.com today", "01.23.45.67.89"];
+    const personal = ["anna@example.com", "+46 70 123 45 67", "0701234567", "08-123 456 78", "(555) 123-4567", "+1 (555) 123-4567", "19850101-1234", "850101-1234", "192.168.1.14", "0046701234567", "call 070-123 45 67 now", "mail anna@example.com today", "01.23.45.67.89", "2a00:1450:4001:82a::200e", "2001:0db8:85a3:0000:0000:8a2e:0370:7334", "2001:db8::7", "::ffff:203.0.113.9", "fd12:3456:789a:1::1", "fe80::1ff:fe23:4567:890a%eth0"];
     for (const value of personal) { expect(cleanProps({ value }).dropped, value).toEqual(["value"]); expect(cleanId(value).rejected, value).toBe(true); }
-    const mixed = { plan_name: "Pro", step_name: "x", template_name: "x", messages: 14, tokens: 1200, notes: 3, phone_verified: true, utm_content: "x", content_type: "json" };
+    // As short as a version: a property can be one, an id cannot.
+    for (const value of ["1.2.3.4", "192.0.2.9", "10.0.0.5"]) { expect(cleanProps({ value }).props.value, value).toBe(value); expect(cleanId(value).rejected, value).toBe(true); expect(cleanId(value, false).id, value).toBe(value); }
+    const mixed = { plan_name: "Pro", company_name: "Acme", organization_name: "Acme", org_name: "Acme", companyName: "Acme", step_name: "x", template_name: "x", messages: 14, tokens: 1200, notes: 3, phone_verified: true, utm_content: "x", content_type: "json" };
     expect(cleanProps(mixed)).toEqual({ props: mixed, dropped: [] });
-    for (const key of ["customer_name", "companyName", "guest-name", "Kundens namn", "contactEmail", "mejladress", "telefonnummer", "mobilnr", "personnummer", "gatuadress", "ip_address", "username", "access_token", "api key", "card_number", "message", "kommentar", "transcript"]) expect(cleanProps({ [key]: "x" }).dropped, key).toEqual([key]);
+    for (const key of ["customer_name", "account_name", "guest-name", "Kundens namn", "contactEmail", "mejladress", "telefonnummer", "mobilnr", "personnummer", "gatuadress", "ip_address", "username", "access_token", "api key", "card_number", "message", "kommentar", "transcript"]) expect(cleanProps({ [key]: "x" }).dropped, key).toEqual([key]);
     expect(cleanProps({ phone: 46701234567, telefonnummer: 701234567 }).dropped).toEqual(["phone", "telefonnummer"]);
   });
   it("leaves long texts out instead of keeping their beginning", () => {
-    expect(cleanProps({ reason: "a".repeat(200), story: "a".repeat(201) })).toEqual({ props: { reason: "a".repeat(200) }, dropped: ["story"] });
-    expect(cleanProps({ reason: `${"a".repeat(150)}${"😀".repeat(50)}`, story: "😀".repeat(201) }).dropped).toEqual(["story"]);
-    expect(cleanProps({ story: "a".repeat(201) }, false).props.story).toHaveLength(200);
+    expect(cleanProps({ reason: "a".repeat(255), story: "a".repeat(256) })).toMatchObject({ props: { reason: "a".repeat(255) }, dropped: ["story"] });
+    // Counted the way people count, and kept whole.
+    const smiles = `${"a".repeat(155)}${"😀".repeat(100)}`;
+    expect(cleanProps({ reason: smiles, story: "😀".repeat(256) })).toMatchObject({ props: { reason: smiles }, dropped: ["story"] });
+    expect(cleanProps({ story: "a".repeat(256) }, false).props.story).toHaveLength(255); expect(cleanProps({ story: "😀".repeat(300) }, false).props.story).toBe("😀".repeat(255));
+  });
+  it("says why it left something out", () => {
+    const { props, why } = cleanProps({ email: "x", note_to_self: "jo@example.com", story: "a".repeat(256), list: [1], "jo@example.com": 1, nothing: undefined, plan: "pro", ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`p${i}`, i])) });
+    expect([...why!]).toEqual([["email", "personal"], ["note_to_self", "personal"], ["story", "long"], ["list", "kind"], ["(a personal key)", "personal"], ["p29", "many"]]); expect(Object.keys(props)).toHaveLength(30);
+    expect(cleanProps({ plan: "pro" }).why).toBeUndefined();
   });
 });
 
@@ -68,9 +80,13 @@ describe("channels", () => {
     [{ source: "facebook.com" }, "Organic social"], [{ source: "l.facebook.com", medium: "cpc" }, "Paid social"], [{ source: "google.com" }, "Organic search"], [{ source: "chatgpt" }, "AI assistants"], [{ source: "perplexity" }, "AI assistants"], [{ source: "google", medium: "organic" }, "Organic search"],
   ])("%o is %s", (touch, channel) => { expect(classify(touch)).toBe(channel); });
   it("knows every way people write that something was paid for", () => {
-    for (const medium of ["cpc", "paid_search", "paid-search", "ppc", "cpa", "google_cpc", "banner", "display", "remarketing", "ads"]) expect(classify({ source: "google", medium }), medium).toBe("Paid search");
-    for (const medium of ["paid", "paid_media", "paid-social", "sponsored", "cpm"]) expect(classify({ source: "meta", medium }), medium).toBe("Paid social");
+    for (const medium of ["cpc", "paid_search", "paid-search", "ppc", "cpa", "google_cpc", "cpm", "remarketing", "ads"]) expect(classify({ source: "google", medium }), medium).toBe("Paid search");
+    for (const medium of ["paid", "paid_media", "paid-social", "sponsored", "cpm", "display", "banner"]) expect(classify({ source: "meta", medium }), medium).toBe("Paid social");
     for (const medium of ["email", "story", "mcp", "audio", "roads", "cp"]) expect(classify({ source: "acme", medium }), medium).not.toMatch(/Paid/);
+  });
+  it("puts banners into a channel of their own, unless a social network shows them", () => {
+    for (const touch of [{ source: "acme", medium: "display" }, { source: "google", medium: "Display" }, { medium: "banner", referrerHost: "news.example" }, { source: "taboola", medium: "cpm" }, { source: "acme", medium: "native-cpm" }, { source: "google-ads", medium: "banner" }]) expect(classify(touch), JSON.stringify(touch)).toBe("Display");
+    for (const [touch, channel] of [[{ source: "facebook", medium: "display" }, "Paid social"], [{ medium: "banner", referrerHost: "instagram.com" }, "Paid social"], [{ source: "bing.com", medium: "cpm" }, "Paid search"], [{ source: "google", medium: "display", clickId: "gclid" }, "Paid search"], [{ source: "acme", medium: "displays" }, "Other campaign"]] as const) expect(classify(touch), JSON.stringify(touch)).toBe(channel);
   });
 });
 
@@ -79,10 +95,16 @@ describe("client", () => {
     const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
     expect(parseUa(iphone)).toEqual({ os: "iOS", browser: "Safari", device: "Mobile" });
     expect(isBot("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")).toBe(true);
-    expect(isBot(iphone)).toBe(false);
+    expect(isBot(iphone)).toBe(false); expect(isBot("")).toBe(true); expect(isBot("Mozilla/5.0")).toBe(true);
     expect(countryOfZone("Europe/Stockholm")).toBe("SE");
     expect(countryOfZone("Asia/Tokyo")).toBe("JP");
     expect(countryOfZone("Nowhere/None")).toBe(null);
+  });
+  it("knows every bot of the list that has a name, and takes no person and no app for one", () => {
+    const people: string[] = JSON.parse(readFileSync(new URL("bots/people.json", import.meta.url), "utf8")); expect(people.length).toBeGreaterThan(50); expect(people.filter(isBot)).toEqual([]);
+    expect(BOTS.filter(bot => bot.agent && bot.match.length && !isBot(bot.agent)).map(bot => bot.id)).toEqual([]);
+    for (const [agent, os] of [["okhttp/4.12.0", "Android"], ["okhttp/5.0.0-alpha.14", "Android"], ["Dart/3.5 (dart:io)", "Other"], ["ktor-client", "Other"], ["Acme%20Shop/42 CFNetwork/3826.500.131 Darwin/25.0.0", "iOS"]]) { expect(isBot(agent), agent).toBe(false); expect(parseUa(agent), agent).toEqual({ os, browser: "App", device: "Mobile" }); }
+    for (const agent of ["okhttpbot/1.0 (+https://example.com/bot)", "Dartmouth/1.0", "python-requests/2.32.0 okhttp"]) expect(isBot(agent), agent).toBe(true);
   });
 });
 

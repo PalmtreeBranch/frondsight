@@ -1,6 +1,7 @@
 import { OLD_KEYS, type Right, type Role } from "../lib/auth/roles.ts";
 import { one, tx, type Queryable } from "../lib/core/db.ts";
 import { several } from "../lib/format.ts";
+import { SEEN, SEEN_EVENTS, type Kind } from "../lib/ingest/erase.ts";
 import { disconnectStripe } from "../lib/stripe/connect.ts";
 import { removeSource } from "../lib/sync/change.ts";
 import { does } from "../lib/workspace/beyond.ts";
@@ -74,11 +75,13 @@ export async function exportRemovals(since: string, out: Say, note: Say): Promis
 }
 
 /** Where ids of a customer's customers stand. What is found by its mark in `erased` goes from every one of them. */
-export const HOLDS: { kind: "account" | "user" | "customer" | "lead"; table: string; id: string; only?: string }[] = [
+export const HOLDS: { kind: Kind; table: string; id: string; only?: string; /** The row stays, and only what leads to a visit goes. */ tie?: true }[] = [
   ...["events", "sessions", "leads", "users", "stripe_customers", "subscriptions", "alert_firings", "sent"].map(table => ({ kind: "account" as const, table, id: "account_id" })), { kind: "account", table: "accounts", id: "id" },
   ...["events", "sessions", "leads"].map(table => ({ kind: "user" as const, table, id: "user_id" })), { kind: "user", table: "users", id: "id" }, { kind: "user", table: "sent", id: "about->'ids'->>'user'" },
   { kind: "customer", table: "events", id: "props->>'customer'", only: "source not in ('browser', 'server', 'sync')" }, { kind: "customer", table: "stripe_customers", id: "customer_id" }, { kind: "customer", table: "subscriptions", id: "customer_id" },
   { kind: "lead", table: "leads", id: "id" },
+  { kind: "visitor", table: "events", id: "visitor_id", only: SEEN_EVENTS }, { kind: "visitor", table: "leads", id: "visitor_id", only: SEEN }, { kind: "visitor", table: "sessions", id: "visitor_id" }, { kind: "visitor", table: "sent", id: "about->'ids'->>'visitor'" },
+  ...["events", "leads"].map(table => ({ kind: "visitor" as const, table, id: "visitor_id", tie: true as const })),
 ];
 
 type Counts = [n: number, one: string, many?: string][];
@@ -110,12 +113,16 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   const sites = (await rows<{ site_id: string }>("select distinct site_id from newest_erased where site_id in (select id from frondsight.sites)")).map(row => row.site_id);
   await db.query("insert into frondsight.erased (site_id, kind, hash, erased_at) select site_id, kind, hash, erased_at from newest_erased where site_id = any($1) on conflict do nothing", [sites]);
   await db.query("create temporary table erased_now (site_id text, kind text, id text) on commit drop");
-  await db.query(`insert into erased_now select found.* from (${HOLDS.map(({ kind, table, id, only = "true" }) => `select site_id, '${kind}' as kind, ${id} as id from frondsight.${table} where site_id = any($1) and ${id} is not null and ${only}`).join(" union ")}) found
+  await db.query(`insert into erased_now select found.* from (${HOLDS.map(({ kind, table, id, only = "true" }) => `select site_id, '${kind}' as kind, ${id} as id from frondsight.${table} t where site_id = any($1) and ${id} is not null and ${only}`).join(" union ")}) found
     join newest_erased n on n.site_id = found.site_id and n.kind = found.kind and n.hash = encode(sha256(convert_to(found.site_id || ':' || found.kind || ':' || found.id, 'UTF8')), 'hex')`, [sites]);
   await db.query("analyze erased_now");
-  for (const [kind, name, many] of [["account", "account erased", "accounts erased"], ["user", "user erased", "users erased"], ["customer", "Stripe customer erased", "Stripe customers erased"], ["lead", "lead erased", "leads erased"]]) gone.push([await number(`from erased_now where kind = '${kind}'`), name, many]);
+  for (const [kind, name, many] of [["account", "account erased", "accounts erased"], ["user", "user erased", "users erased"], ["customer", "Stripe customer erased", "Stripe customers erased"], ["lead", "lead erased", "leads erased"], ["visitor", "visitor erased", "visitors erased"]]) gone.push([await number(`from erased_now where kind = '${kind}'`), name, many]);
   let events = await run("delete from frondsight.events e using erased_now g where g.kind = 'lead' and e.site_id = g.site_id and e.dedupe_key = 'l:' || g.id");
-  for (const { kind, table, id, only } of HOLDS) { const n = await run(`delete from frondsight.${table} t using erased_now g where g.kind = '${kind}' and t.site_id = g.site_id and t.${id} = g.id${only ? ` and t.${only}` : ""}`); if (table === "events") events += n; }
+  for (const { kind, table, id, only, tie } of HOLDS) {
+    const theirs = `erased_now g where g.kind = '${kind}' and t.site_id = g.site_id and t.${id} = g.id${only ? ` and ${only}` : ""}`;
+    if (tie) await run(`update frondsight.${table} t set visitor_id = null, session_id = null from ${theirs}`);
+    else { const n = await run(`delete from frondsight.${table} t using ${theirs}`); if (table === "events") events += n; }
+  }
   // One message can name several accounts.
   await run("delete from frondsight.sent t using erased_now g where g.kind = 'account' and t.site_id = g.site_id and t.about->'accounts' ? g.id");
   gone.push([events, "event of theirs erased", "events of theirs erased"]);

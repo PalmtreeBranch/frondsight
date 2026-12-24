@@ -20,6 +20,9 @@ export async function placesCredit(): Promise<Credit[]> {
   return [...new Map(types.flatMap(type => (typeof type === "string" ? creditOf(type) ?? [] : [])).map(credit => [credit.href, credit])).values()];
 }
 
+/** The same as text, for answers of the API and for headers of files. Nothing when there is nobody to name. */
+export async function placesNamed(): Promise<{ places_from?: string[] }> { const credits = await placesCredit(); return credits.length ? { places_from: credits.map(({ text, href }) => `${text} (${href})`) } : {}; }
+
 /** The same for a page that offers regions and cities, and null on an install that knows none and never did. */
 export async function placesShown(): Promise<Credit[] | null> { const credits = await placesCredit(); return credits.length || openPlaces() || placeHeaders() ? credits : null; }
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
 import { QuerySelect } from "@/components/app/controls";
 import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, dateTime, money, part, percent, pointLabels } from "@/lib/format.ts";
@@ -42,6 +43,7 @@ export async function Payments({ site, range, query }: { site: Site; range: Rang
         {shown.map(row => <tr key={row.value}><td><span className={ui.truncate}>{valueLabel(by, row.value, linkNames)}</span></td><td className={ui.num}>{write(row.revenue)}</td><td className={ui.num}>{positive && row.revenue > 0 ? percent(row.revenue / positive) : ""}</td><td className={ui.num}>{row.customers ? part(row.customers) : ""}</td>
           {spent && <><td className={ui.num}>{row.cost ? write(row.cost) : ""}</td><td className={ui.num}>{row.cost && row.customers >= .05 ? write(row.cost / row.customers) : ""}</td><td className={ui.num}>{row.cost ? percent(row.revenue / row.cost) : ""}</td></>}</tr>)}
       </Table>}
+      {shown.length > 0 && <PlacesCredit by={by} />}
       {!owned && report.unknown - totals.unlinked >= .5 && <p className={ui.hint}>{write(report.unknown - totals.unlinked)} came from {nouns} without a recorded visit. That is normal for {nouns} from before the script was added. If newer ones are missing too, <Link className={ui.link} href={`/${site.id}/settings?tab=install`}>let the page say who is signed in</Link>.</p>}
       {totals.unlinked >= .5 && <p className={ui.hint}>{write(totals.unlinked)} came in payments that do not say which {noun} paid. They count as later payments. <Link className={ui.link} href={`/${site.id}/settings?tab=stripe`}>Tie payments to {nouns}</Link>.</p>}
       {report.otherCurrencies.length > 0 && <p className={ui.hint}>Not included, because this site counts in {site.currency}: {report.otherCurrencies.map(row => money(row.revenue, row.currency)).join(", ")}.</p>}

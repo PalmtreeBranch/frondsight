@@ -117,6 +117,8 @@ Leave out `Cookie` and `Authorization`. They are nobody else's business.
 
 Give back the status, and for the script its text too, as `text/javascript`. Let browsers keep the script for an hour (`Cache-Control: public, max-age=3600`), and nothing else (`no-store`). Give up after five seconds and answer `502`.
 
+Pages on another address, such as `app.example.com` that sends to `https://www.example.com/stats/e`, need `Access-Control-Allow-Origin: *` on the answer. A server that passes our headers on has it. Without it the visits still count, but the browser writes an error to its console for each one. Our headers also hold what became of a visit, and with them [`data-debug`](tracking.md#try-it-out) can say it.
+
 When there is a proxy in front of your server, such as Cloudflare or a load balancer, make sure that your server sees the address of the visitor and not that of the proxy. The test says so when it does not.
 
 An answer of `404` with the header `x-frondsight: wrong-key` means that the key was cut off, or belongs to another site than the one in `data-site`.

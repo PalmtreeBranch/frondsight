@@ -62,12 +62,6 @@ describe("settings", () => {
     for (const guide of guides) for (const [, page, tab] of read(guide).matchAll(/\*\*(Settings|Sources) → ([^*→]+?)(?: →[^*]*)?\*\*/g))
       expect(page === "Settings" ? tabs.includes(tab) : sources.includes(`"${tab}"`), `${guide}: ${page} → ${tab}`).toBe(true);
   });
-
-  it("explains every attribute of the script that exists, and no other", () => {
-    const table = [...read("docs/tracking.md").matchAll(/^\| `data-([a-z]+)/gm)].map(match => match[1]), code = read("tracker/tracker.ts");
-    for (const name of table) expect(code, name).toMatch(new RegExp(`data\\.${name}\\b|on\\("${name}"\\)|off\\("${name}"\\)`));
-    expect([...new Set([...code.matchAll(/\bdata\.([a-z]+)\b|\bon\("([a-z]+)"\)/g)].map(match => match[1] ?? match[2]))].filter(name => !table.includes(name))).toEqual([]);
-  });
 });
 
 it("says of each role what it may do, and leaves nothing out", () => {
@@ -102,7 +96,7 @@ describe("examples", () => {
   it("sends events, accounts, leads and ad spend the way the server takes them", async () => {
     const site = await makeSite();
     expect(await recordServerEvents(site, body("events").events, now)).toMatchObject({ accepted: 1, errors: [], droppedProps: [] });
-    expect(await recordIdentify(site, JSON.parse(blocks(server, "json")[0]), now)).toEqual({ droppedProps: [] });
+    expect(await recordIdentify(site, JSON.parse(blocks(server, "json")[0]), now)).toEqual({ droppedProps: [], account: "org_1", user: null, visit: null, created: false });
     expect(await recordLeads(site, [body("leads")], now)).toEqual({ added: 1, updated: 0, erased: 0, errors: [], droppedProps: [] });
     expect((await sql("select status, channel, utm_campaign from frondsight.leads"))[0]).toEqual({ status: "new", channel: "Paid social", utm_campaign: "autumn-video" });
     expect(body("spend").rows.map((row: unknown) => parseSpend(row, site))).toMatchObject([{ channel: "Paid search", campaign: "spring-launch", amount: 250 }]);

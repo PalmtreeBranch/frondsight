@@ -7,6 +7,7 @@ import { LinkButton } from "@/components/app/link-button";
 import { Page, Table, ui } from "@/components/app/ui";
 import { Badge } from "@/components/arc/badge/badge";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { Icon } from "@/components/arc/lib/icons";
 import { can } from "@/lib/auth/roles.ts";
 import { date, dateTime, duration, flag, money, several } from "@/lib/format.ts";
@@ -37,5 +38,6 @@ export default async function Visits({ params, searchParams }: { params: Promise
       </tr>; })}
     </Table> : <EmptyState icon={icon} title={few ? TOO_FEW : until ? "Nothing found yet" : after ? "No older visits" : "No visits in this period"} description={few ? "Choose the country, or a larger place. The overview shows sums for this one." : until ? "None of the visits looked at so far fits." : "Choose a longer period, or fewer filters."} action={few ? <LinkButton href={withQuery(`/${site.id}`, query, { after: null, account: null })}>Open the overview</LinkButton> : undefined} />}
     {(next || after) && <div className={ui.row}>{next && <LinkButton variant="secondary" href={withQuery(path, query, { after: next })}>{until ? "Look further back" : "Older visits"}</LinkButton>}{after && <LinkButton variant="secondary" href={withQuery(path, query, { after: null })}>Back to the latest</LinkButton>}{until && <span className={ui.hint}>Looked back to {date(until, site.timezone)}.</span>}</div>}
+    {visits.length > 0 && <PlacesCredit />}
   </Page>;
 }

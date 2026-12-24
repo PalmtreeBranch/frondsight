@@ -73,7 +73,7 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
     const props = { ...(customer ? { customer } : {}), ...(payment ? { payment } : {}), ...(reason ? { reason } : {}) };
     if (await insertEvent(db, { siteId: site.id, ts, name, source: "stripe", accountId, revenue: fromMinor(minor, currency), currency, props, dedupe: `st:${key}` }, sure)) stored = true;
   }
-  if (stored && accountId) await touchAccount(db, site.id, { id: accountId, trusted: true });
+  if (stored && accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, user: !site.own_accounts || undefined });
   return "recorded";
 }
 

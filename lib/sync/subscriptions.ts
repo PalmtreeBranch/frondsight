@@ -65,7 +65,7 @@ const beats = (row: SubscriptionRow, old: Stored) => (runs(row) !== (old.status 
 const give = (db: Queryable, siteId: string, id: string, account: string) => db.query("with s as (update frondsight.subscriptions set account_id = $3 where site_id = $1 and id = $2) update frondsight.events set account_id = $3 where site_id = $1 and starts_with(dedupe_key, $2 || '@') and account_id is null", [siteId, id, account]);
 
 /** Stores what a row says. False when it says nothing that can be stored. */
-async function save(db: Queryable, { site, source }: Reading, id: string, row: SubscriptionRow, old: Stored | undefined, touchedBefore: string | null, now: Date): Promise<boolean> {
+async function save(db: Queryable, { site, source, people }: Reading, id: string, row: SubscriptionRow, old: Stored | undefined, touchedBefore: string | null, now: Date): Promise<boolean> {
   const touched = row.touched && row.touched <= now && row.touched.toISOString() !== touchedBefore ? row.touched : null;
   if (!row.sub) return !!old && old.status !== "ended" ? end(db, site.id, id, touched ?? now, now) : false;
   let { endedAt, trialEndsAt } = row.sub;
@@ -81,7 +81,7 @@ async function save(db: Queryable, { site, source }: Reading, id: string, row: S
   const paid = trialEndsAt && trialEndsAt > startedAt ? trialEndsAt : startedAt;
   // It became like this when the row was changed. A price that was changed in the mapping counts from today, and nothing happens before what is known already.
   const at = Math.min(now.getTime(), Math.max((touched ?? (old ? now : startedAt)).getTime(), old?.last?.getTime() ?? 0, startedAt.getTime(), running ? paid.getTime() : 0));
-  if (row.account) await touchAccount(db, site.id, { id: row.account, trusted: true, database: source.id });
+  if (row.account) await touchAccount(db, site.id, { id: row.account, trusted: true, database: source.id, user: people || undefined });
   await saveSubscription(db, site.id, { ...row.sub, id, source: "sync", accountId: row.account, customerId: row.customer, endedAt, trialEndsAt }, new Date(at), now);
   return true;
 }

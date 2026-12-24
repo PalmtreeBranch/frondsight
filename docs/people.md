@@ -16,7 +16,7 @@ Who may open which site, and what they may do there. Somebody who only wants to 
 | Make keys | | For bots and ad costs | Yes |
 | End keys | | | Yes |
 | Download everything about a site, on a service | | | Yes |
-| Erase a lead, an account or a person | | | Yes |
+| Erase a lead, an account, a person or a visitor | | | Yes |
 | Delete a site, or numbers that came from a database or another tool | | | Yes |
 | Let somebody in, change what they may do, remove them | | | Yes |
 | The plan of a service, and how long visits are kept | | | Yes |

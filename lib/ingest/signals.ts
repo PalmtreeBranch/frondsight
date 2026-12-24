@@ -1,13 +1,13 @@
 import { sql } from "../core/db.ts";
 
-/** Things worth telling the person who sets this up: a visit from a domain that is not listed, or a sign of life from Stripe. */
-export type SignalKind = "host" | "stripe_live" | "stripe_test" | "stripe_thin";
+/** Things worth telling the person who sets this up: a sign of life from Stripe. What was not stored is counted in skipped.ts. */
+export type SignalKind = "stripe_live" | "stripe_test" | "stripe_thin";
 export interface Signal { kind: SignalKind; detail: string; last_at: Date }
 
 const EVERY = 10_000, DETAILS = 20;
 const written = new Map<string, number>();
 
-/** Never waited for, and at most one write per ten seconds for the same thing, so a flood of refused visits costs next to nothing. */
+/** Never waited for, and at most one write per ten seconds for the same thing, so a flood of them costs next to nothing. */
 export function signal(siteId: string, kind: SignalKind, detail = "", now = Date.now()): Promise<unknown> {
   const text = detail.slice(0, 200), key = `${siteId}\n${kind}\n${text}`;
   if (now - (written.get(key) ?? 0) < EVERY) return Promise.resolve();
