@@ -72,6 +72,12 @@ export async function chargedFor(db: Queryable, siteId: string, orders: Order[])
 export const NAMED = "strpos(e.props ->> 'charge', '_') > 0";
 /** Whether such orders count here and not at Stripe: when Stripe tells of payments at all, with a key or by a webhook. With a key those of Dodo count over there. */
 export const staysHere = (provider: string, stripe: { key: boolean; webhook: boolean }) => (provider === "dodo" ? stripe.webhook && !stripe.key : stripe.key || stripe.webhook);
+const asked = new WeakMap<Queryable, Promise<boolean>>();
+/** Whether any order here went through Stripe. On most sites none did, and then no payment has to look for its own. Whoever stores one waits for all who tell of Stripe's payments, so within one transaction it is asked once. */
+export function hasOrders(db: Queryable, siteId: string): Promise<boolean> {
+  if (!asked.has(db)) asked.set(db, db.query("select exists (select 1 from frondsight.events e where e.site_id = $1 and e.props ->> 'charge' is not null) as some", [siteId]).then(({ rows }) => rows[0].some as boolean));
+  return asked.get(db)!;
+}
 /** An order that went through Stripe. */
 export interface Through { id: string; key: string; provider: Other; account: string | null; props: Props }
 /** What Dodo took through Stripe counts at Stripe where all of it is read there with a key, see `choose` in keep.ts. Where only messages come in, it is as with a shop. */

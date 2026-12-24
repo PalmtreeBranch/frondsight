@@ -4,7 +4,7 @@ import { one, type Queryable } from "../core/db.ts";
 import { decrypt, safeEqual } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { touchAccount } from "../ingest/identity.ts";
-import { isUnknown, nameCharge, numbersIn, orderLike, orderOf, rowsOf, type Through } from "../payments/charge.ts";
+import { hasOrders, isUnknown, nameCharge, numbersIn, orderLike, orderOf, rowsOf, type Through } from "../payments/charge.ts";
 import { numberOf } from "../payments/common.ts";
 import { keep as keepTold } from "../payments/keep.ts";
 import { dropAlone, leaveOut, oneBuyer, standsIn } from "../payments/owner.ts";
@@ -81,7 +81,7 @@ const numbersOn = (object: any, ...more: unknown[]) => numbersIn(...more, ...[ob
  * one that nobody knows a number of, only the amount and the moment can say so, and those are given in `like`.
  */
 async function orderFor(db: Queryable, site: Site, numbers: string[], customer: string | null, room?: Room, like?: Parameters<typeof orderLike>[2]): Promise<Through | undefined> {
-  if (!numbers.length) return undefined;
+  if (!numbers.length || !(await hasOrders(db, site.id))) return undefined;
   const look = async () => await orderOf(db, site.id, numbers) ?? (like && await orderLike(db, site.id, like)), first = await look();
   if (!first) return undefined;
   // The shop can be telling of it at this moment as well.
