@@ -11,6 +11,7 @@ import { tx, type Queryable } from "../lib/core/db.ts";
 import { eraseAccount, eraseUser } from "../lib/ingest/erase.ts";
 import { recordBrowserHit } from "../lib/ingest/record.ts";
 import { removalOf, startRemoval, wantPayments } from "../lib/ingest/remove.ts";
+import { forgetRates } from "../lib/money/rates.ts";
 import { holdStripe } from "../lib/payments/charge.ts";
 import { countAgain, countAllAgain, dropPayment, ignoredOf, newest, sumOf, takeNow } from "../lib/payments/drop.ts";
 import { save } from "../lib/payments/keep.ts";
@@ -96,6 +97,34 @@ describe("somebody who was erased", () => {
     expect(await pay([{ transaction_id: "p1", refunded: true, amount: 30 }, { id: "back", refunded: true, of: "p1", amount: 2 }, { id: "p1", amount: 30 }, { id: "p2", amount: 5 }])).toMatchObject({ status: 200, accepted: 0, erased: 4 }); expect(await total()).toBe(1);
     // One that somebody took out by hand can be sent again.
     expect(await drop("id=q")).toMatchObject({ deleted: 1 }); expect(await pay({ id: "q", amount: 1 })).toMatchObject({ accepted: 1 }); expect(await total()).toBe(1);
+  });
+});
+
+describe("in other currencies", () => {
+  // One euro is worth more every day, so a wrong day shows.
+  beforeEach(async () => { await sql("truncate frondsight.rates"); await sql("insert into frondsight.rates (day, currency, rate) select day, c, r * (1 + 0.01 * (day - date '2026-04-20')) from generate_series(date '2026-04-20', date '2026-05-20', '1 day') t (d), lateral (select d::date) x (day), (values ('USD', 1.2), ('JPY', 160)) as v (c, r)"); forgetRates(); });
+  it("is given back at the rate of its day, also when it comes from a server and weeks later", async () => {
+    await sql("update frondsight.sites set convert = true"); await pay({ id: "a", amount: 100, currency: "EUR", timestamp: "2026-05-04T10:00:00Z" }); const paid = await total(); expect(paid).toBeGreaterThan(120);
+    await pay([{ id: "a", refunded: true, amount: 40, currency: "EUR", timestamp: "2026-05-18T10:00:00Z" }]); expect(await total()).toBeCloseTo(paid * 0.6, 2); await pay({ id: "rest", of: "a", refunded: true, amount: 60, currency: "EUR", timestamp: "2026-05-19T10:00:00Z" }); expect(await total()).toBeCloseTo(0, 6);
+    expect(await drop("id=a")).toMatchObject({ deleted: 1 }); expect(await many("events")).toBe(0);
+  });
+  it("comes back as it counted, whether it is turned into that of the site or stands beside the sums", async () => {
+    const rows = () => sql("select dedupe_key as key, revenue::float8 as amount, currency, was::float8 as was, was_currency from frondsight.events where name <> '$pageview' order by dedupe_key"), day = "from=2026-05-04&to=2026-05-04";
+    const theirs = async () => { for (const [i, [amount, currency]] of ([[1200, "JPY"], [0.01, "EUR"], [12.345, "KWD"]] as const).entries()) await save(await site(), "polar", { ...all, payments: [told(`po:${i}`, amount, currency === undefined ? {} : { currency })] }); };
+    for (const convert of [false, true]) {
+      await sql("delete from frondsight.events"); await sql("delete from frondsight.erased"); await sql("update frondsight.sites set convert = $1", [convert]); await theirs(); const before = await rows(); expect(before.map(row => row.currency)).toEqual(convert ? ["USD", "USD", "KWD"] : ["JPY", "EUR", "KWD"]);
+      expect(await drop(`${day}&source=polar`), String(convert)).toMatchObject({ status: 200, deleted: 3, from: ["Polar"] }); expect(await total()).toBe(0); await theirs(); expect(await total()).toBe(0);
+      expect((await rows()).map(row => [row.was, row.was_currency])).toEqual([[1200, "JPY"], [0.01, "EUR"], [12.345, "KWD"]]); expect(await countAllAgain({ id: "s1" })).toBe(0); expect(await rows(), String(convert)).toEqual(before);
+    }
+  });
+});
+
+describe("over the hour that a clock leaves out or says twice", () => {
+  it("a day is as long as it was at the place of the site", async () => {
+    await sql("update frondsight.sites set timezone = 'Europe/Stockholm'"); const at = (list: string[]) => pay(list.map((timestamp, i) => ({ id: `${timestamp.slice(0, 10)}-${i}`, amount: 1, timestamp })));
+    // 29 March has 23 hours, and 25 October 25.
+    await at(["2026-03-28T22:59:59Z", "2026-03-28T23:00:00Z", "2026-03-29T21:59:59Z", "2026-03-29T22:00:00Z"]); expect(await drop("from=2026-03-29&to=2026-03-29")).toMatchObject({ deleted: 2 });
+    await at(["2026-10-24T21:59:59Z", "2026-10-24T22:00:00Z", "2026-10-25T22:59:59Z", "2026-10-25T23:00:00Z"]); expect(await drop("from=2026-10-25&to=2026-10-25")).toMatchObject({ deleted: 2 }); expect(await total()).toBe(4);
   });
 });
 
