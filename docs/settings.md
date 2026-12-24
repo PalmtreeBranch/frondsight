@@ -27,7 +27,8 @@ Below the form you switch [the score](score.md) and [single visits](visits.md) o
 
 | Tab | What you do there |
 | --- | --- |
-| Tracking | Copy the script, read [the guide for your platform](install.md), send visits [through your own site](tracking.md#through-your-own-site), and make keys that can only send. |
+| Tracking | Copy the script, read [the guide for your platform](install.md), and make keys that can only send. |
+| Custom domain | Let the script come from [a name of your own](own-domain.md), so that fewer blockers stop it. |
 | Database | Connect [your own Postgres](database.md). |
 | Payments | Connect [Stripe](server.md#stripe) or [another provider](payments.md). |
 | Exclusions | Leave out [your office, your test pages or a country](tracking.md#leave-your-own-visits-out). |

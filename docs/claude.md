@@ -132,6 +132,7 @@ If signing in fails behind your own proxy, check that it lets paths under `/.wel
 | `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. |
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
 | `get_data_status` | Whether connected databases are up to date. |
+| `get_domain` | [The names of your own](own-domain.md) that the script loads from: how each one stands, and the record it needs. |
 
 When something is wrong with the numbers for a while, the answer says so in a sentence, and the assistant can pass it on.
 

@@ -45,9 +45,13 @@ export async function prepared(): Promise<void> {
     await recordServerEvents(site, [{ event: "invoice_paid", accountId: id, revenue: 149 + i * 100, currency: "EUR", timestamp: new Date(Date.now() - (2 - i) * 5 * 60_000).toISOString() }]); await tellWhatHappened();
     await sql("update frondsight.sent set at = at - interval '1 minute' * $2, place = 'slack', delivered_at = at - interval '1 minute' * $2 + interval '3 seconds', try_at = null, last_error = null where site_id = $1 and delivered_at is null", [DEMO, (2 - i) * 5]);
   }
+  // Only an install that takes names has one.
+  process.env.OWN_DOMAIN_TARGET ??= "names.example.net";
+  await sql(`insert into frondsight.site_names (site_id, name, state, good_until, checked_at, certificate_until, try_at, seen_at)
+    values ($1, 'stats.example.com', 'good', now() + interval '14 days', now() - interval '3 hours', now() + interval '60 days', now() + interval '20 hours', now() - interval '2 minutes')`, [DEMO]);
 }
-/** Without the database, which nobody could read, and the alert, which would go on. */
-export const tidied = async () => { await sql("delete from frondsight.sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", [DEMO]); await sql("delete from frondsight.alert_rules where site_id = $1 and kind = 'payment'", [DEMO]); };
+/** Without what is only there for an example, such as a database that nobody could read. */
+export const tidied = async () => { for (const gone of ["sources where site_id = $1 and url_env = 'SOURCE_MAIN_URL'", "alert_rules where site_id = $1 and kind = 'payment'", "site_names where site_id = $1 and name = 'stats.example.com'"]) await sql(`delete from frondsight.${gone}`, [DEMO]); };
 
 /** The ids that `:visit`, `:funnel` and `:account` stand for: one who did much and paid, and whose visit is over. */
 export async function ids(): Promise<Record<string, string>> {

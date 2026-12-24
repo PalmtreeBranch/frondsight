@@ -38,6 +38,7 @@ export const PAGES: Record<string, About> = {
   "/[site]/import": { name: "Bring your history", at: "history" },
   "/[site]/settings": { name: "Settings", at: "settings" },
   "/[site]/settings?tab=install": { name: "Settings, Tracking", at: "tracking" },
+  "/[site]/settings?tab=domain": { name: "Settings, Custom domain", at: "own-domain" },
   "/[site]/settings?tab=database": { name: "Settings, Database", at: "database" },
   "/[site]/settings?tab=stripe": { name: "Settings, Payments", at: "selling" },
   "/[site]/settings?tab=exclusions": { name: "Settings, Exclusions", at: "tracking#leave-your-own-visits-out" },

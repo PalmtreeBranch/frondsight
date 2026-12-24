@@ -11,6 +11,7 @@ import { ANSWERS } from "../lib/docs/answers.ts";
 import examples from "../lib/docs/examples.json" with { type: "json" };
 import { kindKey } from "../lib/ingest/leads.ts";
 import { reportByName, reports } from "../lib/reports/registry.ts";
+import { notePassed } from "../lib/through/path.ts";
 import { ids, prepared, shortened } from "../scripts/api-docs.ts";
 
 /** The day on which something happens in the made-up site that does not happen on others. */
@@ -32,9 +33,11 @@ const NARROWED: Record<string, unknown>[] = [{ channel: "Email" }, { country: "S
 const UNSEEN: Record<string, string> = {
   "*.gap": "after a full month on a service", "*.sorting": "while a rule sorts older visits", "*.truncated": "after more visits than one question reads", "*.rows.imported": "after an import from another tool",
   "get_visits.lookedBackTo": "after looking through very many visits", "get_alerts.waits": "while something is missing", "draft_alert.traffic.usual": "after some weeks", "get_account.likely.couldBring": "once customers are a year old", "get_account.account.is_user": "in a version that comes",
+  "get_domain.names.warning": "while something is in the way of a name",
 };
 /** Things that happen on a real site, and that the made-up one knows nothing of. */
 async function lived(): Promise<void> {
+  notePassed("demo", false);
   const latest = "(select id from frondsight.sessions where site_id = 'demo' and account_id is null order by last_at desc limit 1)", day = STRANGE;
   await sql("update frondsight.sessions set hostname = 'www.demo.example', region = 'Stockholm', city = 'Stockholm', lat = 59.3, lon = 18.1 where site_id = 'demo' and country = 'SE'");
   await sql(`insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, revenue, currency) select site_id, last_at, 'invoice_paid', 'stripe', visitor_id, id, 49, 'EUR' from frondsight.sessions where id = ${latest}`);

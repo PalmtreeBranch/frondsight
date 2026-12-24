@@ -498,8 +498,23 @@ export const ANSWERS: Record<string, Answered> = {
     part: "Everything else", about: "Whether connected databases and payments are up to date.", ask: {}, list: true,
     more: "[Read from your own Postgres](../database.md) explains what a database tells.",
     answer: {
-      name: text("The database, `Stripe`, or `Events` when some of those are missing."), enabled: yes("Whether it is switched on."), last_ok_at: maybe(moment("When it was last read to its end.")), last_error: maybe(text("What went wrong since.")),
+      name: text("The database, `Stripe`, a name of your own such as `stats.example.com`, or `Events` when some of those are missing."), enabled: yes("Whether it is switched on."), last_ok_at: maybe(moment("When it was last read to its end.")), last_error: maybe(text("What went wrong since.")),
       warnings: list("What is missing or was left out, in sentences.", "text"),
+    },
+  },
+  get_domain: {
+    part: "Everything else", about: "Names of your own that the script comes from, and how each of them stands.", ask: {},
+    more: "[Visits through your own domain](../own-domain.md) explains the record, and what each state means.",
+    answer: {
+      script: maybe(text("Where the tag of the site loads the script from now.")), takesNames: yes("Whether this install takes names at all."),
+      names: list("The names of the site.", {
+        name: text("The name, such as `stats.example.com`."), state: text("`waiting` for a record, `certificate` while that is on its way, `ready`, `broken` when it stopped working, or `removed`."),
+        says: text("How it stands and what to do next, in the words of the page."), warning: maybe(text("What is not right although it still works.")),
+        records: list("The records that your domain needs for it.", { type: text("`CNAME` or `TXT`."), name: text("The whole name of the record."), value: text("What it holds.") }),
+        certificateUntil: maybe(moment("Until when its certificate holds. A new one comes by itself.")), lastVisit: maybe(moment("When a visit last came through it.")),
+      }),
+      throughSite: maybe(group("The other way, through your own server. Null when no visit came that way since the last start.", { lastVisit: moment("When a visit last came that way."), visitorKnown: yes("Whether your server said whose visit it was.") })),
+      open: text("The page in the app."),
     },
   },
 };
