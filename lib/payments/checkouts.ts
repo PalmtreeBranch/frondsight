@@ -10,7 +10,7 @@ import type { Queryable } from "../core/db.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { storing, there } from "../usage/meter.ts";
-import { tieGuest, tieVisit } from "./owner.ts";
+import { holdPayers, tieGuest, tieVisit } from "./owner.ts";
 
 const DAY = 86_400_000;
 /** What the numbers of the three look like. Nothing else that stands in an address does, so what a page calls "session_id" or "checkout_id" for reasons of its own is none. */
@@ -30,6 +30,7 @@ export async function keepCheckout(site: Pick<Site, "id" | "workspace_id">, numb
     const { rows: [first] } = await db.query(`insert into frondsight.checkouts as c (site_id, key, visit) select $1, $2, $3 where exists (select 1 from frondsight.events e where e.site_id = $1 and e.dedupe_key = 'b:' || $3)
       on conflict (site_id, key) do update set visit = excluded.visit where c.visit is null returning c.customer_id as customer, c.user_id as "user", c.named, ${there("c")} as waits`, [site.id, mark(number), visit]);
     if (!first?.waits) return;
+    await holdPayers(db, site.id, [first.user], [visit]);
     if (first.customer) await tieVisit(db, site.id, first.customer, visit, first.user, first.named);
     else if (number.startsWith("cs_")) await tieGuest(db, site.id, `st:${number}`, visit, first.user);
   });

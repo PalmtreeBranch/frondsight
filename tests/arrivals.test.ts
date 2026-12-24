@@ -544,6 +544,13 @@ describe("who somebody is", () => {
       expect(await sql("select id, account_id from frondsight.users order by id")).toEqual([{ id: "busy", account_id: "busy" }, { id: "other", account_id: "other" }]);
     });
 
+    it("makes none of somebody of whom your server says in the same moment which company they are in", async () => {
+      for (const late of [0, 4, 8, 12, 16, 20]) {
+        const old = await before(`s${late}`); await browser(old)("10:00", "$pageview", { uid: "user_1234" }); const site = await now(old);
+        await Promise.all([recordIdentify(site, { userId: "user_1234", accountId: "acme" }, LATER), new Promise(done => setTimeout(done, late)).then(() => work(site))]);
+        expect({ late, accounts: await sql("select id from frondsight.accounts where site_id = $1", [site.id]), users: await sql("select account_id from frondsight.users where site_id = $1", [site.id]), events: await sql("select distinct account_id from frondsight.events where site_id = $1", [site.id]) }).toEqual({ late, accounts: [{ id: "acme" }], users: [{ account_id: "acme" }], events: [{ account_id: "acme" }] });
+      }
+    });
     it("is only looked for where there is somebody, and adds to the room that a customer fills", async () => {
       back = hostedOn(); const [one, two, three] = [await before("s1"), await before("s2"), await makeSite("s3")];
       for (const site of [one, two, three]) await browser(site)("10:00", SIGNUP, { uid: "u1" });

@@ -212,7 +212,7 @@ async function syncEvents(reading: Reading, line: Line<"events">) {
         await waits(db, ...kept.map(event => ({ siteId: site.id, name: event.name, ts: event.at, revenue: event.revenue, dedupe: event.key })));
         fresh = rows.filter(row => row.before === null).length;
       }
-      await touches.save(db, site.id, source.id);
+      await touches.save(db, site.id, { database: source.id, there: who.there });
       for (const [account, at] of created) await markCreated(db, site.id, account, at);
       return fresh;
     });

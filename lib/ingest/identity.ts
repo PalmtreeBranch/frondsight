@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { sql, type Queryable } from "../core/db.ts";
+import { anew, sql, type Queryable } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { bringPaid } from "../payments/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
@@ -60,6 +60,22 @@ export const BARE = `(a.first_seen_at is null and a.created_at is null and a.mad
 /** SQL, for an account a: it is one user. That was said when it was made, or it is told by an id of which only payments have spoken, and which is long enough that it is no chance. */
 export const ONE = `(a.is_user or (length(a.id) >= ${UNIQUE_FROM} and ${BARE}))`;
 
+/** As many people at once wait for each other. Where more come together, it is a table or the past, and that takes its time. */
+const HELD = 200;
+export const lockOf = (siteId: string, userId: string) => `${siteId} is ${userId}`;
+/**
+ * A page, your server and a provider that tells of a payment can speak of the same person in the very same moment, and each of
+ * them looks first who that is. So whoever writes down somebody new, says which account they are in from now on, or takes what
+ * they paid, waits here until the others are done, and only then looks. All of one transaction come at once and in the order
+ * of their ids, or two would wait for each other. False when there was nobody to wait for.
+ */
+export async function holdPeople(db: Queryable, siteId: string, ids: (string | null | undefined)[]): Promise<boolean> {
+  const all = [...new Set(ids.filter((id): id is string => !!id))].sort();
+  if (!all.length || all.length > HELD) return false;
+  await db.query("select pg_advisory_xact_lock(hashtextextended(id, 0)) from unnest($1::text[]) as id", [all.map(id => lockOf(siteId, id))]);
+  return true;
+}
+
 /** What is known of an id as a user: the account they are in, whether that is only themselves, whether they are in none yet, and whether somebody has named an account under the same id. */
 export interface Known { home: string | null; alone: boolean; person: boolean; free: boolean; named: boolean }
 export const KNOWN = `coalesce(u.account_id, case when a.is_user or length(a.id) >= ${UNIQUE_FROM} then a.id end) as home, (${ONE} and coalesce(u.account_id, a.id) = a.id) is true as alone,
@@ -86,6 +102,8 @@ export interface AccountTouch {
   database?: string;
   /** True when it is a user by themself, under the same id, and false when your server or your database named it as an account. An account that is there already becomes a user only when a table of people says so, or when nobody but payments has named it. */
   user?: boolean;
+  /** It stood here when it was looked up. If it is gone, somebody has just brought it into another one, and what is stored with this belongs there as well. */
+  there?: boolean;
 }
 const IS_USER = `case when $9::boolean and $8::uuid is null then a.is_user or ${BARE} else coalesce($9::boolean, a.is_user) end`;
 
@@ -110,6 +128,7 @@ export async function touchAccount(db: Queryable, siteId: string, touch: Account
        or ${merged} is distinct from a.props or (not a.trusted_keys @> excluded.trusted_keys and cardinality(a.trusted_keys) < 100)` : ""}
        or (a.last_seen_at is null and excluded.last_seen_at is not null) or excluded.first_seen_at < a.first_seen_at or excluded.last_seen_at > a.last_seen_at + interval '1 minute' returning ${grown("accounts", "a", "before.id = a.id")}, a.xmax = 0 as fresh`,
     [siteId, touch.id, touch.props ?? {}, touch.trusted, touch.createdAt ?? null, touch.first ?? null, touch.last ?? touch.first ?? null, touch.database ?? null, touch.user ?? null]);
+  if (touch.there && rows[0]?.fresh) throw anew();
   if (rows.length) tallyRoom(db, rows[0].grown, !touch.trusted);
   return rows[0]?.fresh === true;
 }
@@ -160,7 +179,7 @@ export async function settle(db: Queryable, siteId: string, userId: string, acco
 }
 
 /** How many people one step is about, and how much of what they did it takes at once, so that a visit of one of them hardly waits. */
-const STEP = { people: 200, visits: 1_000, events: 5_000 };
+const STEP = { people: HELD, visits: 1_000, events: 5_000 };
 /**
  * Makes an account of each user from before that was done, where people do not share accounts: with all they did, and with the
  * day they began when their signup is known. `after` is the user up to whom that is done. It gives back where it stands, and
@@ -171,7 +190,9 @@ export async function eachAnAccount(db: Queryable, siteId: string, after: string
     `select u.id, a.id is null or a.is_user or s.accounts_fixed or length(a.id) >= ${UNIQUE_FROM} as theirs from frondsight.sites s join frondsight.users u on u.site_id = s.id left join frondsight.accounts a on a.site_id = u.site_id and a.id = u.id
      where s.id = $1 and not s.own_accounts and u.account_id is null and u.id > $2 order by u.id limit ${STEP.people}`, [siteId, after]);
   if (!rows.length) return null;
-  const erased = await gone(rows.map(row => row.id)), people = rows.filter(row => row.theirs && !erased(row.id)).map(row => row.id as string);
+  const erased = await gone(rows.map(row => row.id)), theirs = rows.filter(row => row.theirs && !erased(row.id)).map(row => row.id as string);
+  // Somebody can get into an account in this very moment.
+  const people = (await holdPeople(db, siteId, theirs)) ? (await db.query("select id from frondsight.users where site_id = $1 and id = any($2) and account_id is null order by id", [siteId, theirs])).rows.map(row => row.id as string) : [];
   if (people.length) {
     const { rows: made } = await db.query(
       `insert into frondsight.accounts as a (site_id, id, is_user, props, trusted_keys, first_seen_at, last_seen_at) select u.site_id, u.id, true, u.props, array(select jsonb_object_keys(u.props)), u.first_seen_at, u.last_seen_at
@@ -203,9 +224,9 @@ export class Touches {
     if (accountId) { const seen = this.accounts.get(accountId); this.accounts.set(accountId, { ...wider(seen), user: seen?.user === false ? false : user ?? seen?.user }); }
     if (userId) { const seen = this.users.get(userId); this.users.set(userId, { ...wider(seen), accountId: accountId ?? seen?.accountId ?? null }); }
   }
-  /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. */
-  async save(db: Queryable, siteId: string, database?: string) {
-    for (const [id, touch] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, ...touch, trusted: true, database });
+  /** Always accounts before people, and each in the order of their ids, so two batches never wait for each other in a circle. `database` and `there` are those of `touchAccount`. */
+  async save(db: Queryable, siteId: string, { database, there }: { database?: string; there?: (account: string) => boolean } = {}) {
+    for (const [id, touch] of [...this.accounts].sort(byId)) await touchAccount(db, siteId, { id, ...touch, trusted: true, database, there: there?.(id) });
     for (const [id, touch] of [...this.users].sort(byId)) await touchUser(db, siteId, { id, ...touch, trusted: true });
   }
 }

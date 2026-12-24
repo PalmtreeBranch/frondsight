@@ -20,6 +20,7 @@ import { readStripe } from "../lib/stripe/run.ts";
 import { storing } from "../lib/usage/meter.ts";
 import { customer, event, FakeStripe, invoice, price, session, subscription } from "./fake-stripe.ts";
 import { from, hostedOn, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
+import { together } from "./races.ts";
 import { asItIs, expectCounted } from "./recount.ts";
 
 /*
@@ -285,6 +286,43 @@ describe("somebody whom a payment names", () => {
   it("is nobody when they were erased, whatever is told of them after that", async () => {
     await shares(true); await pay({ user: "u1", account: "org_1" }); await eraseUser(site.id, "u1"); await pay({ id: "two", customer: "c2", user: "u1", account: "org_1" }); expect((await state()).users).toEqual([]);
     expect((await sql("select count(*)::int as n from frondsight.events where user_id is not null"))[0].n).toBe(0); await asItIs(workspace);
+  });
+});
+
+/** A shop that makes the company of a new customer in its own answer to the provider speaks to us in the very moment in which the provider does. Neither may look before the other is done. */
+describe("a payment and a word about the same person in the same moment", () => {
+  const USER = "user_000001", COMPANY = "company_0001", KINDS = { "people share accounts": { own_accounts: true, accounts_fixed: true }, "nobody has said yet whether they do": {}, "each user is one": { own_accounts: false, accounts_fixed: true } };
+  const ids = async (from: string) => (await sql(`select distinct ${from}`, [site.id])).map(row => row.id as string | null);
+  const all = async () => ({ accounts: await ids("id from frondsight.accounts where site_id = $1"), paid: await ids("account_id as id from frondsight.events where site_id = $1 and revenue is not null"), users: await ids("account_id as id from frondsight.users where site_id = $1"), visits: await ids("account_id as id from frondsight.sessions where site_id = $1") });
+  /** Statement by statement side by side, or the second so many milliseconds after the first. */
+  const LATE = [null, 0, 12], atOnce = async (late: number | null, one: () => Promise<unknown>, other: () => Promise<unknown>) => { if (late === null) expect(await together(one(), other())).toEqual(["done", "done"]); else await Promise.all([one(), new Promise(done => setTimeout(done, late)).then(other)]); };
+  let n = 0;
+  describe.each(Object.keys(KINDS) as (keyof typeof KINDS)[])("where %s", kind => {
+    it.each(["your server", "an event of your server", "a page"])("ends the same with %s", async who => {
+      const account = kind === "each user is one" ? USER : COMPANY, names = { userId: USER, ...(account === COMPANY && { accountId: COMPANY }) };
+      const say: Record<string, () => Promise<unknown>> = { "your server": () => recordIdentify(site, names, at(5)), "an event of your server": () => recordServerEvents(site, [{ event: "opened", ...names }], at(5)), "a page": () => look(5, { uid: USER, ...(account === COMPANY && { aid: COMPANY }) }) };
+      // The payment names the user, has their id beside the customer, or was made in a visit in which they are signed in.
+      for (const how of ["user", "external", "visit"]) for (const late of LATE) {
+        site = await makeSite(`now_${n++}`, { currency: "USD", workspace_id: workspace, ...KINDS[kind] }); const visit = await look(0, { ...AD, ...(how === "visit" && { uid: USER }) });
+        await atOnce(late, () => save(site, "polar", told({ payments: [paid({ customer: "c1", at: at(5), ...(how === "visit" ? { visit } : { [how]: USER }) })] }), {}), say[who]);
+        // Nobody but a page is signed in there. And it is not believed over a payment that was first, so then it is the one or the other, but never something of both.
+        const { visits, ...rest } = await all(), whose = who === "a page" && rest.paid[0] === USER ? USER : account; expect({ how, late, ...rest }).toEqual({ how, late, accounts: [whose], paid: [whose], users: [whose] }); if (how === "visit" || who === "a page") expect(visits).toEqual([whose]);
+      }
+    }, 60_000);
+  });
+  it.each([["your server says something else about them", () => recordServerEvents(site, [{ event: "opened", userId: USER }], at(5))], ["a customer of theirs pays again", () => save(site, "polar", told({ payments: [paid({ id: "two", customer: "c1", at: at(5) })] }), {})]] as const)("brings all of somebody who was an account by themself into their company while %s", async (_, say) => {
+    for (const late of LATE) {
+      site = await makeSite(`now_${n++}`, { currency: "USD", workspace_id: workspace }); await look(0, { ...AD, uid: USER }); await save(site, "polar", told({ payments: [paid({ customer: "c1", user: USER })] }), {}); expect((await all()).paid).toEqual([USER]);
+      await atOnce(late, () => recordIdentify(site, { userId: USER, accountId: COMPANY }, at(5)), say);
+      expect({ late, ...await all(), events: await ids("account_id as id from frondsight.events where site_id = $1") }).toEqual({ late, accounts: [COMPANY], paid: [COMPANY], users: [COMPANY], visits: [COMPANY], events: [COMPANY] });
+    }
+  });
+  it("leaves the visit that both name with the company that your server says", async () => {
+    for (const late of LATE) {
+      site = await makeSite(`now_${n++}`, { currency: "USD", workspace_id: workspace, own_accounts: true, accounts_fixed: true }); const visit = await look(0, AD);
+      await atOnce(late, () => save(site, "polar", told({ payments: [paid({ customer: "c1", at: at(5), visit })] }), {}), () => recordIdentify(site, { userId: USER, accountId: COMPANY, visit: `fs_visit_${visit}` }, at(5)));
+      expect({ late, ...await all() }).toEqual({ late, accounts: [COMPANY], paid: [COMPANY], users: [COMPANY], visits: [COMPANY] });
+    }
   });
 });
 

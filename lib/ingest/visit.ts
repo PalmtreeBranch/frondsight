@@ -35,12 +35,12 @@ export const byAnother = (visit: Pick<Visit, "userId">, userId: string | null | 
 /** Whether a visit belongs to another account, or to somebody else of whom nobody has said yet which account they are in. */
 export const isTaken = (visit: Pick<Visit, "accountId" | "userId">, accountId: string | null, userId: string | null | undefined) => (visit.accountId ? visit.accountId !== accountId : byAnother(visit, userId));
 
-/** The visits with these keys, as far as they are here. */
-export async function visitsOf(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Visit>> {
-  const { rows } = keys.length ? await db.query(`select e.dedupe_key as key, ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = any($2)`, [siteId, keys.map(key => `b:${key}`)]) : { rows: [] };
+/** The visits with these keys, as far as they are here. With `hold` nobody else gives them to an account from here on. */
+export async function visitsOf(db: Queryable, siteId: string, keys: string[], hold = false): Promise<Map<string, Visit>> {
+  const { rows } = keys.length ? await db.query(`select e.dedupe_key as key, ${VISIT_COLUMNS}, e.path from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = any($2)${hold ? " order by s.id for update of s" : ""}`, [siteId, keys.map(key => `b:${key}`)]) : { rows: [] };
   return new Map(rows.map(({ key, ...visit }) => [key.slice(2), visit]));
 }
-export const visitOf = async (db: Queryable, siteId: string, key: string): Promise<Visit | null> => (await visitsOf(db, siteId, [key])).get(key) ?? null;
+export const visitOf = async (db: Queryable, siteId: string, key: string, hold = false): Promise<Visit | null> => (await visitsOf(db, siteId, [key], hold)).get(key) ?? null;
 /** The same visit later on, when somebody may have been found to be behind it. */
 export const visitNow = async (db: Queryable, siteId: string, sessionId: string): Promise<Visit | null> => (await db.query(`select ${VISIT_COLUMNS} from frondsight.sessions s where s.site_id = $1 and s.id = $2`, [siteId, sessionId])).rows[0] ?? null;
 

@@ -116,7 +116,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   await mirror(db, site.id, id);
 
   if (known?.account_id && known.account_id !== accountId) await letGo(db, site.id, known.account_id, known);
-  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database, user: who.made(told.accountId, accountId, told.userId) });
+  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database, user: who.made(told.accountId, accountId, told.userId), there: who.there(accountId) });
   if (told.userId) await touchUser(db, site.id, { id: told.userId, accountId, first: at, trusted: true });
   if (visit && own && (accountId || userId)) await claimVisits(db, site.id, visit, userId, accountId);
   return { added: !known, accountId };

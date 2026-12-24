@@ -1,10 +1,10 @@
 import type { Queryable } from "../core/db.ts";
 import { forgetSite, type Site } from "../core/sites.ts";
-import { comeForward, giveBack } from "../payments/owner.ts";
+import { comeForward, giveBack, onlyNumber } from "../payments/owner.ts";
 import { moveAccount } from "../stripe/owner.ts";
 import { grown, tallyRoom } from "../usage/meter.ts";
 import { goneAmong, type Gone } from "./erase.ts";
-import { attributeAccounts, isUnique, itself, KNOWN, looking, ONE, settle, type Known } from "./identity.ts";
+import { attributeAccounts, holdPeople, isUnique, itself, KNOWN, looking, ONE, settle, type Known } from "./identity.ts";
 import { NO_SOURCE } from "./origin.ts";
 import { byAnother, claimVisits, isTaken, visitOf, type Visit } from "./visit.ts";
 
@@ -20,6 +20,8 @@ export interface People {
   gone: Gone;
   /** For `touchAccount`: whether an account is made of a user. One that was named itself is not, unless a table of people names it. */
   made(named: string | null | undefined, accountId: string | null, userId: string | null | undefined): boolean | undefined;
+  /** For `touchAccount`: whether this is somebody who was found to be an account by themself. */
+  there(account: string): boolean;
   /** That people share accounts here is news, for `nowShares`. */
   news: boolean;
 }
@@ -35,12 +37,16 @@ export async function sortOut(db: Queryable, site: Site, all: Named[], { leads =
   const gone = await goneAmong(db, site.id, { account: all.flatMap(({ account, user }) => [account, user]), user: all.map(({ user }) => user), lead: leads });
   const named = all.filter(({ account }) => !gone("account", account)).map(({ account, user }) => ({ account, user: gone("user", user) ? null : user }));
   const users = new Set(named.flatMap(({ user }) => user ?? [])), ids = [...new Set([...users, ...named.flatMap(({ account }) => account ?? [])])].sort();
-  const known = new Map(ids.length ? (await db.query(`select w.id, ${KNOWN} from unnest($2::text[]) as w (id) ${looking("w.id")}`, [site.id, ids])).rows.map(({ id, ...row }) => [id as string, row as Known]) : []);
+  const told = new Map(named.flatMap(({ account, user }) => (account && user ? [[user, account] as const] : []))), look = async () => new Map(ids.length ? (await db.query(`select w.id, ${KNOWN} from unnest($2::text[]) as w (id) ${looking("w.id")}`, [site.id, ids])).rows.map(({ id, ...row }) => [id as string, row as Known]) : []);
+  let known = await look();
+  // Whoever is new here, is in no account so far, or gets into another one from here on.
+  const open = ids.filter(id => { const { person, free, alone, named } = known.get(id)!, next = told.get(id); return free || (users.has(id) ? !person || (alone && !!next && next !== id) : !named); });
+  if (await holdPeople(db, site.id, open)) known = await look();
   // Somebody is in an account that goes by another id, or an account is named that is nobody here. A short id is only that of a user when a page has named the account too.
   const others = new Set(people ? [] : named.flatMap(({ account, user }) => (account && account !== user ? account : [])));
   const isTheirs = (id: string) => { const { person, alone, home } = known.get(id)!; return isUnique(id) ? users.has(id) || person : home === id && !alone; };
   const sure = named.some(({ account, user }) => account && others.has(account) && account !== user && (user || !isTheirs(account)));
-  const shared = site.own_accounts || (sure && !site.accounts_fixed), home = new Map<string, string>(), told = new Map(named.flatMap(({ account, user }) => (account && user ? [[user, account] as const] : [])));
+  const shared = site.own_accounts || (sure && !site.accounts_fixed), home = new Map<string, string>();
   if (shared && !site.own_accounts) await db.query("update frondsight.sites set own_accounts = true where id = $1 and not own_accounts and not accounts_fixed", [site.id]);
   for (const id of ids) {
     let { home: is, alone, person, free } = known.get(id)!; const next = told.get(id);
@@ -56,7 +62,7 @@ export async function sortOut(db: Queryable, site: Site, all: Named[], { leads =
   return {
     of: (account, user, besides) => account ?? (user ? home.get(user) : null) ?? besides ?? (user && !lost(user) ? alone(user) : null),
     erased: (account, user) => (account ? gone("account", account) : !!user && (gone("user", user) || lost(user))), gone, news: shared && !site.own_accounts,
-    made: (account, id, user) => (account ? people : (!!id && id === user) || undefined),
+    made: (account, id, user) => (account ? people : (!!id && id === user) || undefined), there: account => home.get(account) === account && known.get(account)!.alone,
   };
 }
 
@@ -92,8 +98,10 @@ export async function part(db: Queryable, siteId: string, id: string) {
 export type Credited = "joined" | "unknown" | "taken";
 /** Credits an account or a user with the visit that led to them. `named` is what `attributeAccounts` says about it. */
 export async function creditVisit(db: Queryable, siteId: string, key: string, accountId: string | null, userId: string | null, named = false): Promise<Credited> {
-  const visit = await visitOf(db, siteId, key);
+  const visit = await visitOf(db, siteId, key, true);
   if (!visit) return "unknown";
+  // Somebody can have paid there while this waited, and then their number is new as well.
+  if (accountId && visit.accountId && visit.accountId !== accountId && !visit.stands) visit.stands = await onlyNumber(db, siteId, visit.accountId);
   // Many pay first and sign up after that. Until then a number stands in for their account, and that is nobody. Where somebody else is signed in, it is theirs.
   if (accountId && visit.stands && visit.accountId !== accountId && !byAnother(visit, userId) && (await comeForward(db, siteId, visit, accountId, { sure: true, who: userId }))) visit.accountId = accountId;
   const guest = !accountId && visit.stands ? visit.accountId : null;

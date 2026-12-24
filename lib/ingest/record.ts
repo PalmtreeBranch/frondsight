@@ -15,7 +15,7 @@ import { countryOfZone } from "../places/names.ts";
 import { clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong, mark } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
-import { attributeAccounts, creditFirst, isUnique, itself, KNOWN, looking, markCreated, standing, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
+import { attributeAccounts, creditFirst, isUnique, itself, KNOWN, lockOf, looking, markCreated, standing, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
 import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, isOwn, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
@@ -195,8 +195,8 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     // Someone from an erased account who is still signed in is counted like any stranger.
     const userId = gone("account", sentAccount) || gone("user", sentUser) || (!site.own_accounts && gone("account", sentUser)) ? null : sentUser, named = gone("account", sentAccount) ? null : sentAccount;
     if ((isIdentify || (name === "$reset" && (sentUser || sentAccount))) && !userId && !named) return true;
-    // Two beacons from one page can arrive together; without the lock each would open a session. An id that is new here takes over what stands under that of the day.
-    const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended(id, 0)) from unnest($1::text[]) as id", [[visitorId, ...(persistent && daily ? [daily.today] : [])].map(id => `${site.id}:${id}`)]);
+    // Two beacons from one page can arrive together; without the lock each would open a session. An id that is new here takes over what stands under that of the day. And nobody else says in this moment who is signed in there, see `holdPeople`.
+    const alone = () => db.query("select pg_advisory_xact_lock(hashtextextended(id, 0)) from unnest($1::text[]) as id", [[...[visitorId, ...(persistent && daily ? [daily.today] : [])].map(id => `${site.id}:${id}`), ...(userId ? [lockOf(site.id, userId)] : [])]]);
     if (name === "$reset") {
       await alone();
       if (persistent && (await goneAmong(db, site.id, { visitor: [persistent] }))("visitor", persistent)) return false;
@@ -391,7 +391,9 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       else { touches.add(accountId, null, event.ts); touches.add(null, userId, event.ts); }
       if (accountId && event.name === site.signup_event) { const known = created.get(accountId); created.set(accountId, known && known < event.ts ? known : event.ts); }
     }
-    await touches.save(db, site.id);
+    // A number that stands in for whoever paid gives way as soon as they say who they are.
+    const numbers = new Set([...visits.values()].flatMap(({ stands, accountId }) => (stands && accountId ? accountId : [])));
+    await touches.save(db, site.id, { there: account => who.there(account) || numbers.has(account) });
     for (const [accountId, at] of created) { await markCreated(db, site.id, accountId, at); await attributeAccounts(db, site.id, accountId); }
     for (const [accountId, named] of leads) await attributeAccounts(db, site.id, accountId, { named });
     for (const credit of credits) await creditVisit(db, site.id, ...credit);
@@ -428,7 +430,7 @@ export async function recordIdentify(site: Site, input: IdentifyInput, now = new
     let created = false; news = who.news;
     if (accountId) {
       // Whoever is an account by themself is described by both.
-      created = await touchAccount(db, site.id, { id: accountId, props: accountId === userId ? { ...u.props, ...a.props } : a.props, createdAt, trusted: true, user: who.made(account.id, accountId, userId) });
+      created = await touchAccount(db, site.id, { id: accountId, props: accountId === userId ? { ...u.props, ...a.props } : a.props, createdAt, trusted: true, user: who.made(account.id, accountId, userId), there: who.there(accountId) });
       if (input.attribution && typeof input.attribution === "object") await setAttribution(db, site, accountId, input.attribution as Attribution, "api");
       else if (createdAt) await attributeAccounts(db, site.id, accountId);
     }

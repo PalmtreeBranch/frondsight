@@ -16,6 +16,9 @@ const writtenOn = (object: any): unknown[] => [object?.metadata, object?.subscri
 /** Everything of one account goes to another, because they turned out to be the same customer. `user` is for one that is new here, as in `touchAccount`: without it nobody would know the user with number 12 again. */
 export async function moveAccount(db: Queryable, siteId: string, from: string, to: string, user?: boolean) {
   if (from === to) return;
+  // Whoever pays for it just now, or says something about it, is waited for, because what they store has to go along. Those who come after this find it gone.
+  await db.query("select 1 from frondsight.stripe_customers where site_id = $1 and account_id = $2 order by customer_id for update", [siteId, from]);
+  await db.query("select 1 from frondsight.accounts where site_id = $1 and id = $2 for update", [siteId, from]);
   const source = await sourceOf(db, siteId, from);
   // Nobody knows when a number began that only stood in for an account, but its first visit or payment is here. An account that is much older did not come from there.
   if (source && !source.began) source.began = (await db.query("select least((select min(started_at) from frondsight.sessions where site_id = $1 and account_id = $2), (select min(ts) from frondsight.events where site_id = $1 and account_id = $2)) as began", [siteId, from])).rows[0].began;

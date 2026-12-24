@@ -15,11 +15,11 @@
  * or once the buyer signs in, see `comeForward`. Which customer is which account stands in `stripe_customers`, for all
  * providers.
  */
-import { sql, type Queryable } from "../core/db.ts";
+import { anew, sql, type Queryable } from "../core/db.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { forget, goneAmong, type Gone } from "../ingest/erase.ts";
-import { attributeAccounts, BARE, isUnique, itself, ONE, settle, standing, touchAccount } from "../ingest/identity.ts";
+import { attributeAccounts, BARE, holdPeople, isUnique, itself, ONE, settle, standing, touchAccount } from "../ingest/identity.ts";
 import { NO_SOURCE } from "../ingest/origin.ts";
 import { join, part } from "../ingest/person.ts";
 import { byAnother, claimVisits, type Visit } from "../ingest/visit.ts";
@@ -72,7 +72,13 @@ export async function visitsBy(db: Queryable, siteId: string, keys: string[]): P
   return new Map(rows.map(({ key, ...visit }) => [key.slice(2), visit]));
 }
 /** Which of these visits are here at all, and whose they are so far. */
-const visitsAmong = async (db: Queryable, siteId: string, keys: string[]) => new Map(keys.length ? (await db.query("select e.dedupe_key as key, s.account_id as account from frondsight.events e left join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = any($2)", [siteId, keys.map(key => `b:${key}`)])).rows.map(row => [row.key.slice(2) as string, row.account as string | null]) : []);
+const visitsAmong = async (db: Queryable, siteId: string, keys: string[]) => new Map(keys.length ? (await db.query("select e.dedupe_key as key, s.account_id as account, s.user_id as \"user\" from frondsight.events e left join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = any($2)", [siteId, keys.map(key => `b:${key}`)])).rows.map(({ key, ...row }) => [key.slice(2) as string, row as { account: string | null; user: string | null }]) : []);
+/** Nobody else says from here on which account these people are in, nor those who are signed in on these visits, see `holdPeople`. Gives back who that is. `here` are visits that were looked up already. */
+export async function holdPayers(db: Queryable, siteId: string, ids: (string | null)[], visits: string[], here: Awaited<ReturnType<typeof visitsAmong>> = new Map()): Promise<Set<string | null>> {
+  const people = new Set([...ids, ...[...here.values(), ...(await visitsAmong(db, siteId, visits)).values()].map(({ user }) => user)]);
+  await holdPeople(db, siteId, [...people]);
+  return people;
+}
 
 /**
  * From here on, everything that this customer pays belongs to the account, and so does what came before anybody knew that.
@@ -323,13 +329,16 @@ export class Owners {
   static async of(db: Queryable, site: Pick<Site, "id">, all: Paid[], payments: string[] = [], others: string[] = []): Promise<Owners> {
     const owners = new Owners(db, site.id), some = (list: (string | null | undefined)[]) => [...new Set(list.filter((value): value is string => !!value))];
     const customers = some(all.map(({ customer }) => customer)), ids = some(all.flatMap(({ who }) => [who.account, who.user, who.external, ...who.hints]));
-    const rules = (await db.query("select own_accounts, accounts_fixed from frondsight.sites where id = $1", [site.id])).rows[0];
-    owners.own = rules?.own_accounts === true; owners.fixed = rules?.accounts_fixed === true;
-    // Everybody locks in this order: the number of a checkout, the customer, the visit. The number is only looked up where nothing else names a visit that is here.
+    // Everybody locks in this order: the number of a checkout, the people, the customer, the visit. The number is only looked up where nothing else names a visit that is here.
     const erased = await goneAmong(db, site.id, { customer: customers, user: all.map(({ who }) => who.user) }), here = await visitsAmong(db, site.id, some(all.map(({ who }) => who.visit)));
     owners.back = await visitsWith(db, site.id, all.flatMap(({ who, customer, checkout }) => (checkout && !(who.visit && here.has(who.visit)) && !erased("customer", customer) ? [{ number: checkout, customer, user: erased("user", who.user) ? null : who.user, named: !!who.account }] : [])));
-    owners.asked = { customers: some([...customers, ...others, ...here.values()]), visits: [...new Set([...here.keys(), ...owners.back.values()])], ids };
+    const people = await holdPayers(db, site.id, ids, [...owners.back.values()], here);
+    const rules = (await db.query("select own_accounts, accounts_fixed from frondsight.sites where id = $1", [site.id])).rows[0];
+    owners.own = rules?.own_accounts === true; owners.fixed = rules?.accounts_fixed === true;
+    owners.asked = { customers: some([...customers, ...others, ...[...here.values()].map(({ account }) => account)]), visits: [...new Set([...here.keys(), ...owners.back.values()])], ids };
     await owners.look();
+    // Somebody signed in there in this very moment, and nobody was waited for who speaks of them.
+    if ([...owners.visits.values()].some(({ userId }) => userId && !people.has(userId))) throw anew();
     for (const paid of all) paid.who = owners.meant(paid);
     owners.gone = await goneAmong(db, site.id, { account: [...ids, ...customers, ...owners.links.values()], user: ids, customer: customers, payment: payments });
     return owners;
