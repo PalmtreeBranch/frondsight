@@ -29,7 +29,7 @@ beforeAll(async () => {
 afterAll(stop);
 
 it("has every address that takes data, and no other", () => {
-  expect(names.toSorted()).toEqual(readdirSync(new URL("../app/api/v1", import.meta.url)).filter(name => !["reports", "changes", "sites", "export", "openapi.json"].includes(name)).toSorted()); expect(Object.keys(CHANGES).toSorted()).toEqual(changes.map(({ name }) => name).toSorted());
+  expect(names.toSorted()).toEqual(readdirSync(new URL("../app/api/v1", import.meta.url)).filter(name => !["reports", "changes", "sites", "export", "openapi.json", "[...rest]"].includes(name)).toSorted()); expect(Object.keys(CHANGES).toSorted()).toEqual(changes.map(({ name }) => name).toSorted());
   for (const { about, says } of Object.values(TAKES)) { expect(about).toMatch(/^[A-Z].{10,108}[.]$/); expect(says).not.toMatch(/\]\(/); }
   for (const { about } of Object.values(CHANGES)) expect(about).toMatch(/^[A-Z].{10,108}[.]$/);
 });
