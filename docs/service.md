@@ -223,7 +223,7 @@ The sender is the company that sends your mails. `@` is the domain itself. Some 
 
 ### The public pages
 
-Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs` and what is new under `/news`, and these are all that search engines may list, once strangers can sign up. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads to it as a live example.
+Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs`, what is new under `/news` and the list of bots under `/bots`, and these are all that search engines may list, once strangers can sign up. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads to it as a live example.
 
 FrondSight can count the visits to these pages itself. `setup` asks for that, and `./service.sh own-site` does it later: it makes a site in your own workspace, and prints the line that goes into `.env`. The privacy notice then says so by itself.
 

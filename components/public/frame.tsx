@@ -37,7 +37,7 @@ export async function PublicFrame({ children }: { children: ReactNode }) {
         <Imprint />
         <nav aria-label="All pages"><ul className={styles.links}>
           <li>{link("/pricing", "Pricing")}</li><li>{link("/terms", "Terms")}</li><li>{docs}</li><li>{link("/privacy", "Privacy")}</li>
-          <li>{news}</li><li>{link("/dpa", "Data processing")}</li><li><a href={REPOSITORY}>Source code</a></li><li>{door}</li>
+          <li>{news}</li><li>{link("/dpa", "Data processing")}</li><li>{link("/bots", "Bots")}</li><li><a href={REPOSITORY}>Source code</a></li><li>{door}</li>
         </ul></nav>
       </div>
     </footer>}
