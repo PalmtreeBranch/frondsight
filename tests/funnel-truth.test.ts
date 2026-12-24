@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { at, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import type { Site } from "../lib/core/sites.ts";
 import type { Condition, Step } from "../lib/query/conditions.ts";
-import { lastDone, revenueOf, runFunnel, type Entity, type FunnelShape } from "../lib/query/funnels.ts";
+import { gapsOf, lastDone, revenueOf, runFunnel, type Entity, type FunnelShape } from "../lib/query/funnels.ts";
+import { walk } from "../lib/query/funnel-math.ts";
 import { resolveRange } from "../lib/query/range.ts";
 
 /**
@@ -81,6 +82,19 @@ describe.each(["account", "user", "visitor", "mixed"] as Entity[])("a funnel tha
     if (entity === "account") {
       const paid = steps.map((_, i) => Math.round(result.progress.filter(entry => entry.reached > i).flatMap(entry => all.get(entry.entity)!.filter(row => row.revenue && row.currency === "EUR" && row.ts >= entry.times[lastDone(steps, i)] && row.ts <= entry.entered + window_hours * HOUR)).reduce((sum, row) => sum + row.revenue!, 0) * 100) / 100);
       expect(await revenueOf(site, funnel, range, result) ?? steps.map(() => 0)).toEqual(paid.map(sum => sum || 0));
+    }
+  });
+});
+
+describe("many things in the same moment", () => {
+  // A payment company and an import know no more than the second, or the day. Then the order of the steps decides.
+  beforeAll(async () => { await sql("update frondsight.events set ts = date_trunc('hour', ts)"); for (const row of rows) row.ts -= row.ts % HOUR; });
+  it.each(FUNNELS.filter(([name]) => /^(money|something|two|the same|in any)/.test(name)))("change nothing about %s when what is done many times in a row is left out", async (_, steps, more) => {
+    for (const entity of ["account", "mixed"] as Entity[]) {
+      const funnel: FunnelShape = { entity, ordering: "sequential", window_hours: 72, steps, ...more }, all = [...people(funnel)].flatMap(([who, mine]) => mine.map(row => ({ entity: who, at: row.ts, mask: steps.reduce((mask, step, i) => mask | (fits(row, step) ? 1 << i : 0), 0) })).filter(({ mask }) => mask));
+      all.sort((a, b) => (a.entity < b.entity ? -1 : a.entity > b.entity ? 1 : a.at - b.at || (a.mask & -a.mask) - (b.mask & -b.mask)));
+      const { progress } = await runFunnel(site, funnel, range, undefined, now); expect(progress.length).toBeGreaterThan(5);
+      expect(progress).toEqual(walk(all, steps.length, 72 * HOUR, { from: FROM, to: TO }, funnel.ordering, undefined, gapsOf(funnel, now)));
     }
   });
 });
