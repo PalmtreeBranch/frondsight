@@ -34,7 +34,7 @@ const files: Record<string, File> = {
     columns: "id ts received_at name source visitor_id session_id user_id account_id path hostname channel country device props revenue currency was was_currency dedupe_key" },
   sessions: { title: "Visits", holds: "When each one was, where it came from, and its first and last page.", by: ["started_at", "id"], at: "started_at",
     columns: `id visitor_id user_id account_id started_at last_at pageviews custom_events entry_path exit_path ${CAME} click_id click_ids campaign_id auto_campaign country region city lat lon device browser os hostname ended` },
-  users: { title: "Users", holds: "Who was signed in, their account, and what you sent about them.", by: ["id"], columns: "id account_id props first_seen_at last_seen_at" },
+  users: { title: "Users", holds: "Who was signed in or was named by a payment, their account, and what you sent about them.", by: ["id"], columns: "id account_id props first_seen_at last_seen_at" },
   accounts: { title: "Accounts", holds: "Your customers, what you sent about them, and where they came from.", by: ["id"],
     columns: `id props created_at first_seen_at last_seen_at excluded excluded_by ${CAME} landing_path attributed_by campaign_id country region device browser os hostname score score_why trusted_keys made_by is_user` },
   leads: { title: "Leads", holds: "Who asked for something, what became of it, and where they came from.", by: ["at", "id"], at: "at",

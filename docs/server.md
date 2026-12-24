@@ -158,7 +158,7 @@ It also works without two of them. A key without Payment Disputes leaves lost di
 
 A checkout can say two things about itself in its metadata, one of them or both:
 
-- **`account_id`**, your own id of the account: whose it is. It counts on the checkout, the subscription, the payment and the customer. `org_id` and `organization_id` work as well, and `user_id` stands for the account that this user is in. If the customer already carries an id that FrondSight knows, under any name, that works too.
+- **`account_id`**, your own id of the account: whose it is. It counts on the checkout, the subscription, the payment and the customer. `org_id` and `organization_id` work as well, and `user_id` stands for the account that this user is in. With both, the user belongs to that account from then on, together with what they did and paid before, unless they are in another one already. If the customer already carries an id that FrondSight knows, under any name, that works too.
 - **`frondsight_visit`**, the visit that led to it: where they came from. It stands in `frondsight.visit` in the browser, and counts on the checkout, the subscription and the payment.
 
 ```js
@@ -166,9 +166,9 @@ A checkout can say two things about itself in its metadata, one of them or both:
 await stripe.checkout.sessions.create({ mode: "subscription", line_items, success_url, metadata: { account_id: org.id, frondsight_visit: visit } });
 ```
 
-For a payment form of your own, the same two lines go into the metadata of the PaymentIntent. With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit) by themselves. If you put an id of your own into the `client_reference_id` of a link instead, use letters, digits, `-` and `_`, and at most 200 of them. Stripe drops any other id without a word.
+For a payment form of your own, the same two lines go into the metadata of the PaymentIntent. With `data-payments` on the script tag, Stripe payment links carry [the visit](tracking.md#tie-a-signup-or-a-payment-to-its-visit) by themselves. If you put an id of your own into the `client_reference_id` of a link instead, use letters, digits, `-` and `_`, and at most 200 of them. Stripe drops any other id without a word. Such an id has no name, so it counts as that of an account, or of the user who was signed in on the page. When you count both your accounts and your users 1, 2, 3, write the id into the metadata instead, under its name.
 
-Whoever pays without any of this is a customer all the same, under the number they have at Stripe. Nobody counts that as a signup. Once their account is known, also much later, their earlier payments go over to it. The settings say how many payments have no known visit.
+Whoever pays without any of this is a customer all the same, under the number they have at Stripe. Nobody counts that as a signup. Once their account is known, also much later, their earlier payments go over to it. When a user moves from one account to another, what they paid until then stays with the former one. The settings say how many payments have no known visit.
 
 ### What counts
 

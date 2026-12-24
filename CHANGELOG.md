@@ -68,7 +68,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Reports of a site with a long history are faster when they are filtered by page or event.
 - An alert no longer comes twice for the same account when old events were deleted in between.
 - One payment that comes from your own server or database and from Stripe or another provider no longer goes unnoticed. Settings, Payments says how many count twice, and one click counts them once. [Counted twice?](docs/attribution.md#counted-twice) says how.
-- Whoever pays is a customer, also without an account in your product, and the visit behind the payment is found in more ways: by a mark in the metadata of a checkout, a payment or a subscription, and by the number of the checkout that a buyer comes back from. Whoever buys twice in one visit is one customer, also as a guest.
+- Whoever pays is a customer, also without an account in your product, and the visit behind the payment is found in more ways: by a mark in the metadata of a checkout, a payment or a subscription, and by the number of the checkout that a buyer comes back from. Whoever buys twice in one visit is one customer, also as a guest. A checkout that names an account and a user ties the two together, as a message from your server does.
 - Payments are asked for every minute while somebody looks at Live, and the page says until when they are known. A webhook of Stripe without a key also counts payments from a form of your own, and the settings name the events that it misses.
 - A key of another account asks first whether the payments of the former one stay or go.
 - An assistant can ask with `get_payment_connections` how every payment provider is doing.
