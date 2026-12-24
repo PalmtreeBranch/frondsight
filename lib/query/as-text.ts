@@ -4,10 +4,10 @@ import { accountName, STATUS } from "../names.ts";
 import type { Viewer } from "../share/view.ts";
 import { LINES, wayText } from "../way-text.ts";
 import { creditWords } from "../way-here.ts";
-import { ask, askOne } from "./ask.ts";
+import { askOne } from "./ask.ts";
 import { accountPath } from "./attribution.ts";
 import { accountSubscriptions } from "./recurring.ts";
-import { accountVisits, accountWay, untilWords, type WayQuestion } from "./timeline.ts";
+import { accountVisits, accountWay, countSteps, untilWords, type WayQuestion } from "./timeline.ts";
 import { lengthOf, visitOf, type WholeVisit } from "./visits.ts";
 
 /** What is known about a visit besides its steps, by the names that stand on its page. */
@@ -31,10 +31,10 @@ export async function accountText(site: Site, accountId: string, asked: Pick<Way
     (select coalesce(sum(e.revenue), 0)::float8 from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and e.currency = $3) as revenue from frondsight.accounts a where a.site_id = $1 and a.id = $2`, [site.id, accountId, site.currency]);
   if (!account) return null;
   const [path, subscriptions, way] = await Promise.all([accountPath(site, accountId), accountSubscriptions(site.id, accountId), accountWay(site, accountId, { ...asked, limit: LINES })]);
-  const [visits, all] = await Promise.all([accountVisits(site, accountId, path), way.more && !asked.user && !asked.day ? ask<{ n: number }>(site.id, "select count(*)::int as n from frondsight.events where site_id = $1 and account_id = $2", [site.id, accountId]) : []]);
+  const [visits, all] = await Promise.all([accountVisits(site, accountId, path), way.more ? countSteps(site, accountId, asked) : 0]);
   const day = (at: Date | null) => at && date(at, site.timezone), first = path.steps[0];
   return wayText({
-    title: accountName(site, accountId, account.props), timezone: site.timezone, way, left: all.length ? all[0].n - LINES : way.more ? 1 : 0,
+    title: accountName(site, accountId, account.props), timezone: site.timezone, way, left: all - way.steps.length,
     facts: [["Id", accountId], ["Only the person", asked.user], ["Only the day", asked.day], ["Created", day(account.created_at)], ["Paid", account.revenue ? money(account.revenue, site.currency) : null], ...subscriptions.filter(own => own.status !== "ended").map((own): [string, string] => ["Subscription", `${own.plan ?? "No plan"}, ${STATUS[own.status]}, ${money(Math.round(own.monthly), own.currency)} a month`]),
       ["Came from", first ? [first.channel, first.source, first.medium, first.campaign].filter(Boolean).join(", ") : null], ...Object.entries(account.props).map(([key, value]): [string, string] => [`Property ${key.replace(/[^\w .-]/g, " ").slice(0, 60)}`, String(value)])],
     words: [creditWords(account.attributed_by, { first: visits.first ?? first?.at ?? null, seen: account.first_seen_at, timezone: site.timezone }), untilWords(visits.toSignup, "the signup"), untilWords(visits.toPayment, "the first payment"), several(visits.visits, "visit") + "."],

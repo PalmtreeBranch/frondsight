@@ -22,7 +22,7 @@ export const SORTS: AccountSort[] = ["last_seen", "created", "events", "revenue"
 /** Who pays. Whoever cancelled stays a customer, because they paid. "Subscribed" is for those who pay now. */
 export const PAYS = {
   customers: { label: "Customers", hint: "Paid at some time, also when they have cancelled since.", sort: "first_paid" },
-  subscribed: { label: "Subscribed", hint: "Pay for a subscription now.", sort: "last_seen" },
+  subscribed: { label: "Subscribed", hint: "Pay for a subscription now, in the currency of the site.", sort: "last_seen" },
   trial: { label: "On trial", hint: "Try a subscription and have not cancelled it. The next to end stands first.", sort: "trial_ends" },
   cancelled: { label: "Cancelled", hint: "Paid for a subscription, and have ended or cancelled every one. The last to cancel stands first.", sort: "canceled" },
 } as const satisfies Record<string, { label: string; hint: string; sort: AccountSort }>;

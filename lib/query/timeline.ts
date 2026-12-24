@@ -14,16 +14,27 @@ export interface WayQuestion { /** Only what this person did. */ user?: string |
 /** Nobody stays longer, and without an end Postgres would look at every visit there ever was. */
 const LONGEST = "1 day";
 
+/** Which events are asked for. */
+function wanted(params: Params, site: Site, accountId: string, { user, day, hidePages }: WayQuestion): string[] {
+  const tests = [`e.site_id = ${params.add(site.id)}`, `e.account_id = ${params.add(accountId)}`];
+  if (user) tests.push(`e.user_id = ${params.add(user)}`);
+  if (hidePages) tests.push("e.name <> '$pageview'");
+  if (day) { const zone = params.add(site.timezone), on = params.add(day); tests.push(`e.ts >= (${on}::date)::timestamp at time zone ${zone}`, `e.ts < (${on}::date + 1)::timestamp at time zone ${zone}`); }
+  return tests;
+}
+/** How many steps there are of it. */
+export async function countSteps(site: Site, accountId: string, asked: WayQuestion): Promise<number> {
+  const params = new Params(), tests = wanted(params, site, accountId, asked);
+  return (await askOne<{ n: number }>(site.id, `select count(*)::int as n from frondsight.events e where ${tests.join(" and ")}`, params.values))!.n;
+}
+
 /**
  * What one account did, step by step, each with its visit. What a server, a database or a payment provider told of it stands in
  * the visit into which it fell, by the same rule as on the page of a visit. When two fit, the one that began last has it.
  */
 export async function accountWay(site: Site, accountId: string, { user, day, oldest = false, hidePages, after, limit = 100 }: WayQuestion = {}): Promise<Way> {
-  const params = new Params(), own = params.add(site.id), who = params.add(accountId), way = oldest ? "asc" : "desc", tests = [`e.site_id = ${own}`, `e.account_id = ${who}`];
-  if (user) tests.push(`e.user_id = ${params.add(user)}`);
-  if (hidePages) tests.push("e.name <> '$pageview'");
-  if (day) { const zone = params.add(site.timezone), on = params.add(day); tests.push(`e.ts >= (${on}::date)::timestamp at time zone ${zone}`, `e.ts < (${on}::date + 1)::timestamp at time zone ${zone}`); }
-  if (after) tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id from frondsight.events where id = ${params.add(after)} and site_id = ${own})`);
+  const params = new Params(), tests = wanted(params, site, accountId, { user, day, hidePages }), way = oldest ? "asc" : "desc";
+  if (after) tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id from frondsight.events where id = ${params.add(after)} and site_id = $1)`);
   const rows = await ask<Record<string, any>>(site.id, `select e.*, coalesce(e.session_id, (select s.id from frondsight.sessions s where ${meanwhile("e", "s")} and s.started_at > e.ts - interval '${LONGEST}' order by s.started_at desc limit 1)) as visit
     from (select e.id, e.ts, e.site_id, e.account_id, e.session_id, e.name, e.source, e.path, e.props, e.user_id, e.revenue, e.currency from frondsight.events e where ${tests.join(" and ")} order by e.ts ${way}, e.id ${way} limit ${limit + 1}) e order by e.ts ${way}, e.id ${way}`, params.values);
   const shown = rows.slice(0, limit), more = rows.length > limit;
@@ -53,7 +64,7 @@ async function headsOf(site: Site, accountId: string, ids: string[], between: Be
     which.push(`(${tests.join(" and ")})`);
   }
   const rows = await ask<Record<string, any>>(site.id, `select s.id, s.started_at, s.last_at, s.channel, coalesce(s.utm_source, s.referrer_host) as source, s.utm_campaign as campaign, s.country, s.region, s.city, s.device, s.browser, s.os, s.user_id, s.pageviews
-    from frondsight.sessions s where s.site_id = ${own} and s.account_id = ${who} and (${which.join(" or ")}) order by s.started_at desc limit 1000`, params.values);
+    from frondsight.sessions s where s.site_id = ${own} and s.account_id = ${who} and (${which.join(" or ")}) order by s.started_at desc limit ${1000 + ids.length}`, params.values);
   return rows.map(row => ({ id: row.id, since: new Date(row.started_at).toISOString(), last: new Date(row.last_at).toISOString(), channel: row.channel, source: row.source, campaign: row.campaign, country: row.country, place: called(placeOf(row as any)), device: row.device, browser: row.browser, os: row.os, user: row.user_id, pages: row.pageviews }));
 }
 

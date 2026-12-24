@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { insert, makeMember, makeSite, reset, stop } from "./helpers.ts";
+import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { signedIn } from "./signed-in.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { accountCounts, listAccounts, loneUser } from "../lib/query/accounts.ts";
@@ -7,13 +7,16 @@ import { accountText, visitText } from "../lib/query/as-text.ts";
 import { accountDays, accountVisits, accountWay, WEEKS } from "../lib/query/timeline.ts";
 import { findId, listVisits } from "../lib/query/visits.ts";
 import { reportByName } from "../lib/reports/registry.ts";
-import { memberView } from "../lib/share/view.ts";
+import { memberView, type Viewer } from "../lib/share/view.ts";
+import { LINES } from "../lib/way-text.ts";
 import { blocksOf, dayIn } from "../lib/way.ts";
 import { parseFunnel, runFunnel, stoppedAt } from "../lib/query/funnels.ts";
 import { GET as Export } from "../app/api/app/[site]/export/route.ts";
 import { GET } from "../app/api/app/[site]/timeline/route.ts";
 import Account from "../app/[site]/accounts/[id]/page.tsx";
 import Accounts from "../app/[site]/accounts/page.tsx";
+import Buyers from "../app/[site]/buyers/page.tsx";
+import Journeys from "../app/[site]/journeys/page.tsx";
 import Visits from "../app/[site]/visits/page.tsx";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, day = 86_400_000, ago = (minutes: number) => new Date(Date.now() - minutes * 60_000), ALL = memberView("admin");
@@ -68,6 +71,13 @@ describe("what an account did", () => {
     }
     expect(await accountText(s1, "nobody")).toBeNull(); expect(await visitText(await site("s2"), ALL, id(1))).toBeNull();
   });
+  it("says how many lines are missing, also of one person and of one day", async () => {
+    // Twenty lines more than are read, half of them of Ann and all of them on one day.
+    await sql(`insert into frondsight.events (site_id, account_id, user_id, source, ts, name) select 's1', 'acme', case when n % 2 = 0 then 'ann' else 'bo' end, 'server', timestamptz '2026-03-03T10:00Z' + n * interval '1 second', 'clicked' from generate_series(1, $1::int) n`, [2 * (LINES + 20)]);
+    const s1 = await site(), last = async (asked: object) => (await accountText(s1, "acme", asked))!.trim().split("\n").at(-1);
+    expect(await last({ user: "ann" })).toBe("And 20 more lines."); expect(await last({})).toBe("And 2,040 more lines."); expect(await last({ day: "2026-03-03" })).toBe("And 2,040 more lines."); expect(await last({ day: "2026-03-03", user: "bo" })).toBe("And 20 more lines.");
+    expect(await last({ day: "2026-03-04" })).toBe("Nothing recorded.");
+  });
   it("is read by members only, and refuses nonsense", async () => {
     await visit(1, 100, { user: "ann" }); const ann = await signedIn(await makeMember("ann@example.com")), ask = (query: string, name = "s1") => ann.ask(GET, `/api/app/${name}/timeline?${query}`, { site: name });
     expect(await (await ask("account=acme&user=ann")).json()).toMatchObject({ steps: [{ title: "/" }], more: false }); expect((await ask(`visit=${id(9)}`)).status).toBe(404); expect((await ask("visit=x")).status).toBe(404); expect((await ask("account=nobody&text=1")).status).toBe(404);
@@ -92,6 +102,24 @@ describe("who pays, and who somebody is", () => {
     expect([await findId(s1, ALL, ` ${id(1)} `), await findId(s1, ALL, "acme"), await findId(s1, ALL, "user_7"), await findId(s1, ALL, "abc"), await findId(s1, ALL, "nobody"), await findId(await site("s2"), ALL, id(1))]).toEqual([{ visit: id(1) }, { account: "acme" }, { user: "user_7" }, { visitor: "pabc" }, null, null]);
     expect((await listVisits(s1, ALL, range, {}, { user: "lone" })).visits!.map(row => row.id)).toEqual([id(3)]); expect((await listVisits(s1, ALL, range, {}, { visitor: "pabc" })).visits!.map(row => row.id)).toEqual([id(2)]);
     const ann = await signedIn(await makeMember("ann@example.com")); expect(String(await ann.show(Visits, { site: "s1" }, { find: "nobody" }))).toContain("Nothing is stored under this id."); expect(String(await ann.show(Account, { site: "s1", id: "acme" }, { user: "user_7" }))).toContain("Chef");
+  });
+  it("shows nobody where somebody cannot be looked for, and never everybody under that name", async () => {
+    await visit(1, 50); await visit(2, 40, { account: null, visitor: "pabc" }); const s1 = await site(), seen = async (viewer: Viewer, whose: object) => (await listVisits(s1, viewer, range, {}, whose)).visits!.map(row => row.id);
+    // The id of a day is known to nobody outside, and whoever may not see customers cannot ask for one.
+    const blind = { ...ALL, accounts: false }; expect(await seen(blind, {})).toHaveLength(2); expect([await seen(ALL, { visitor: "v1" }), await seen(blind, { account: "acme" }), await seen(blind, { user: "ann" })]).toEqual([[], [], []]); expect(await seen(blind, { visitor: "pabc" })).toEqual([id(2)]);
+  });
+  it("answers a stranger as if nothing was there, and survives what no database can store", async () => {
+    await visit(1, 50, { user: "ann" }); await event("invoice_paid", 60, { revenue: 5, currency: "EUR" }); const member = await signedIn(await makeMember("ann@example.com")), alien = await signedIn(await makeMember("zed@example.com", "editor", undefined, ["s2"]));
+    for (const [page, query] of [[Buyers, {}], [Visits, { account: "acme" }], [Accounts, { pays: "customers" }], [Journeys, { end: "invoice_paid" }]] as const) expect(String(await member.show(page as any, { site: "s1" }, query as any)), page.name).toContain("<");
+    expect(String(await member.show(Account as any, { site: "s1", id: "acme" }))).toContain("Timeline");
+    // Somebody who is in for another site hears the same as about a site that never was.
+    for (const [page, params] of [[Buyers, {}], [Visits, {}], [Accounts, {}], [Journeys, {}], [Account, { id: "acme" }]] as const) expect(await alien.show(page as any, { site: "s1", ...params }), page.name).toEqual(await alien.show(page as any, { site: "never", ...params }));
+    for (const query of ["account=acme", "account=acme&text=1", `visit=${id(1)}`]) { const [here, never] = await Promise.all(["s1", "never"].map(name => alien.ask(GET, `/api/app/${name}/timeline?${query}`, { site: name }))); expect([here.status, await here.text()]).toEqual([never.status, await never.text()]); expect(here.status).toBeGreaterThanOrEqual(400); }
+    for (const text of ["\0", "a\0b", "%", "_", "'", "\\", "__proto__", "\u202Eabc", "x".repeat(10_000), "=1+1", "@everyone"]) {
+      for (const query of [{ start: text }, { end: text }, { end: text, unit: "account" }] as Record<string, string>[]) expect(String(await member.show(Journeys, { site: "s1" }, query)), JSON.stringify(query).slice(0, 60)).toContain("<");
+      expect(String(await member.show(Visits, { site: "s1" }, { find: text }))).toContain("Nothing is stored under this id."); expect(String(await member.show(Accounts, { site: "s1" }, { q: `x${text}`, pays: "customers" }))).toContain("match");
+      expect(await (await member.ask(GET, `/api/app/s1/timeline?${new URLSearchParams({ account: "acme", user: text })}`, { site: "s1" })).json()).toMatchObject({ steps: [] });
+    }
   });
   it("says when an event happened in a visit, and how long it took", async () => {
     await visit(1, 50, { pages: ["/", "/x"] }); await insert("events", { site_id: "s1", session_id: id(1), visitor_id: "v1", account_id: "acme", source: "browser", ts: ago(47), name: "asked" });
