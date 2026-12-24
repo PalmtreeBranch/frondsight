@@ -29,7 +29,7 @@ export interface Brought {
   /** How much of the 48 hours has passed. The hours before are as many, so the two can be held against each other. */ hours: number; running: boolean;
   from: string; after: Figures; before: Figures;
 }
-const period = (from: Date, to: Date): Range => ({ key: "custom", from, to, label: "", days: 2, months: 0, previousFrom: from, previousTo: from, versus: "none", bucket: "day", buckets: [] });
+const period = (from: Date, to: Date): Range => ({ key: "custom", from, to, label: "", days: 2, months: 0, previousFrom: from, previousTo: from, versus: "none", bucket: "day", buckets: [], usual: "day" });
 const said = (value: string | null | undefined) => (value && value !== NONE ? value : null);
 
 async function visitorsOf(site: Site, range: Range, service: Pick<Service, "hosts" | "sources"> | null): Promise<Pick<Figures, "visitors" | "direct">> {

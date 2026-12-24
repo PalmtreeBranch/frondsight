@@ -104,6 +104,7 @@ button.row { cursor: pointer; }
   .from { max-width: 100%; }
 }
 @container screen-main (max-width: 480px) { .figures { flex-direction: column; align-items: stretch; } .figures > :last-child { max-width: none; } .rewind { gap: 12px; } .strip > span { padding-inline: .5px; } }
+@container screen-main (max-width: 360px) { .hours span:nth-child(even):not([data-last]) { display: none; } }
 @media (orientation: portrait), (max-width: 820px) { .wallHead { flex-wrap: wrap; } .wallHead h2 { max-width: 100%; } .wall { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; } .wallSide { justify-content: start; } .wallNumber { font-size: clamp(64px, 16vmin, 200px); } .wallWorld[data-shape="globe"] > * { width: min(100%, 44dvh); } }
 @media (pointer: coarse) { .row { min-height: 44px; } .past .strip { height: 52px; } .plain { min-height: 32px; } }
 @media (prefers-reduced-motion: reduce) { .now, .row > i, .wallTools { transition-duration: 0s; } .entry, .wallTold li { animation: none; } }

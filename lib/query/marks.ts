@@ -8,7 +8,7 @@ import { isoDate, slotAt, slotsOf, type Range } from "./range.ts";
 
 /** What stands under one bar or point of a chart. */
 export interface Mark {
-  /** The same as the `at` of the point: its local time as YYYY-MM-DDTHH:MM. */ at: string;
+  /** The number of the point, from 0 on. */ point: number; /** Where it begins, in local time as YYYY-MM-DDTHH:MM. */ at: string;
   /** The kind that says most among them, for the shape. */ kind: NoteKind; count: number; /** How many there are of each kind. */ kinds: Partial<Record<NoteKind, number>>;
   /** What the only one says, or "1 release, 3 commits". */ title: string; /** The first three of them in words. */ lines: string[];
   /** The first and the last day of the point, for the list that opens. */ from: string; to: string;
@@ -35,7 +35,7 @@ export async function marks(site: Site, range: Pick<Range, "from" | "to" | "buck
     const kinds: Partial<Record<NoteKind, number>> = {};
     for (const { kind } of notes) kinds[kind] = (kinds[kind] ?? 0) + 1;
     return {
-      at: slots[slot].at, kind: FIRST.find(kind => kinds[kind])!, count: notes.length, kinds, title: notes.length === 1 ? titleOf({ ...notes[0], text: notes[0].body }) : namesOf(kinds), lines: notes.slice(0, 3).map(note => titleOf({ ...note, text: note.body })),
+      point: slot, at: slots[slot].at, kind: FIRST.find(kind => kinds[kind])!, count: notes.length, kinds, title: notes.length === 1 ? titleOf({ ...notes[0], text: notes[0].body }) : namesOf(kinds), lines: notes.slice(0, 3).map(note => titleOf({ ...note, text: note.body })),
       from: dayOf(Math.max(first, slots[slot].start)), to: dayOf(slot + 1 < slots.length ? slots[slot + 1].start - 1 : last),
     };
   });

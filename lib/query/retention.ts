@@ -2,7 +2,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
 import { conditionSql, type Condition } from "./conditions.ts";
-import { isActivity } from "./filters.ts";
+import { accountSql, isActivity, userSql, type Filters } from "./filters.ts";
 
 export type Period = "day" | "week" | "month";
 export interface RetentionQuery {
@@ -15,10 +15,21 @@ export interface RetentionQuery {
   mode: "on" | "after";
 }
 
+const COHORTS: Record<Period, number> = { day: 14, week: 12, month: 12 };
+/** What the page about retention is asked for in its address. Its file reads the same. `start` and `back` are the names of events, "created" or "$any". */
+export function cohortsAsked(query: Record<string, string | string[] | undefined>): { asked: RetentionQuery; start: string; back: string } {
+  const said = (name: string) => { const value = query[name]; return typeof value === "string" && value ? value : null; };
+  const entity = said("entity") === "user" ? "user" : "account", period = (["day", "month"] as const).find(one => one === said("period")) ?? "week", back = said("back") ?? "$any";
+  // A user has no date on which it was created.
+  const wanted = said("start") ?? "created", start = entity === "user" && wanted === "created" ? "$any" : wanted;
+  return { asked: { entity, period, cohorts: COHORTS[period], start: start === "created" ? "created" : start === "$any" ? "first" : { event: start }, back: back === "$any" ? "any" : { event: back }, mode: said("mode") === "after" ? "after" : "on" }, start, back };
+}
+
 export interface Cohort { start: string; size: number; counts: (number | null)[]; partial: number | null }
 export interface RetentionResult { cohorts: Cohort[]; average: (number | null)[]; bases: number[]; total: number }
 
-export async function retention(site: Site, query: RetentionQuery): Promise<RetentionResult> {
+/** The filters ask for the visit that brought an account, and for a user without one the first visit. */
+export async function retention(site: Site, query: RetentionQuery, filters: Filters = {}): Promise<RetentionResult> {
   const { period, entity } = query, params = new Params();
   const id = entity === "account" ? "account_id" : "user_id";
   const siteParam = params.add(site.id), tz = params.add(site.timezone), count = params.add(query.cohorts);
@@ -27,6 +38,7 @@ export async function retention(site: Site, query: RetentionQuery): Promise<Rete
   const backTest = query.back === "any" ? isActivity("e") : conditionSql(query.back, params);
   const table = entity === "account" ? "accounts" : "users";
   const excluded = entity === "account" ? "not a.excluded" : "not exists (select 1 from frondsight.accounts x where x.site_id = a.site_id and x.id = a.account_id and x.excluded)";
+  const passes = (entity === "account" ? accountSql : userSql)(params, site.id, filters, "a").map(test => ` and ${test}`).join("");
 
   const rows = await ask<{ start: string; size: number; k: number | null; n: number; latest: string }>(site.id, `
     with now_slot as (select date_trunc('${period}', now() at time zone ${tz}) as slot),
@@ -34,7 +46,7 @@ export async function retention(site: Site, query: RetentionQuery): Promise<Rete
       select a.id, date_trunc('${period}', ${created ? "a.created_at" : "f.first"} at time zone ${tz}) as slot, ${created ? "a.created_at" : "f.first"} as at
       from frondsight.${table} a
       ${created ? "" : `join (select e.${id} as id, min(e.ts) as first from frondsight.events e where e.site_id = ${siteParam} and e.${id} is not null and ${startTest} group by 1) f on f.id = a.id`}
-      where a.site_id = ${siteParam} and ${excluded} and ${created ? "a.created_at" : "f.first"} is not null
+      where a.site_id = ${siteParam} and ${excluded} and ${created ? "a.created_at" : "f.first"} is not null${passes}
     ),
     cohort as (select born.* from born, now_slot where born.slot > now_slot.slot - (${count}::int * interval '1 ${period}') and born.slot <= now_slot.slot),
     seen as (

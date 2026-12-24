@@ -1,6 +1,6 @@
 "use client";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Dialog, DialogContent } from "@/components/arc/dialog/dialog";
 import { ScreenShell, type ScreenShellMenuItem, type ScreenShellProps } from "@/components/arc-pro/screen-shell/screen-shell";
@@ -10,7 +10,9 @@ import { icons } from "./icons";
 import { Mailto } from "./mailto";
 import { useService, useTheme } from "./providers";
 import { toTop } from "./to-top";
-import { ui } from "./ui";
+import { cx, ui } from "./ui";
+import { goesOn } from "./use-query.ts";
+import waits from "./waits.module.css";
 
 /** A workspace, as far as its name and its id go. */
 export interface Place { id: string; name: string }
@@ -18,7 +20,7 @@ export interface Place { id: string; name: string }
 /** Opens another page of the app, and keeps this one until it is there. */
 export function useGo() {
   const router = useRouter(), [, start] = useTransition();
-  return (path: string) => start(() => router.push(path));
+  return (path: string) => { goesOn(); start(() => router.push(path)); };
 }
 
 /** The page that was shown last. Not a ref, because every site has a frame of its own, and so has a page without one. */
@@ -28,9 +30,10 @@ let shown: string | undefined;
  * The frame around every page of somebody who is signed in, with a site at hand or without one: a way past the menu, a focus
  * that goes along to a new page, and what belongs to that person. An item without an address asks for help.
  */
-export function MemberShell({ skip, email, detail, entries = [], places, address, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
+export function MemberShell({ skip, email, detail, entries = [], places, address, busy, children, ...shell }: Omit<ScreenShellProps, "account" | "search" | "itemHref" | "onNavigate"> & {
   /** What the link past the menu says. */ skip: string; email: string; detail?: string; /** What the menu of the person starts with. */ entries?: ScreenShellMenuItem[];
   /** The workspace at hand, or all of theirs when none is. */ places: Place[]; address: (id: string) => string | undefined;
+  /** Another address of this page is on its way. What is still to be seen of the old one steps back. */ busy?: boolean;
 }) {
   const go = useGo(), pathname = usePathname(), { theme, toggle } = useTheme(), { hosted, support } = useService(), [, start] = useTransition(), [asking, setAsking] = useState(false);
   const top = useRef<HTMLElement>(null);
@@ -56,7 +59,7 @@ export function MemberShell({ skip, email, detail, entries = [], places, address
           { id: "leave", label: "Sign out", icon: icons.leave, separatorBefore: true, onSelect: () => start(async () => { await signOut(await letGo()); }) },
         ],
       }}>
-      <main id="content" ref={top} tabIndex={-1} className={ui.main}>{children}</main>
+      <main id="content" ref={top} tabIndex={-1} className={cx(ui.main, waits.main)} aria-busy={busy || undefined}>{children}</main>
     </ScreenShell>
     {support && <Help support={support} places={places} open={asking} onOpenChange={setAsking} />}
   </div>;

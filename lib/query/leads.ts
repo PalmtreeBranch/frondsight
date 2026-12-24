@@ -3,8 +3,8 @@ import type { Props } from "../ingest/privacy.ts";
 import type { Origin } from "../labels.ts";
 import { ask, askOne } from "./ask.ts";
 import { credit, median, type Model } from "./attribution-math.ts";
-import { boughtBy, follow, isSourceBy, leadsIn, NONE, paidPart, share, spendIn, UNKNOWN, wayTo, type Lead, type SourceBy } from "./attribution.ts";
-import type { Filters } from "./filters.ts";
+import { boughtBy, follow, isSourceBy, leadsIn, NONE, paidPart, partOf, share, spendIn, UNKNOWN, wayTo, type SourceBy } from "./attribution.ts";
+import { wantsVisit, type Filters } from "./filters.ts";
 import { before, slotAt, slotsOf, type Range } from "./range.ts";
 
 /**
@@ -48,7 +48,7 @@ export interface LeadQuestion { by?: LeadBy; model?: Model; filters?: Filters; /
 const nothing = (): LeadFigures => ({ leads: 0, accounts: 0, customers: 0, revenue: 0, recurring: 0 });
 
 async function judge(site: Site, range: Range, { by, model, filters, kind }: Required<LeadQuestion>, until: Date) {
-  const narrowed = Object.keys(filters).length > 0, source: SourceBy = isSourceBy(by) ? by : "channel";
+  const narrowed = wantsVisit(filters), source: SourceBy = isSourceBy(by) ? by : "channel";
   const [found, paid] = await Promise.all([
     leadsIn<{ label: string | null }>(site, range, source, filters, kind ? params => `l.kind_key = ${params.add(kind)}` : undefined, params => `${by === "status" ? "l.status" : by === "page" ? "l.path" : by.startsWith("prop:") ? `l.props ->> ${params.add(by.slice(5))}` : "l.kind_key"} as label`),
     spendIn(site, range, "channel", filters),
@@ -69,7 +69,7 @@ async function judge(site: Site, range: Range, { by, model, filters, kind }: Req
   for (const lead of found) {
     const path = wayTo(lead, people), parts: [string, number][] = [];
     if (isSourceBy(by)) share(undefined, path, model, narrowed, (value, part) => parts.push([value, part]));
-    else { const part = narrowed ? credit(path, model).reduce((sum, weight, i) => sum + (path[i].inside ? weight : 0), 0) : 1; if (part) parts.push([lead.label ?? NONE, part]); }
+    else { const part = partOf(path, model, narrowed); if (part) parts.push([lead.label ?? NONE, part]); }
     if (!parts.length) continue;
     const slot = points[slotAt(slots, lead.at)], sum = parts.reduce((total, [, part]) => total + part, 0);
     listed.push(lead.id); add(parts, 1, { leads: 1 }); forAds += paidPart(path, model, paid);

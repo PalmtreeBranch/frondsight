@@ -169,14 +169,14 @@ describe("marks under a chart", () => {
     await note({ link: "https://x.com/i/status/463440424141459456", at: "2026-12-17T10:00:00Z" });
     await note({ text: "The first of January", day: "2027-01-01" });
     expect(await marks(site, range("2026-12-01", "2026-12-31", "day"), member)).toEqual([
-      { at: "2026-12-14T00:00", kind: "release", count: 1, kinds: { release: 1 }, lines: ["Version 2"], title: "Version 2", from: "2026-12-14", to: "2026-12-14" },
-      { at: "2026-12-15T00:00", kind: "note", count: 4, kinds: { commit: 3, note: 1 }, lines: ["Price up", "Commit 0", "Commit 1"], title: "1 note, 3 commits", from: "2026-12-15", to: "2026-12-15" },
-      { at: "2026-12-17T00:00", kind: "mention", count: 1, kinds: { mention: 1 }, lines: ["Post on X"], title: "Post on X", from: "2026-12-17", to: "2026-12-17" },
+      { point: 13, at: "2026-12-14T00:00", kind: "release", count: 1, kinds: { release: 1 }, lines: ["Version 2"], title: "Version 2", from: "2026-12-14", to: "2026-12-14" },
+      { point: 14, at: "2026-12-15T00:00", kind: "note", count: 4, kinds: { commit: 3, note: 1 }, lines: ["Price up", "Commit 0", "Commit 1"], title: "1 note, 3 commits", from: "2026-12-15", to: "2026-12-15" },
+      { point: 16, at: "2026-12-17T00:00", kind: "mention", count: 1, kinds: { mention: 1 }, lines: ["Post on X"], title: "Post on X", from: "2026-12-17", to: "2026-12-17" },
     ]);
     expect(bare(await marks(site, range("2026-12-15", "2027-01-31", "week"), member))).toEqual([
       // The chart begins on Monday the 14th, but the period does not, so the release of that day is not in it.
-      { at: "2026-12-14T00:00", kind: "note", count: 5, kinds: { commit: 3, note: 1, mention: 1 }, title: "1 note, 3 commits, 1 mention", from: "2026-12-15", to: "2026-12-20" },
-      { at: "2026-12-28T00:00", kind: "note", count: 1, kinds: { note: 1 }, title: "The first of January", from: "2026-12-28", to: "2027-01-03" },
+      { point: 0, at: "2026-12-14T00:00", kind: "note", count: 5, kinds: { commit: 3, note: 1, mention: 1 }, title: "1 note, 3 commits, 1 mention", from: "2026-12-15", to: "2026-12-20" },
+      { point: 2, at: "2026-12-28T00:00", kind: "note", count: 1, kinds: { note: 1 }, title: "The first of January", from: "2026-12-28", to: "2027-01-03" },
     ]);
     const months = await marks(site, range("2026-11-01", "2027-01-31", "month"), member);
     expect(months.map(({ at, count, from, to }) => ({ at, count, from, to }))).toEqual([{ at: "2026-12-01T00:00", count: 6, from: "2026-12-01", to: "2026-12-31" }, { at: "2027-01-01T00:00", count: 1, from: "2027-01-01", to: "2027-01-10" }]);
@@ -188,8 +188,8 @@ describe("marks under a chart", () => {
     await note({ text: "All day", day: "2026-10-25" });
     const chart = range("2026-10-25", "2026-10-25", "hour"), found = await marks(site, chart, member), slots = slotsOf(chart, ZONE);
     expect(slots).toHaveLength(25);
-    expect(found.map(({ at, title }) => [at, title])).toEqual([["2026-10-25T00:00", "All day"], ["2026-10-25T02:00", "Before the hour comes again"], ["2026-10-25T02:00", "In the second one"]]);
-    for (const { at } of found) expect(slots.map(slot => slot.at)).toContain(at);
+    expect(found.map(({ point, at, title }) => [point, at, title])).toEqual([[0, "2026-10-25T00:00", "All day"], [2, "2026-10-25T02:00", "Before the hour comes again"], [3, "2026-10-25T02:00", "In the second one"]]);
+    for (const { point, at } of found) expect(slots[point].at).toBe(at);
     await note({ text: "In the night of March", day: "2026-03-29", time: "03:10" });
     expect(await marks(site, range("2026-03-29", "2026-03-29", "hour"), member)).toMatchObject([{ at: "2026-03-29T03:00", title: "In the night of March" }]);
   });

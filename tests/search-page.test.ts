@@ -53,6 +53,8 @@ describe("the page for search terms", () => {
     expect(shown).toContain("&lt;b&gt;x&lt;/b&gt;"); expect(shown).not.toContain("<b>x</b>"); expect(shown).toMatch(/These numbers reach until/);
     const seen = await page(vic); expect(seen).toContain("acme pricing"); for (const word of ["Disconnect", "ann@example.com"]) expect(seen, word).not.toContain(word);
     for (const [by, word] of [["page", "/pricing"], ["country", "Sweden"], ["device", "Desktop"]]) expect(await page(ann, { by }), by).toContain(word);
+    // Google knows days and nothing shorter, so an hour shows its whole day and says so.
+    const hour = await page(ann, { from: `${day(6)}T10:00Z`, to: `${day(6)}T11:00Z` }); expect(hour).toContain(`Google counts by the day, so this is ${day(6)}.`); expect(hour).toContain("acme pricing"); expect(shown).not.toContain("Google counts by the day");
     const one = await page(ann, { term: "acme cost", by: "page" }); expect(one).toContain("Back to all terms"); expect(one).toContain("/pricing");
   });
 

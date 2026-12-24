@@ -8,7 +8,7 @@ import { renderToReadableStream } from "react-dom/server";
 import { vi } from "vitest";
 import { startSession, type Member } from "../lib/auth/session.ts";
 
-const asking = new AsyncLocalStorage<Browser>();
+const asking = new AsyncLocalStorage<Browser>(), /** What the address of the page that is shown asks for. */ open = new AsyncLocalStorage<URLSearchParams>();
 const browser = () => { const found = asking.getStore(); if (!found) throw new Error("Nobody is asking. Call this through a Browser."); return found; };
 
 vi.mock("next/headers", () => ({
@@ -18,7 +18,7 @@ vi.mock("next/headers", () => ({
 vi.mock("next/cache", async real => ({ ...(await real<object>()), refresh: () => { const here = asking.getStore(); if (here) here.drawn++; } }));
 vi.mock("next/server", async real => ({ ...(await real<object>()), after: (work: Later) => { browser().later.push(work); } }));
 // `redirect` and `notFound` are the real ones. These need a page that is open in a browser.
-vi.mock("next/navigation", async real => ({ ...(await real<object>()), usePathname: () => "/", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} }) }));
+vi.mock("next/navigation", async real => ({ ...(await real<object>()), usePathname: () => "/", useSearchParams: () => new URLSearchParams(open.getStore()), useRouter: () => ({ push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} }) }));
 
 type Later = Promise<unknown> | (() => unknown);
 
@@ -43,12 +43,12 @@ export class Browser {
   }
   /** What a page or a layout shows, as HTML, together with the parts of it that load something on their own. */
   show(page: (props: any) => unknown, params: Record<string, string> = {}, query: Record<string, string | string[]> = {}): Promise<any> {
-    return this.run(async () => {
+    return this.run(() => open.run(new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value].flat().map(one => [name, one]))), async () => {
       let problem: unknown;
       const stream = await renderToReadableStream(createElement(page as ComponentType<any>, { params: Promise.resolve(params), searchParams: Promise.resolve(query) }), { onError: error => { problem ??= error; } });
       await stream.allReady; if (problem) throw problem;
       return new Response(stream).text();
-    });
+    }));
   }
   /** What a route answers. */
   ask(route: (request: Request, context: any) => Promise<Response>, address: string, params: Record<string, string> = {}, init: RequestInit = {}): Promise<Response> {

@@ -169,6 +169,6 @@ describe("changing alerts from a program", () => {
 describe("what programs are told about alerts", () => {
   it("has a sentence for every field", () => {
     for (const one of [...changes, ...reports.filter(report => /alert|sent/.test(report.name))]) { expect(one.description, one.name).toMatch(/\.$/); for (const [name, field] of Object.entries(one.input.properties)) expect((field as { description?: string }).description, `${one.name} ${name}`).toMatch(/[.)]$/); }
-    expect(changes.filter(change => change.destroys).map(change => change.name)).toEqual(["delete_alert"]); expect(changes.filter(change => reports.some(report => report.name === change.name))).toEqual([]);
+    expect(changes.filter(change => change.destroys).map(change => change.name)).toEqual(["delete_alert", "delete_segment"]); expect(changes.filter(change => reports.some(report => report.name === change.name))).toEqual([]);
   });
 });

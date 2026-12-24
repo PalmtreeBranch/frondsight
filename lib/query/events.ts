@@ -1,10 +1,12 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ORIGINS, valueLabel, type Origin } from "../labels.ts";
+import { silentIn } from "./accounts.ts";
 import { ask, askOne } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
-import { notExcluded } from "./filters.ts";
-import { slotsOf, type Range } from "./range.ts";
+import { besideAccount, eventsIn, silentEvent, type Filters } from "./filters.ts";
+import { asNumber, visitorsOf, visitorsSql } from "./people.ts";
+import { slotsOf, slotSql, startsOf, type Range } from "./range.ts";
 
 /** Who an event is counted by. A click on the website often comes from a visitor who has no account yet. */
 export type Who = "account" | "visitor";
@@ -14,33 +16,38 @@ export const whoOf = async (siteId: string, name: string): Promise<Who> => (awai
 const KINDS = Object.keys(ORIGINS) as Origin[];
 const BITS = `bit_or(case e.source ${KINDS.map((origin, i) => `when '${origin}' then ${1 << i}`).join(" ")} end)`;
 const originsOf = (bits: number | null) => KINDS.filter((_, i) => (bits ?? 0) & (1 << i));
-/** The slot of a chart an event falls in. `words` writes it like slotsOf does, once per slot: doing that for every event is slow. */
-const slot = (range: Range, params: Params, site: Site) => `date_trunc('${range.bucket}', e.ts at time zone ${params.add(site.timezone)})`;
-const words = (at: string) => `to_char(${at}, 'YYYY-MM-DD"T"HH24:MI') as at`;
 
 export interface EventRow { name: string; count: number; previous: number; accounts: number; visitors: number; last: Date; origins: Origin[]; trend: number[] }
 export interface EventList { rows: EventRow[]; /** What came in during the period before, and not in this one. */ missing: { name: string; previous: number; last: Date }[] }
 
+/** Events of one name, or of every name but page views. The filters ask for the visit of an event, and for one without a visit the visit that brought its account. */
+const which = (params: Params, site: Site, { from, to }: { from: Date; to: Date }, filters: Filters, name?: string, beside = "") => `${eventsIn(params, site.id, from, to, filters, beside)} and e.name ${name === undefined ? "<> '$pageview'" : `= ${params.add(name)}`}`;
+
+/** Of how many events in the period, or how many of one name, nobody knows what the filters ask. They come from a server, about an account that nobody saw on the website. */
+export function silentEvents(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, name?: string) {
+  const params = new Params(), asked = silentEvent(filters, "e");
+  return asked.length ? silentIn(site.id, asked, which(params, site, range, {}, name, besideAccount("e")), params.values) : Promise.resolve(null);
+}
+
 /** Everything that happened in a period except page views, from every place events come from. */
-export async function eventList(site: Site, range: Range): Promise<EventList> {
+export async function eventList(site: Site, range: Range, filters: Filters = {}): Promise<EventList> {
   const read = <T>(from: Date, to: Date, write: (events: string, params: Params) => string) => {
-    const params = new Params(), text = write(`frondsight.events e where e.site_id = ${params.add(site.id)} and e.name <> '$pageview' and e.ts >= ${params.add(from)} and e.ts < ${params.add(to)} and ${notExcluded("e")}`, params);
+    const params = new Params(), text = write(which(params, site, { from, to }, filters), params);
     return ask<T>(site.id, text, params.values);
   };
-  const [points, people, before] = await Promise.all([
-    read<{ name: string; at: string; count: number; last: Date; origins: number }>(range.from, range.to, (events, params) => `
-      select name, ${words("slot")}, count, last, origins from (select e.name, ${slot(range, params, site)} as slot, count(*) as count, max(e.ts) as last, ${BITS} as origins from ${events} group by 1, 2) x`),
-    // One row per event and account first: counting those is much faster than telling accounts apart in one go.
+  const slots = slotsOf(range, site.timezone), [points, people, before] = await Promise.all([
+    read<{ name: string; slot: number; count: number; last: Date; origins: number }>(range.from, range.to, (events, params) => `
+      select e.name, ${slotSql("e.ts", params.add(startsOf(slots)))} as slot, count(*) as count, max(e.ts) as last, ${BITS} as origins from ${events} group by 1, 2`),
     read<{ name: string; accounts: number; visitors: number }>(range.from, range.to, events => `
-      select name, count(account) as accounts, count(visitor) as visitors from (select e.name, e.account_id as account, e.visitor_id as visitor from ${events} group by grouping sets ((e.name, e.account_id), (e.name, e.visitor_id))) x group by 1`),
+      select name, count(distinct account) as accounts, ${visitorsOf("x")} as visitors
+      from (select e.name, ${asNumber("e.account_id")} as account, ${asNumber("e.visitor_id")} as visitor, ${asNumber("e.user_id")} as person from ${events}) x group by 1`),
     read<{ name: string; count: number; last: Date }>(range.previousFrom, range.previousTo, events => `select e.name, count(*) as count, max(e.ts) as last from ${events} group by 1`),
   ]);
-  const slots = new Map(slotsOf(range, site.timezone).map(({ at }, i) => [at, i])), counted = new Map(people.map(row => [row.name, row])), earlier = new Map(before.map(row => [row.name, row.count]));
+  const counted = new Map(people.map(row => [row.name, row])), earlier = new Map(before.map(row => [row.name, row.count]));
   const rows = new Map<string, Omit<EventRow, "origins"> & { origins: number }>();
-  for (const { name, at, count, last, origins } of points) {
-    const row = rows.get(name) ?? { name, count: 0, previous: earlier.get(name) ?? 0, accounts: counted.get(name)?.accounts ?? 0, visitors: counted.get(name)?.visitors ?? 0, last, origins: 0, trend: Array.from({ length: slots.size }, () => 0) };
-    row.count += count; row.origins |= origins; if (last > row.last) row.last = last;
-    const i = slots.get(at); if (i !== undefined) row.trend[i] += count;
+  for (const { name, slot, count, last, origins } of points) {
+    const row = rows.get(name) ?? { name, count: 0, previous: earlier.get(name) ?? 0, accounts: counted.get(name)?.accounts ?? 0, visitors: counted.get(name)?.visitors ?? 0, last, origins: 0, trend: slots.map(() => 0) };
+    row.count += count; row.trend[slot] += count; row.origins |= origins; if (last > row.last) row.last = last;
     rows.set(name, row);
   }
   return {
@@ -59,17 +66,17 @@ export interface EventTotals { count: number; accounts: number; visitors: number
 export interface EventReport { totals: EventTotals; previous: EventTotals; points: (EventTotals & { at: string })[]; previousPoints: (EventTotals & { at: string })[]; origins: Origin[]; first: Date; last: Date }
 const NOTHING: EventTotals = { count: 0, accounts: 0, visitors: 0, revenue: 0 };
 
-/** One event over time, and undefined when it never came in. */
-export async function eventReport(site: Site, range: Range, name: string): Promise<EventReport | undefined> {
+/** One event over time, and undefined when it never came in. With filters, `first` and `last` still say when it came in at all. */
+export async function eventReport(site: Site, range: Range, name: string, filters: Filters = {}): Promise<EventReport | undefined> {
   const known = await askOne<{ first: Date | null; last: Date | null }>(site.id, "select min(ts) as first, max(ts) as last from frondsight.events where site_id = $1 and name = $2", [site.id, name]);
   if (!known?.last) return undefined;
-  const figures = (params: Params) => `count(*) as count, count(distinct e.account_id) as accounts, count(distinct e.visitor_id) as visitors, coalesce(sum(e.revenue) filter (where e.currency = ${params.add(site.currency)}), 0)::float8 as revenue`;
-  const within = (part: { from: Date; to: Date }, params: Params) => `frondsight.events e where e.site_id = ${params.add(site.id)} and e.name = ${params.add(name)} and e.ts >= ${params.add(part.from)} and e.ts < ${params.add(part.to)} and ${notExcluded("e")}`;
+  const figures = (params: Params) => `count(*) as count, count(distinct ${asNumber("e.account_id")}) as accounts, ${visitorsSql("e")} as visitors, coalesce(sum(e.revenue) filter (where e.currency = ${params.add(site.currency)}), 0)::float8 as revenue`;
+  const within = (part: { from: Date; to: Date }, params: Params) => which(params, site, part, filters, name);
   const whole = (part: { from: Date; to: Date }) => { const params = new Params(); return askOne<EventTotals & { origins: number | null }>(site.id, `select ${figures(params)}, ${BITS} as origins from ${within(part, params)}`, params.values); };
   const line = async (part: Range) => {
-    const params = new Params(), rows = await ask<EventTotals & { at: string }>(site.id, `select ${words("slot")}, count, accounts, visitors, revenue from (select ${slot(part, params, site)} as slot, ${figures(params)} from ${within(part, params)} group by 1) x`, params.values);
-    const found = new Map(rows.map(row => [row.at, row]));
-    return slotsOf(part, site.timezone).map(({ at }) => found.get(at) ?? { at, ...NOTHING });
+    const params = new Params(), slots = slotsOf(part, site.timezone), rows = await ask<EventTotals & { slot: number }>(site.id, `select ${slotSql("e.ts", params.add(startsOf(slots)))} as slot, ${figures(params)} from ${within(part, params)} group by 1`, params.values);
+    const found = new Map(rows.map(({ slot, ...row }) => [slot, row]));
+    return slots.map(({ at }, i) => ({ at, ...(found.get(i) ?? NOTHING) }));
   };
   const earlier = { ...range, from: range.previousFrom, to: range.previousTo }, [now, past, points, previousPoints] = await Promise.all([whole(range), whole(earlier), line(range), line(earlier)]);
   const { origins, ...totals } = now!, { origins: _, ...previous } = past!;
@@ -105,12 +112,11 @@ export function niceStep(span: number, whole: boolean): number {
 }
 
 /** How often an event came with each value. A number that takes many values is put into ranges, which say more than a list. */
-export async function splitEvent(site: Site, range: Range, name: string, by: string, who: Who, limit = 100): Promise<EventSplit> {
+export async function splitEvent(site: Site, range: Range, name: string, by: string, who: Who, limit = 100, filters: Filters = {}): Promise<EventSplit> {
   const own = by.startsWith("prop:") ? by.slice(5) : undefined, theirs = by.startsWith("account:") ? by.slice(8) : undefined;
   const read = <T>(write: (value: string, from: string, params: Params) => string): Promise<T[]> => {
     const params = new Params(), key = own ?? theirs, value = key === undefined ? EVENT_BY[by as keyof typeof EVENT_BY].value : `${own === undefined ? "a" : "e"}.props->>${params.add(key)}`;
-    const from = `frondsight.events e ${value.includes("a.") ? "left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id" : ""}
-      where e.site_id = ${params.add(site.id)} and e.name = ${params.add(name)} and e.ts >= ${params.add(range.from)} and e.ts < ${params.add(range.to)} and ${notExcluded("e")}`;
+    const from = which(params, site, range, filters, name, value.includes("a.") ? " left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id" : "");
     return ask<T>(site.id, write(value, from, params), params.values);
   };
   const list = (write: (value: string, params: Params) => string, order: string) => read<EventValue & { values: number }>((value, from, params) => `
@@ -138,15 +144,20 @@ export async function splitEvent(site: Site, range: Range, name: string, by: str
 export interface EventAccount { id: string; props: Record<string, unknown> | null; count: number; first: Date; last: Date; revenue: number }
 
 /** Who did it most in the period. */
-export const eventAccounts = (site: Site, range: Range, name: string, limit: number) => ask<EventAccount>(site.id, `
-  select x.*, a.props from (select e.account_id as id, count(*) as count, min(e.ts) as first, max(e.ts) as last, coalesce(sum(e.revenue) filter (where e.currency = $5), 0)::float8 as revenue from frondsight.events e
-    where e.site_id = $1 and e.name = $2 and e.ts >= $3 and e.ts < $4 and e.account_id is not null and ${notExcluded("e")} group by 1 order by 2 desc, 4 desc, 1 limit $6) x
-  left join frondsight.accounts a on a.site_id = $1 and a.id = x.id order by x.count desc, x.last desc, x.id`, [site.id, name, range.from, range.to, site.currency, limit]);
+export function eventAccounts(site: Site, range: Range, name: string, limit: number, filters: Filters = {}): Promise<EventAccount[]> {
+  const params = new Params(), own = params.add(site.id), currency = params.add(site.currency);
+  return ask<EventAccount>(site.id, `
+  select x.*, a.props from (select e.account_id as id, count(*) as count, min(e.ts) as first, max(e.ts) as last, coalesce(sum(e.revenue) filter (where e.currency = ${currency}), 0)::float8 as revenue
+    from ${which(params, site, range, filters, name)} and e.account_id is not null group by 1 order by 2 desc, 4 desc, 1 limit ${params.add(limit)}) x
+  left join frondsight.accounts a on a.site_id = ${own} and a.id = x.id order by x.count desc, x.last desc, x.id`, params.values);
+}
 
 export interface LatestEvent { id: number; ts: Date; source: string; path: string | null; account_id: string | null; account_props: Record<string, unknown> | null; props: Record<string, unknown>; revenue: number | null; currency: string | null }
 
 /** The newest ones as they came in, to see whether what a site sends arrives whole. */
-export const latestEvents = (site: Site, range: Range, name: string, limit = 20) => ask<LatestEvent>(site.id, `
-  select x.*, a.props as account_props from (select e.id, e.ts, e.source, e.path, e.account_id, e.props, e.revenue, e.currency from frondsight.events e
-    where e.site_id = $1 and e.name = $2 and e.ts >= $3 and e.ts < $4 and ${notExcluded("e")} order by e.ts desc, e.id desc limit $5) x
-  left join frondsight.accounts a on a.site_id = $1 and a.id = x.account_id order by x.ts desc, x.id desc`, [site.id, name, range.from, range.to, limit]);
+export function latestEvents(site: Site, range: Range, name: string, limit = 20, filters: Filters = {}): Promise<LatestEvent[]> {
+  const params = new Params(), own = params.add(site.id);
+  return ask<LatestEvent>(site.id, `
+  select x.*, a.props as account_props from (select e.id, e.ts, e.source, e.path, e.account_id, e.props, e.revenue, e.currency from ${which(params, site, range, filters, name)} order by e.ts desc, e.id desc limit ${params.add(limit)}) x
+  left join frondsight.accounts a on a.site_id = ${own} and a.id = x.account_id order by x.ts desc, x.id desc`, params.values);
+}

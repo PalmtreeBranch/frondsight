@@ -6,7 +6,7 @@ import type { Viewer } from "../share/view.ts";
 import { openTimes, tell, type StoryEntry, type StoryLater } from "../story.ts";
 import { ask, askOne } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
-import { filterSql, notExcluded, type Filters } from "./filters.ts";
+import { filterSql, LATE, meanwhile, notExcluded, type Filters } from "./filters.ts";
 import { mayFollow, namesAll, payersIn, person, toEvent, toPerson, type LiveEvent, type LivePerson, type PersonRow } from "./live.ts";
 
 export const PER_PAGE = 50;
@@ -14,8 +14,6 @@ export const PER_PAGE = 50;
 const LOOKED = 50_000;
 /** Of one visit so many events are shown, and so many other visits. */
 const ENTRIES = 500, OTHERS = 20, DID = 3;
-/** Somebody pays or signs up, and the word of it comes a moment after the last page. */
-const LATE = "1 minute";
 const NEWEST = "s.started_at desc, s.id desc";
 
 export interface Visit extends LivePerson { entry: string | null; campaign: string | null; /** What they did, each once, in the order in which it happened first. */ did: string[]; /** What else they did. */ more: number; /** What the account has paid in all. Null without an account, and for whoever may not see money. */ paid: number | null }
@@ -32,10 +30,10 @@ const toVisit = (site: Site, viewer: Viewer, row: VisitRow): Visit => {
 };
 /**
  * Everything that happened in visit `s`: what the page sent, and what a server, a database or a payment company told of the account
- * in the meantime, because they know nothing of visits. What another person of the same account did is not part of it.
+ * in the meantime. The filter "Event in the visit" goes by the same rule.
  */
 const happened = (viewer: Viewer, columns: string) => `(select ${columns} from frondsight.events e where e.session_id = s.id and e.site_id = s.site_id${viewer.accounts ? `
-  union all select ${columns} from frondsight.events e where e.site_id = s.site_id and e.account_id = s.account_id and e.session_id is null and e.ts >= s.started_at and e.ts <= s.last_at + interval '${LATE}' and (e.user_id is null or s.user_id is null or e.user_id = s.user_id)` : ""})`;
+  union all select ${columns} from frondsight.events e where ${meanwhile("e", "s")}` : ""})`;
 /** What stands beside a visit in a list: what was done in it, and what its account has paid. */
 const beside = (site: Site, viewer: Viewer, params: Params) => `s.entry_path, s.utm_campaign as campaign,
   (select coalesce(json_agg(name order by first, name), '[]'::json) from (select e.name, min(e.ts) as first from ${happened(viewer, "e.name, e.ts")} e where e.name <> '$pageview' group by 1) d) as names,
@@ -48,7 +46,7 @@ export async function listVisits(site: Site, viewer: Viewer, range: { from: Date
   // As text, because a date here knows milliseconds and one in the database microseconds.
   const last = after && isUuid(after) ? await askOne<{ at: string }>(site.id, "select started_at::text as at from frondsight.sessions where site_id = $1 and id = $2", [site.id, after]) : undefined;
   const near = (params: Params, from: string) => [`s.site_id = ${params.add(site.id)}`, `s.started_at >= ${from}`, `s.started_at < ${params.add(range.to)}`, ...(last ? [`(s.started_at, s.id) < (${params.add(last.at)}::timestamptz, ${params.add(after)}::uuid)`] : []), ...(account && viewer.accounts ? [`s.account_id = ${params.add(account)}`] : [])].join(" and ");
-  const params = new Params(), from = params.add(range.from), label = params.add(site.account_label_prop ?? ""), tests = [notExcluded("s"), ...filterSql(params, filters, "s", from)].join(" and ");
+  const params = new Params(), from = params.add(range.from), label = params.add(site.account_label_prop ?? ""), tests = [notExcluded("s"), ...filterSql(params, site.id, filters, "s", from)].join(" and ");
   const rows = await ask<VisitRow>(site.id, `with page as materialized (select s.* from (select s.* from frondsight.sessions s where ${near(params, from)} order by ${NEWEST} limit ${LOOKED}) s where ${tests} order by ${NEWEST} limit ${limit + 1})
     select ${person(label)}, ${beside(site, viewer, params)} from page s left join frondsight.accounts a on a.site_id = s.site_id and a.id = s.account_id order by ${NEWEST}`, params.values);
   const visits = rows.slice(0, limit).map(row => toVisit(site, viewer, row));

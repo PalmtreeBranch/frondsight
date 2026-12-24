@@ -1,4 +1,6 @@
 /** Formatting with a fixed locale and an explicit time zone, so the server and the browser always write the same text. */
+import type { Bucket } from "./query/range.ts";
+
 const whole = new Intl.NumberFormat("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
@@ -32,16 +34,16 @@ export function duration(seconds: number): string {
 export const span = (hours: number) => hours < 48 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : `${Math.round(hours / 24)} days`;
 
 type When = Date | string | number;
-export const dateTime = (at: When, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(at));
-export const date = (at: When, timeZone: string) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year: "numeric" }).format(new Date(at));
-// Making a formatter takes far longer than using one, and a list of events writes dozens of times at once.
-const clocks = new Map<string, Intl.DateTimeFormat>();
-export function clock(at: When, timeZone: string, seconds = false): string {
-  const key = `${timeZone} ${seconds}`;
-  let format = clocks.get(key);
-  if (!format) clocks.set(key, (format = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) })));
+// Making a formatter takes far longer than using one, and a list of events or the chart of a year writes hundreds of times at once.
+const formats = new Map<string, Intl.DateTimeFormat>();
+function timeIn(at: When, timeZone: string, options: Intl.DateTimeFormatOptions): string {
+  const key = timeZone + JSON.stringify(options), format = formats.get(key) ?? new Intl.DateTimeFormat("en-GB", { timeZone, ...options });
+  formats.set(key, format);
   return format.format(new Date(at));
 }
+export const dateTime = (at: When, timeZone: string) => timeIn(at, timeZone, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const date = (at: When, timeZone: string) => timeIn(at, timeZone, { day: "numeric", month: "short", year: "numeric" });
+export const clock = (at: When, timeZone: string, seconds = false) => timeIn(at, timeZone, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
 
 /** How long ago, counted from a moment the server chose, so a page reads the same before and after it hydrates. */
 export function ago(at: When | null, now: number): string {
@@ -54,10 +56,11 @@ export function ago(at: When | null, now: number): string {
   return days === 1 ? "Yesterday" : days < 60 ? `${days} days ago` : `${Math.floor(days / 30)} months ago`;
 }
 
-/** Labels for a chart point. `at` is already local time, written as YYYY-MM-DDTHH:MM. */
-export function pointLabels(at: string, bucket: "hour" | "day" | "week" | "month"): { label: string; long: string } {
-  const value = new Date(`${at}Z`), format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(value);
-  if (bucket === "hour") return { label: format({ hour: "2-digit", minute: "2-digit" }), long: format({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) };
+/** What a point of a chart is called, together with where it begins. `at` is already local time, written as YYYY-MM-DDTHH:MM. */
+export const pointLabels = (at: string, bucket: Bucket) => ({ ...namesOf(at, bucket), at });
+function namesOf(at: string, bucket: Bucket): { label: string; long: string } {
+  const format = (options: Intl.DateTimeFormatOptions) => timeIn(`${at}Z`, "UTC", options);
+  if (bucket === "minute" || bucket === "hour") return { label: format({ hour: "2-digit", minute: "2-digit" }), long: format({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) };
   if (bucket === "month") return { label: format({ month: "short" }), long: format({ month: "long", year: "numeric" }) };
   if (bucket === "week") return { label: format({ day: "numeric", month: "short" }), long: `Week of ${format({ day: "numeric", month: "short" })}` };
   return { label: format({ day: "numeric", month: "short" }), long: format({ weekday: "short", day: "numeric", month: "short" }) };
@@ -65,6 +68,16 @@ export function pointLabels(at: string, bucket: "hour" | "day" | "week" | "month
 
 const regions = new Intl.DisplayNames("en", { type: "region" });
 export const country = (code: string) => { try { return regions.of(code) ?? code; } catch { return code; } };
+let called: Map<string, string> | undefined;
+/** The two letters of a country as somebody writes it: "se", "Sweden", "UK". Undefined for what is none. */
+export function countryCalled(text: string): string | undefined {
+  const given = text.trim().toLowerCase(), code = given.toUpperCase(), letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  if (/^[A-Z]{2}$/.test(code)) return code === "UK" ? "GB" : code;
+  // A code from before, such as that of East Germany, has the name of another country now.
+  called ??= new Map([...letters.flatMap(a => letters.map(b => a + b)).filter(pair => country(pair) !== pair && Intl.getCanonicalLocales(`und-${pair}`)[0] === `und-${pair}`).map(pair => [country(pair).toLowerCase(), pair] as const),
+    ["usa", "US"], ["united states of america", "US"], ["great britain", "GB"], ["turkey", "TR"], ["czech republic", "CZ"]]);
+  return called.get(given);
+}
 /** A country in the middle of a sentence: "the United States". */
 export const inWords = (code: string) => { const name = country(code); return /^(?:United |Netherlands|Philippines|Bahamas|Gambia|Maldives|Seychelles|Comoros|Dominican Republic|Central African|Isle of|British |U\.S\. )|Islands$/.test(name) ? `the ${name}` : name; };
 export const flag = (code: string) => /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65)) : "";

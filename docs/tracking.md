@@ -154,7 +154,7 @@ Ad platforms add a mark to the address: `gclid`, `gbraid`, `wbraid` or `gad_sour
 
 ## Returning visitors
 
-Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor until they sign in. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. If your site has more than one host, such as `www` and `app`, [name them](#one-visitor-on-several-domains) as well.
+Without cookies, a visitor is recognised for one day. Somebody who comes back tomorrow counts as a new visitor, unless they are signed in or agreed. Whoever signed in counts once in a period, however many days they came. If you ask for consent and get it, call `frondsight("consent", true)`. That keeps a random id in the browser's `localStorage`, and visits weeks apart belong together. `frondsight("consent", false)` removes it. If your site has more than one host, such as `www` and `app`, [name them](#one-visitor-on-several-domains) as well.
 
 Safari, on a Mac as on an iPhone, deletes the id when somebody has not clicked or typed anything on your site for seven days. Whoever comes back later than that counts as new there, until they sign in or agree again.
 

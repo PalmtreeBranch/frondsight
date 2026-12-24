@@ -24,7 +24,28 @@ Partner holds the links that others spread for you: those with the medium `partn
 
 For what only you know, such as a podcast you sponsor, add a rule under **Sources → Channel rules**: when the campaign source is `podcast-x`, count it as Podcast. Rules are tried from the top, and they sort earlier visits again too.
 
-"Direct" means that the visitor's browser did not say. Links in emails, apps and PDFs often lose where they came from, so put tags on them. **Sources → Campaign links** builds such links. It keeps the ones you save, with what each of them brought.
+"Direct" means that the visitor's browser did not say. Links in emails, apps and PDFs often lose where they came from, so put tags on them. **Sources → Campaign links** builds such links. It keeps the ones you save, with what each of them brought. Under X, LinkedIn and Reddit stands "Link for your next post", which opens the builder with the tags for that place.
+
+## Read Sources
+
+**Split by** chooses what the rows are:
+
+| | |
+| --- | --- |
+| Channel | The ones above, and yours. |
+| Service | The company behind it, such as X, Google or ChatGPT. It is one row, whichever address or tag a visit came with, and nobody counts twice. |
+| Referring site, campaign source, medium, campaign, ad or link, search term | What a visit said about itself. |
+| Whole link | The first page together with its campaign tags, so you see which of your links brought customers. The rest of an address is not kept. |
+| Saved link | The links that you made under Campaign links. |
+| First page, host, country, region, city, device, browser, system | Where the visit began, and with what. |
+
+- A click on a name narrows the page to it, also on Leads and Revenue. From there you can split again, for example a service by its addresses.
+- A click on a number under New accounts or New paying lists who that is, such as all customers of one partner. The list can be downloaded.
+- Tick up to five rows, and a chart above the table shows them over time, in the column that the table is sorted by. For a share it shows the number behind it, such as new paying for "Paid".
+- Every column sorts. When a share sorts, rows with fewer than 30 visitors come after the others, because one signup among three visitors says little.
+- "Signed up" and "Paid" are shares of the visitors. They stay empty where more people signed up than came in the period, because then visits from before had a part in it.
+
+**How complete it is** stands above the list: "We know the visit behind 41 of 46 new accounts." **Why not all?** says how many came directly and how many were never seen, and what helps. Each of those numbers opens its accounts. With a [connected database](database.md) the 46 are all accounts that you have there, also those that never met the script.
 
 ## Which campaign an ad belongs to
 
@@ -120,11 +141,11 @@ FrondSight looks for this once a day, through the last 90 days. Two payments are
 
 ## Read the numbers right
 
-- Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
+- Without consent, a visitor is recognised for one day. Somebody who reads your blog on Monday and signs up on Thursday is two visitors, and only Thursday's visit is known. Ask for [consent](tracking.md#returning-visitors) if longer paths matter to you.
 - Within that day, an account gets the source of the first visit from the same browser and network. Two people with the same browser behind one address can be taken for one, so one may get the credit of the other. The page of the account says so. Once two of them signed in on the same day, each account keeps the visit in which that happened. A day begins and ends at midnight UTC.
 - A yes takes along the visit in which it is given, and none before it. An ad of the morning gets no credit for the signup of the afternoon when the yes came in between.
 - After a yes, a browser keeps the id for each host by itself. Where the website and the app have hosts of their own, [name both](tracking.md#one-visitor-on-several-domains), or the ad that brought somebody to the one gets no credit for the signup on the other.
-- Payments from accounts without a recorded visit stand in a row of their own, "No known visit". That is normal for customers from before the script was there.
+- What was done by people without a recorded visit stands in a row of its own, "No known visit". That is normal for customers from before the script was there. The question mark beside it says what else can be behind it.
 - Whoever pays is a customer, also without an account in your product: under the number that your payment provider gave them. Payments without any customer count as later payments, and the page says how much that is.
 - Payments in another currency are listed below the table and not added up, unless the site [counts other currencies as well](payments.md#several-currencies).
 - Accounts that you leave out of reports, such as demos, are left out here as well.

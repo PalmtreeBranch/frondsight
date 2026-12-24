@@ -13,7 +13,7 @@ An account links to its visits, and the live page links to the visit that somebo
 
 ## Finding visits
 
-Filters and the period work as on the overview. With `Page is /pricing` the list holds the visits that saw your prices, and with `Event is signup_clicked` those in which somebody clicked that button. The filter finds events that the website sent. What your server, your database or a payment company reports belongs to an account and not to a visit, but it stands in every visit during which it happened.
+[Filters](filters.md) and the period work as on the overview. With "Page seen is /pricing" the list holds the visits that saw your prices, and with "Event in the visit is Signup clicked" those in which somebody clicked that button. It also finds what your server, your database or a payment company reported of somebody while they were there. "Reached on any day is Paid" finds every visit of people who ever paid, also those from long before.
 
 One look goes through 50,000 visits at most. When none of them fits, the page says how far back it looked, and you can go on from there.
 

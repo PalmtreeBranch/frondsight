@@ -1,4 +1,4 @@
-import { one } from "../core/db.ts";
+import { one, type Queryable } from "../core/db.ts";
 import { sitesFor } from "./rights.ts";
 
 /**
@@ -17,6 +17,12 @@ export const prefsOf = async (memberId: string): Promise<Prefs> => (await one<{ 
 export async function keepPref(memberId: string, name: string, value: unknown): Promise<boolean> {
   const change = value === null || value === undefined ? "prefs - $2::text" : "prefs || jsonb_build_object($2::text, $3::jsonb)";
   return Boolean(await one(`update frondsight.members set prefs = ${change} where id = $1 and octet_length((${change})::text) <= ${MOST} returning 1`, [memberId, name, ...(change.includes("$3") ? [JSON.stringify(value)] : [])]));
+}
+
+/** Takes several names away and puts others in, all at once. False, and nothing changed, when it would need too much room. */
+export async function keepWithin(client: Queryable, memberId: string, away: string[], values: Prefs): Promise<boolean> {
+  const { rows } = await client.query(`update frondsight.members set prefs = (prefs - $2::text[]) || $3::jsonb where id = $1 and octet_length(((prefs - $2::text[]) || $3::jsonb)::text) <= ${MOST} returning 1`, [memberId, away, JSON.stringify(values)]);
+  return rows.length > 0;
 }
 
 /** Writes down in which order somebody wants their sites, see sitesFor. What they may not open is left out, so a list that was made up says nothing about it. */

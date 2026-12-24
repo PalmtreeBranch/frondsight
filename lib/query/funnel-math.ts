@@ -10,23 +10,24 @@ import { slotAt } from "./range.ts";
 export interface FunnelRow { entity: string; at: number; mask: number }
 export interface FunnelProgress { entity: string; reached: number; times: number[]; entered: number }
 
-type Chain = { start: number; times: number[] };
+type Chain = { start: number; times: number[]; /** The row it began with. */ row: number };
 
-export function walk(rows: FunnelRow[], steps: number, windowMs: number, range: { from: number; to: number }, ordering: "sequential" | "any" = "sequential"): FunnelProgress[] {
+/** `keep` is asked once for everybody, with the row of the first step that counts for them. */
+export function walk(rows: FunnelRow[], steps: number, windowMs: number, range: { from: number; to: number }, ordering: "sequential" | "any" = "sequential", keep?: (row: number) => boolean): FunnelProgress[] {
   const result: FunnelProgress[] = [];
   let index = 0;
   while (index < rows.length) {
     const entity = rows[index].entity;
     let end = index;
     while (end < rows.length && rows[end].entity === entity) end++;
-    const progress = ordering === "any" ? anyOrder(rows, index, end, steps, windowMs, range) : inOrder(rows, index, end, steps, windowMs, range);
-    if (progress) result.push({ entity, ...progress });
+    const found = ordering === "any" ? anyOrder(rows, index, end, steps, windowMs, range) : inOrder(rows, index, end, steps, windowMs, range);
+    if (found && (!keep || keep(found.row))) result.push({ entity, reached: found.times.length, times: found.times, entered: found.start });
     index = end;
   }
   return result;
 }
 
-function inOrder(rows: FunnelRow[], from: number, to: number, steps: number, windowMs: number, range: { from: number; to: number }) {
+function inOrder(rows: FunnelRow[], from: number, to: number, steps: number, windowMs: number, range: { from: number; to: number }): Chain | undefined {
   const chains: (Chain | undefined)[] = new Array(steps).fill(undefined);
   let best: Chain | undefined;
   for (let i = from; i < to; i++) {
@@ -35,26 +36,27 @@ function inOrder(rows: FunnelRow[], from: number, to: number, steps: number, win
       if (!(mask & (1 << step))) continue;
       if (step === 0) {
         if (at < range.from || at >= range.to) continue;
-        chains[0] = { start: at, times: [at] };
+        chains[0] = { start: at, times: [at], row: i };
       } else {
         const before = chains[step - 1];
         // Doing the same step again changes nothing: the first time is the one that counts.
         if (!before || at - before.start > windowMs || chains[step]?.start === before.start) continue;
-        chains[step] = { start: before.start, times: [...before.times, at] };
+        chains[step] = { start: before.start, times: [...before.times, at], row: before.row };
       }
       const chain = chains[step]!;
       // Someone who stopped and started over is measured on the latest attempt; someone who finished, on the first success.
       if (!best || chain.times.length > best.times.length || (chain.times.length === best.times.length && best.times.length < steps && chain.start > best.start)) best = chain;
     }
   }
-  return best && { reached: best.times.length, times: best.times, entered: best.start };
+  return best;
 }
 
 /** For milestones recorded late or out of order: a step counts when it and every step before it fall within the window. */
-function anyOrder(rows: FunnelRow[], from: number, to: number, steps: number, windowMs: number, range: { from: number; to: number }) {
-  let entered: number | undefined;
-  for (let i = from; i < to && entered === undefined; i++) if (rows[i].mask & 1 && rows[i].at >= range.from && rows[i].at < range.to) entered = rows[i].at;
-  if (entered === undefined) return undefined;
+function anyOrder(rows: FunnelRow[], from: number, to: number, steps: number, windowMs: number, range: { from: number; to: number }): Chain | undefined {
+  let row = from;
+  while (row < to && !(rows[row].mask & 1 && rows[row].at >= range.from && rows[row].at < range.to)) row++;
+  if (row === to) return undefined;
+  const entered = rows[row].at;
   const times = [entered];
   for (let step = 1; step < steps; step++) {
     let found: number | undefined;
@@ -62,7 +64,7 @@ function anyOrder(rows: FunnelRow[], from: number, to: number, steps: number, wi
     if (found === undefined) break;
     times.push(found);
   }
-  return { reached: times.length, times, entered };
+  return { start: entered, times, row };
 }
 
 /** How many started in every slot of a chart, and how many of those finished. */
