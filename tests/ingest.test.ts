@@ -71,6 +71,12 @@ it("counts a beacon once, however often it arrives", async () => {
   expect((await visits()).slice(2)).toEqual([[null, "/d", 1, 0]]);
 });
 
+it("begins a visit of its own at each click on an ad, also when nothing but the mark of the ad platform tells of it", async () => {
+  const site = await makeSite(); let second = 10; const open = (extra = {}) => recordBrowserHit(site, page("https://x.se/", extra), from(), at(`2026-12-01T10:00:${second++}Z`));
+  for (const extra of [{}, { ci: "gclid" }, {}, { ci: "gclid" }, { ci: "gbraid" }, { ci: "msclkid" }, { ci: "msclkid", uc: "spring" }]) await open(extra);
+  expect((await sql("select click_id, utm_campaign, channel, pageviews from frondsight.sessions order by started_at")).map(row => Object.values(row))).toEqual([[null, null, "Direct", 1], ["gclid", null, "Paid search", 3], ["gbraid", null, "Paid search", 1], ["msclkid", null, "Paid search", 1], ["msclkid", "spring", "Paid search", 1]]);
+});
+
 it("links a visit to the account that signs up in it, and gives the account its channel", async () => {
   const site = await makeSite();
   const now = new Date(), t = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
