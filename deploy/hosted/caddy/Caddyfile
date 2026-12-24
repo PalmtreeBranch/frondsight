@@ -2,6 +2,9 @@
 
 # Takes out who was visiting, what comes after a question mark, the id of a customer's customer, and keys.
 (nobody) {
+	# Caddy renews a certificate when a visitor connects, and writes down which one.
+	remote_ip delete
+	remote_port delete
 	request>remote_ip delete
 	request>remote_port delete
 	request>client_ip delete

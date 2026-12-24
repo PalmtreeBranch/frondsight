@@ -73,6 +73,13 @@ it("asks about the names of customers where the app answers, and lets nobody els
   expect(/@nothing \{\n\s*status ([\dx ]+)\n\s*header !X-Frondsight\n/.exec(caddy)?.[1]).toBe("301 302 303 307 308 404");
 });
 
+it("keeps the addresses of visitors out of the log of Caddy, also of the one who makes it renew a certificate", () => {
+  const caddy = read("deploy/hosted/caddy/Caddyfile"), taken = caddy.split("\n(nobody) {\n")[1].split("\n}\n")[0].split("\n").map(line => line.trim());
+  // With a request the address stands inside of it, and with a certificate beside the name.
+  expect(taken).toEqual(expect.arrayContaining(["request>remote_ip", "request>remote_port", "request>client_ip", "request>headers", "remote_ip", "remote_port"].map(field => `${field} delete`)));
+  expect(caddy.match(/^\s*import nobody$/gm)).toHaveLength(caddy.match(/^\s*log\b.*\{$/gm)!.length);
+});
+
 it("answers at the name of a customer for the script and the way in for visits, and for nothing else", () => {
   const names = read("deploy/hosted/caddy/Caddyfile").split("\n(names) {\n")[1].split("\n}\n")[0], ours = new RegExp(/@ours path_regexp file (\S+)\n/.exec(names)![1]);
   const paths = ["/f.js", "/f-more.js", "/api/e", "/", "/login", "/shop", "/shop/settings", "/api/app/shop/status", "/api/mcp", "/internal/ask", "/p/shop.key/e", "/share/x", "/widget/x", "/sdk/frondsight.mjs", "/sw.js", "/api/e/x", "/x/f.js", "/f.js/x"]; expect(paths.filter(path => ours.test(path))).toEqual(["/f.js", "/f-more.js", "/api/e"]);
