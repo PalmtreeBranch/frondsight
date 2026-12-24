@@ -555,7 +555,7 @@ Should you have to go back to a moment from before the change, take the old stor
 
 The service is away for as long as a restore takes, and page views of that time are missing. `rehearse` says beforehand how long that will be.
 
-1. A day before, set the TTL of the `A` line of your address to five minutes, so that nobody remembers the old server for longer. When customers have opened their firewall for `OUTGOING_IP`, tell them the new address.
+1. A day before, set the TTL of the `A` line of your address to five minutes, and that of `OWN_DOMAIN_TARGET` as well, so that nobody remembers the old server for longer. When customers have opened their firewall for `OUTGOING_IP`, tell them the new address.
 2. Make the new server and put your copy of `.env` there, as [when the server is gone](#when-the-server-is-gone), but do not restore yet.
 3. Run `./service.sh rehearse` there, look at the copy, and take it away with `./service.sh rehearse stop`. When more than 300 customers have a [name of their own](#names-of-customers), copy the volume `caddy` there as well, because it holds their certificates.
 4. When few people are there, close the old server. The second line brings the last changes to the storage:
