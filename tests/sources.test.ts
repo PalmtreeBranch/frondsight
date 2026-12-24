@@ -8,11 +8,11 @@ import { valueLabel } from "../lib/labels.ts";
 import { narrow, rowAlone, rowFilters, type Links } from "../lib/narrow.ts";
 import { nextPost } from "../lib/next-post.ts";
 import type { Model } from "../lib/query/attribution-math.ts";
-import { SOURCE_BY, sourceReport, UNKNOWN, type SourceBy } from "../lib/query/attribution.ts";
+import { SOURCE_BY, sourceReport, UNKNOWN, type Followed, type SourceBy } from "../lib/query/attribution.ts";
 import type { Filters } from "../lib/query/filters.ts";
 import { newcomers, newIn, newRows, type New, type NewQuestion } from "../lib/query/newcomers.ts";
 import { listRows, outcomes } from "../lib/query/outcomes.ts";
-import { resolveRange } from "../lib/query/range.ts";
+import { resolveRange, slotsOf } from "../lib/query/range.ts";
 import { visitorsBy } from "../lib/query/returning.ts";
 import { webOverview } from "../lib/query/web.ts";
 import { linkText, readLink, writeLink } from "../lib/query/whole-link.ts";
@@ -102,6 +102,38 @@ describe("the accounts behind a number", () => {
     expect(read({ new: "paid" })).toEqual(all); expect(read({ new: "signed_up", credit: "linear", seen: "told,never", by: "country", row: UNKNOWN })).toEqual({ what: "signed_up", model: "linear", seen: ["told", "never"], row: { by: "country", value: UNKNOWN } });
     for (const query of [{}, { new: "" }, { new: "constructor" }, { new: ["paid", "signed_up"] }] as Record<string, string | string[]>[]) expect(read(query)).toBeNull();
     for (const query of [{ credit: "toString" }, { seen: "x" }, { seen: "visit,direct,told,never" }, { by: "__proto__", row: "x" }, { by: "country" }, { row: "SE" }, { by: ["country"], row: "SE" }] as Record<string, string | string[]>[]) expect([query, read({ new: "paid", ...query })]).toEqual([query, all]);
+  });
+});
+
+describe("the lines of a few rows", () => {
+  const every: Followed[] = [...FIGURES, "goals"];
+  it("add up to their rows, for every number, every split and every step of the chart", async () => {
+    const site = await crowd(5);
+    for (const [i, by] of SPLITS.entries()) for (const model of ["first", "linear"] as Model[]) {
+      const asked = [{ range: "30d" }, { range: "12m", per: "week" }, { range: "12m" }, { range: "7d", per: "hour" }][i % 4], period = resolveRange(asked, ZONE, NOW), options = { by, model, goal: "demo", filters: (i % 3 ? {} : { "device.not": "mobile" }) as Filters }, { rows } = await sourceReport(site, period, options), values = rows.slice(0, 5).map(row => row.value).reverse(), slots = slotsOf(period, ZONE).map(slot => slot.at);
+      for (const of of every) {
+        const { lines, rows: again } = await sourceReport(site, period, { ...options, lines: { of, values } });
+        expect(again).toEqual(rows); expect(lines).toMatchObject({ of, values }); expect(lines!.points.map(point => point.at)).toEqual(slots);
+        for (const [k, value] of values.entries()) { const sum = lines!.points.reduce((all, point) => all + point.values[k], 0), row = rows.find(one => one.value === value)![of]; if (of === "visitors") expect(sum).toBeGreaterThanOrEqual(row); else expect([by, model, of, value, sum]).toEqual([by, model, of, value, expect.closeTo(row, 6)]); }
+      }
+    }
+  });
+  it("hold at each point what the report says of that day alone", async () => {
+    const site = await crowd(8), values = ["Organic search", "Email", "Direct", UNKNOWN], slots = slotsOf(range, ZONE), seen = new Set<string>();
+    for (const of of ["visitors", "leads", "signups", "customers", "payments", "revenue", "goals"] as Followed[]) {
+      const { lines } = await sourceReport(site, range, { goal: "demo", lines: { of, values } });
+      for (const i of slots.keys()) {
+        if (!lines!.points[i].values.some(Boolean) && i % 5) continue;
+        const { rows } = await sourceReport(site, { ...range, from: new Date(Math.max(slots[i].start, +range.from)), to: new Date(Math.min(slots[i + 1]?.start ?? Infinity, +range.to)) }, { goal: "demo" });
+        expect([of, slots[i].at, ...lines!.points[i].values]).toEqual([of, slots[i].at, ...values.map(value => rows.find(row => row.value === value)?.[of] ?? 0)]); if (lines!.points[i].values.some(Boolean)) seen.add(of);
+      }
+    }
+    expect(seen.size).toBe(7);
+  });
+  it("are empty for a row that is not there, and nobody pays for lines that nobody asked for", async () => {
+    const site = await crowd(3, 8);
+    expect((await sourceReport(site, range, {})).lines).toBeNull(); expect((await sourceReport(site, range, { lines: { of: "visitors", values: [] } })).lines).toBeNull();
+    for (const of of ["visitors", "revenue"] as Followed[]) expect((await sourceReport(site, range, { lines: { of, values: ["no'body", "\\"] } })).lines!.points.every(point => point.values.join() === "0,0")).toBe(true);
   });
 });
 

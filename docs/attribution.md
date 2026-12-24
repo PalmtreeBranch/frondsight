@@ -37,6 +37,7 @@ For what only you know, such as a podcast you sponsor, add a rule under **Source
 
 - A click on a name narrows the page to it. From there you can split again, for example a service by its addresses.
 - A click on a number under New accounts or New paying lists who that is, such as all customers of one partner. The list can be downloaded.
+- Tick up to five rows, and a chart above the table shows them over time, in the column that the table is sorted by. For a share it shows the number behind it, such as new paying for "Paid".
 - Every column sorts. When a share sorts, rows with fewer than 30 visitors come after the others, because one signup among three visitors says little.
 - "Signed up" and "Paid" are shares of the visitors. They stay empty where more people signed up than came in the period, because then visits from before had a part in it.
 

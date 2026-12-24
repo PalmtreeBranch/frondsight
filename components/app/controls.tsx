@@ -129,7 +129,8 @@ function useChoice({ name, fallback, keep: place }: Pick<Choice, "name" | "fallb
   const { set } = useQuery(), keep = useKeep();
   return (next: string) => {
     const usual = next === fallback;
-    set({ [name]: usual && !place ? null : next, p: null });
+    // Which rows are ticked says nothing any more when there are other rows.
+    set({ [name]: usual && !place ? null : next, p: null, ...(name === "by" ? { line: null } : {}) });
     if (place === "goal") keep({ goal: usual ? null : next }); else if (place) for (const [kind, table] of Object.entries(place)) keep({ [kind]: { [table]: usual ? null : next } });
   };
 }
