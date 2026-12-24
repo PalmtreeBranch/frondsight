@@ -40,6 +40,7 @@ describe("a filter that cannot be followed", () => {
     await expect(ask("get_visits", { "region.has": "Stock", country: "SE" })).rejects.toThrow("This report cannot follow region.has. Where visits are shown one by one, a region or a city can be chosen, but not left out or searched.");
     await expect(ask("get_journeys", { event: "looked" }, { unit: "account" })).rejects.toThrow("This report cannot follow event."); expect((await ask("get_journeys", { event: "looked" })).total).toBe(4);
     await expect(ask("get_bots", { country: "SE" })).rejects.toThrow("get_bots knows no filters. Bots are not visitors. Use class and bot."); await expect(ask("list_notes", { country: "SE" })).rejects.toThrow("list_notes knows no filters. A note belongs to a day and not to visitors.");
+    await expect(ask("get_sent_messages", { country: "SE" })).rejects.toThrow("get_sent_messages knows no filters. Messages are not visitors. Use rule and result."); await expect(ask("draft_alert", { country: "SE" }, { kind: "stopped" })).rejects.toThrow("draft_alert knows no filters. An alert has conditions of its own. Give them as conditions.");
   });
   it("is refused where it stands among the settings, because nothing reads it there", async () => {
     await expect(reportByName("get_overview")!.run(site, { ...DAYS, country: "SE" })).rejects.toThrow('country is a filter. Write it as {"filters":{"country":"…"}}, or over HTTP as filter.country=…');
