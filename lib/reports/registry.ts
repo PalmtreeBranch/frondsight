@@ -180,7 +180,7 @@ const every: Report[] = [
       const figures = ({ goals, fresh, repeat, ...rest }: OutcomePoint, { visitors, imported }: { visitors: number; imported: number }) => ({ ...tidy({ ...rest, ...(options.goal ? { goals } : {}), firstPayments: fresh, laterPayments: repeat }), ...perVisitor({ ...rest, goals }, visitors - imported, !!options.goal) });
       return {
         site: site.name, currency: site.currency, timezone: site.timezone, period: said(range), web: { ...web.totals, visitorsBy: comers.totals }, ...held(range, { webBefore: web.previous }), results: figures(came.totals, web.totals), ...(past ? { resultsBefore: figures(past.totals, web.previous) } : {}), ...(product && earlier ? { product, ...held(range, { productBefore: earlier }), ...unknown } : { productLeftOut: left.why }), ...note, ...await nothingFits(site, range, filters, "visitors", !web.totals.visitors && !Object.values(came.totals).some(Boolean)),
-        ...(came.truncated ? { truncated: true } : {}), per: range.bucket, series: web.series.map(point => ({ ...point, visitorsBy: comers.points.get(point.at) ?? nobody(), ...figures(came.points.get(point.at) ?? blank(), point) })),
+        ...(came.truncated ? { truncated: true } : {}), per: range.bucket, series: web.series.map((point, i) => ({ ...point, visitorsBy: comers.points[i], ...figures(came.points[i], point) })),
       };
     },
   },

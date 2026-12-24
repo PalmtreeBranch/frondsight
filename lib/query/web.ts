@@ -6,7 +6,7 @@ import { ask } from "./ask.ts";
 import { columnOf, eventsSince, isDimension, meanwhile, NONE, sessionWhere, type Dimension, type Filters } from "./filters.ts";
 import { MONEY_EVENTS } from "./meaning.ts";
 import { asNumber, visitorsOf, visitorsPer } from "./people.ts";
-import type { Range } from "./range.ts";
+import { slotsOf, slotSql, startsOf, type Range } from "./range.ts";
 import { wholeSql } from "./whole-link.ts";
 
 /** `imported` is how many of the visitors were counted by day, in sums from another tool or of our own old visits. Nobody knows what they did next, so a rate has `visitors - imported` below the line. */
@@ -19,15 +19,16 @@ async function totals(site: Site, from: Date, to: Date, per: Range["bucket"], fi
 
 export interface SeriesPoint extends WebTotals { at: string }
 
-/** Every bucket is returned, also the empty ones, so a quiet day reads as zero and not as a gap. */
+/** One for each of `slotsOf`, also where nobody came, so a quiet day reads as zero and not as a gap. */
 async function series(site: Site, from: Date, to: Date, bucket: Range["bucket"], filters: Filters): Promise<SeriesPoint[]> {
   const params = new Params(), where = sessionWhere(params, site.id, from, to, filters), past = pastSql(params, site, { from, to }, { filters, per: bucket });
-  const tz = params.add(site.timezone), start = params.add(from), end = params.add(to);
-  return ask<SeriesPoint>(site.id, `
-    with slots as (select generate_series(date_trunc('${bucket}', ${start}::timestamptz at time zone ${tz}), date_trunc('${bucket}', (${end}::timestamptz - interval '1 second') at time zone ${tz}), interval '1 ${bucket}') as slot),
-    two as (select date_trunc('${bucket}', s.started_at at time zone ${tz}) as slot, ${OWN} from frondsight.sessions s where ${where} group by 1
-      union all select date_trunc('${bucket}', d.day::timestamp), ${PAST} from ${past.from} group by 1)
-    select to_char(slots.slot, 'YYYY-MM-DD"T"HH24:MI') as at, ${BOTH} from slots left join two using (slot) group by slots.slot order by slots.slot`, params.values);
+  const slots = slotsOf({ from, to, bucket }, site.timezone), starts = params.add(startsOf(slots));
+  const rows = await ask<WebTotals & { slot: number }>(site.id, `
+    with two as (select ${slotSql("s.started_at", starts)} as slot, ${OWN} from frondsight.sessions s where ${where} group by 1
+      union all select ${slotSql(`(d.day + time '12:00') at time zone ${params.add(site.timezone)}`, starts)}, ${PAST} from ${past.from} group by 1)
+    select slot, ${BOTH} from two group by slot`, params.values);
+  const found = new Map(rows.map(({ slot, ...row }) => [slot, row]));
+  return slots.map(({ at }, i) => ({ at, ...(found.get(i) ?? { visitors: 0, visits: 0, pageviews: 0, bounceRate: 0, duration: 0, imported: 0 }) }));
 }
 
 export interface WebOverview { totals: WebTotals; previous: WebTotals; series: SeriesPoint[]; previousSeries: SeriesPoint[] }

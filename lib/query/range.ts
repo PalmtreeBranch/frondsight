@@ -216,9 +216,15 @@ export function slotsOf({ from, to, bucket }: Pick<Range, "from" | "to" | "bucke
   return slots;
 }
 
-/** The slot a moment falls in, or -1 when it lies before the first one. */
+/** The number of the slot that a moment falls in, or -1 when it lies before the first one. */
 export function slotAt(slots: { start: number }[], at: number): number {
   let low = 0, high = slots.length;
   while (low < high) { const middle = (low + high) >> 1; if (slots[middle].start <= at) low = middle + 1; else high = middle; }
   return low - 1;
 }
+/**
+ * The same in a question to the database, where `starts` stands for the parameter that holds `startsOf` the slots. By number, and
+ * not by what a clock said: in the night in which it goes back it says everything between two and three twice.
+ */
+export const slotSql = (time: string, starts: string) => `width_bucket(${time}, ${starts}::timestamptz[]) - 1`;
+export const startsOf = (slots: { start: number }[]) => slots.map(({ start }) => new Date(start));

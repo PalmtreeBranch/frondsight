@@ -7,7 +7,7 @@ import { NotesBox } from "./box";
 import { MARK } from "./kinds.ts";
 
 /** A chart with what happened above it. A mark opens its days, and an editor can write something down. */
-export function NotedBoard({ notes: { siteId, timezone, currency, editable, marks, today }, tools, ...board }: ComponentProps<typeof MetricBoard> & { notes: { siteId: string; timezone: string; currency: string; editable: boolean; /** With the number of the point that each belongs to. */ marks: (Noted & { point: number })[]; today: string } }) {
+export function NotedBoard({ notes: { siteId, timezone, currency, editable, marks, today }, tools, ...board }: ComponentProps<typeof MetricBoard> & { notes: { siteId: string; timezone: string; currency: string; editable: boolean; marks: Noted[]; today: string } }) {
   const [open, setOpen] = useState<{ from: string; to: string; writing?: true } | null>(null);
   const show = (first: number, last: number) => { const hit = marks.filter(({ point }) => point >= first && point <= last); if (hit.length) setOpen({ from: hit[0].from, to: hit.at(-1)!.to }); };
   return <>

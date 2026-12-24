@@ -150,7 +150,7 @@ describe("new and returning visitors", () => {
     await sql("update frondsight.sessions set visitor_id = 'd' || substr(visitor_id, 2) || extract(doy from started_at) where substr(visitor_id, 9, 2)::int % 3 > 0");
     for (const filters of [{}, { country: "SE" }, { channel: ["Direct", "Email"] }, { reached: "paid" }] as Filters[]) for (const asked of [{ range: "30d" }, { range: "30d", per: "week" }, { from: "2026-12-10T08:30Z", to: "2026-12-11T09:30Z" }]) {
       const range = resolveRange(asked, ZONE, NOW), { totals, points } = await visitorsBy(site, range, filters), web = await webOverview(site, range, filters), sum = ({ new: fresh, returning, unknown }: typeof totals) => fresh + returning + unknown;
-      expect([asked, filters, sum(totals)]).toEqual([asked, filters, web.totals.visitors]); if ("range" in asked && !Object.keys(filters).length) expect(Object.values(totals).every(number => number > 0)).toBe(true); expect(web.series.map(point => [point.at, sum(points.get(point.at) ?? { new: 0, returning: 0, unknown: 0 })])).toEqual(web.series.map(point => [point.at, point.visitors])); expect([...points.keys()].every(at => web.series.some(point => point.at === at))).toBe(true);
+      expect([asked, filters, sum(totals)]).toEqual([asked, filters, web.totals.visitors]); if ("range" in asked && !Object.keys(filters).length) expect(Object.values(totals).every(number => number > 0)).toBe(true); expect(points.map(sum)).toEqual(web.series.map(point => point.visitors));
     }
   });
   it("are told by who signed in and who agreed", async () => {
@@ -162,12 +162,13 @@ describe("new and returning visitors", () => {
     await visit(site, "3.3.3.3", "2026-12-08T10:00Z"); await visit(site, "4.4.4.4", "2026-12-09T10:00Z", { aid: "b", uid: "dee" });
     const { totals, points } = await visitorsBy(site, days);
     expect(totals).toEqual({ new: 2, returning: 2, unknown: 1 });
-    expect(Object.fromEntries(points)).toEqual({ "2026-12-07T00:00": { new: 1, returning: 1, unknown: 0 }, "2026-12-08T00:00": { new: 0, returning: 2, unknown: 1 }, "2026-12-09T00:00": { new: 1, returning: 1, unknown: 0 } });
+    expect(points).toEqual([{ new: 1, returning: 1, unknown: 0 }, { new: 0, returning: 2, unknown: 1 }, { new: 1, returning: 1, unknown: 0 }]);
   });
   it("are not called returning because the clock goes back", async () => {
     const site = await makeSite(), night = resolveRange({ from: "2026-10-25", to: "2026-10-25", per: "hour" }, ZONE, NOW);
     // Two o'clock comes twice that night: at midnight and at one, by universal time.
     await visit(site, "ann", "2026-10-25T00:10Z"); await visit(site, "bo", "2026-10-25T01:10Z"); await visit(site, "bo", "2026-10-25T02:10Z");
-    expect(Object.fromEntries((await visitorsBy(site, night)).points)).toEqual({ "2026-10-25T02:00": { new: 2, returning: 0, unknown: 0 }, "2026-10-25T03:00": { new: 0, returning: 1, unknown: 0 } });
+    const { points } = await visitorsBy(site, night), none = { new: 0, returning: 0, unknown: 0 }; expect(points).toHaveLength(25);
+    expect(points.slice(1, 6)).toEqual([none, { ...none, new: 1 }, { ...none, new: 1 }, { ...none, returning: 1 }, none]);
   });
 });

@@ -48,7 +48,7 @@ describe("sums of days", () => {
     for (const [name, { filters }] of Object.entries(CASES)) {
       const [by, web] = await Promise.all([visitorsBy(site, range, filters), webOverview(site, range, filters)]), all = ({ new: fresh, returning, unknown }: { new: number; returning: number; unknown: number }) => fresh + returning + unknown;
       expect(all(by.totals), name).toBe(web.totals.visitors); expect(by.totals.unknown, name).toBeGreaterThanOrEqual(web.totals.imported);
-      expect(web.series.map(point => [point.at, all(by.points.get(point.at) ?? { new: 0, returning: 0, unknown: 0 })]), name).toEqual(web.series.map(point => [point.at, point.visitors]));
+      expect(by.points.map(all), name).toEqual(web.series.map(point => point.visitors));
     }
   });
   it("count only whole days, and never for an hour", async () => {

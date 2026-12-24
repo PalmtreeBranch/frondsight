@@ -31,9 +31,9 @@ describe("what visits brought", () => {
     for (const filters of [{ channel: "Email" }, { "country.not": "SE", device: "Desktop" }] as Filters[]) expect(round((await outcomes(site, range, { filters, goal: "demo" })).totals)).toEqual(round((await sourceReport(site, range, { filters, goal: "demo" })).totals));
   });
   it("adds up over time", async () => {
-    const site = await crowd(12), { totals, points } = await outcomes(site, range), labels = (await webOverview(site, range)).series.map(point => point.at);
-    for (const key of [...FIGURES, "fresh", "repeat", "refunds"] as const) expect([key, [...points.values()].reduce((sum, point) => sum + point[key], 0)]).toEqual([key, expect.closeTo(totals[key], 6)]);
-    expect([...points.keys()].filter(label => !labels.includes(label))).toEqual([]);
+    const site = await crowd(12), { totals, points } = await outcomes(site, range);
+    for (const key of [...FIGURES, "fresh", "repeat", "refunds"] as const) expect([key, points.reduce((sum, point) => sum + point[key], 0)]).toEqual([key, expect.closeTo(totals[key], 6)]);
+    expect(points).toHaveLength((await webOverview(site, range)).series.length);
     expect(totals.fresh + totals.repeat + totals.refunds).toBeCloseTo(totals.revenue, 6); expect([totals.fresh > 0, totals.repeat > 0, totals.refunds < 0]).toEqual([true, true, true]);
   });
   it("says for a row what the whole report says once it is narrowed to that row", async () => {

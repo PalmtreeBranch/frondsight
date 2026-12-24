@@ -23,7 +23,7 @@ import { known } from "@/lib/query/known.ts";
 import { boardOf, METRICS } from "@/lib/query/board.ts";
 import { broughtBy, choiceRows, outcomes } from "@/lib/query/outcomes.ts";
 import { recurringTotals } from "@/lib/query/recurring.ts";
-import { webOverview, type SeriesPoint } from "@/lib/query/web.ts";
+import { webOverview } from "@/lib/query/web.ts";
 import { daysText } from "@/lib/history/plan.ts";
 import { whoCounted } from "@/lib/history/read.ts";
 import { howMany, SOURCES } from "@/lib/history/rows.ts";
@@ -31,7 +31,7 @@ import { before, chartPeriod, isoDate } from "@/lib/query/range.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { fill } from "@/lib/remember.ts";
 import { NotedBoard } from "@/components/notes/noted-board";
-import { marks, type Mark } from "@/lib/query/marks.ts";
+import { marks } from "@/lib/query/marks.ts";
 import { placesShown } from "@/lib/places/credit.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
 import { PlacesCredit } from "@/components/app/places-credit";
@@ -40,8 +40,6 @@ import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
 export const metadata: Metadata = { title: "Overview" };
 
-/** Marks with the number of their point. In the night of a year that has an hour twice, two points have the same time, and the marks stand in their order. */
-const placed = (noted: Mark[], series: SeriesPoint[]) => { let from = 0; return noted.flatMap(mark => { const point = series.findIndex(({ at }, i) => i >= from && at === mark.at); if (point < 0) return []; from = point + 1; return [{ ...mark, point }]; }); };
 /** The cards with their tabs. The list of the open tab comes with the page: the first one, or what somebody had open the last time. The others are asked for when somebody opens them. */
 const CARDS = [
   { name: "where", title: "Where from", empty: "No visits in this period.", tabs: [{ key: "channel", label: "Channel" }, { key: "service", label: "Service" }, { key: "utm_campaign", label: "Campaign" }] },
@@ -77,7 +75,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const board = {
     ...boardOf(range, web, came, past), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />,
-    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: placed(noted, web.series), today: isoDate(new Date(), site.timezone) },
+    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: noted, today: isoDate(new Date(), site.timezone) },
   }, shared = { siteId: site.id, results, aim, currency: site.currency, added: range.added };
   const posts = Object.fromEntries(NEXT_PLACES.map(({ place }) => [place, `${carry(`/${site.id}/sources`, query, { view: "links", place })}#builder`]));
   return <Page title="Overview" actions={<>{can(member.role, "share") && <LinkButton href={carry(`/${site.id}/settings`, query, { tab: "sharing" })} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>

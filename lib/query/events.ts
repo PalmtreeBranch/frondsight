@@ -6,7 +6,7 @@ import { ask, askOne } from "./ask.ts";
 import { humanEvent } from "./conditions.ts";
 import { besideAccount, eventsIn, silentEvent, type Filters } from "./filters.ts";
 import { asNumber, visitorsOf, visitorsSql } from "./people.ts";
-import { slotsOf, type Range } from "./range.ts";
+import { slotsOf, slotSql, startsOf, type Range } from "./range.ts";
 
 /** Who an event is counted by. A click on the website often comes from a visitor who has no account yet. */
 export type Who = "account" | "visitor";
@@ -16,9 +16,6 @@ export const whoOf = async (siteId: string, name: string): Promise<Who> => (awai
 const KINDS = Object.keys(ORIGINS) as Origin[];
 const BITS = `bit_or(case e.source ${KINDS.map((origin, i) => `when '${origin}' then ${1 << i}`).join(" ")} end)`;
 const originsOf = (bits: number | null) => KINDS.filter((_, i) => (bits ?? 0) & (1 << i));
-/** The slot of a chart an event falls in. `words` writes it like slotsOf does, once per slot: doing that for every event is slow. */
-const slot = (range: Range, params: Params, site: Site) => `date_trunc('${range.bucket}', e.ts at time zone ${params.add(site.timezone)})`;
-const words = (at: string) => `to_char(${at}, 'YYYY-MM-DD"T"HH24:MI') as at`;
 
 export interface EventRow { name: string; count: number; previous: number; accounts: number; visitors: number; last: Date; origins: Origin[]; trend: number[] }
 export interface EventList { rows: EventRow[]; /** What came in during the period before, and not in this one. */ missing: { name: string; previous: number; last: Date }[] }
@@ -38,20 +35,19 @@ export async function eventList(site: Site, range: Range, filters: Filters = {})
     const params = new Params(), text = write(which(params, site, { from, to }, filters), params);
     return ask<T>(site.id, text, params.values);
   };
-  const [points, people, before] = await Promise.all([
-    read<{ name: string; at: string; count: number; last: Date; origins: number }>(range.from, range.to, (events, params) => `
-      select name, ${words("slot")}, count, last, origins from (select e.name, ${slot(range, params, site)} as slot, count(*) as count, max(e.ts) as last, ${BITS} as origins from ${events} group by 1, 2) x`),
+  const slots = slotsOf(range, site.timezone), [points, people, before] = await Promise.all([
+    read<{ name: string; slot: number; count: number; last: Date; origins: number }>(range.from, range.to, (events, params) => `
+      select e.name, ${slotSql("e.ts", params.add(startsOf(slots)))} as slot, count(*) as count, max(e.ts) as last, ${BITS} as origins from ${events} group by 1, 2`),
     read<{ name: string; accounts: number; visitors: number }>(range.from, range.to, events => `
       select name, count(distinct account) as accounts, ${visitorsOf("x")} as visitors
       from (select e.name, ${asNumber("e.account_id")} as account, ${asNumber("e.visitor_id")} as visitor, ${asNumber("e.user_id")} as person from ${events}) x group by 1`),
     read<{ name: string; count: number; last: Date }>(range.previousFrom, range.previousTo, events => `select e.name, count(*) as count, max(e.ts) as last from ${events} group by 1`),
   ]);
-  const slots = new Map(slotsOf(range, site.timezone).map(({ at }, i) => [at, i])), counted = new Map(people.map(row => [row.name, row])), earlier = new Map(before.map(row => [row.name, row.count]));
+  const counted = new Map(people.map(row => [row.name, row])), earlier = new Map(before.map(row => [row.name, row.count]));
   const rows = new Map<string, Omit<EventRow, "origins"> & { origins: number }>();
-  for (const { name, at, count, last, origins } of points) {
-    const row = rows.get(name) ?? { name, count: 0, previous: earlier.get(name) ?? 0, accounts: counted.get(name)?.accounts ?? 0, visitors: counted.get(name)?.visitors ?? 0, last, origins: 0, trend: Array.from({ length: slots.size }, () => 0) };
-    row.count += count; row.origins |= origins; if (last > row.last) row.last = last;
-    const i = slots.get(at); if (i !== undefined) row.trend[i] += count;
+  for (const { name, slot, count, last, origins } of points) {
+    const row = rows.get(name) ?? { name, count: 0, previous: earlier.get(name) ?? 0, accounts: counted.get(name)?.accounts ?? 0, visitors: counted.get(name)?.visitors ?? 0, last, origins: 0, trend: slots.map(() => 0) };
+    row.count += count; row.trend[slot] += count; row.origins |= origins; if (last > row.last) row.last = last;
     rows.set(name, row);
   }
   return {
@@ -78,9 +74,9 @@ export async function eventReport(site: Site, range: Range, name: string, filter
   const within = (part: { from: Date; to: Date }, params: Params) => which(params, site, part, filters, name);
   const whole = (part: { from: Date; to: Date }) => { const params = new Params(); return askOne<EventTotals & { origins: number | null }>(site.id, `select ${figures(params)}, ${BITS} as origins from ${within(part, params)}`, params.values); };
   const line = async (part: Range) => {
-    const params = new Params(), rows = await ask<EventTotals & { at: string }>(site.id, `select ${words("slot")}, count, accounts, visitors, revenue from (select ${slot(part, params, site)} as slot, ${figures(params)} from ${within(part, params)} group by 1) x`, params.values);
-    const found = new Map(rows.map(row => [row.at, row]));
-    return slotsOf(part, site.timezone).map(({ at }) => found.get(at) ?? { at, ...NOTHING });
+    const params = new Params(), slots = slotsOf(part, site.timezone), rows = await ask<EventTotals & { slot: number }>(site.id, `select ${slotSql("e.ts", params.add(startsOf(slots)))} as slot, ${figures(params)} from ${within(part, params)} group by 1`, params.values);
+    const found = new Map(rows.map(({ slot, ...row }) => [slot, row]));
+    return slots.map(({ at }, i) => ({ at, ...(found.get(i) ?? NOTHING) }));
   };
   const earlier = { ...range, from: range.previousFrom, to: range.previousTo }, [now, past, points, previousPoints] = await Promise.all([whole(range), whole(earlier), line(range), line(earlier)]);
   const { origins, ...totals } = now!, { origins: _, ...previous } = past!;

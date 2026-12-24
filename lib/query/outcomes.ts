@@ -4,7 +4,7 @@ import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
 import { answers, load, NONE, pathOf, UNKNOWN, wayTo, type Step, type StepBy } from "./attribution.ts";
 import { besides, namedIn, meanwhile, wantsVisit, type Filters } from "./filters.ts";
-import { slotAt, slotsOf, type Range } from "./range.ts";
+import { slotAt, type Range } from "./range.ts";
 import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
 
 /** What visits can bring. The names are those of the page about sources, and the numbers are the same. */
@@ -15,8 +15,8 @@ export type Outcome = Record<Figure, number>;
 export type OutcomePoint = Outcome & Record<"fresh" | "repeat" | "refunds", number>;
 export interface Outcomes {
   totals: OutcomePoint;
-  /** The same by the point of the chart, under its local time as YYYY-MM-DDTHH:MM. Points without anything are missing. */
-  points: Map<string, OutcomePoint>;
+  /** The same for each point of the chart, in the order of `slotsOf`. */
+  points: OutcomePoint[];
   /** What each value of a list brought. */
   by: Map<BreakdownKey, Map<string, Outcome>>;
   truncated: boolean;
@@ -46,18 +46,18 @@ interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string
 async function bring(site: Site, range: Range, options: Asked): Promise<{ made: Outcomes; whole: () => Promise<void> }> {
   const { by = [], filters = {}, goal = null, model = "first" } = options, narrowed = wantsVisit(filters);
   const plain = by.filter((key): key is Exclude<BreakdownKey, "page" | "event"> => key !== "page" && key !== "event") satisfies StepBy[], deep = by.filter(key => key === "page" || key === "event");
-  const { people, payments, customers, signups, goals, leads, truncated } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
+  const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0 });
 
-  const totals = blank(), points = new Map<string, OutcomePoint>(), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>(), slots = slotsOf(range, site.timezone);
+  const totals = blank(), points = slots.map(blank), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>();
   const of = <T>(map: Map<string, T>, key: string, make: () => T) => { const found = map.get(key); if (found) return found; const made = make(); map.set(key, made); return made; };
-  const when = (at: number) => slots[Math.max(0, slotAt(slots, at))]?.at ?? "";
+  const when = (at: number) => slotAt(slots, at);
   /** Counts something for the visits on its way that get the credit. `amounts` can hold several figures at once. */
-  const give = (amounts: Partial<OutcomePoint>, path: Step[], slot: string) => {
+  const give = (amounts: Partial<OutcomePoint>, path: Step[], slot: number) => {
     if (!path.length && narrowed) return;
     // Of something without a known visit, no list can say more.
     const shares = path.length ? credit(path, model).flatMap((weight, i) => (weight && path[i].inside ? [{ weight, step: path[i] }] : [])) : [{ weight: 1, step: null }];
     for (const { weight, step } of shares) {
-      const said = step && answers(plain, step.values), rows = [totals, of(points, slot, blank), ...plain.map((key, n) => of(lists.get(key)!, said?.[n] ?? UNKNOWN, nothing)), ...(!deep.length ? [] : step?.visit ? [of(visits, step.visit, nothing)] : deep.map(key => of(lists.get(key)!, UNKNOWN, nothing)))];
+      const said = step && answers(plain, step.values), rows = [totals, points[slot], ...plain.map((key, n) => of(lists.get(key)!, said?.[n] ?? UNKNOWN, nothing)), ...(!deep.length ? [] : step?.visit ? [of(visits, step.visit, nothing)] : deep.map(key => of(lists.get(key)!, UNKNOWN, nothing)))];
       for (const [name, amount] of Object.entries(amounts)) for (const row of rows) if (name in row) row[name as Figure] += amount * weight;
     }
   };
