@@ -1,8 +1,9 @@
 /** The API as one description for programs (OpenAPI 3.1), from the same lists as its pages. It is the same on every install, and says nothing about the one that hands it out. */
-import { changes } from "../reports/changes.ts";
-import { reports, type Report } from "../reports/registry.ts";
+import { everyChange, everyReport } from "../reports/all.ts";
+import type { Report } from "../reports/registry.ts";
 import { ANSWERS, PARTS, type Field, type Fields } from "./answers.ts";
 import { CHANGES } from "./changing.ts";
+import { PLACE_CHANGES, PLACES } from "./workspace.ts";
 import given from "./examples.json" with { type: "json" };
 import { CHANGE, SEND } from "./reference.ts";
 import { TAKES } from "./sending.ts";
@@ -22,10 +23,11 @@ function fieldOf(field: Field, asked: boolean): Json {
   return { ...(field.empty ? orNull(plain) : plain), description: field.says };
 }
 
+const SAID = { ...ANSWERS, ...PLACES }, CHANGED = { ...CHANGES, ...PLACE_CHANGES };
 const FILTERS = { name: "filters", in: "query", style: "form", explode: true, description: "Only visits that match. Each filter is a setting of its own: `filter.channel=Email`, `filter.country=SE`. With `.not` behind the name it leaves the value out, with `.has` it looks for a part of the text, with `.hasnt` for none of it. `filter.visits` also takes `.least` and `.most`, and a property of your accounts is `filter.account:plan`.", schema: { type: "object", additionalProperties: { type: "string" } }, example: { "filter.channel": "Email" } };
 /** The settings of a report. A list of steps goes along as JSON, everything else as it is. */
-function parameters({ name: report, input }: Report): Json[] {
-  return Object.entries(input.properties as Record<string, Json>).map(([name, { description = ANSWERS[report].settings?.[name], ...schema }]) => (name === "filters" ? { $ref: "#/components/parameters/filters" } : {
+function parameters({ name: report, input }: Pick<Report, "name" | "input">): Json[] {
+  return Object.entries(input.properties as Record<string, Json>).map(([name, { description = SAID[report].settings?.[name], ...schema }]) => (name === "filters" ? { $ref: "#/components/parameters/filters" } : {
     name, in: "query", ...(input.required?.includes(name) && { required: true }), ...(description ? { description } : {}), ...(schema.type === "array" && (schema.items as Json)?.type === "string" ? { schema, style: "form", explode: false } : schema.type === "array" ? { content: { "application/json": { schema } } } : { schema }),
   }));
 }
@@ -34,9 +36,9 @@ const refused = (description: string, later = false, more: Json = {}): Json => (
 
 export function openapi(address: string): Json {
   const examples = given as unknown as Record<string, { answer: unknown }>, page = (name: string) => ({ externalDocs: { url: `${address}/docs/api/${name}` } });
-  const asking = reports.filter(({ name }) => name in ANSWERS).map(report => {
-    const { about, part, answer, list } = ANSWERS[report.name], one = schemaOf(answer);
-    return [`/api/v1/reports/${report.name}`, { get: { operationId: report.name, tags: [part], summary: report.title, description: `${about} ${report.description}`, ...page(report.name), security: [{ key: [] }], parameters: parameters(report), responses: { 200: { description: about, content: { "application/json": { schema: list ? { type: "array", items: one } : one, example: examples[report.name]?.answer } } }, ...failures(400, 401, 402, 403, 404, 429, 500, 503) } } }] as const;
+  const asking = everyReport().filter(({ name }) => name in SAID).map(report => {
+    const { about, part, answer, list } = SAID[report.name], one = schemaOf(answer);
+    return [`/api/v1/reports/${report.name}`, { get: { operationId: report.name, tags: [part], summary: report.title, description: `${about} ${report.description}`, ...page(report.name), security: [{ key: [] }], parameters: parameters(report), responses: { 200: { description: about, content: { "application/json": { schema: list ? { type: "array", items: one } : one, example: examples[report.name]?.answer ?? PLACES[report.name]?.given } } }, ...failures(400, 401, 402, 403, 404, 429, 500, 503) } } }] as const;
   });
   const sending = Object.entries(TAKES).map(([name, { title, about, says, much, body, several, query, send, answer, given }]) => {
     const one = schemaOf(body, true);
@@ -45,8 +47,8 @@ export function openapi(address: string): Json {
       requestBody: { required: true, content: { "application/json": { schema: several ? { anyOf: [one, { type: "array", items: one }, { type: "object", properties: { [several]: { type: "array", items: one } }, required: [several] }] } : ["notes", "crawls"].includes(name) ? { anyOf: [one, { type: "array", items: one }] } : one, example: send } } },
       responses: { 200: { description: about, content: { "application/json": { schema: schemaOf(answer), example: given } } }, ...failures(400, 401, 402, 403, 413, 429, 500, 503) } } }] as const;
   });
-  const changing = changes.filter(({ name }) => name in CHANGES).map(({ name, title, description, input }) => {
-    const { about, send, answer, given } = CHANGES[name], body = { ...input, properties: { ...input.properties, dry: { type: "boolean", description: "True checks everything, says what would happen, and changes nothing." } } };
+  const changing = everyChange().filter(({ name }) => name in CHANGED).map(({ name, title, description, input }) => {
+    const { about, send, answer, given } = CHANGED[name], body = { ...input, properties: { ...input.properties, dry: { type: "boolean", description: "True checks everything, says what would happen, and changes nothing." } } };
     return [`/api/v1/changes/${name}`, { post: { operationId: name, tags: [CHANGE], summary: title, description, ...page(name), security: [{ key: [] }], requestBody: { required: true, content: { "application/json": { schema: body, example: send } } },
       responses: { 200: { description: about, content: { "application/json": { schema: schemaOf(answer), example: given } } }, ...failures(400, 401, 402, 403, 404, 409, 413, 429, 500, 503) } } }] as const;
   });

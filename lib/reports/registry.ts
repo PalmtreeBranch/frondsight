@@ -29,7 +29,7 @@ import { idsOf, nameOf, wordsIn } from "../bots/groups.ts";
 import { botSettings } from "../bots/settings.ts";
 import { botFiles, botPages, botReport, botState, errorShare, neverFetched, type BotFilters, type BotSums } from "../query/bots.ts";
 import { periodOf } from "../query/period.ts";
-import { before, BUCKETS, isoDate, RANGE_OPTIONS, resolveRange, VERSUS, wholeHours, type Range } from "../query/range.ts";
+import { byTheClock, before, BUCKETS, isoDate, RANGE_OPTIONS, resolveRange, VERSUS, wholeHours, type Range } from "../query/range.ts";
 import { average, lifetime, lossRate, type Figures } from "../query/recurring-math.ts";
 import { isRecurringBy, recurringReport, subscriptionKeys } from "../query/recurring.ts";
 import { retention, type Period } from "../query/retention.ts";
@@ -46,6 +46,11 @@ import { ANSWERS } from "../docs/answers.ts";
 import { alertReports } from "./alerts.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, settle, unknownIn } from "./args.ts";
 import { LISTS, MOST_ROWS } from "./lists.ts";
+import { siteReports } from "./sites.ts";
+import { mayShow } from "../search/connection.ts";
+import { isSearchProblem } from "../search/google.ts";
+import { SEARCH_LISTS, searchReport, type SearchList } from "../search/terms.ts";
+import { PROVIDERS } from "../payments/names.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import { listSegments } from "./segments.ts";
 import type { LivePerson } from "../query/live.ts";
@@ -101,6 +106,8 @@ const held = <T extends object>(range: Range, figures: T): Partial<T> => (range.
 const FULL = keyView(["read", "visits", "money"]);
 /** Says when something is missing from a period, which happens only on a service, and while visits from before still have to be sorted into other channels. */
 const gapOf = async (site: Site, range: Parameters<typeof gapText>[1]) => { const gap = gapText(await refusedDays(site.workspace_id), range), sorting = sortingText(site); return { ...(gap && { gap }), ...(sorting && { sorting }) }; };
+/** What a connection is called, by the word that is stored. */
+const CONNECTED: Record<string, string> = { ...PROVIDERS, google_search: "Search Console", meta_ads: "Meta ads" };
 const back = (days: number) => ({ from: new Date(Date.now() - days * 86_400_000), to: new Date() });
 const limitOf = (value: unknown, fallback: number, max: number) => Math.min(max, Math.max(1, Math.round(Number(value) || fallback)));
 /** One more than somebody can have, because that is how it is found out whether there are more. */
@@ -286,7 +293,7 @@ const every: Report[] = [
       return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, MOST_ASKED)) };
     },
   },
-  ...alertReports.map((report): Report => ({ ...report, run: (site, args, viewer) => report.run(site, args, viewer) })),
+  ...[...alertReports, ...siteReports].map((report): Report => ({ ...report, run: (site, args, viewer) => report.run(site, args, viewer) })),
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel." }, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: ["last_seen", "created", "events", "revenue", "likely"] }, page: { type: "integer", minimum: 1 }, limit: { type: "integer", minimum: 1, maximum: MOST_ROWS, description: "Accounts on one page. Default 50." }, ...narrowBy("accounts") }),
     description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. Filters about a visit go by the first visit of an account. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little.",
@@ -414,13 +421,39 @@ const every: Report[] = [
     },
   },
   {
-    name: "get_data_status", title: "Data status", description: "Whether the synced databases and Stripe are up to date. Check it when a number looks too low.", input: object({}), everybody: "It is about connections and not about visitors.",
+    name: "get_search_terms", title: "Search terms", input: object({ by: { type: "string", enum: Object.keys(SEARCH_LISTS), description: "Default query, which is what people typed." }, term: { type: "string", description: "Only this term, exactly as it is written: with by=page the pages that it leads to." }, ...RANGE, ...narrowBy("visits") }),
+    description: "What people typed into Google before they came, from Search Console: clicks, how often the site was shown, and its place among the answers. Only there when whoever connected Search Console let programs read it. Google counts days of its own and is two or three days behind, and left names the filters that it cannot follow. unclicked was shown and nobody clicked it.",
+    async run(site, args, viewer) {
+      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "visits", viewer);
+      if (!(await mayShow(site.id, "api"))) throw new Wrong("switched_off", "Search terms are not open to programs here. Whoever connected Search Console can open them in the settings, under Search terms.");
+      try {
+        const { by, property, until, rows, unclicked, rest, total, before, left, notes, at } = await searchReport(site, range, { by: (args.by ?? "query") as SearchList, term: args.term ?? null, filters });
+        return { period: said(range, site), ...note, by, property: property.name, countedUntil: until, total, before, rows, unclicked, rest, left, notes, askedAt: at };
+      } catch (error) { if (isSearchProblem(error)) throw new Wrong("switched_off", error.message); throw error; }
+    },
+  },
+  {
+    name: "get_ad_costs", title: "Ad costs", input: object({ limit: { type: "integer", minimum: 1, maximum: MOST_ROWS, description: "Default 100." }, ...RANGE }), everybody: "It is about what was paid for ads. get_sources holds it against the visitors and the revenue, and knows filters.",
+    description: "What was spent on ads in the period, per campaign, the most first, with how often an ad was shown and clicked where the ad account said it. An amount for several days counts for its part of them. get_sources says what the campaigns brought.",
+    async run(site, args) {
+      const range = await rangeOf(site, args); if (byTheClock(range)) throw new Wrong("wrong_value", "Costs are known by the day. Ask for whole days.", { field: "range" });
+      const first = isoDate(range.from, site.timezone), last = isoDate(new Date(range.to.getTime() - 1), site.timezone), part = "(least(last_day, $3::date) - greatest(first_day, $2::date) + 1)::numeric / (last_day - first_day + 1)";
+      const rows = await sql<{ of: number; total: number }>(`select channel, utm_source as source, utm_campaign as campaign, max(title) as title, sum(amount * ${part})::float8 as spent, round(sum(impressions * ${part}))::float8 as shown, round(sum(clicks * ${part}))::float8 as clicks, count(*) over ()::int as of, sum(sum(amount * ${part})) over ()::float8 as total
+        from frondsight.spend where site_id = $1 and first_day <= $3::date and last_day >= $2::date group by 1, 2, 3 order by 5 desc, 1, 2, 3 limit $4`, [site.id, first, last, limitOf(args.limit, 100, MOST_ASKED)]);
+      const cents = (amount: number) => Math.round(amount * 100) / 100;
+      return { period: { from: first, to: last }, currency: site.currency, spent: cents(rows[0]?.total ?? 0), campaigns: rows[0]?.of ?? 0, rows: rows.map(({ of: _, total: __, ...row }: any) => ({ ...row, spent: cents(row.spent) })) };
+    },
+  },
+  {
+    name: "get_data_status", title: "Data status", description: "Whether everything that is connected is up to date: databases, Stripe and other payment providers, Search Console, ad accounts and custom domains. Check it when a number looks too low.", input: object({}), everybody: "It is about connections and not about visitors.",
     async run(site) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, stripe, known, names] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
-        from frondsight.stripe_connections where site_id = $1`, [site.id]), gapOf(site, back(90)), namesStatus(site)]);
+      const [databases, stripe, others, known, names] = await Promise.all([listSources(site.id), sql(`select 'Stripe' as name, true as enabled, ok_at as last_ok_at, error as last_error, case when stage is null then '[]' else '["What was there before it was connected is still being read."]' end::jsonb as warnings
+        from frondsight.stripe_connections where site_id = $1`, [site.id]), sql<{ of: string; name: string; enabled: boolean; last_ok_at: Date | null; last_error: string | null; without: string[]; reading: boolean }>(`select provider as of, coalesce(name, '') as name, key_enc is not null as enabled, ok_at as last_ok_at, error as last_error, without, stage is not null as reading from frondsight.payment_connections where site_id = $1
+          union all select service, '', true, ok_at, error, '{}', false from frondsight.outside where site_id = $1 order by 1`, [site.id]), gapOf(site, back(90)), namesStatus(site)]);
       const warnings = Object.values(known);
-      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe, ...names];
+      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...stripe,
+        ...others.map(({ of, name, enabled, last_ok_at, last_error, without, reading }) => ({ name: [CONNECTED[of] ?? of, name].filter(Boolean).join(" "), enabled, last_ok_at, last_error, warnings: [...(reading ? ["What was there before it was connected is still being read."] : []), ...(without.length ? [`It may not read ${without.join(", ")}.`] : [])] })), ...names];
     },
   },
   {

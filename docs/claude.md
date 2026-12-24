@@ -117,9 +117,9 @@ If signing in fails behind your own proxy, check that it lets paths under `/.wel
 Two ticks let an assistant change something. Each change has a page in [the API](api.md#reports-and-addresses).
 
 - **Write notes** is for [notes on the chart](notes.md). A note that an assistant deletes is only hidden, so you can bring it back.
-- **Change settings** is for [alerts](alerts.md#from-a-program) and [segments](filters.md#segments). Messages of an alert go only where the site already sends them.
+- **Change settings** is for [alerts](alerts.md#from-a-program), [segments](filters.md#segments), and adding and changing sites. Messages of an alert go only where the site already sends them. Only a connection to every site can add one.
 
-Each change can be tried first with `dry`. The names of pages, campaigns and events come from visitors, and somebody could write an order for an assistant into one of them. So these two are all that there is, and it is good to leave them out where you only want to ask.
+Each change can be tried first with `dry`. The names of pages, campaigns and events come from visitors, and somebody could write an order for an assistant into one of them. So these two are all that there is, and it is good to leave them out where you only want to ask. A key that you give to an assistant can let it add a name of your own as well. Deleting a site and making keys take a program, whatever the key may do.
 
 ## What they can read
 
@@ -143,7 +143,11 @@ An assistant that may only read sums gets reports without customers, money and s
 | `draft_alert` | [Writes an alert for you](alerts.md#from-a-program), with its message and how often it would have come in the last 30 days. You get an address where you look at it and save it, and nothing is saved before. |
 | `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. |
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
-| `get_data_status` | Whether connected databases are up to date. |
+| `get_search_terms` | [What people typed at Google](search-console.md), once whoever connected Search Console has opened it to programs. |
+| `get_ad_costs` | [What was spent on ads](ads.md), per campaign. |
+| `list_links`, `list_exclusions` | Saved links with campaign tags, and what is left out of every report. |
+| `whoami`, `list_sites`, `get_plan`, `list_keys` | What the connection may do, its sites, and on a service the plan with what is used of it. |
+| `get_data_status` | Whether databases, payment providers, Search Console and ad accounts are up to date. |
 | `get_domain` | [The names of your own](own-domain.md) that the script loads from: how each one stands, and the record it needs. |
 
 When something is wrong with the numbers for a while, the answer says so in a sentence, and the assistant can pass it on.

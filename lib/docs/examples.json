@@ -1849,5 +1849,116 @@
       "throughSite": null,
       "open": "https://analytics.example.com/your-site-id/settings?tab=domain"
     }
+  },
+  "list_links": {
+    "ask": {},
+    "answer": [
+      {
+        "id": "1a134473-464f-4fcd-ad3b-73c0eea7ceba",
+        "name": "Newsletter, autumn",
+        "url": "https://demo.example/pricing?utm_source=newsletter&utm_medium=email&utm_campaign=autumn-update&utm_content=top-button",
+        "source": "newsletter",
+        "medium": "email",
+        "campaign": "autumn-update",
+        "content": "top-button",
+        "term": null,
+        "added": "2026-12-24T17:03:10.181Z"
+      },
+      {
+        "id": "1e7e5ffd-3e86-4986-bdde-9e70983e88ae",
+        "name": "Welcome email, video",
+        "url": "https://demo.example/?utm_source=newsletter&utm_medium=email&utm_campaign=getting-started&utm_content=video",
+        "source": "newsletter",
+        "medium": "email",
+        "campaign": "getting-started",
+        "content": "video",
+        "term": null,
+        "added": "2026-12-24T17:03:10.181Z"
+      }
+    ]
+  },
+  "list_exclusions": {
+    "ask": {},
+    "answer": {
+      "pages": ["/preview/*"],
+      "countries": [],
+      "referrers": ["spam.example.net"],
+      "addresses": 1,
+      "leftOut": [{ "why": "page", "hits": 18 }, { "why": "host", "hits": 4 }],
+      "open": "https://analytics.example.com/your-site-id/settings?tab=exclusions"
+    }
+  },
+  "get_search_terms": {
+    "ask": { "range": "30d" },
+    "answer": {
+      "period": {
+        "from": "2026-11-24T23:00:00.000Z",
+        "to": "2026-12-24T09:30:00.000Z",
+        "timezone": "Europe/Stockholm",
+        "comparedWith": {
+          "from": "2026-10-26T09:30:00.000Z",
+          "to": "2026-11-24T23:00:00.000Z"
+        }
+      },
+      "by": "query",
+      "property": "example.com",
+      "countedUntil": "2026-12-22",
+      "total": { "clicks": 412, "shown": 9800, "rate": 0.042, "position": 8.4 },
+      "before": { "clicks": 380, "shown": 9100, "rate": 0.0418, "position": 8.9 },
+      "rows": [
+        {
+          "value": "answering service",
+          "clicks": 96,
+          "shown": 1210,
+          "rate": 0.0793,
+          "position": 3.2,
+          "before": { "clicks": 81, "shown": 1150, "rate": 0.0704, "position": 3.6 }
+        }
+      ],
+      "unclicked": [
+        {
+          "value": "phone robot",
+          "clicks": 0,
+          "shown": 64,
+          "rate": 0,
+          "position": 22.1,
+          "before": null
+        }
+      ],
+      "rest": { "clicks": 210, "shown": 5400, "rate": 0.0389, "position": 9.7 },
+      "left": [],
+      "notes": [],
+      "askedAt": "2026-12-24T06:12:00.000Z"
+    }
+  },
+  "get_ad_costs": {
+    "ask": { "range": "30d", "limit": "3" },
+    "answer": {
+      "period": { "from": "2026-11-25", "to": "2026-12-24" },
+      "currency": "EUR",
+      "spent": 1138.17,
+      "campaigns": 5,
+      "rows": [
+        {
+          "channel": "Podcast",
+          "source": "kitchen-table",
+          "campaign": "autumn-season",
+          "title": "autumn-season",
+          "spent": 355.26,
+          "shown": null,
+          "clicks": null
+        },
+        {
+          "channel": "Paid search",
+          "source": "google",
+          "campaign": "bookings",
+          "title": "bookings-search-nordics",
+          "spent": 316.68,
+          "shown": null,
+          "clicks": null
+        }
+      ],
+      "more": true
+    }
   }
 }

@@ -1,12 +1,12 @@
-import type { Site } from "../core/sites.ts";
 import { alertChanges } from "./alerts.ts";
 import { noteChanges } from "./notes.ts";
 import { segmentChanges } from "./segments.ts";
+import { siteChanges } from "./sites.ts";
 import type { By, Change } from "./types.ts";
 import { didYouMean, quoted, Wrong } from "./wrong.ts";
 
 /** Everything that a program can change, once. `POST /api/v1/changes/<name>` takes this list. */
-export const changes: Change[] = [...alertChanges, ...segmentChanges, ...noteChanges];
+export const changes: Change[] = [...alertChanges, ...segmentChanges, ...noteChanges, ...siteChanges];
 /** What there was when keys had no rights yet. A key for sending from then goes on doing it. */
 export const BEFORE: readonly Change[] = [...alertChanges, ...segmentChanges];
 export const changeByName = (name: string) => changes.find(change => change.name === name);
@@ -15,10 +15,10 @@ export const changeByName = (name: string) => changes.find(change => change.name
  * Does what a program asks for, or throws a sentence. A field that nobody knows is refused, because a change that leaves
  * something out in silence is worse than none. With `dry` everything is checked and nothing is done.
  */
-export async function runChange(change: Change, site: Site, body: Record<string, unknown>, by: By): Promise<unknown> {
+export async function runChange<T>(change: Pick<Change, "input"> & { run(about: T, args: Record<string, unknown>, by: By, how: { dry: boolean }): Promise<unknown> }, about: T, body: Record<string, unknown>, by: By): Promise<unknown> {
   const { dry = false, ...args } = body, known = Object.keys(change.input.properties), wrong = Object.keys(args).find(name => !known.includes(name)), missing = change.input.required?.find(name => args[name] === undefined);
   if (typeof dry !== "boolean") throw new Wrong("wrong_value", "dry must be true or false.", { field: "dry" });
   if (wrong !== undefined) throw new Wrong("unknown_argument", `There is no field called ${quoted(wrong)}.${didYouMean(wrong, known)} The fields are ${known.join(", ")} and dry.`, { field: wrong.slice(0, 80), known: [...known, "dry"] });
   if (missing) throw new Wrong("missing", `${missing} is missing.`, { field: missing });
-  return change.run(site, args, by, { dry });
+  return change.run(about, args, by, { dry });
 }

@@ -2,12 +2,13 @@
  * What a program can change over HTTP: an example, and a sentence for every field of the answer. The fields that go in come from
  * the list of changes itself. The pages of the API and its description for programs are made from this, and a test sends each example.
  */
-import { day, free, group, maybe, moment, number, sometimes, text, yes, type Fields } from "./answers.ts";
+import { day, free, group, maybe, moment, number, sometimes, text, yes, list, type Fields } from "./answers.ts";
 
 export interface Changing { /** For the list of all addresses. */ about: string; /** What else to read, as Markdown. */ more: string; send: Record<string, unknown>; answer: Fields; given: Record<string, unknown> }
 
 const DRY = sometimes(yes("True when it was only tried, with `dry`.")), GUIDE = "[Alerts and summaries](../alerts.md#from-a-program)", ID = "6f22e18d-5ecb-4574-b065-12a7159ee084", SEGMENTS = "[Segments](../filters.md#segments)", NORDICS = { country: ["SE", "NO", "DK", "FI"] };
 const NOTES = "[Notes](../notes.md)", NOTE: Fields = { id: number("Its id."), day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("What it is, such as `release`."), text: text("What it says."), link: sometimes(text("Where it leads.")) }, GIVEN = { link: "https://example.com/changes", id: 12, day: "2026-12-24", at: "2026-12-24T09:30:00.000Z", kind: "release" };
+const SETTINGS: Fields = { name: text("Its name."), domains: list("Its domains.", "text"), timezone: text("Its time zone."), currency: text("Its currency."), aim: maybe(text("What it is there for.")) };
 export const CHANGES: Record<string, Changing> = {
   save_alert: {
     about: "Adds an alert or changes one, so that a script can run again.", more: `${GUIDE} has the other changes.`,
@@ -50,5 +51,25 @@ export const CHANGES: Record<string, Changing> = {
   delete_note: {
     about: "Takes a note off every chart.", more: `${NOTES} says how they look. [list_notes](list_notes.md) gives the ids.`, send: { id: 12 },
     answer: { deleted: group("The note that went, or would go with `dry`.", NOTE), hidden: sometimes(yes("True when an assistant did it. Somebody can bring it back on the page of all notes.")), dry: DRY }, given: { deleted: { ...GIVEN, text: "Version 2.4" } },
+  },
+  change_site: {
+    about: "Changes the name, the domains, the time zone, the currency or the aim of a site.", more: "`domains` replaces the whole list, so send the old ones along. [list_sites](list_sites.md) has them.", send: { domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm" },
+    answer: { changed: list("Which of them are another one now.", "text"), ...SETTINGS, dry: DRY, would: sometimes(text("With `dry`: `change` or `nothing`.")) }, given: { changed: ["domains"], name: "Acme", domains: ["example.com", "shop.example.com"], timezone: "Europe/Stockholm", currency: "EUR", aim: null },
+  },
+  delete_site: {
+    about: "Deletes a site with everything that was counted there.", more: "It works also while a plan has ended. A key for this needs a right of its own.", send: { confirm: "Acme" },
+    answer: { deleted: group("The site that went, or would go with `dry`.", { id: text("Its id."), name: text("Its name.") }), goneAfterDays: number("After how many days its data is gone for good. 0 on an install of your own."), dry: DRY }, given: { deleted: { id: "your-site-id", name: "Acme" }, goneAfterDays: 7 },
+  },
+  add_name: {
+    about: "Lets the script load from a name of the site's own.", more: "[Visits through your own domain](../own-domain.md) explains the record. [get_domain](get_domain.md) says how it goes on.", send: { name: "stats.example.com" },
+    answer: {
+      name: text("The name, as it is written now."), state: sometimes(text("How it stands, as in [get_domain](get_domain.md).")), says: sometimes(text("How it stands and what to do next, in words.")), warning: sometimes(maybe(text("What is not right although it still works."))),
+      records: sometimes(list("The records that your domain needs for it.", { type: text("`CNAME` or `TXT`."), name: text("The whole name of the record."), value: text("What it holds.") })), certificateUntil: sometimes(maybe(moment("Until when its certificate holds."))), lastVisit: sometimes(maybe(moment("When a visit last came through it."))),
+      dry: DRY, would: sometimes(text("With `dry`, the word `add`.")),
+    },
+    given: { name: "stats.example.com", state: "waiting", says: "Add this record where you manage your domain.", warning: null, records: [{ type: "CNAME", name: "stats.example.com", value: "names.example.net" }], certificateUntil: null, lastVisit: null },
+  },
+  remove_name: {
+    about: "Takes a name off the list of a site.", more: "Pages whose script still loads from it send nothing any more, so change the tag first.", send: { name: "stats.example.com" }, answer: { removed: text("The name that went, or would go with `dry`."), dry: DRY }, given: { removed: "stats.example.com" },
   },
 };

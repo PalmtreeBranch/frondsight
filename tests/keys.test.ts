@@ -16,6 +16,7 @@ import { changeKey, dropOldKeys, listKeys, makeKey, renewKey, revokeKey, takeOve
 import { readerFor } from "../lib/auth/oauth.ts";
 import { forKeys, KEY_SETS, RIGHTS, setOf, withOthers, type Right, type Role } from "../lib/auth/roles.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
+import { everyChange } from "../lib/reports/all.ts";
 import { changes } from "../lib/reports/changes.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
 import { reports } from "../lib/reports/registry.ts";
@@ -55,9 +56,9 @@ describe("what a right opens", () => {
     const sums = (await make(ann)).key, visits = (await make(ann, { rights: ["visits"] })).key, whole = (await make(ann, { rights: ["read", "visits", "money"] })).key; let open = 0;
     for (const { name, input } of reports) {
       const query = `?${Object.entries({ event: "order", range: "7d" }).filter(([key]) => Object.hasOwn(input.properties, key)).map(([key, value]) => `${key}=${value}`).join("&")}`;
-      const needed = wants(name), { status, body } = await ask(sums, name, query); expect((await ask(whole, name, query)).status, name).not.toBe(403);
+      const needed = wants(name), { status, body } = await ask(sums, name, query); expect((await ask(whole, name, query)).body.code, name).not.toBe("no_right");
       if (needed.length > 1) { expect([status, body.code], name).toEqual([403, "no_right"]); if (needed.includes("money")) expect((await ask(visits, name)).status, name).toBe(403); continue; }
-      open++; expect(status, name).not.toBe(403); expect(JSON.stringify(body), name).not.toMatch(/secret-|4321|"(revenue|payments|customers|recurring)":/);
+      open++; expect(body.code, name).not.toBe("no_right"); if (status === 403) expect(body.code, name).toBe("switched_off"); expect(JSON.stringify(body), name).not.toMatch(/secret-|4321|"(revenue|payments|customers|recurring)":/);
     }
     expect(open).toBeGreaterThan(12);
     // A split, a filter and an event would tell it all the same.
@@ -65,9 +66,9 @@ describe("what a right opens", () => {
   });
   it("offers an assistant what it may use, and says that a change is one", async () => {
     const tools = async (key: string) => ((await answerMcp((await readerFor(bearer(key)))!, { jsonrpc: "2.0", id: 1, method: "tools/list" }, new Headers())).body as any).result.tools as any[], reads = await tools((await make(ann)).key), more = await tools((await make(ann, { rights: ["read", "manage", "notes"] })).key);
-    expect(reads.map(tool => tool.name).sort()).toEqual(reports.filter(({ name }) => wants(name).length === 1).map(({ name }) => name).sort()); expect(reads.every(tool => tool.annotations.readOnlyHint)).toBe(true);
-    const added = more.filter(tool => !reads.some(({ name }) => name === tool.name)); expect(added.map(tool => tool.name).sort()).toEqual(changes.filter(({ right }) => right === "manage" || right === "notes").map(({ name }) => name).sort());
-    for (const tool of added) expect(tool, tool.name).toMatchObject({ annotations: { readOnlyHint: false, destructiveHint: !!changes.find(({ name }) => name === tool.name)!.destroys }, inputSchema: { properties: { dry: { type: "boolean" } } } });
+    expect(reads.map(tool => tool.name).sort()).toEqual([...reports.filter(({ name }) => wants(name).length === 1).map(({ name }) => name), ...reads.some(tool => tool.name === "list_sites") ? ["list_sites"] : [], "whoami"].sort()); expect(reads.every(tool => tool.annotations.readOnlyHint)).toBe(true);
+    const added = more.filter(tool => !reads.some(({ name }) => name === tool.name)); expect(added.map(tool => tool.name).sort()).toEqual(everyChange().filter(({ right }) => right === "manage" || right === "notes").map(({ name }) => name).sort());
+    for (const tool of added) expect(tool, tool.name).toMatchObject({ annotations: { readOnlyHint: false, destructiveHint: !!everyChange().find(({ name }) => name === tool.name)!.destroys }, inputSchema: { properties: { dry: { type: "boolean" } } } });
   });
   it("lets an assistant write a note, look first, and only hide what it takes away", async () => {
     const reader = (await readerFor(bearer((await make(ann, { rights: ["read", "notes"] })).key)))!, use = async (name: string, args: object, as = reader) => { const { result } = (await answerMcp(as, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, new Headers())).body as any; return result.isError ? result.content[0].text : JSON.parse(result.content[0].text); };

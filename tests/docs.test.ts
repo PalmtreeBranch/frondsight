@@ -7,6 +7,7 @@ import { INVITE_DAYS } from "../lib/billing/plans.ts";
 import { recordLeads } from "../lib/ingest/leads.ts";
 import { recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
 import { parseMapping } from "../lib/sync/mapping.ts";
+import { placeReports } from "../lib/reports/manage.ts";
 import { reports } from "../lib/reports/registry.ts";
 import { parseSpend } from "../lib/spend.ts";
 import { RIGHTS } from "../lib/stripe/client.ts";
@@ -108,6 +109,6 @@ describe("examples", () => {
 
   it("lists every report, and no other", () => {
     const rows = read("docs/claude.md").split("\n").filter(line => /^\| `/.test(line)).map(line => line.split(" | ")[0]).join();
-    expect([...rows.matchAll(/`([a-z_]+)`/g)].map(match => match[1]).sort()).toEqual(reports.map(report => report.name).sort());
+    expect([...rows.matchAll(/`([a-z_]+)`/g)].map(match => match[1]).sort()).toEqual([...reports, ...placeReports].map(report => report.name).sort());
   });
 });

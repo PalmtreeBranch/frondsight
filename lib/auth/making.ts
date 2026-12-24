@@ -61,13 +61,14 @@ async function room(db: Queryable, workspaceId: string, site: string | null): Pr
 }
 
 export interface Made { key: string; id: string; rights: Right[]; sites: string[] | null; endsAt: Date | null }
-/** Makes a key. It is shown once, and only its hash is stored. */
-export const makeKey = (hand: Hand, workspaceId: string, wanted: Wanted): Promise<Made> => tx(async db => {
+/** Makes a key. It is shown once, and only its hash is stored. With `dry` everything is checked and nothing is made. */
+export const makeKey = (hand: Hand, workspaceId: string, wanted: Wanted, dry = false): Promise<Made> => tx(async db => {
   const name = nameOf(wanted.name), rights = rightsOf(wanted.rights), sites = await sitesIn(db, workspaceId, wanted.sites), endsAt = endOf(wanted.ends ?? null);
   forAll(rights, sites); bound(rights, sites, { rights: mayDo(hand), sites: hand.sites });
   if (hand.key) await notLonger(db, hand.key.id, endsAt);
   const at = placeOf(workspaceId, sites, rights), { key, prefix, hash } = newSecret(at.kind);
   await room(db, workspaceId, at.site);
+  if (dry) return { key: "", id: "", rights, sites, endsAt };
   const { rows: [{ id }] } = await db.query("insert into frondsight.api_keys (site_id, workspace_id, sites, name, kind, prefix, hash, created_by, rights, expires_at, made_with) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id",
     [at.site, at.workspace, at.sites, name, at.kind, prefix, hash, hand.person, rights, endsAt, hand.key?.id ?? null]);
   return { key, id, rights, sites, endsAt };
@@ -94,7 +95,7 @@ async function touched(db: Queryable, hand: Hand, workspaceId: string, id: strin
 }
 
 /** Gives a key another name, other rights, sites or another end. Its secret stays, and the next request goes by the new ones. What it had already is not asked about again, because it does no more than its maker may in any case. */
-export const changeKey = (hand: Hand, workspaceId: string, id: string | null, wanted: Partial<Wanted>): Promise<Omit<Made, "key">> => tx(async db => {
+export const changeKey = (hand: Hand, workspaceId: string, id: string | null, wanted: Partial<Wanted>, dry = false): Promise<Omit<Made, "key">> => tx(async db => {
   const key = await touched(db, hand, workspaceId, id), before = namedIn(key), had = key.sites ?? (key.site_id ? [key.site_id] : null);
   if (!key.person || !key.role) throw new Error("Nobody knows who made this key. Take it over first.");
   const name = wanted.name === undefined ? key.name : nameOf(wanted.name), rights = wanted.rights === undefined ? before : rightsOf(wanted.rights), sites = wanted.sites === undefined ? had : await sitesIn(db, workspaceId, wanted.sites), endsAt = wanted.ends === undefined ? key.expires_at : endOf(wanted.ends);
@@ -110,7 +111,7 @@ export const changeKey = (hand: Hand, workspaceId: string, id: string | null, wa
   else if (at.site && at.site !== key.site_id) await room(db, workspaceId, at.site);
   // A key from before keys had rights goes on as it did for as long as nobody changes what it may do.
   const same = at.kind === key.kind && rights.length === before.length && rights.every(right => before.includes(right));
-  await db.query("update frondsight.api_keys set name = $2, rights = $3, site_id = $4, workspace_id = $5, sites = $6, kind = $7, expires_at = $8 where id = $1", [key.id, name, same ? key.rights : rights, at.site, at.workspace, at.sites, at.kind, endsAt]);
+  if (!dry) await db.query("update frondsight.api_keys set name = $2, rights = $3, site_id = $4, workspace_id = $5, sites = $6, kind = $7, expires_at = $8 where id = $1", [key.id, name, same ? key.rights : rights, at.site, at.workspace, at.sites, at.kind, endsAt]);
   return { id: key.id, rights, sites, endsAt };
 });
 

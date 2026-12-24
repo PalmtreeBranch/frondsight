@@ -5,7 +5,7 @@ import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import type { By } from "../reports/types.ts";
 import { lockedText, standing } from "../workspace/standing.ts";
-import { OLD_APPS, openKey, opensSites, siteOf, Refused } from "./keys.ts";
+import { OLD_APPS, openKey, opensSites, siteOf, Refused, type Opened } from "./keys.ts";
 import { REACHES, sitesFor, workspaceFor } from "./rights.ts";
 import { APP_RIGHTS, can, isRight, type Right, type Role } from "./roles.ts";
 
@@ -212,7 +212,7 @@ export const endByToken = (token: string, app: string) => sql("delete from frond
 export interface Reader {
   /** What the limits count by. */ turn: { id: string; workspaceId: string }; sites: Site[]; /** Let in to several sites, so each question has to say which one it is about. */ every: boolean;
   /** Those are not all that there are. */ part?: boolean; /** They were chosen one by one. */ chosen?: boolean; /** Why the reports cannot be read right now, as the answer to every question. */ locked?: string;
-  /** What it may do. */ rights: readonly Right[]; /** Who it is, for what it changes. */ by: By;
+  /** What it may do. */ rights: readonly Right[]; /** Who it is, for what it changes. */ by: By; /** The key or the grant itself, for what is about the workspace. */ opened?: Opened;
 }
 
 /**
@@ -227,7 +227,7 @@ export async function readerFor(headers: Headers): Promise<Reader | undefined> {
   try { sites = every ? await opensSites(opened) : [await siteOf(opened)]; } catch (error) { if (error instanceof Refused) return undefined; throw error; }
   const now = await standing(workspaceId);
   if (now.state === "closed") return undefined;
-  return { turn: { id, workspaceId }, sites, every, ...(every && reach ? { part: true, ...(chosen ? { chosen } : {}) } : {}), ...(now.reports ? {} : { locked: lockedText(now) }), rights, by: { kind, id, name } };
+  return { turn: { id, workspaceId }, sites, every, ...(every && reach ? { part: true, ...(chosen ? { chosen } : {}) } : {}), ...(now.reports ? {} : { locked: lockedText(now) }), rights, by: { kind, id, name, person: opened.person, all: reach === null }, opened };
 }
 
 /* Looking after */

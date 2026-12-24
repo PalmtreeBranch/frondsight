@@ -16,7 +16,7 @@ Everybody makes keys for themselves, under **Settings → API and assistants**. 
 | Costs only, Notes only, Bots only | Sends that one thing. |
 | Everything | All that a key can do. |
 
-**Choose yourself** ticks each right by itself. "Change settings" is for [alerts](alerts.md#from-a-program) and [segments](filters.md#segments).
+**Choose yourself** ticks each right by itself. "Change settings" is for [sites](#sites-and-keys-from-a-program), [alerts](alerts.md#from-a-program) and [segments](filters.md#segments).
 
 The key is shown once, so copy it into the settings of your program. It never belongs in a page, an app or a repository. A key that only reads one site begins with `fs_read_`, one that does more there with `fs_write_`, and one that opens several sites with `fs_token_`. Older keys go on as they did.
 
@@ -133,6 +133,32 @@ Give everything an `id` of your own when it has one. What comes again under the 
 
 [Send events from your server](server.md) has a small library for JavaScript that does this by itself. It also says which events are worth sending.
 
+## Sites and keys from a program
+
+These are for a program that sets up a site for each of its customers. `create_site` adds one and answers with its tag. It wants a key that opens every site and may change settings:
+
+```bash
+curl https://analytics.example.com/api/v1/changes/create_site \
+  -H "Authorization: Bearer $FRONDSIGHT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Acme","domains":["example.com"],"timezone":"Europe/Stockholm","currency":"EUR"}'
+```
+
+A script can run twice: when a site of yours has the domain already, the answer is 409 with `taken`, and `known` has its id. With `"dry": true` everything is checked and nothing is done. That works for every change.
+
+| To do this | Ask |
+| --- | --- |
+| See what a key may do | `whoami`, with any key |
+| List your sites, each with its tag | `GET /api/v1/sites`, the same as `list_sites` |
+| Rename a site, or give it other domains | `change_site` |
+| Delete a site | `delete_site`, with its name in `confirm` |
+| Let the script load from a name of your own | `add_name` and `remove_name` |
+| Look after keys | `list_keys`, `create_key`, `change_key`, `renew_key` and `delete_key` |
+
+A key makes no key that may do more than itself, opens other sites or lasts longer.
+
+`GET /api/v1/reports` and `GET /api/v1/changes` list everything there is, with the settings of each, and `open` says whether your key may do it.
+
 ## Raw rows every night
 
 For a warehouse of your own, take the rows and not the reports. The key needs the right "Take raw rows", which only an admin can give.
@@ -204,7 +230,7 @@ Nothing is guessed. A setting that is misspelt, empty, written twice or of the w
 | 400 | A setting or a field is wrong: `unknown_argument`, `twice`, `missing`, `wrong_value`, `not_json`. Or the key opens several sites and none was named: `which_site`. Or the question takes longer than a report may, so ask for a shorter period: `too_slow`. When you sent a list and nothing of it could be stored, `errors` has a line for each entry that was wrong. |
 | 401 | There is no key, or it opens nothing: it was revoked, it has ended, or whoever made it is gone. `no_key`. |
 | 402 | A service answers this when a plan has ended or a month is full. `locked`. |
-| 403 | The key is good, but not for this: `no_right`, and `error` says which right it needs. Or whoever made it [may not do this any more](people.md#change-or-remove-somebody). `full`: there are as many as there can be. `switched_off`: the site does not keep what you ask for. |
+| 403 | The key is good, but not for this: `no_right`, and `error` says which right it needs. Or whoever made it [may not do this any more](people.md#change-or-remove-somebody). `full`: there are as many as there can be. `switched_off`: the site does not keep what you ask for, or nobody has opened it to programs. |
 | 404 | There is no report of that name, `unknown_name`. The key opens no such site, `unknown_site`. Or there is nothing under the id or name that you gave, `not_found`. The answer lists what there is. |
 | 409 | Something else has that name or address already. `taken`. |
 | 413 | The body is too large. Send it in parts. `too_large`. |

@@ -1,6 +1,6 @@
 /** What a program asked that cannot be answered, in one sentence for a person and one word for the program. These words never change again. */
-export type Word = "unknown_argument" | "twice" | "missing" | "wrong_value" | "not_json" | "too_slow" | "no_right" | "full" | "needs_you" | "switched_off" | "unknown_name" | "not_found" | "taken" | "too_large" | "busy" | "our_fault";
-const STATUS: Partial<Record<Word, number>> = { no_right: 403, full: 403, needs_you: 403, switched_off: 403, unknown_name: 404, not_found: 404, taken: 409, too_large: 413, our_fault: 500, busy: 503 };
+export type Word = "unknown_argument" | "twice" | "missing" | "wrong_value" | "not_json" | "too_slow" | "no_right" | "full" | "needs_you" | "switched_off" | "unknown_name" | "not_found" | "taken" | "too_large" | "locked" | "busy" | "our_fault";
+const STATUS: Partial<Record<Word, number>> = { no_right: 403, locked: 402, full: 403, needs_you: 403, switched_off: 403, unknown_name: 404, not_found: 404, taken: 409, too_large: 413, our_fault: 500, busy: 503 };
 
 export class Wrong extends Error {
   readonly word: Word; readonly status: number; /** The setting or the field that it is about. */ readonly field?: string; /** What could have stood there. */ readonly known?: readonly unknown[];

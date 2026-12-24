@@ -17,6 +17,8 @@ export const ASKS: Record<string, Asks> = {
   get_leads: PEOPLE, get_revenue: PEOPLE, get_recurring: PEOPLE, list_accounts: PEOPLE, get_account: PEOPLE, get_stuck_accounts: PEOPLE, get_sent_messages: PEOPLE, draft_alert: PEOPLE,
   get_alerts: { money: ["matching", "accounts", "where"] }, list_events: SUMS, list_funnels: SUMS, suggest_funnels: SUMS, run_funnel: SUMS, explain_funnel: SUMS, get_retention: SUMS, get_journeys: SUMS,
   get_bots: SUMS, get_bot_pages: SUMS, list_segments: SUMS, list_notes: SUMS, get_data_status: SUMS, get_domain: SUMS,
+  whoami: { wants: [] }, list_sites: SUMS, get_plan: SUMS, list_keys: { wants: ["keys"] },
+  list_links: SUMS, list_exclusions: SUMS, get_search_terms: SUMS, get_ad_costs: PEOPLE,
 };
 const EVERYTHING: readonly Right[] = ["read", "visits", "money"];
 export const wants = (name: string): readonly Right[] => (Object.hasOwn(ASKS, name) ? ASKS[name].wants ?? ["read"] : EVERYTHING);

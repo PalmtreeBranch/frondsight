@@ -137,7 +137,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   joinCosts: site => ads.joinCosts(site, { kind: "source", says: "a", source: null }, "b"), keepCosts: site => ads.keepCosts(site, { kind: "source", says: "a", source: null }), partCosts: site => ads.partCosts(site, "source a"),
   addOwnName: site => names.addOwnName(site, "taken.acme.com"), checkOwnName: site => names.checkOwnName(site, "stats.acme.com"), removeOwnName: site => names.removeOwnName(site, "stats.acme.com"), testPath: site => names.testPath(site, "nginx", ""),
   makeWidget: site => shares.makeWidget(site, { name: "x", look: "live", figures: [], color: "blue", theme: "auto", size: 16, round: true }), shareSite: site => shares.shareSite(site, { name: "Board", money: true, password: "", ends: "never" }), endSharing: site => shares.endSharing(site, "a"),
-  saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), takeInSearch: site => search.takeInSearch(site, ["example.com"]), endSearchConsole: site => search.endSearchConsole(site),
+  saveExclusions: site => exclusions.saveExclusions(site, { paths: "/x", addresses: "", countries: "", hosts: "" }), connectSearchWithKey: site => search.connectSearchWithKey(site, "{}"), searchChoices: site => search.searchChoices(site), chooseSearch: site => search.chooseSearch(site, "sc-domain:example.com"), checkSearchNow: site => search.checkSearchNow(site), takeInSearch: site => search.takeInSearch(site, ["example.com"]): site => search.letSearchOut(site, true), endSearchConsole: site => search.endSearchConsole(site),
   saveSegment: (site, of) => segments.saveSegment(site, { name: "Taken", filters: { device: "Mobile" }, on: of.segment }), editSegment: (site, of) => segments.editSegment(site, of.segment, { name: "Taken" }), shiftSegment: (site, of) => segments.shiftSegment(site, of.segment, 1), removeSegment: (site, of) => segments.removeSegment(site, of.segment),
   eraseAccount: site => sites.eraseAccount(site, "acme"), deleteSite: site => sites.deleteSite(site, "Test"),
 };
@@ -398,8 +398,8 @@ describe("a route of the dashboard", () => {
 });
 
 describe("an address that takes a key", () => {
-  // What programs read to make their own calls holds nothing of any site, so it asks for no key. Raw rows and the list of sites ask more of a key than these two have, see tests/api-rows.test.ts and tests/api-sites.test.ts.
-  const folder = fileURLToPath(new URL("../app/api/", import.meta.url)), names = [...readdirSync(`${folder}v1/`, { recursive: true }).map(String).filter(name => name.endsWith("route.ts") && !/^(openapi\.json|export|sites)/.test(name)).map(name => `v1/${name}`), "mcp/route.ts"], reads = names.filter(name => /reports|mcp/.test(name));
+  // What programs read to make their own calls holds nothing of any site, so it asks for no key. Raw rows and the lists of sites, reports and changes ask something else of a key, see tests/api-rows.test.ts and tests/api-sites.test.ts.
+  const folder = fileURLToPath(new URL("../app/api/", import.meta.url)), names = [...readdirSync(`${folder}v1/`, { recursive: true }).map(String).filter(name => name.endsWith("route.ts") && !/^(openapi\.json|export|sites|(reports|changes)\/route)/.test(name)).map(name => `v1/${name}`), "mcp/route.ts"], reads = names.filter(name => /reports|mcp/.test(name));
   beforeEach(service);
 
   it("opens what whoever made the key may do at that very moment, and nothing once the site is not theirs", async () => {

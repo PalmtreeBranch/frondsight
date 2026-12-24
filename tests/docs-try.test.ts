@@ -88,7 +88,8 @@ describe("the form on the page of a report", () => {
   });
   it("answers at the first click wherever nothing has to be filled in, and says what is missing where a funnel has to be named", async () => {
     const { vic } = await service();
-    for (const { name } of reports) { const { fields } = tryingOf(name)!; if (fields.some(field => field.needed && !field.start)) continue; const settings = new URLSearchParams(fields.flatMap(({ name, start }) => (start ? [[name, start]] : []))).toString(), { status, body } = await ask(vic, "ours", name, settings); expect([status, body.error], `${name}?${settings}`).toEqual("funnel_id" in reports.find(report => report.name === name)!.input.properties && status !== 200 ? [400, "Give a funnel_id, or steps."] : [200, undefined]); }
+    // Search terms wait until somebody opens them to programs.
+    for (const { name } of reports.filter(report => report.name !== "get_search_terms")) { const { fields } = tryingOf(name)!; if (fields.some(field => field.needed && !field.start)) continue; const settings = new URLSearchParams(fields.flatMap(({ name, start }) => (start ? [[name, start]] : []))).toString(), { status, body } = await ask(vic, "ours", name, settings); expect([status, body.error], `${name}?${settings}`).toEqual("funnel_id" in reports.find(report => report.name === name)!.input.properties && status !== 200 ? [400, "Give a funnel_id, or steps."] : [200, undefined]); }
   });
   it("is there for whoever has a site, and says to everybody else how to get there", async () => {
     const { vic, nobody } = await service(), show = async (browser: Browser, path: string) => { browser.headers.set("x-path", `/docs/${path}`); return (await browser.show(Chapter, { path: path.split("/") } as any)).replaceAll("<!-- -->", ""); };

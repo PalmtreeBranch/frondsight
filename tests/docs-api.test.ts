@@ -46,6 +46,7 @@ async function lived(): Promise<void> {
   await sql("update frondsight.sessions set hostname = 'www.demo.example', region = 'Stockholm', city = 'Stockholm', lat = 59.3, lon = 18.1 where site_id = 'demo' and country = 'SE'");
   await sql(`insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, revenue, currency) select site_id, last_at, 'invoice_paid', 'stripe', visitor_id, id, 49, 'EUR' from frondsight.sessions where id = ${latest}`);
   await sql("insert into frondsight.events (site_id, ts, name, source, account_id, revenue, currency, props) select site_id, now() - interval '1 minute', 'invoice_paid', 'stripe', id, 20, 'USD', '{\"reason\":\"renewal\"}' from frondsight.accounts where site_id = 'demo' and id = $1", [known.account]);
+  await sql("update frondsight.links set utm_term = 'crm' where site_id = 'demo'"); await sql("update frondsight.spend set impressions = 900, clicks = 12 where site_id = 'demo'");
   await sql("insert into frondsight.chores (id, state) values ('places', '{\"used\":[\"DBIP-City-Lite\"]}')");
   await sql("update frondsight.accounts set country = 'SE', region = 'Stockholm', device = 'Mobile', browser = 'Safari', os = 'iOS', hostname = 'www.demo.example', made_by = (select id from frondsight.sources where site_id = 'demo') where site_id = 'demo'");
   // Of some a server told, so nobody knows where they are.
@@ -101,7 +102,8 @@ it("says what every setting means, and what a report takes when it is left out",
 
 describe("the answer of", () => {
   it("many reports depends on what they are split by", () => expect(reports.filter(report => splits(report.name).length > 15).map(report => report.name)).toEqual(["get_breakdown", "run_funnel", "get_sources", "get_leads", "get_revenue", "get_recurring"]));
-  it.each(reports.map(report => report.name))("%s holds what the reference says", async name => {
+  // What stands there by hand is held against real answers in a test of its own.
+  it.each(reports.map(report => report.name).filter(name => !ANSWERS[name].given))("%s holds what the reference says", async name => {
     const site = (await siteById("demo", true))!, seen = new Set<string>(), filled = (settings: Record<string, unknown>) => Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, typeof value === "string" && value.startsWith(":") ? known[value.slice(1)] : value]));
     const { ask } = ANSWERS[name], narrowed = "filters" in reportByName(name)!.input.properties ? NARROWED.map(more => ({ ...ask, ...more })) : [];
     for (const settings of [ask, ...(MORE[name] ?? []), ...splits(name).map(by => ({ ...ask, by })), ...narrowed]) {

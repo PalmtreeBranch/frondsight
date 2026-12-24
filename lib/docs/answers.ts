@@ -16,7 +16,7 @@ export interface Answered {
   /** What the example asks. A word that begins with a colon is an id, which the script finds in the made-up site. */ ask: Record<string, string>;
   /** The chapters that explain what stands in it, as Markdown. */ more: string;
   /** What a setting means that the report itself leaves without a word, as Markdown. */ settings?: Record<string, string>;
-  /** Most answers are an object, and some a list of them. */ answer: Fields; list?: true;
+  /** Most answers are an object, and some a list of them. */ answer: Fields; list?: true; /** An example written by hand, for what the made-up site cannot have. */ given?: unknown;
 }
 /** The headings in the list of all reports, in their order. */
 export const PARTS = ["Visitors", "Customers and money", "What people do", "Accounts", "Everything else"] as const;
@@ -160,6 +160,9 @@ const SUM = (says: string): Field => group(says, { subscriptions: number("How ma
 const FETCHED: Fields = { fetches: number("How many pages and files they fetched."), shareWithError: maybe(number("The share of those that your server answered with an error, from 0 to 1. Null when it did not say.")) };
 const FETCHES_BEFORE = sometimes(number("Fetches in the earlier period."));
 
+/** What Google counts for a term, a page, a country or a device. */
+const FOUND: Fields = { clicks: number("How often somebody clicked."), shown: number("How often Google showed the site."), rate: maybe(number("Clicks by times shown, from 0 to 1.")), position: maybe(number("The average place among the answers, 1 for the first.")) };
+const SOUGHT: Fields = { value: maybe(text("The term, the page, the country or the device. Null when Google does not know it.")), ...FOUND, before: maybe(group("The same in the period before. Null when Google does not say it.", FOUND)) };
 export const ANSWERS: Record<string, Answered> = {
   get_overview: {
     part: "Visitors", about: "Visitors, leads, signups, customers and revenue of a period, beside the one before.", ask: { range: "30d" },
@@ -559,6 +562,41 @@ export const ANSWERS: Record<string, Answered> = {
       }),
       throughSite: maybe(group("The other way, through your own server. Null when no visit came that way since the last start.", { lastVisit: moment("When a visit last came that way."), visitorKnown: yes("Whether your server said whose visit it was.") })),
       open: text("The page in the app."),
+    },
+  },
+  list_links: {
+    part: "Everything else", about: "The links with campaign tags that somebody saved.", ask: {}, list: true, more: "[`get_breakdown`](get_breakdown.md) with `by=whole_link` says what each of them brought.",
+    answer: {
+      id: text("The link."), name: text("Its name."), url: text("Where it leads, with its tags."), source: text("Its `utm_source`."), medium: maybe(text("Its `utm_medium`.")), campaign: maybe(text("Its `utm_campaign`.")), content: maybe(text("Its `utm_content`.")), term: maybe(text("Its `utm_term`.")), added: moment("When it was saved."),
+    },
+  },
+  list_exclusions: {
+    part: "Everything else", about: "Which pages, countries and sites are left out of every report.", ask: {}, more: "Network addresses are left out too. An address can be a person, so only their number is here.",
+    answer: {
+      pages: list("The pages, where `*` stands for anything.", "text"), countries: list("The countries, in two letters.", "text"), referrers: list("The sites whose visits are left out.", "text"), addresses: number("How many network addresses are left out."),
+      leftOut: list("What was left out in the last 30 days, the most first.", { why: text("`page`, `address`, `country` or `host`, which is the site that somebody came from."), hits: number("How many visits and events that was.") }), open: text("The page in the app."),
+    },
+  },
+  get_search_terms: {
+    part: "Visitors", about: "What people typed into Google before they came, from Search Console.", ask: { range: "30d" }, more: "Whoever connected Search Console decides in FrondSight whether programs may read this, and it is off until then. [Search Console](../search-console.md) says how to connect it.",
+    answer: {
+      ...NARROWED, ...PERIOD, by: text("What the list is split by."), property: text("The property at Google."), countedUntil: maybe(day("The last day that Google has counted. Null when it has counted none of these yet.")), total: group("All of it.", FOUND), before: maybe(group("The same in the period before. Null when Google does not say it.", FOUND)),
+      rows: list("What brought clicks, the most first.", SOUGHT), unclicked: list("What was shown and nobody clicked, the most shown first.", SOUGHT), rest: maybe(group("Everything beyond the rows. For terms it is also what Google keeps to itself, because few people typed it.", FOUND)),
+      left: list("The filters that Google cannot follow, so the numbers are for everybody.", "text"), notes: list("What has to be said beside the numbers, in sentences.", "text"), askedAt: maybe(moment("When Google said it.")),
+    },
+    given: {
+      period: { from: "2026-11-24T23:00:00.000Z", to: "2026-12-24T09:30:00.000Z", timezone: "Europe/Stockholm", comparedWith: { from: "2026-10-26T09:30:00.000Z", to: "2026-11-24T23:00:00.000Z" } }, by: "query", property: "example.com", countedUntil: "2026-12-22",
+      total: { clicks: 412, shown: 9800, rate: 0.042, position: 8.4 }, before: { clicks: 380, shown: 9100, rate: 0.0418, position: 8.9 }, rows: [{ value: "answering service", clicks: 96, shown: 1210, rate: 0.0793, position: 3.2, before: { clicks: 81, shown: 1150, rate: 0.0704, position: 3.6 } }],
+      unclicked: [{ value: "phone robot", clicks: 0, shown: 64, rate: 0, position: 22.1, before: null }], rest: { clicks: 210, shown: 5400, rate: 0.0389, position: 9.7 }, left: [], notes: [], askedAt: "2026-12-24T06:12:00.000Z",
+    },
+  },
+  get_ad_costs: {
+    part: "Customers and money", about: "What was spent on ads, per campaign.", ask: { range: "30d", limit: "3" }, more: "[Ads](../ads.md) says where costs come from. [`get_sources`](get_sources.md) holds them against the visitors and the revenue.",
+    answer: {
+      ...GAP, period: group("The days that were asked for, both included.", { from: day("The first."), to: day("The last.") }), currency: text("The currency of the site, in which all amounts are."), spent: number("All of it, also what is not listed."), campaigns: number("How many campaigns cost something."),
+      rows: list("The most expensive first.", {
+        channel: text("The channel."), source: maybe(text("Its `utm_source`.")), campaign: maybe(text("Its `utm_campaign`.")), title: maybe(text("What the ad account calls it.")), spent: number("What it cost in these days."), shown: maybe(number("How often an ad was shown, when the ad account said it.")), clicks: maybe(number("How often one was clicked, by the count of the ad account.")),
+      }),
     },
   },
 };

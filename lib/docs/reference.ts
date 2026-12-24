@@ -2,19 +2,21 @@
  * The page of every report and of every address that takes data, as Markdown. The settings come from the list of reports, the
  * sentences from `answers.ts` and `sending.ts`, and the answers from the made-up site, so nothing here can fall behind.
  */
-import { changes } from "../reports/changes.ts";
 import { RIGHTS } from "../auth/roles.ts";
-import { reports, type Report } from "../reports/registry.ts";
+import { everyChange, everyReport } from "../reports/all.ts";
+import type { Report } from "../reports/registry.ts";
 import { wants } from "../reports/rights.ts";
 import type { Change } from "../reports/types.ts";
 import { ANSWERS, PARTS, type Field, type Fields } from "./answers.ts";
 import { askedWith } from "./asking.ts";
 import { CHANGES } from "./changing.ts";
+import { PLACE_CHANGES, PLACES } from "./workspace.ts";
 import given from "./examples.json" with { type: "json" };
 import { TAKES } from "./sending.ts";
 import { tidy } from "./tidy.ts";
 
-const ADDRESS = "https://analytics.example.com", EXAMPLES = given as unknown as Record<string, { ask: Record<string, string>; answer: unknown }>;
+const ADDRESS = "https://analytics.example.com", EXAMPLES: Record<string, { ask: Record<string, string>; answer: unknown }> = { ...given as object, ...Object.fromEntries(Object.entries(PLACES).map(([name, { ask, given: answer }]) => [name, { ask, answer }])) };
+const SAID = { ...ANSWERS, ...PLACES }, CHANGED = { ...CHANGES, ...PLACE_CHANGES };
 /** Under which heading the addresses that take data stand in the list, and those that change something. */
 export const SEND = "Send data", CHANGE = "Change something";
 export interface ReferenceSheet { path: string; name: string; about: string; part: string; description: string; source: string; text: string }
@@ -49,7 +51,7 @@ function told(fields: Fields, inset = "", seen: { where: string; of: Fields }[] 
   });
 }
 
-interface Schema { type?: string; enum?: string[]; description?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; items?: { properties: Record<string, Schema> } }
+interface Schema { type?: string; enum?: string[]; description?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; items?: { properties?: Record<string, Schema> } }
 /** Settings that many reports share, in words for a person. */
 const COMMON: Record<string, (schema: Schema) => string> = {
   range: ({ enum: all }) => `${codes(all!)}. Left out, it is the last 30 days. [What each one means](../reports.md#periods).`,
@@ -67,15 +69,15 @@ const NARROW = "Only visits that match, such as `filter.channel=Email` or `filte
 function settingOf(name: string, schema: Schema, names: string[], ours = ""): [string, string] {
   if (name === "filters") return ["filter.<name>", NARROW];
   // Without a period to choose, the first and the last day stand on their own, and the report says so itself.
-  if (COMMON[name] && (!schema.enum || schema.enum.length > 2) && (!["from", "to"].includes(name) || names.includes("range"))) return [name, COMMON[name](schema)];
+  if (COMMON[name] && (!schema.enum || schema.enum.length > 2) && (!["from", "to", "timezone"].includes(name) || names.includes("range"))) return [name, COMMON[name](schema)];
   const { enum: all, minimum, maximum, minItems, maxItems, items, type, description = ours } = schema, said = description === ours ? ours : marked(description, names);
-  if (type === "array" && items) return [name, `${said.replace(/ Example: .*$/, "")} Written as JSON, with ${minItems} to ${maxItems} steps. Each step has ${codes(["event", "page"]).replace(", ", " or ")}, and may have ${codes(Object.keys(items.properties).filter(key => key !== "event" && key !== "page")).replace(", ", " and ")}.`];
+  if (type === "array" && items?.properties) return [name, `${said.replace(/ Example: .*$/, "")} Written as JSON, with ${minItems} to ${maxItems} steps. Each step has ${codes(["event", "page"]).replace(", ", " or ")}, and may have ${codes(Object.keys(items.properties).filter(key => key !== "event" && key !== "page")).replace(", ", " and ")}.`];
   // Some descriptions name their values themselves.
-  const values = all && !all.every(value => new RegExp(`\\b${value}\\b`).test(description)) ? `${codes(all)}.` : type === "boolean" ? "`true` or `false`." : type === "integer" ? `A whole number${maximum ? `, ${minimum ?? 0} to ${maximum}` : ""}.` : "";
+  const values = all && !all.every(value => new RegExp(`\\b${value}\\b`).test(description)) ? `${codes(all)}.` : type === "boolean" ? "`true` or `false`." : type === "array" ? "A list." : type === "integer" ? `A whole number${maximum ? `, ${minimum ?? 0} to ${maximum}` : ""}.` : "";
   return [name, [values, said].filter(Boolean).join(" ")];
 }
 function settings({ name: of, input }: Pick<Report, "name" | "input">, answer: Fields, word = "Setting"): string {
-  const needed = new Set(input.required ?? []), names = [...namesIn(answer), ...Object.keys(input.properties)], rows = Object.entries(input.properties as Record<string, Schema>).map(([name, schema]) => [settingOf(name, schema, names, ANSWERS[of]?.settings?.[name]), needed.has(name)] as const).toSorted((a, b) => Number(b[1]) - Number(a[1]));
+  const needed = new Set(input.required ?? []), names = [...namesIn(answer), ...Object.keys(input.properties)], rows = Object.entries(input.properties as Record<string, Schema>).map(([name, schema]) => [settingOf(name, schema, names, SAID[of]?.settings?.[name]), needed.has(name)] as const).toSorted((a, b) => Number(b[1]) - Number(a[1]));
   if (!rows.length) return "This report has no settings.";
   return [`| ${word} | What it does |`, "| --- | --- |", ...rows.map(([[name, said], must]) => `| \`${name}\` | ${must ? "Needed. " : ""}${said.replaceAll("|", "\\|")} |`)].join("\n");
 }
@@ -83,10 +85,10 @@ function settings({ name: of, input }: Pick<Report, "name" | "input">, answer: F
 const block = (language: string, lines: string) => `\`\`\`${language}\n${lines}\n\`\`\``;
 
 /** What a key has to be allowed for a report. */
-const wantsOf = (name: string): string => `**Key.** One that may do this: ${wants(name).map(right => RIGHTS[right].label.toLowerCase()).join(" and ")}. [Where to make one](../api.md#get-a-key).`;
+const wantsOf = (name: string): string => !wants(name).length ? "**Key.** Any key." : `**Key.** One that may do this: ${wants(name).map(right => RIGHTS[right].label.toLowerCase()).join(" and ")}. [Where to make one](../api.md#get-a-key).`;
 
-function pageOf(report: Report): ReferenceSheet {
-  const { name, title } = report, { about, part, more, answer, list } = ANSWERS[name], { ask, answer: example } = EXAMPLES[name], { curl, js } = askedWith(name, ask);
+function pageOf(report: Pick<Report, "name" | "title" | "description" | "input">): ReferenceSheet {
+  const { name, title } = report, { about, part, more, answer, list } = SAID[name], { ask, answer: example } = EXAMPLES[name], { curl, js } = askedWith(name, ask);
   const text = `# ${title}: ${code(name)}
 
 ${marked(report.description, [...namesIn(answer), ...Object.keys(report.input.properties), ...valuesIn(report.input)])}
@@ -126,8 +128,8 @@ const sending = (address: string, send: unknown) => `${block("bash", `curl ${add
 ${block("js", `const url = "${address}";\nconst response = await fetch(url, {\n  method: "POST",\n  headers: {\n    Authorization: \`Bearer \${process.env.FRONDSIGHT_WRITE_KEY}\`,\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify(${tidy(send, undefined, 2, 23).replace(/"([A-Za-z_]\w*)":/g, "$1:")}),\n});\nconst answer = await response.json();`)}`;
 
 /** The page of a change that a program can make. */
-function pageFor(change: Change): ReferenceSheet {
-  const { name, title, description, input, right } = change, { about, more, send, answer, given: example } = CHANGES[name];
+function pageFor(change: Pick<Change, "name" | "title" | "description" | "input" | "right">): ReferenceSheet {
+  const { name, title, description, input, right } = change, { about, more, send, answer, given: example } = CHANGED[name];
   const text = `# ${title}: ${code(name)}
 
 ${marked(description, [...namesIn(answer), ...Object.keys(input.properties)])}
@@ -191,8 +193,8 @@ ${told(answer).join("\n")}
 
 /** All pages in the order of the list. */
 export function referenceSheets(): ReferenceSheet[] {
-  const known = reports.filter(({ name }) => name in ANSWERS && name in EXAMPLES);
-  return [...PARTS.flatMap(part => known.filter(({ name }) => ANSWERS[name].part === part).map(pageOf)), ...Object.keys(TAKES).map(pageTo), ...changes.filter(({ name }) => name in CHANGES).map(pageFor)];
+  const known = everyReport().filter(({ name }) => name in SAID && name in EXAMPLES);
+  return [...PARTS.flatMap(part => known.filter(({ name }) => SAID[name].part === part).map(pageOf)), ...Object.keys(TAKES).map(pageTo), ...everyChange().filter(({ name }) => name in CHANGED).map(pageFor)];
 }
 /** The same as a list, for a page that stands alone. */
 export const REFERENCE_LINES = () => { const sheets = referenceSheets(); return [...PARTS, SEND, CHANGE].map(part => `### ${part}\n\n${sheets.filter(one => one.part === part).map(one => `- [${one.name}](${one.path}.md): ${one.about}`).join("\n")}`).join("\n\n"); };

@@ -6,6 +6,7 @@ import { makeSite, reset, sql, stop } from "./helpers.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import { ANSWERS } from "../lib/docs/answers.ts";
 import { CHANGES } from "../lib/docs/changing.ts";
+import { PLACE_CHANGES, PLACES } from "../lib/docs/workspace.ts";
 import examples from "../lib/docs/examples.json" with { type: "json" };
 import { parse } from "../lib/docs/markdown.ts";
 import { openapi } from "../lib/docs/openapi.ts";
@@ -14,8 +15,9 @@ import { referenceSheets } from "../lib/docs/reference.ts";
 import { TAKES } from "../lib/docs/sending.ts";
 import { settle } from "../lib/reports/args.ts";
 import { askedIn } from "../lib/reports/asked.ts";
-import { changeByName, changes } from "../lib/reports/changes.ts";
-import { reportByName, reports } from "../lib/reports/registry.ts";
+import { everyChange, everyReport } from "../lib/reports/all.ts";
+import { reportByName } from "../lib/reports/registry.ts";
+import { siteChanges } from "../lib/reports/sites.ts";
 import { ids, prepared } from "../scripts/api-docs.ts";
 import { GET as describeAll } from "../app/api/v1/openapi.json/route.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
@@ -51,7 +53,8 @@ async function curl(line: string): Promise<{ status: number; answer: unknown }> 
 const run = (code: string): Promise<{ status: number; answer: unknown }> => Object.getPrototypeOf(async () => {}).constructor("fetch", "process", "console", `${code}\nreturn { status: response.status, answer };`)(call, { env }, { log: (...words: unknown[]) => { expect(words.every(word => word !== undefined)).toBe(true); } });
 
 describe("the page of", () => {
-  it.each(sheets.map(({ path }) => path.slice("api/".length)))("%s has requests that work", async name => {
+  // Sites, names and keys need a key of a workspace and a connection to Google, so tests/api-sites.test.ts asks for those.
+  it.each(sheets.map(({ path }) => path.slice("api/".length)).filter(name => !(name in PLACES || name in PLACE_CHANGES || siteChanges.some(change => change.name === name) || ANSWERS[name]?.given)))("%s has requests that work", async name => {
     const sheet = sheets.find(({ path }) => path === `api/${name}`)!, text = known.reduce((text, [old, now]) => text.replaceAll(old, now), sheet.text), { blocks, strange } = parse(text); expect(strange).toEqual([]);
     const lines = blocks.flatMap(block => (block.kind === "code" && block.language !== "json" ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(name === "run_funnel" ? ["bash", "js", "bash"] : ["bash", "js"]);
     const fields = ANSWERS[name] ?? TAKES[name] ?? CHANGES[name];
@@ -63,9 +66,9 @@ describe("the page of", () => {
       for (const one of Array.isArray(answer) ? answer : [answer]) expect(odd(one, fields.answer, name, new Set())).toEqual([]);
     }
   });
-  it.each([...reports, ...changes].map(({ name }) => name))("%s names every setting", name => {
-    const rows = parse(sheets.find(({ path }) => path === `api/${name}`)!.text).blocks.flatMap(block => (block.kind === "table" ? block.rows : [])), { properties, required = [] } = (reportByName(name) ?? changeByName(name))!.input;
-    const said = new Map(rows.map(([name, words]) => [(name[0] as { code: string }).code, words[0]])); expect([...said.keys()].toSorted()).toEqual([...Object.keys(properties).map(key => (key === "filters" ? "filter.<name>" : key)), ...(name in CHANGES ? ["dry"] : [])].toSorted());
+  it.each([...everyReport(), ...everyChange()].map(({ name }) => name))("%s names every setting", name => {
+    const rows = parse(sheets.find(({ path }) => path === `api/${name}`)!.text).blocks.flatMap(block => (block.kind === "table" ? block.rows : [])), { properties, required = [] } = [...everyReport(), ...everyChange()].find(one => one.name === name)!.input;
+    const said = new Map(rows.map(([name, words]) => [(name[0] as { code: string }).code, words[0]])); expect([...said.keys()].toSorted()).toEqual([...Object.keys(properties).map(key => (key === "filters" ? "filter.<name>" : key)), ...(name in CHANGES || name in PLACE_CHANGES ? ["dry"] : [])].toSorted());
     expect([...said].filter(([, first]) => typeof first === "string" && first.startsWith("Needed.")).map(([key]) => key).toSorted()).toEqual([...required].toSorted());
   });
 });
@@ -77,8 +80,9 @@ it("sets a name as code where the text of a report uses it, and leaves the same 
 });
 
 it("has requests that work in the chapter as well", async () => {
-  const lines = library().all.get("api")!.blocks.flatMap(block => (block.kind === "code" && block.language !== "json" && !block.code.includes("node:fs") ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(["bash", "bash", "js", "bash", "bash"]);
-  for (const { language, code } of lines) expect((await (language === "bash" ? curl(code.replace("site=example.com", "site=demo")) : run(code))).status, code).toBe(200);
+  const lines = library().all.get("api")!.blocks.flatMap(block => (block.kind === "code" && block.language !== "json" && !block.code.includes("node:fs") ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(["bash", "bash", "js", "bash", "bash", "bash"]);
+  // Sites are added with a key of a workspace, in tests/api-sites.test.ts.
+  for (const { language, code } of lines) if (!code.includes("create_site")) expect((await (language === "bash" ? curl(code.replace("site=example.com", "site=demo")) : run(code))).status, code).toBe(200);
 });
 
 it("has messages of an app on a phone that are taken as they stand there", async () => {
@@ -89,14 +93,14 @@ it("has messages of an app on a phone that are taken as they stand there", async
 });
 
 it("lists the reports and the addresses below their chapter, each under a heading", () => {
-  const { below, group } = library().all.get("api")!; expect(below.map(({ path }) => path)).toEqual(sheets.map(({ path }) => path)); expect(below.length).toBe(reports.length + Object.keys(TAKES).length + changes.length);
+  const { below, group } = library().all.get("api")!; expect(below.map(({ path }) => path)).toEqual(sheets.map(({ path }) => path)); expect(below.length).toBe(everyReport().length + Object.keys(TAKES).length + everyChange().length);
   expect(new Set(below.map(one => one.name)).size).toBe(below.length); for (const one of below) { expect(one.part, one.path).toBeTruthy(); expect(one.group).toBe(group); }
 });
 
 describe("the description for programs", () => {
   const all = openapi(ADDRESS) as any;
   it("has every report and every address, once", () => {
-    expect(Object.keys(all.paths)).toEqual([...reports.map(({ name }) => `/api/v1/reports/${name}`), ...Object.keys(TAKES).map(name => `/api/v1/${name}`), ...changes.map(({ name }) => `/api/v1/changes/${name}`)]);
+    expect(Object.keys(all.paths)).toEqual([...everyReport().map(({ name }) => `/api/v1/reports/${name}`), ...Object.keys(TAKES).map(name => `/api/v1/${name}`), ...everyChange().map(({ name }) => `/api/v1/changes/${name}`), "/api/v1/export/{table}"]);
     const every = Object.values<any>(all.paths).map(one => one.get ?? one.post), operations = every.map(one => one.operationId); expect(new Set(operations).size).toBe(operations.length);
     for (const one of every) { expect(all.tags.map((tag: any) => tag.name)).toContain(one.tags[0]); expect(library().all.has(new URL(one.externalDocs.url).pathname.slice("/docs/".length)), one.externalDocs.url).toBe(true); }
   });
