@@ -126,7 +126,7 @@ describe("a visit and Live", () => {
 });
 
 describe("revenue", () => {
-  const show = async (part: typeof Payments | typeof Recurring): Promise<string> => { const range = resolveRange({ range: "30d" }, "UTC"), here = await site(); return ann.show(() => (part as typeof Recurring)({ site: here, range, query: {}, filters: {}, editable: true })); };
+  const show = async (part: typeof Payments | typeof Recurring): Promise<string> => { const range = resolveRange({ range: "30d" }, "UTC"), here = await site(); return ann.show(() => (part as typeof Recurring)({ site: here, range, query: {}, filters: {}, editable: true, role: "admin" } as Parameters<typeof Recurring>[0])); };
   it("has the way there beside each of the latest payments", async () => {
     await paid(5); await paid(6, { source: "creem", props: { customer: "creem:cust_9", payment: "creem:tran_1" } }); await paid(7, { source: "server", props: {} }); const html = await show(Payments);
     expect(away(html)).toEqual([`${STRIPE}/customers/cus_1`]); expect(text(html)).toMatch(/Who paid .*Open in Stripe .*Creem cust_9/); expect(html).toContain('aria-label="Open in Stripe: customer cus_1"');

@@ -91,7 +91,7 @@ describe("the row of a payment provider", () => {
   const link = (over: Record<string, unknown> = {}) => insert("stripe_connections", { site_id: "s1", key_enc: encrypt(`rk_live_${SECRET}`), key_end: "7890", heard_at: ago(5), asked_at: ago(4), ok_at: ago(4), ...over });
   const other = (over: Record<string, unknown> = {}) => insert("payment_connections", { site_id: "s1", provider: "polar", key_enc: encrypt(`polar_oat_${SECRET}`), key_end: "x9Qz", heard_at: ago(5), asked_at: ago(4), ok_at: ago(4), ...over });
   const paid = (source: string, days: number, over: Record<string, unknown> = {}) => insert("events", { site_id: "s1", name: "payment_received", source, revenue: 20, currency: "EUR", ts: ago(days * 1_440), dedupe_key: `${source}:${days}`, ...over });
-  const day = (days: number) => date(ago(days * 1_440), "UTC");
+  const day = (days: number) => date(ago(days * 1_440), "Europe/Stockholm");
 
   it("says when a key fails, and that it is tried again once somebody has asked for it", async () => {
     const failed = { error: "Stripe does not know this key any more.", counts: '{"failed": 1}' }, { tab } = await siteIn("active"); await link(failed); const { words } = await tab("payments", "stripe");
