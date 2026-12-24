@@ -5,6 +5,7 @@ import { siteById } from "@/lib/core/sites.ts";
 import { inLine } from "@/lib/ingest/lines.ts";
 import { MOST, tooLarge, tooMany, unsigned } from "@/lib/payments/door.ts";
 import { recordStripe, stripeSecret, verifyStripe } from "@/lib/stripe/record.ts";
+import { readStripeTold } from "@/lib/stripe/run.ts";
 import { written } from "@/lib/usage/meter.ts";
 
 export async function POST(request: Request, { params }: { params: Promise<{ site: string }> }) {
@@ -20,6 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sit
     const result = await recordStripe(site, parse(body));
     // Shown next to the failed delivery in Stripe.
     if (result === "thin") return json({ error: "This endpoint sends the payload format Thin, which holds no amounts. Make a new one with the format Snapshot." }, 400);
+    if (result === "read") after(() => readStripeTold(site.id));
     return json({ result });
   });
 }

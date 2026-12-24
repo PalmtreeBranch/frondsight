@@ -84,6 +84,21 @@ export async function reopen(db: Queryable, siteId: string, row: Row): Promise<s
   await drop(db, siteId, next); await take(db, siteId, open, next.props.payment);
   return [String(next.props.payment)];
 }
+/**
+ * Takes out an invoice, a checkout or a payment that does not count here, under each of its numbers and with all that went back
+ * of it. An invoice that only seemed to have been paid by it waits for its own payment again. Gives back what is gone.
+ */
+export async function takeOut(db: Queryable, siteId: string, key: string, payments: string[]): Promise<Row[]> {
+  const found = new Map<string, Row>(), add = async (where: string, value: string) => { for (const row of await find(db, siteId, where, value)) found.set(row.id, row); };
+  await add("e.dedupe_key = $2", `st:${key}`);
+  if (key.startsWith("in_")) await add("e.props ->> 'invoice' = $2", key);
+  const own = [...found.values()].flatMap(({ props }) => (typeof props.payment === "string" && !props.guess ? [props.payment] : []));
+  for (const payment of new Set([...payments, ...own])) await add("e.props ->> 'payment' = $2", payment);
+  const wrong = [...found.values()].filter(row => row.props.guess && billOf(row) !== key), gone = [...found.values()].filter(row => !wrong.includes(row));
+  for (const row of gone) await drop(db, siteId, row);
+  for (const row of wrong) await reopen(db, siteId, row);
+  return gone;
+}
 /** A payment that was taken for that of an invoice, and was for something else. */
 export async function free(db: Queryable, siteId: string, row: Row): Promise<string[]> {
   const payment = String(row.props.payment), { customer } = row.props, bill = await nearest(db, siteId, "invoice_paid", { ...row, customer });

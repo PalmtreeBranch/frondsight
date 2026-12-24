@@ -9,19 +9,21 @@ import { withLease } from "../core/lease.ts";
 import { decrypt } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
 import { touchAccount } from "../ingest/identity.ts";
-import { cleanProps } from "../ingest/privacy.ts";
+import { cleanText } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
-import { factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
+import { dropSubscriptions, factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { supportEmail } from "../operator.ts";
-import { settleSources } from "../payments/owner.ts";
+import { nameFor } from "../payments/common.ts";
+import { dropBuyers, settleSources } from "../payments/owner.ts";
+import { MOST, newlySold, type Chosen, type Sold } from "../payments/sold.ts";
 import { toldAll } from "../payments/twice.ts";
 import { grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import { billedBy, discountsOf, lastingDiscounts, listOf, monthsIn, soldIn, STATUS, timeOf, worthOf } from "./amounts.ts";
-import { hide, lastId, RIGHTS, stripeClient, StripeProblem, type Params, type StripeClient } from "./client.ts";
+import { hide, lastId, NAMES_INVOICE, RIGHTS, stripeClient, StripeProblem, type Params, type StripeClient } from "./client.ts";
 import { idOf, ownerOf, viaOf } from "./owner.ts";
-import { follow, judge } from "./reasons.ts";
-import { currencyOf, dayOf, fullDays, invoiceMoney, saveCharge, saveCheckout, saveDispute, saveInvoice, saveRefunds, type Room } from "./record.ts";
+import { follow, judge, subscriptionOf } from "./reasons.ts";
+import { currencyOf, dayOf, fullDays, invoiceMoney, leaveAlone, saveCharge, saveCheckout, saveDispute, saveInvoice, saveRefunds, type Room } from "./record.ts";
 
 /** The order matters: who somebody is comes first, and a payment of its own is what no invoice and no checkout knows about. */
 export const STAGES = ["customers", "subscriptions", "checkouts", "invoices", "charges", "refunds", "disputes", "history"] as const;
@@ -32,11 +34,13 @@ export interface Counts extends Partial<Record<Stage, number>> {
   /** While old bills are put together: when each plan was last changed, in seconds. */ changed?: Record<string, number>;
   /** How many turns in a row have failed, which message was sent about that, and on a hosted install that the news of the last turn were not finished. */ failed?: number; told?: string; more?: boolean;
   /** When all of it was begun to be read once more, and when a right that the key did not have was tried last. In milliseconds. */ again?: number; tried?: number;
+  /** Somebody chose which products count here, and what came before that is still as it was. */ chose?: boolean;
 }
 export interface Connection {
   site_id: string; key_enc: string; key_end: string; test: boolean; connected_at: Date; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[];
   stage: Stage | null; after_id: string | null; since: Date | null; counts: Counts; heard_at: Date; heard: string[]; /** What the workspace could hold of the past when something was left out. */ full_at: number | null;
   /** When all of it is read once more, because the rules changed or because somebody asked for it. */ again_at: Date | null;
+  /** What the account sells, as far as anybody saw it, and which of it counts here. Null when all of it does. */ sold: Sold; chosen: Chosen | null;
 }
 
 const MINUTE = 60_000, DAY = 86_400_000;
@@ -53,13 +57,13 @@ const HANDFUL = 25;
 /** On a hosted install others wait for their turn. After the first of these times no page is begun any more, and after the second Stripe is not asked any more. */
 const TURN = 20_000, END = 28_000;
 const TYPES = ["customer.created", "customer.updated", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "customer.subscription.paused", "customer.subscription.resumed", "checkout.session.completed",
-  "checkout.session.async_payment_succeeded", "invoice.paid", "charge.succeeded", "charge.captured", "charge.refunded", "refund.created", "refund.updated", "refund.failed"];
+  "checkout.session.async_payment_succeeded", "invoice.paid", "charge.succeeded", "charge.captured", "charge.refunded", "refund.created", "refund.updated", "refund.failed", "product.created"];
 /** Asked for only when the key may read disputes. Stripe takes twenty names at most. */
 const DISPUTES = ["charge.dispute.closed", "charge.dispute.funds_reinstated"];
 /** Whoever began so long before the subscription was made in Stripe has paid somewhere else before. A few days are how a contract is dated back. */
 const MOVED = 31 * DAY;
 
-/** The key was taken away or replaced while a read was going on. */
+/** The key was taken away or replaced while a read was going on, or somebody chose other products. */
 class Replaced extends Error {}
 /** The workspace takes nothing in for now. The message says why, and the read keeps its place. */
 class Stopped extends Error {}
@@ -69,6 +73,16 @@ const at = (path: string, id: string) => `${path}/${encodeURIComponent(id.toWell
 /** Something that cannot be found any more is no reason to stop reading the rest. A detail that Stripe refuses to give is none either. */
 const maybe = async <T>(work: Promise<T>, detail = false): Promise<T | null> => { try { return await work; } catch (error) { if (error instanceof StripeProblem && (error.status === 404 || (detail && error.status === 400))) return null; throw error; } };
 const partsOf = (value: any): Record<string, any> => (value && typeof value === "object" ? value : {});
+/** SQL: this payment is here as that of an invoice or a checkout. */
+const SOLD = (payment: string) => `exists (select 1 from frondsight.events e where e.site_id = $1 and e.source = 'stripe' and e.name in ('invoice_paid', 'checkout_paid') and e.props ->> 'payment' = ${payment})`;
+/** What these lines were for: whatever cost something, and what came free with nothing else. Whoever makes a product can choose its id, so that can hold nearly anything. */
+function productsOn(lines: any[], cost: "amount" | "amount_total" = "amount"): string[] {
+  const paid = lines.filter(line => line[cost] > 0);
+  return (paid.length ? paid : lines).flatMap(line => productIn(line.pricing?.price_details?.product ?? line.price?.product) ?? []);
+}
+const productIn = (value: any): string | null => { const id = typeof value === "string" ? value : value?.id; return typeof id === "string" && id && id === cleanText(id, 255) ? id : null; };
+/** Those of these products that can be bought at this moment, as they are called here. */
+export const onOffer = (products: any[], guard: boolean) => products.flatMap(product => { const id = productIn(product); return id && product.active === true ? [{ id, name: nameFor(product.name, guard) }] : []; });
 
 /** Takes back what was counted as left out, because it is read again or belongs to nobody any more: all of it, or that of one list. */
 export function takeBack(db: Queryable, link: Pick<Connection, "counts">, stage?: Stage): void {
@@ -88,12 +102,16 @@ function changesIn(events: any[], known: Record<string, number> = {}): Record<st
 /** Something about which nothing is left to ask. `paid` is when money moved that may come with it, and `told` names the refunds that are heard of for the first time. */
 interface Ready { paid?: Date[]; told?: Set<string>; write(db: Queryable, room: Room): Promise<unknown> }
 type Ask<T> = (item: T) => Ready | null | Promise<Ready | null>;
+/** One or the other, where that depends on what was written down just before it. */
+const either = (yes: Ready, no: Ready | null, here: (db: Queryable) => Promise<boolean>): Ready => ({ ...yes, write: async (db, room) => { await ((await here(db)) ? yes : no)?.write(db, room); } });
 /** What some events ask for. */
 interface Job { events: string[]; ask(): Ready | null | Promise<Ready | null> }
 
 /** What counts of a price. Whatever its owner wrote on it is not kept. */
 const bare = ({ product, recurring, billing_scheme, tiers, tiers_mode, transform_quantity, unit_amount, unit_amount_decimal }: any) => ({ product, recurring, billing_scheme, tiers, tiers_mode, transform_quantity, unit_amount, unit_amount_decimal });
-interface Learned { prices: Map<string, any>; products: Map<string, string | null>; /** For how long the news can be read at once. */ span: number }
+/** What a product is called here, and whether it can be bought at this moment. */
+interface Named { name: string | null; active: boolean }
+interface Learned { prices: Map<string, any>; products: Map<string, Named>; /** For how long the news can be read at once. */ span: number }
 /** What prices and products are, from one turn of a long read to the next. A turn that began by asking for them again might never get past them. */
 const learned = new Map<string, Learned>();
 
@@ -105,6 +123,10 @@ class Reader {
   private readonly products: Learned["products"];
   private span: number;
   private readonly again = new Set<Stage>();
+  /** The list of what the account sells has grown, and nobody has written that down yet. */
+  private grown = false;
+  /** Whose payments were taken out on this page, because they do not count here. */
+  private readonly out = { customers: new Set<string>(), accounts: new Set<string>() };
 
   constructor(site: Site, link: Connection, stripe: StripeClient, until: number) {
     this.site = site; this.link = link; this.stripe = stripe; this.until = until;
@@ -136,22 +158,24 @@ class Reader {
     if (no) throw new Stopped(no.text);
   }
 
-  /** Writes down what is ready together with where the read stands, so a page counts once however often it is read. It writes only as long as this key is the one that is connected. */
+  /** Writes down what is ready together with where the read stands, so a page counts once however often it is read. It writes only as long as this key is the one that is connected, and the same products count. */
   private async save(stage: Stage | "news", ready: Ready[], change: Partial<Connection>, back?: Stage | "all") {
     const full = await fullDays(this.site, ready.flatMap(item => item.paid ?? []));
     // Either it is the running month after all, or a time that is over.
     if (full.size) await this.open();
     const past = full.size ? (await standing(this.site.workspace_id)).past : null;
     const stored = await storing(this.site, async db => {
-      const { rowCount } = await db.query("select 1 from frondsight.stripe_connections where site_id = $1 and connected_at = $2 for update", [this.site.id, this.link.connected_at]);
+      const { rowCount } = await db.query("select 1 from frondsight.stripe_connections where site_id = $1 and connected_at = $2 and chosen is not distinct from $3::jsonb for update", [this.site.id, this.link.connected_at, this.link.chosen && JSON.stringify(this.link.chosen)]);
       if (!rowCount) throw new Replaced();
-      const left = new Map<string, number>(), next = { ...change };
+      const left = new Map<string, number>(), next = { ...change, ...(this.grown ? { sold: this.link.sold } : {}) }, { customers, accounts } = this.out;
+      customers.clear(); accounts.clear();
       for (const { write, told } of ready) await write(db, { full: at => full.has(dayOf(at)), leave: item => {
         // An invoice or a checkout comes by once more as the payment that it names, and what is new comes by once more as news.
         if (item.payment && item.name !== "refund" && item.name !== "payment_received") return;
         if (stage === "news" ? item.name === "refund" && !told?.has(item.key) : item.at.getTime() >= this.link.heard_at.getTime() - OVERLAP) return;
         left.set(dayOf(item.at), (left.get(dayOf(item.at)) ?? 0) + 1); tally(db, item.at, { refused: 1 });
       } });
+      await dropBuyers(db, this.site.id, "stripe", [...customers], [...accounts]);
       if (back) takeBack(db, this.link, back === "all" ? undefined : back);
       if (left.size) {
         const counts = change.counts ?? this.link.counts, days = { ...counts.left?.[stage] };
@@ -162,7 +186,7 @@ class Reader {
       return next;
     }, { together: true });
     Object.assign(this.link, stored);
-    this.moved = true;
+    this.moved = true; this.grown = false;
   }
 
   /** Asks for what a page leaves out, one thing after the other, and writes all of it down at once. When Stripe stops answering in the middle, what is ready is kept, and the next turn goes on after it. */
@@ -178,6 +202,7 @@ class Reader {
   private async past(): Promise<boolean> {
     const before = this.link.stage;
     this.back = true;
+    if (before === STAGES[0] && !this.link.after_id) await this.range();
     for (let stage = this.link.stage; stage; stage = this.link.stage) {
       if (!(stage === "history" ? await this.history() : await this.list(stage))) return false;
       const { changed, ...counts } = this.link.counts;
@@ -192,24 +217,26 @@ class Reader {
   private async list(stage: Stage): Promise<boolean> {
     if ((stage === "customers" && this.link.without.includes("customer_read")) || (stage === "disputes" && this.link.without.includes("dispute_read"))) return true;
     // A plan and a customer from long ago can have changed yesterday, so those are always read in full.
-    const made = this.link.since && { "created[gte]": seconds(new Date(this.link.since.getTime() - REACH)) };
+    const made = this.link.since && { "created[gte]": seconds(new Date(this.link.since.getTime() - REACH)) }, some = this.link.chosen && !this.plain;
     const [path, params, prepare] = {
       customers: ["/v1/customers", {}, () => (item: any) => this.customer(item)],
       subscriptions: ["/v1/subscriptions", { status: "all", ...this.plans() }, () => (item: any) => this.plan(item, new Date())],
-      checkouts: ["/v1/checkout/sessions", { status: "complete", ...made }, () => (item: any) => this.checkout(item)],
+      checkouts: ["/v1/checkout/sessions", { status: "complete", ...(some ? { "expand[]": "data.line_items" } : {}), ...made }, () => (item: any) => this.checkout(item)],
       invoices: ["/v1/invoices", { status: "paid", "expand[]": ["data.payments"], ...made }, (items: any[]) => this.invoices(items)],
-      charges: ["/v1/charges", { ...made }, () => (item: any) => this.charge(item)],
+      charges: ["/v1/charges", { ...made }, (items: any[]) => this.charges(items)],
       refunds: ["/v1/refunds", { "expand[]": ["data.charge"], ...made }, (items: any[]) => this.refunds(items)],
       disputes: ["/v1/disputes", { ...made }, () => (item: any) => this.dispute(item)],
       history: ["/v1/events", { "types[]": ["customer.subscription.updated"], "created[gte]": seconds(new Date(Date.now() - 30 * DAY)) }, () => () => null],
     }[stage] as [string, Params, (items: any[]) => Ask<any> | Promise<Ask<any>>];
-    const pages = this.stripe.pages(path, params, this.link.after_id);
+    const pages = this.stripe.pages(path, params, this.link.after_id, some && stage === "charges" ? NAMES_INVOICE : undefined);
     for (;;) {
       await this.open();
       let page: IteratorResult<any[]>;
       try { page = await pages.next(); }
       catch (error) {
         if (stage === "disputes" && await this.blind(error)) return true;
+        // Then it is asked about each checkout and each charge by itself.
+        if (some && ["checkouts", "charges"].includes(stage) && error instanceof StripeProblem && error.status === 400 && error.reason !== "resource_missing") { this.plain = true; return this.list(stage); }
         // The last thing that was read has been deleted in the meantime, so there is nothing to go on from.
         if (!(error instanceof StripeProblem) || error.reason !== "resource_missing" || !this.link.after_id || this.again.has(stage)) throw error;
         this.again.add(stage);
@@ -245,11 +272,109 @@ class Reader {
   private back = false;
   /** Whether everything from before is here, so that the first payment of a subscription is really the first. */
   private get whole() { return !this.link.stage && !this.link.again_at && !this.link.counts.left; }
-  private checkout(item: any, when = timeOf(item.created) ?? new Date()): Ready { return { paid: [when], write: (db, room) => saveCheckout(db, this.site, item, when, { room, past: this.back }) }; }
-  private charge(item: any): Ready { return { paid: [timeOf(item.created) ?? new Date()], write: (db, room) => saveCharge(db, this.site, item, { room, past: this.back }) }; }
+  private async checkout(item: any, when = timeOf(item.created) ?? new Date()): Promise<Ready | null> {
+    const ready: Ready = { paid: [when], write: (db, room) => saveCheckout(db, this.site, item, when, { room, past: this.back }) }, plan = idOf(item.subscription);
+    if (!this.link.chosen) return ready;
+    const counts = await this.counts(await this.bought(item));
+    // It only says who pays for a plan, and the money comes with the bills. The plan can be for something else by now than it was then.
+    if (plan) return counts ? ready : either(ready, null, db => this.runs(db, `st:${plan}`));
+    return counts ?? this.link.chosen.nameless ? ready : this.without(item, idOf(item), [item.payment_intent]);
+  }
+  private async charge(item: any, alone?: Map<string, boolean>): Promise<Ready> {
+    const ready: Ready = { paid: [timeOf(item.created) ?? new Date()], write: (db, room) => saveCharge(db, this.site, item, { room, past: this.back }) }, payment = idOf(item.payment_intent) ?? idOf(item);
+    if (!this.link.chosen || !payment || item.invoice) return ready;
+    // What came with an invoice or a checkout that counts is here by now, or on this very page, and only the time is put right.
+    return (alone?.get(payment) ?? await this.alone(item, payment)) ? ready : either(ready, this.without(item, payment, [payment]), async db => !!(await db.query(`select 1 where ${SOLD("$2")}`, [this.site.id, payment])).rowCount);
+  }
   private invoice(item: any): Ready { return { paid: invoiceMoney(item, "", timeOf(item.created) ?? new Date()).map(money => money.at), write: (db, room) => saveInvoice(db, this.site, item, { room, past: this.back, whole: this.whole }) }; }
-  private refund(items: any[], told?: Set<string>): Ready { return { paid: items.map(item => timeOf(item.created) ?? new Date()), told, write: (db, room) => saveRefunds(db, this.site, items, { room, past: this.back }) }; }
+  private refund(items: any[], told?: Set<string>): Ready { return { paid: items.map(item => timeOf(item.created) ?? new Date()), told, write: (db, room) => saveRefunds(db, this.site, items, { room, past: this.back, some: !!this.link.chosen }) }; }
   private dispute(item: any): Ready { return { paid: [timeOf(item.created) ?? new Date()], told: new Set([idOf(item) ?? ""]), write: (db, room) => saveDispute(db, this.site, item, { room, past: this.back }) }; }
+
+  // ---- Only some products ----
+
+  /** Stripe did not take the way of asking that saves a question about each thing. */
+  private plain = false;
+  /** Something that does not count here, and the payments that it was paid with. What is here of it goes, whoever told of it. */
+  private without(item: any, key: string | null, payments: unknown[]): Ready | null {
+    return key ? { write: async (db, room) => { for (const { account, props } of await leaveAlone(db, this.site, item, key, payments.flatMap(payment => idOf(payment) ?? []), room)) { if (account) this.out.accounts.add(account); if (typeof props.customer === "string") this.out.customers.add(props.customer); } } } : null;
+  }
+  private planOut(id: string): Ready {
+    return { write: async db => {
+      const { rows: [plan] } = await db.query("select customer_id as customer, account_id as account from frondsight.subscriptions where site_id = $1 and id = $2 for update", [this.site.id, id]);
+      if (!plan) return;
+      await dropSubscriptions(db, this.site.id, [id]);
+      if (plan.account) this.out.accounts.add(plan.account); if (plan.customer) this.out.customers.add(plan.customer);
+    } };
+  }
+  /** Plans are read before everything that was paid for them, so one that counts is here. */
+  private async runs(db: Queryable, plan: string): Promise<boolean> { return !!(await db.query("select 1 from frondsight.subscriptions where site_id = $1 and id = $2", [this.site.id, plan])).rowCount; }
+  /** Whether something counts here, by the products it was for. One of several is enough. Null when it names none that somebody could tick. */
+  private async counts(products: string[], runs = false): Promise<boolean | null> {
+    const { chosen } = this.link, known: string[] = [];
+    // Whatever can be bought is in the list anyway, and as long as everything counts, only a plan has to be looked at.
+    if (chosen || runs) for (const id of new Set(products)) { const found = await this.listed(id, runs); if (found) known.push(found); }
+    return !chosen || (known.length ? known.some(id => chosen.products.includes(id)) : null);
+  }
+  /** A bill that counts, or what becomes of one that does not. When it names nothing that could be ticked, it goes by the plan that it was made for. */
+  private async bill(item: any, lines: any[], ready: Ready): Promise<Ready | null> {
+    const { chosen } = this.link, counts = await this.counts(productsOn(lines)), plan = subscriptionOf(item), out = () => this.without(item, idOf(item), invoiceMoney(item, "", new Date()).map(({ payment }) => payment));
+    return counts === null && plan ? either(ready, out(), db => this.runs(db, plan)) : counts ?? chosen?.nameless ? ready : out();
+  }
+  /**
+   * Which product of the list this is. Some shops make a product anew for every sale, and those go by their name. What can be
+   * bought at this moment and is not in the list came since, so it is put there, and so is what a plan runs on. Everything else
+   * was made for one sale or is no longer sold, and is nothing that somebody could tick.
+   */
+  private async listed(id: string, runs: boolean): Promise<string | null> {
+    const { sold, chosen } = this.link;
+    if (Object.hasOwn(sold, id)) return id;
+    const { name, active } = await this.look(id), alike = name ? Object.keys(sold).filter(known => sold[known] === name) : [];
+    if (alike.length && new Set(alike.map(known => !chosen || chosen.products.includes(known))).size === 1) return alike[0];
+    if (!active && !runs) return null;
+    this.note([{ id, name }]);
+    return id;
+  }
+  private note(products: { id: string; name: string | null }[]) { const more = newlySold(this.link.sold, products); if (more) { this.link.sold = { ...this.link.sold, ...more }; this.grown = true; } }
+  /** Puts what can be bought at this moment into the list. */
+  private offer(products: any[]) { const offered = onOffer(products, this.site.privacy_guard); for (const { id, name } of offered) this.products.set(id, { name, active: true }); this.note(offered); }
+  /** All that can be bought at this moment. From here on Stripe tells of each new product. */
+  private async range(): Promise<void> {
+    let pages = MOST / 100;
+    for await (const page of this.stripe.pages("/v1/products", { active: "true" })) { this.offer(page); if (!--pages || this.over()) return; }
+  }
+  /** What a checkout was for. Stripe leaves it out until it is asked for it, and then gives the first few of many. */
+  private async bought(item: any): Promise<string[]> {
+    const lines = item.line_items && !item.line_items.has_more ? item.line_items.data : await maybe(this.stripe.all(`${at("/v1/checkout/sessions", String(item.id))}/line_items`), true);
+    return productsOn(listOf(lines), "amount_total");
+  }
+  /**
+   * The payments of one page, and which of them stand alone. That they came through a checkout does not stand on them. For a card
+   * it is open for a day at most, so the checkouts from around that time are looked through, as long as that takes fewer
+   * questions than one for each payment.
+   */
+  private async charges(items: any[]): Promise<Ask<any>> {
+    const { chosen } = this.link, alone = new Map<string, boolean>(), open = new Map((chosen?.nameless ? items : []).flatMap((item): [string, Date][] => { const payment = idOf(item.payment_intent); return payment && item.invoice === null && /^(?:card|link)$/.test(item.payment_method_details?.type) ? [[payment, timeOf(item.created) ?? new Date()]] : []; }));
+    if (open.size) for (const { payment } of await sql<{ payment: string }>(`select p.payment from unnest($2::text[]) p(payment) where ${SOLD("p.payment")}`, [this.site.id, [...open.keys()]])) if (open.delete(payment)) alone.set(payment, false);
+    if (!open.size) return item => this.charge(item, alone);
+    const times = [...open.values()].map(time => time.getTime()), most = open.size;
+    let pages = 0, through = true;
+    for await (const page of this.stripe.pages("/v1/checkout/sessions", { status: "complete", "created[gte]": seconds(new Date(Math.min(...times) - 25 * 60 * MINUTE)), "created[lte]": seconds(new Date(Math.max(...times))) })) {
+      for (const sale of page) { const payment = idOf(sale.payment_intent); if (payment && open.delete(payment)) alone.set(payment, false); }
+      if (!open.size) break;
+      if (++pages >= most && page.length === 100) { through = false; break; }
+    }
+    if (through) for (const payment of open.keys()) alone.set(payment, true);
+    return item => this.charge(item, alone);
+  }
+  /** Whether a payment counts that came with nothing else. An invoice and a checkout bring theirs themselves, when they count. */
+  private async alone(item: any, payment: string): Promise<boolean> {
+    if (!this.link.chosen?.nameless) return false;
+    if (!payment.startsWith("pi_")) return true;
+    const any = async (path: string, params: Params) => listOf((await this.stripe.get(path, { ...params, limit: "1" })).data).length > 0;
+    // Only the older version says by itself that there was no invoice.
+    return !(item.invoice === undefined && await any("/v1/invoice_payments", { "payment[type]": "payment_intent", "payment[payment_intent]": payment })) && !(await any("/v1/checkout/sessions", { payment_intent: payment }));
+  }
+  private async linesOf(invoice: any): Promise<any[]> { return invoice.lines?.has_more ? this.stripe.all(`${at("/v1/invoices", String(invoice.id))}/lines`) : listOf(invoice.lines?.data); }
 
   private plans(): Params { return { "expand[]": ["data.discounts.source.coupon", "data.latest_invoice", ...(this.link.without.includes("customer_read") ? [] : ["data.customer"])] }; }
   /** What a list leaves out: all items of a long subscription, tiers, a price in another currency, and what a discount takes off. */
@@ -265,7 +390,8 @@ class Reader {
 
   private async price(id: string, known?: any, currency?: string): Promise<any> {
     const other = Boolean(known && currency && known.currency !== currency), tiered = known?.billing_scheme === "tiered", key = other ? `${id} ${currency}` : id;
-    if (this.prices.has(key)) return this.prices.get(key);
+    // One that could not be found by its number on a bill can still stand on a plan.
+    if (this.prices.get(key) || (this.prices.has(key) && !known)) return this.prices.get(key);
     let price = known;
     if (!known || other || tiered) {
       const full = await maybe(this.stripe.get(at("/v1/prices", id), { "expand[]": [...(tiered ? ["tiers"] : []), ...(other ? ["currency_options", ...(tiered ? [`currency_options.${currency}.tiers`] : [])] : [])] }), true);
@@ -276,19 +402,18 @@ class Reader {
     return this.prices.get(key);
   }
 
-  private async product(id: string | null): Promise<string | null> {
-    if (typeof id !== "string" || !id) return null;
-    if (!this.products.has(id)) {
-      const { plan } = cleanProps({ plan: (await maybe(this.stripe.get(at("/v1/products", id)), true))?.name }, this.site.privacy_guard).props;
-      this.products.set(id, typeof plan === "string" ? plan : null); this.moved = true;
-    }
-    return this.products.get(id)!;
+  private async look(id: string): Promise<Named> {
+    let known = this.products.get(id);
+    if (!known) { const product = await maybe(this.stripe.get(at("/v1/products", id)), true); known = { name: nameFor(product?.name, this.site.privacy_guard), active: product?.active === true }; this.products.set(id, known); this.moved = true; }
+    return known;
   }
+  private async product(id: string | null): Promise<string | null> { return typeof id === "string" && id ? (await this.look(id)).name : null; }
 
   private async plan(object: any, at: Date): Promise<Ready | null> {
     const id = idOf(object), status = STATUS.get(object.status), startedAt = timeOf(object.start_date ?? object.created), customerId = idOf(object.customer), currency = currencyOf(object);
     if (!id || !status || !startedAt || !currency) return null;
     await this.complete(object);
+    if (!(await this.counts(listOf(object.items?.data).flatMap(item => productIn(item.price?.product) ?? []), true) ?? this.link.chosen?.nameless)) return this.planOut(`st:${id}`);
     const worth = worthOf(object, at.getTime()), made = timeOf(object.created), ends = Math.max(0, ...listOf(object.items?.data).map(item => Number(item.current_period_end) || 0));
     const sub: Subscription = {
       id: `st:${id}`, source: "stripe", accountId: null, customerId, plan: await this.product(worth.product), status, currency, monthly: Math.min(worth.monthly, 1e11), startedAt,
@@ -307,13 +432,13 @@ class Reader {
     const subscriptions = items.flatMap(item => listOf(item.lines?.data).flatMap(line => idOf((line.parent?.subscription_item_details ?? line.parent?.invoice_item_details)?.subscription) ?? []));
     const lasting = new Map((await sql("select id, lasting from frondsight.subscriptions where site_id = $1 and id = any($2)", [this.site.id, [...new Set(subscriptions.map(id => `st:${id}`))]])).map(row => [row.id as string, row.lasting as string[]]));
     return async item => {
-      const lines = item.lines?.has_more ? await this.stripe.all(`${at("/v1/invoices", String(item.id))}/lines`) : listOf(item.lines?.data);
+      const lines = await this.linesOf(item);
       // Whether a line is for usage stands on its price. A shop that makes a new price for every sale would otherwise cost thousands of questions.
       for (const line of lines) { const id = line.pricing?.price_details?.price; if (typeof id === "string" && !this.prices.has(id) && this.prices.size < 300 && line.parent?.subscription_item_details) await this.price(id); }
       const bills = billedBy(item, lines, id => this.prices.get(id), id => lasting.get(`st:${id}`) ?? []).filter(bill => lasting.has(`st:${bill.subscription}`)), plans: (string | null)[] = [];
       for (const bill of bills) plans.push(await this.product(bill.product));
       const invoice = this.invoice(item);
-      return { ...invoice, write: async (db, room) => {
+      return this.bill(item, lines, { ...invoice, write: async (db, room) => {
         await invoice.write(db, room);
         for (const [index, bill] of bills.entries()) {
           const { rows } = await db.query(
@@ -323,7 +448,7 @@ class Reader {
           tallyRoom(db, rows.reduce((sum, row) => sum + row.grown, 0));
         }
         if (this.site.convert) await countSubscriptions(db, this.site.id, bills.map(bill => `st:${bill.subscription}`));
-      } };
+      } });
     };
   }
 
@@ -415,7 +540,7 @@ class Reader {
 
   /** What these events ask for, the oldest first. Who somebody is comes before what they paid, and each thing once, however many events speak of it. */
   private jobs(events: any[]): Job[] {
-    const customers: Job[] = [], checkouts: Job[] = [], charges: Job[] = [], disputes = new Map<string, string[]>(), plans = new Map<string, { events: string[]; at: Date; sure: boolean }>(), invoices = new Map<string, string[]>(), refunded = new Map<string, { events: string[]; told: Set<string> }>();
+    const products: Job[] = [], customers: Job[] = [], checkouts: Job[] = [], charges: Job[] = [], disputes = new Map<string, string[]>(), plans = new Map<string, { events: string[]; at: Date; sure: boolean }>(), invoices = new Map<string, string[]>(), refunded = new Map<string, { events: string[]; told: Set<string> }>();
     for (const event of events) {
       const { type, created, data } = event, object = data?.object, id = idOf(object), before = partsOf(data?.previous_attributes), when = timeOf(created) ?? new Date(), own = [idOf(event)].filter(id => id !== null);
       if (!id || typeof type !== "string") continue;
@@ -432,6 +557,7 @@ class Reader {
       } });
       else if (type.startsWith("checkout.")) checkouts.push({ events: own, ask: () => this.checkout(object, when) });
       else if (type === "invoice.paid") invoices.set(id, [...(invoices.get(id) ?? []), ...own]);
+      else if (type === "product.created") products.push({ events: own, ask: () => { this.offer([object]); return null; } });
       else if (type === "charge.succeeded" || type === "charge.captured") charges.push({ events: own, ask: () => this.charge(object) });
       else if (type.startsWith("charge.dispute.")) disputes.set(id, [...(disputes.get(id) ?? []), ...own]);
       else {
@@ -441,10 +567,11 @@ class Reader {
     }
     const single: Params = { "expand[]": ["discounts.source.coupon", "latest_invoice", ...(this.link.without.includes("customer_read") ? [] : ["customer.discount.source.coupon"])] };
     return [
+      ...products,
       ...customers,
       ...[...plans].map(([id, { events, at: when }]): Job => ({ events, ask: async () => { const object = await maybe(this.stripe.get(at("/v1/subscriptions", id), single)); return object && this.plan(object, when); } })),
       ...checkouts,
-      ...[...invoices].map(([id, events]): Job => ({ events, ask: async () => { const invoice = await maybe(this.stripe.get(at("/v1/invoices", id), { "expand[]": ["payments"] })); return invoice && this.invoice(invoice); } })),
+      ...[...invoices].map(([id, events]): Job => ({ events, ask: async () => { const invoice = await maybe(this.stripe.get(at("/v1/invoices", id), { "expand[]": ["payments"] })); return invoice && (this.link.chosen ? this.bill(invoice, await this.linesOf(invoice), this.invoice(invoice)) : this.invoice(invoice)); } })),
       ...charges,
       ...[...refunded].map(([charge, { events, told }]): Job => ({ events, ask: async () => { const list = await this.stripe.all("/v1/refunds", { charge, "expand[]": ["data.charge"] }); return list.length ? this.refund(list, told) : null; } })),
       ...[...disputes].map(([id, events]): Job => ({ events, ask: async () => { const dispute = await maybe(this.stripe.get(at("/v1/disputes", id))).catch(async error => { if (await this.blind(error)) return null; throw error; }); return dispute && this.dispute(dispute); } })),
@@ -514,6 +641,18 @@ async function turn(siteId: string, { forMs = Infinity, client = (key, until) =>
   }
 }
 
+/** Sites for which a webhook has just said that something was paid, and which are read in a moment. */
+const told = ((globalThis as { __frondsightStripeTold?: Set<string> }).__frondsightStripeTold ??= new Set());
+/** One purchase sends a handful of messages within a second or two, and all of them are read at once. On a hosted install the scheduler does that. */
+export async function readStripeTold(siteId: string, wait = 3_000): Promise<void> {
+  if (hosted() || told.has(siteId)) return;
+  told.add(siteId);
+  await new Promise(resolve => setTimeout(resolve, wait));
+  // What is told from here on may not be in the answer any more, and asks for itself.
+  told.delete(siteId);
+  await readStripe(siteId, { forMs: 20_000 });
+}
+
 /** Reads at once after a key was connected. A read that still runs with the former key stops by itself, and this one takes over. On a hosted install the scheduler does that. */
 export async function readStripeSoon(siteId: string): Promise<void> {
   if (hosted()) return;
@@ -532,7 +671,7 @@ export async function askStripeSoon(siteId: string): Promise<void> {
 
 /** How often every provider of payments is asked what is new. The second name is from when there was only Stripe. */
 export const stripeMinutes = () => numberEnv("PAYMENTS_EVERY_MINUTES", numberEnv("STRIPE_EVERY_MINUTES", 30, 1, 1440), 1, 1440);
-/** Whether it is this site's turn: after half an hour, or at once while the past is still being read. */
+/** Whether it is this site's turn: after half an hour, or at once while the past is still being read, or when it is time to read all of it again. */
 export async function stripeDue(siteId: string): Promise<boolean> {
-  return !!(await one("select 1 from frondsight.stripe_connections where site_id = $1 and (stage is not null or asked_at is null or asked_at < now() - $2::int * interval '1 minute' + interval '1 minute')", [siteId, stripeMinutes()]));
+  return !!(await one("select 1 from frondsight.stripe_connections where site_id = $1 and (stage is not null or asked_at is null or asked_at < now() - $2::int * interval '1 minute' + interval '1 minute' or (error is null and again_at <= now()))", [siteId, stripeMinutes()]));
 }

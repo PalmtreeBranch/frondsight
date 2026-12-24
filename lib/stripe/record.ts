@@ -14,7 +14,7 @@ import { signal } from "../ingest/signals.ts";
 import { countUsage, grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { fromMinor, listOf, timeOf, toMinor } from "./amounts.ts";
 import { idOf, ownerOf, viaOf } from "./owner.ts";
-import { belongs, billed, billOf, drop, free, inParts, nearest, ofInvoice, ofPayment, pieceOf, reopen, take, waitingFor, type Row } from "./parts.ts";
+import { belongs, billed, billOf, drop, free, inParts, nearest, ofInvoice, ofPayment, pieceOf, reopen, take, takeOut, waitingFor, type Row } from "./parts.ts";
 import { beganFree, follow, judge, REASONS, subscriptionOf } from "./reasons.ts";
 
 export function verifyStripe(body: string, header: string | null, secret: string, now = Date.now()): boolean {
@@ -97,6 +97,13 @@ async function orderFor(db: Queryable, site: Site, numbers: string[], customer: 
   if (order.props.guess) await dropAlone(db, site.id, unique(rows.map(row => row.props.customer)), unique(rows.map(row => (standsIn(row.account, (row.props.customer as string | undefined) ?? null) ? row.account : null))));
   else if (customer) await oneBuyer(db, site.id, { customer: (order.props.customer as string | undefined) ?? null, account: order.account }, { customer });
   return order;
+}
+/**
+ * What does not count here goes, with all that is here of it, and gives back whose it was. When it is the money of an order that
+ * a shop told of, the order hears which payment it was all the same, and stays.
+ */
+export async function leaveAlone(db: Queryable, site: Site, object: any, key: string, payments: string[], room?: Room): Promise<Row[]> {
+  return (await orderFor(db, site, numbersOn(object, ...payments), idOf(object.customer), room)) ? [] : takeOut(db, site.id, key, payments);
 }
 /** A shop never hears that a bank took the money of an order back. Only Stripe tells it, and it is taken off from the order. */
 const takenBack = (db: Queryable, site: Site, { provider, key }: Through, { id, at, amount, currency, state }: { id: string; at: Date; amount: number; currency: string; state: "won" | "lost" }, room?: Room) =>
@@ -203,12 +210,16 @@ const CALLED_OFF = new Set(["failed", "canceled"]);
 /** Two refunds of one payment can arrive at the same moment, and the second has to see the first. */
 const oneAtATime = (db: Queryable, siteId: string, id: string | null) => db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`${siteId} ${id}`]);
 
-/** Refunds of one payment, as they stand now: all of them, or the ones that are new. A refund that failed or was called back leaves again. */
-export async function saveRefunds(db: Queryable, site: Site, refunds: any[], { past, room }: Omit<How, "sure" | "whole"> = {}) {
+/**
+ * Refunds of one payment, as they stand now: all of them, or the ones that are new. A refund that failed or was called back leaves
+ * again. With `some`, only some of the products count here, and nothing goes back of a payment that is not here.
+ */
+export async function saveRefunds(db: Queryable, site: Site, refunds: any[], { past, room, some = false }: Omit<How, "sure" | "whole"> & { some?: boolean } = {}) {
   const charge = refunds.find(refund => refund.charge && typeof refund.charge === "object")?.charge, payment = idOf(refunds[0]?.payment_intent) ?? idOf(refunds[0]?.charge);
   if (!payment) return;
   const list = refunds.flatMap((refund): Money[] => { const id = idOf(refund); return id && cents(refund.amount) > 0 && !CALLED_OFF.has(refund.status) ? [{ key: id, name: "refund", minor: -cents(refund.amount), at: timeOf(refund.created) ?? new Date(), payment }] : []; });
   await oneAtATime(db, site.id, payment);
+  if (some && !(await ofPayment(db, site.id, payment)).length) { await leaveAlone(db, site, { ...charge, customer: charge?.customer ?? refunds[0].customer }, payment, [payment], room); return; }
   // A webhook only told by how much the total had grown, so what it wrote makes way for the refunds themselves, and they need no more room.
   const moved = await dropEvents(db, "site_id = $1 and source = 'stripe' and name = 'refund' and props ->> 'payment' = $2 and (dedupe_key like 'st:evt\\_%' or dedupe_key = any($3))", [site.id, payment, refunds.filter(refund => CALLED_OFF.has(refund.status)).map(refund => `st:${idOf(refund)}`)]);
   // The charge knows the customer, and what your own form wrote on it.
@@ -289,7 +300,7 @@ const tellsTwice = async (siteId: string) => !!(await one("select 1 from frondsi
  * A webhook brings paid invoices, one-time checkouts, payments from a form of one's own, refunds and lost disputes. Nothing
  * else from the event is kept: no card, no customer name, no email.
  */
-export async function recordStripe(site: Site, event: any): Promise<"recorded" | "linked" | "ignored" | "test" | "thin" | "refused"> {
+export async function recordStripe(site: Site, event: any): Promise<"recorded" | "linked" | "ignored" | "test" | "thin" | "refused" | "read"> {
   const note = told(event), no = await refusal(site, "payments");
   // In a full month it still tells whose money it is, and puts right what is there. Only what would be new is left out then.
   if (no && no.reason !== "full") {
@@ -304,6 +315,8 @@ export async function recordStripe(site: Site, event: any): Promise<"recorded" |
   // Payments made with Stripe's test cards are not revenue. Settings says that they arrived.
   if (event.livemode === false) { await signal(site.id, "stripe_test", type); return "test"; }
   void signal(site.id, "stripe_live", type);
+  // Where only some products count, a message does not say what each payment was for. So the key asks for it, and does so right away.
+  if (await one(`update frondsight.stripe_connections set asked_at = ${note.days.length ? "null" : "asked_at"} where site_id = $1 and chosen is not null returning 1`, [site.id])) return note.days.length ? "read" : "ignored";
 
   const full = await fullDays(site, note.days), twice = full.size > 0 && money.length > 0 && await tellsTwice(site.id);
   return storing(site, async db => {

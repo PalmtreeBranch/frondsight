@@ -300,8 +300,12 @@ export async function dropGuests(db: Queryable, siteId: string, customers: strin
   const { rows } = await db.query(`select a.id from frondsight.accounts a where a.site_id = $1 and (a.id = any($2::text[])${all ? " or a.id ~ '^buyer_[0-9a-f]{12}$'" : ""}) and a.created_at is null and a.props = '{}'
       and not exists (select 1 from frondsight.users u where u.site_id = $1 and u.account_id = a.id) and not exists (select 1 from frondsight.leads l where l.site_id = $1 and l.account_id = a.id) and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.account_id = a.id)
       and not exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.account_id = a.id) and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = a.id and e.source <> 'browser')`, [siteId, customers]);
-  for (let at = 0; at < rows.length; at += 1_000) {
-    const ids = rows.slice(at, at + 1_000).map(row => row.id as string);
+  await dropAccounts(db, siteId, rows.map(row => row.id as string));
+}
+/** Takes these accounts out. What was looked at under them stays, as the visits of somebody unknown. */
+async function dropAccounts(db: Queryable, siteId: string, accounts: string[]) {
+  for (let at = 0; at < accounts.length; at += 1_000) {
+    const ids = accounts.slice(at, at + 1_000);
     for (const table of ["events", "sessions"]) await db.query(`update frondsight.${table} set account_id = null where site_id = $1 and account_id = any($2)`, [siteId, ids]);
     await db.query("delete from frondsight.alert_firings where site_id = $1 and account_id = any($2)", [siteId, ids]);
     tallyRoom(db, -(await db.query(`delete from frondsight.accounts where site_id = $1 and id = any($2) returning ${sizeOf("accounts")} as bytes`, [siteId, ids])).rows.reduce((sum, row) => sum + row.bytes, 0));
@@ -311,21 +315,23 @@ export async function dropGuests(db: Queryable, siteId: string, customers: strin
 /**
  * What is left of buyers once what they bought was taken out, because it does not count here. Whoever has nothing else goes:
  * the number of a customer, a visit that paid, and an account or a user of whom only their payments have ever spoken. Nobody
- * goes who was seen here, signed up, or stands in a database of yours. `source` is the provider that told of them.
+ * goes who was seen here, signed up, or stands in a database of yours. `source` is the provider that told of them. At Stripe the
+ * account can stand on the customer, who is read only once. So a number that is known to be an account goes on being one there.
  */
 export async function dropBuyers(db: Queryable, siteId: string, source: Provider, customers: string[], accounts: string[]): Promise<void> {
   if (!customers.length && !accounts.length) return;
-  const { rows: ties } = customers.length ? await db.query(`delete from frondsight.stripe_customers c where c.site_id = $1 and c.customer_id = any($2) and ${OURS} and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.customer_id = c.customer_id)
+  const loose = source === "stripe" ? `(c.account_id = c.customer_id or c.account_id ~ '^buyer_[0-9a-f]{12}$' or c.made_by = '${HEARSAY}')` : OURS;
+  const { rows: ties } = customers.length ? await db.query(`delete from frondsight.stripe_customers c where c.site_id = $1 and c.customer_id = any($2) and ${OURS} and ${loose} and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.customer_id = c.customer_id)
     and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.source = '${source}' and e.props ->> 'customer' = c.customer_id) returning c.account_id as account, ${sizeOf("stripe_customers", "c")} as bytes`, [siteId, customers]) : { rows: [] };
   tallyRoom(db, -ties.reduce((sum, row) => sum + row.bytes, 0));
   // A page, your server and a database always say when they saw a user first, and a payment never does.
   const going = (await db.query(`select a.id from frondsight.accounts a where a.site_id = $1 and a.id = any($2) and (a.id = any($3) or a.id ~ '^buyer_[0-9a-f]{12}$' or a.first_seen_at is null) and a.created_at is null and a.made_by is null and a.props = '{}'
       and not exists (select 1 from frondsight.users u where u.site_id = $1 and u.account_id = a.id and (u.first_seen_at is not null or u.props <> '{}')) and not exists (select 1 from frondsight.leads l where l.site_id = $1 and l.account_id = a.id)
-      and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.account_id = a.id) and not exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.account_id = a.id) and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = a.id and e.source <> 'browser')`,
+      and not exists (select 1 from frondsight.subscriptions s where s.site_id = $1 and s.account_id = a.id) and not exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.account_id = a.id and not (c.customer_id = any($3) and ${OURS})) and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = a.id and e.source <> 'browser')`,
     [siteId, [...new Set([...customers, ...accounts, ...ties.map(row => row.account as string)])], customers])).rows.map(row => row.id as string);
   if (!going.length) return;
   tallyRoom(db, -(await db.query(`delete from frondsight.users u where u.site_id = $1 and u.account_id = any($2) returning ${sizeOf("users", "u")} as bytes`, [siteId, going])).rows.reduce((sum, row) => sum + row.bytes, 0));
-  await dropGuests(db, siteId, going, false);
+  await dropAccounts(db, siteId, going);
 }
 
 /** Finds out about all of a page at once, and then about one after the other. */

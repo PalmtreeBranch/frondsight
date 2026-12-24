@@ -21,7 +21,7 @@ const NEXT = `select c.site_id, w.id as workspace, c.stage is not null or c.coun
   from frondsight.stripe_connections c join frondsight.sites t on t.id = c.site_id join frondsight.workspaces w on w.id = t.workspace_id
   where t.closed_at is null and w.closed_at is null and w.suspended_at is null and (w.ended_at is null or w.ended_at > $1::timestamptz - interval '${COLLECT_DAYS} days')
     and w.id <> all($2::uuid[]) and c.site_id <> all($3::text[]) and ($4 or not (c.stage is not null or c.counts ? 'more'))
-    and (c.asked_at is null or (c.error is null and (c.stage is not null or c.counts ? 'more'))
+    and (c.asked_at is null or (c.error is null and (c.stage is not null or c.counts ? 'more' or c.again_at <= $1::timestamptz))
       or c.asked_at <= $1::timestamptz - greatest($5::int, least(1440, $5::int * power(2, least(coalesce((c.counts ->> 'failed')::int, 1), 12) - 1))) * interval '1 minute')
   order by coalesce(c.asked_at, c.ok_at) nulls first, c.site_id limit 1`;
 

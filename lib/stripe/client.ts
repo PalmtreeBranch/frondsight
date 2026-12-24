@@ -8,6 +8,8 @@ import { printable } from "../operator-notes.ts";
 import { listOf } from "./amounts.ts";
 
 const VERSION = "2026-12-16.endive", TRIES = 5, WAIT = 30_000, PAGE = "100";
+/** The last version in which a charge says which invoice it paid. Since then Stripe has to be asked about each payment. */
+export const NAMES_INVOICE = "2025-02-24.acacia";
 /** So many bytes are read in one turn on a hosted install. A hundred things on which somebody has written all that Stripe takes can be more than that, and whoever reads them reads for everybody else as well. */
 const MUCH = 32e6;
 
@@ -35,9 +37,9 @@ const rightFor = (path: string) => RIGHTS.find(right => right.path === `/v1/${pa
 
 export type Params = Record<string, string | string[] | undefined>;
 export interface StripeClient {
-  get(path: string, params?: Params): Promise<any>;
+  get(path: string, params?: Params, version?: string): Promise<any>;
   /** The newest first, a hundred at a time, starting after the one with this id. */
-  pages(path: string, params?: Params, after?: string | null): AsyncGenerator<any[]>;
+  pages(path: string, params?: Params, after?: string | null, version?: string): AsyncGenerator<any[]>;
   all(path: string, params?: Params): Promise<any[]>;
   /** The time by Stripe's clock, because this machine's may be wrong and Stripe is asked what happened after a moment. */
   now(): number;
@@ -60,13 +62,13 @@ function query(params: Params): string {
 export function stripeClient(key: string, wait = pause, until = Infinity, most = hosted() ? MUCH : Infinity): StripeClient {
   let ahead = 0, got = 0;
   const over = () => new StripeProblem("Stripe took too long to answer.", 0, null, true);
-  async function get(path: string, params: Params = {}): Promise<any> {
+  async function get(path: string, params: Params = {}, version = VERSION): Promise<any> {
     for (let attempt = 1; ; attempt++) {
       let response: Response | undefined, body: any, problem: string;
       const left = until - performance.now();
       if (left <= 0) throw over();
       try {
-        response = await fetch(`${address()}${path}${query(params)}`, { headers: { authorization: `Bearer ${key}`, "stripe-version": VERSION, "user-agent": "FrondSight" }, signal: AbortSignal.timeout(Math.ceil(Math.min(WAIT, left))), redirect: "error" });
+        response = await fetch(`${address()}${path}${query(params)}`, { headers: { authorization: `Bearer ${key}`, "stripe-version": version, "user-agent": "FrondSight" }, signal: AbortSignal.timeout(Math.ceil(Math.min(WAIT, left))), redirect: "error" });
         const clock = Date.parse(response.headers.get("date") ?? "");
         if (clock) ahead = clock - Date.now();
         const parts: Uint8Array[] = [];
@@ -97,9 +99,9 @@ export function stripeClient(key: string, wait = pause, until = Infinity, most =
       await wait(rest);
     }
   }
-  async function* pages(path: string, params: Params = {}, after?: string | null): AsyncGenerator<any[]> {
+  async function* pages(path: string, params: Params = {}, after?: string | null, version?: string): AsyncGenerator<any[]> {
     for (let last = after; ;) {
-      const page = await get(path, { limit: PAGE, ...params, starting_after: last || undefined }), data = listOf(page?.data), next = lastId(data);
+      const page = await get(path, { limit: PAGE, ...params, starting_after: last || undefined }, version), data = listOf(page?.data), next = lastId(data);
       if (data.length) yield data;
       if (!page?.has_more || !data.length) return;
       // Otherwise the same page would come again and again.

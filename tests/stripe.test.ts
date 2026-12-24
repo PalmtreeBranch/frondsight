@@ -160,8 +160,8 @@ describe("the past", () => {
 
   it("goes on after the last thing that has a name, and then tells Postgres how much there is", async () => {
     await makeSite(); await connect(); const looked = async () => (await sql("select analyze_count::int as n from pg_stat_user_tables where schemaname = 'frondsight' and relname = 'stripe_customers'"))[0].n as number, before = await looked(), [one, two] = [customer("2026-01-02"), customer("2026-01-01")]; shop.add("/v1/customers", one, two);
-    shop.trouble.push({ status: 200, text: JSON.stringify({ object: "list", has_more: true, data: [one, { ...two, id: null }, 7] }) }); expect(await read()).toEqual({ more: false });
-    expect(shop.asked.slice(0, 2)).toEqual(["/v1/customers?limit=100", `/v1/customers?limit=100&starting_after=${one.id}`]); await vi.waitFor(async () => expect(await looked()).toBeGreaterThan(before));
+    shop.before = path => { if (path !== "/v1/customers") return; shop.before = undefined; shop.trouble.push({ status: 200, text: JSON.stringify({ object: "list", has_more: true, data: [one, { ...two, id: null }, 7] }) }); }; expect(await read()).toEqual({ more: false });
+    expect(shop.asked.slice(0, 3)).toEqual(["/v1/products?limit=100&active=true", "/v1/customers?limit=100", `/v1/customers?limit=100&starting_after=${one.id}`]); await vi.waitFor(async () => expect(await looked()).toBeGreaterThan(before));
   });
 
   it("counts an invoice that was paid in two parts, and one that was paid outside Stripe", async () => {
