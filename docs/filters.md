@@ -4,6 +4,7 @@ Every report can be narrowed: to a channel, to a country, to people who saw a pa
 
 What you chose stands above the report in words. Click it to change it. It goes along with the period when you open another report, and it stands in the address, so a link shows somebody else the same.
 
+- A filter asks whether something is, is not, contains or does not contain what you chose. The number of visits can also be at least or at most so many.
 - Several values of one filter mean any of them. Several filters have to fit all at once.
 - Ten filters are the most, with 50 values each.
 - `/blog/*` is every page below `/blog`.
