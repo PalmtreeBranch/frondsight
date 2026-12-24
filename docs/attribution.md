@@ -126,6 +126,7 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 - Trials and free plans count as nothing until somebody pays. The trials that end next, the subscriptions that will end and the payments that are late stand under **What comes next**.
 - A customer who is late with a payment still counts, until the subscription ends.
 - "Lost per month" compares those who left with those who could have, so a short period and a long one give numbers of the same kind. It stays empty where only a few pay.
+- "Value of an account" is what one pays on average before leaving, at the pace of the period: what it pays a month, divided by the share that leaves in one. For a source or a plan it needs ten customers in the row and five who left. Below that the page says "Too few to tell".
 - If you make subscriptions for tests or take back mistakes, the page asks whether to leave out those that ended within two weeks. **Settings → Site** has other limits.
 
 ## Counted twice?
@@ -146,6 +147,6 @@ FrondSight looks for this once a day, through the last 90 days. Two payments are
 - A yes takes along the visit in which it is given, and none before it. An ad of the morning gets no credit for the signup of the afternoon when the yes came in between.
 - After a yes, a browser keeps the id for each host by itself. Where the website and the app have hosts of their own, [name both](tracking.md#one-visitor-on-several-domains), or the ad that brought somebody to the one gets no credit for the signup on the other.
 - What was done by people without a recorded visit stands in a row of its own, "No known visit". That is normal for customers from before the script was there. The question mark beside it says what else can be behind it.
-- Whoever pays is a customer, also without an account in your product: under the number that your payment provider gave them. Payments without any customer count as later payments, and the page says how much that is.
+- Whoever pays is a customer, also without an account in your product: under the number that your payment provider gave them. Payments without any customer count as [other payments](revenue.md#new-renewals-and-refunds), unless the provider says what they were for, and the page says how much that is.
 - Payments in another currency are [converted](payments.md#several-currencies). Where they are not, the page says how much is missing.
 - Accounts that you leave out of reports, such as demos, are left out here as well.

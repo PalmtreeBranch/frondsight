@@ -43,7 +43,7 @@ Every install has these pages at `/docs`, with a search and its own address in t
 
 - [How do you sell?](selling.md): The lines that tie a payment to its visit, for a payment link, a checkout of your own, a shop or a site builder.
 - [Where customers come from](attribution.md): Channels, campaigns, leads and revenue, and which visit gets the credit.
-- [Payments and what led to them](revenue.md): First and later payments, the way to a first one, and why a sale has no source.
+- [Payments and what led to them](revenue.md): New payments, renewals and refunds apart, the way to a first one, and why a sale has no source.
 - [What makes people pay](buyers.md): Where buyers come from, what they did before, when they pay and how long they take.
 - [Payment providers](payments.md): With a key from Stripe, Polar, Paddle, Dodo Payments, Creem, WooCommerce or Shopify.
 - [What ads cost](ads.md): Costs from Google, Microsoft, Meta, a file or a program, next to what they brought.

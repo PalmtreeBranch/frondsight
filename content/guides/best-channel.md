@@ -18,7 +18,7 @@ For this, every payment has to find the visit that led to it. That is where coun
 ## Step by step
 
 1. Open [Sources](app:/sources?by=channel&range=90d) with the last 90 days. People pay weeks after their first visit, so last week says nothing yet about the visitors of last week.
-2. Sort by [Per visitor](app:/sources?by=channel&range=90d&sort=each). That is what the customers from a channel paid, divided by its visitors.
+2. Sort by [Per visitor](app:/sources?by=channel&range=90d&sort=each). That is what the customers from a channel paid, divided by its visitors. Turn on [Without renewals](app:/sources?by=channel&range=90d&sort=each&renewals=without) to count only their first payments, so that a channel with many old customers gets no head start.
 3. Look inside the channels that stand on top: [by service](app:/sources?by=service&range=90d), such as Google or ChatGPT, or [by campaign](app:/sources?by=utm_campaign&range=90d).
 4. Give the credit to [the last visit](app:/sources?by=channel&credit=last&range=90d) in place of the first. Channels that shrink introduce people and leave the closing to others. Channels that grow do the opposite.
 5. Read the line above the table. When it says "We know the visit behind 41 of 46 new accounts", five are missing from everything below it. **Why not all?** says what helps, and that comes before you move any money.

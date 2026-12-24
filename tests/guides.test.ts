@@ -209,7 +209,7 @@ describe("the links into the app", () => {
   const SHOWS: Record<string, (string | RegExp)[]> = {
     "/accounts": ["Who pays", "Came from", "Likely to pay"], "/alerts": ["Gone quiet", "Stuck before connecting a number"], "/funnels": ["Signup to first real call", "Number connected"], "/live": ["Who is on the site"], "/notes": ["What it brought", "The podcast episode is out"],
     "/retention": ["Comes back with", "Week 1"], "/revenue?view=recurring": ["What came and what went"], "/revenue?view=recurring&range=90d": ["What came and what went", "What comes next", "Last 90 days"], "/revenue?view=recurring&range=90d&split=channel": ["Lost per month", "Email", "Last 90 days"],
-    "/sources?by=channel": ["Per visitor", "Email"], "/sources?by=channel&range=90d": ["We know the visit behind", "Per visitor", "Last 90 days"], "/sources?by=channel&range=90d&sort=each": ["Per visitor", "Last 90 days"], "/sources?by=channel&credit=last&range=90d": ["Last visit", "Last 90 days"],
+    "/sources?by=channel": ["Per visitor", "Email"], "/sources?by=channel&range=90d": ["We know the visit behind", "Per visitor", "Last 90 days"], "/sources?by=channel&range=90d&sort=each": ["Per visitor", "Last 90 days"], "/sources?by=channel&range=90d&sort=each&renewals=without": ["Without renewals", "only first payments count", "Per visitor"], "/sources?by=channel&credit=last&range=90d": ["Last visit", "Last 90 days"],
     "/sources?by=service&range=90d": ["Google", "ChatGPT", "Last 90 days"], "/sources?by=utm_campaign&range=90d": ["autumn-season", "New recurring", "Last 90 days"], "/sources?view=links": ["Make a link", "Campaign", "Podcast, autumn season"],
   };
 

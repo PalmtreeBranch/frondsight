@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, expect, it } from "vitest";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { moneyReport, moneyTotals, sourceReport } from "../lib/query/attribution.ts";
-import { revenueOf } from "../lib/query/funnels.ts";
+import { reportByName } from "../lib/reports/registry.ts";
+import { figuresOf, valueIn } from "../lib/query/recurring-math.ts";
 import { outcomes } from "../lib/query/outcomes.ts";
 import { resolveRange } from "../lib/query/range.ts";
 
@@ -66,4 +67,27 @@ it("takes a refund off the payment that it is for", async () => {
   ]);
   expect(await moneyTotals(site, range)).toMatchObject({ revenue: 653, fresh: 160, renewed: 100, changed: 0, other: 560, repeat: 660, refunds: -167, payments: 6, unlinked: 500, aside: 0, payers: 3 });
   expect(await moneyTotals(site, range, {}, "first", false)).toMatchObject({ revenue: 110, fresh: 160, renewed: 0, other: 0, repeat: 0, refunds: -50, payments: 3, unlinked: 0, aside: 500, payers: 3, customers: 3 });
+});
+
+it("tells programs the same: parts, a series, single payments, and all of it without renewals", async () => {
+  const site = await makeSite(), ago = (days: number) => new Date(Date.now() - days * 86_400_000), run = (name: string, args: object = {}) => reportByName(name)!.run(site, args) as Promise<any>;
+  for (const id of ["a", "b"]) { await insert("accounts", { site_id: "s1", id, channel: "Email", utm_source: "news", created_at: ago(20) }); await insert("events", { site_id: "s1", ts: ago(20), name: "signup", source: "server", account_id: id }); }
+  await store([["a", 19, 100, "new"], ["a", 9, 100, "renewal"], ["a", 5, 150, "change"], ["a", 4, -30, "renewal"], ["b", 8, 40, null], ["b", 3, 25, null]].map(([account_id, days, revenue, reason]) => ({ account_id, ts: ago(days as number), revenue, reason }) as Paid));
+  const all = await run("get_revenue"), first = await run("get_revenue", { renewals: false }), weekly = await run("get_revenue", { per: "week" });
+  expect(all.totals).toMatchObject({ revenue: 385, fresh: 140, repeat: 275, renewals: 100, upgrades: 150, otherPayments: 25, refunds: -30, payments: 5, customers: 2 }); expect(all.totals).not.toHaveProperty("renewed");
+  expect(first.totals).toMatchObject({ revenue: 140, fresh: 140, repeat: 0, refunds: 0, payments: 2, customers: 2, leftOutUnlinked: 0 });
+  for (const { totals, series } of [all, first, weekly]) for (const key of ["revenue", "renewals", "upgrades", "refunds", "payments"]) expect(series.reduce((sum: number, point: any) => sum + point[key], 0), key).toBe(totals[key]);
+  expect([weekly.per, weekly.series.length < all.series.length]).toEqual(["week", true]);
+  expect((await run("get_overview", { renewals: false })).results).toMatchObject({ revenue: 140, firstPayments: 140, laterPayments: 0, renewals: 0 }); expect((await run("get_sources", { renewals: false })).rows.reduce((sum: number, row: any) => sum + row.revenue, 0)).toBe(140); expect((await run("get_breakdown", { by: "channel", renewals: false })).rows.reduce((sum: number, row: any) => sum + row.revenue, 0)).toBe(140);
+  // Two steps at the time, and none twice.
+  const one = await run("get_payments", { limit: 4 }), two = await run("get_payments", { limit: 4, after: one.next }); expect([...one.payments, ...two.payments].map((row: any) => [row.what, row.amount])).toEqual([["other", 25], ["refund", -30], ["upgrade", 150], ["new", 40], ["renewal", 100], ["new", 100]]); expect(two.next).toBeNull();
+  expect(one.payments[0]).toMatchObject({ account: "b", channel: "Email", source: "news", visitKnown: false }); expect((await run("get_payments", { for: "renewals" })).payments).toHaveLength(1);
+  await expect(run("get_payments", { for: "gifts" })).rejects.toThrow("for must be one of"); await expect(run("get_payments", { after: "x" })).rejects.toThrow("after must be");
+  const funnel = { steps: [{ event: "signup" }, { event: "invoice_paid" }], window_hours: 24 * 30 }, whole = await run("run_funnel", funnel), fresh = await run("run_funnel", { ...funnel, renewals: false });
+  expect([whole.steps[0].revenue, fresh.steps[0].revenue]).toEqual([385, 140]); expect(fresh.steps.map((step: any) => step.count)).toEqual(whole.steps.map((step: any) => step.count));
+});
+
+it("says what a customer of one source is worth only from ten customers on, of whom five left", () => {
+  const month = 30.436875 * 86_400_000, row = (paying: number, left: number) => ({ ...figuresOf([], 0, month), closing: paying * 20, payers: paying, openingPayers: paying, months: paying, moves: { ...figuresOf([], 0, month).moves, lost: { payers: left, monthly: 0 } } });
+  expect([valueIn(row(9, 6)), valueIn(row(20, 4))]).toEqual([null, null]); expect(valueIn(row(20, 5))).toBeCloseTo(80);
 });

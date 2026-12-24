@@ -28,7 +28,8 @@ These stand in the second row of figures on the overview, and beside each channe
 | New accounts | Accounts that were created in the period. |
 | New paying accounts | Accounts that paid for the first time in the period. |
 | New recurring | What those new customers pay a month. |
-| Revenue | Everything that was paid in the period, less what was paid back in it. **First payments** come from new customers, **Later payments** from those you had. |
+| Revenue | Everything that was paid in the period, less what was paid back in it. [New payments, renewals, upgrades and refunds](revenue.md#new-renewals-and-refunds) stand apart, and **Without renewals** counts only the new ones. |
+| Payments | How many payments came in. A refund is none. |
 | An event of yours | Everybody who did it, once each. Choose it with **Count an event**. |
 | Conversion | How many of a hundred visitors became what the chosen figure counts. While an amount is chosen, it is about **New paying**, or the closest that your site has. |
 | Per visitor | The chosen amount, divided by the visitors. While something else is chosen, it is about **Revenue**. |

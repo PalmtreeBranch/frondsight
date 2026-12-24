@@ -22,7 +22,7 @@ import { DIMENSIONS, type Filters, type Subject } from "@/lib/query/filters.ts";
 import { getFunnel, peopleAt, seeFunnel, type AtStep } from "@/lib/query/funnels.ts";
 import { isLeadBy, LEAD_BY, leadKinds, leadReport, leadRows, type LeadRow } from "@/lib/query/leads.ts";
 import { placesNamed } from "@/lib/places/credit.ts";
-import { REVENUE_PARTS, withRenewals } from "@/lib/query/money.ts";
+import { withRenewals } from "@/lib/query/money.ts";
 import { choiceRows, listRows, outcomes } from "@/lib/query/outcomes.ts";
 import { newcomers, newIn, newRows } from "@/lib/query/newcomers.ts";
 import { periodOf } from "@/lib/query/period.ts";
