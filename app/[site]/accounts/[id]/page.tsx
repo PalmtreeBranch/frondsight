@@ -38,7 +38,9 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   for (const lead of leads) if (!path.steps.some(step => step.lead !== null && step.at.getTime() === lead.at.getTime())) way.push({ at: lead.at, title: `Lead: ${lead.kind}` });
   if (path.born) way.push({ at: path.born, title: "Signed up" });
   if (path.firstPaid) way.push({ at: path.firstPaid, title: "First payment" });
-  way.sort((a, b) => a.at.getTime() - b.at.getTime());
+  // Whoever pays by a link in a mail is on the site a moment later. That visit led to the payment all the same, so it stands before it.
+  const placeOf = ({ at, detail }: Mark) => (detail === undefined || !path.firstPaid ? at.getTime() : Math.min(at.getTime(), path.firstPaid.getTime()));
+  way.sort((a, b) => placeOf(a) - placeOf(b));
   // One customer at one or two providers has a button for each. Whatever is more than that, or has no page over there, stands in a list.
   const paged = payers.filter(payer => payer.page), above = paged.length < 3 && new Set(paged.map(payer => payer.provider)).size === paged.length ? paged : [], below = payers.filter(payer => !above.includes(payer));
   return <Page title={accountName(site, id, account.props)} back={{ href: `/${site.id}/accounts`, label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }}
