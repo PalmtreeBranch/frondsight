@@ -5,7 +5,7 @@ import type { Note } from "../lib/notes/types.ts";
 import { keyView, memberView, shareView } from "../lib/share/view.ts";
 import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
 
-const { DAYS_BEFORE, judge, unusual } = await import("../lib/query/unusual.ts");
+const { DAYS_BEFORE, judge, ordinary, unusual, unusualDays } = await import("../lib/query/unusual.ts");
 const { marks } = await import("../lib/query/marks.ts");
 const { resolveRange, slotsOf } = await import("../lib/query/range.ts");
 const { addNote, deleteNote, hideNote, listNotes, saveFound } = await import("../lib/notes/store.ts");
@@ -155,6 +155,37 @@ describe("an unusual day", () => {
   });
   it("needs a date", async () => {
     for (const wrong of ["2026-02-30", "yesterday", "", "2026-12-15T00:00", "2026-1-5"]) await expect(unusual(site, wrong), wrong).rejects.toThrow(/such as 2026-12-24/);
+  });
+});
+
+describe("the unusual days of a chart", () => {
+  const range = (from: string, to: string, per = "day", now = "2027-01-10T12:00:00Z") => resolveRange({ from, to, per }, ZONE, new Date(now)), later = new Date("2027-01-10T12:00:00Z");
+  it("are the ones that are unusual by themselves, each with the source that made it so", async () => {
+    await visits("2026-10-01", "2026-12-31", 30);
+    await visits("2026-12-08", "2026-12-08", 412, { host: "news.ycombinator.com" });
+    await sql("delete from frondsight.sessions where site_id = 's1' and (started_at at time zone $1)::date = '2026-12-20'", [ZONE]);
+    const found = await unusualDays(site, range("2026-12-01", "2026-12-31"), later);
+    expect(found).toEqual([
+      { point: 7, day: "2026-12-08", text: "Hacker News brought 412 visitors, usually none." },
+      { point: 19, day: "2026-12-20", text: "Nobody came, usually 30 on a Sunday. Check that the script is still on your pages." },
+    ]);
+    for (let day = 1; day <= 31; day++) { const at = `2026-12-${String(day).padStart(2, "0")}`; expect((await unusual(site, at, later)).text, at).toBe(found.find(one => one.day === at)?.text ?? null); }
+    expect(ordinary(await unusual(site, "2026-12-09", later))).toBe("A day like others: 30 visitors, usually 30 on a Wednesday.");
+    expect(ordinary(await unusual(site, "2026-12-08", later))).toBeNull(); expect(ordinary(await unusual(site, "2026-10-02", later))).toBeNull();
+  });
+  it("are looked for by days, up to a quarter of a year, and not on days to come", async () => {
+    await visits("2026-10-01", "2026-12-15", 30); await visits("2026-12-08", "2026-12-08", 400);
+    for (const [from, to, per] of [["2026-12-01", "2026-12-31", "week"], ["2026-12-08", "2026-12-08", "hour"], ["2026-01-01", "2026-12-31", "day"]]) expect(await unusualDays(site, range(from, to, per), later), per).toEqual([]);
+    const now = new Date("2026-12-15T22:00:00Z");
+    expect((await unusualDays(site, range("2026-12-01", "2026-12-31", "day", now.toISOString()), now)).map(({ day }) => day)).toEqual(["2026-12-08"]);
+  });
+  it("do not name a source whose visits were taken out", async () => {
+    await visits("2026-10-01", "2026-12-15", 30); await visits("2026-12-08", "2026-12-08", 400, { host: "spam.example.net" });
+    const ask = () => unusualDays(site, range("2026-12-01", "2026-12-15"), later);
+    expect((await ask())[0].text).toContain("spam.example.net");
+    // Another process does it, so what this one remembers is not forgotten here.
+    await sql("delete from frondsight.sessions where site_id = 's1' and referrer_host is not null"); await sql(`update frondsight.sites set removing = '{"id":"r","at":"2026-12-16T10:00:00Z","done":400,"over":"2026-12-16T10:01:00Z"}' where id = 's1'`);
+    expect(await ask()).toEqual([]);
   });
 });
 

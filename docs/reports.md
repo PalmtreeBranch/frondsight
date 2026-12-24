@@ -12,7 +12,7 @@ Rest on a point of the chart to read its numbers, and click it to keep them open
 
 **Count an event** adds something of yours to the second row, such as `demo_booked`. **Settings → Site** says which figure the overview begins with.
 
-Marks above the line are [notes](notes.md). **Add a note** makes one, for example on the day your prices changed.
+Marks above the line are [notes](notes.md). **Add a note** makes one, for example on the day your prices changed. An exclamation mark is a [day unlike others](notes.md#days-unlike-others), and pointing at it says which source made it so.
 
 ## Periods
 

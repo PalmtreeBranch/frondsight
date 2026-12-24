@@ -1,5 +1,5 @@
 import { isoDate } from "@/lib/query/range.ts";
-import { unusual } from "@/lib/query/unusual.ts";
+import { ordinary, unusual } from "@/lib/query/unusual.ts";
 import { brought } from "@/lib/notes/brought.ts";
 import { postBehind } from "@/lib/notes/post.ts";
 import { listNotes, noteById } from "@/lib/notes/store.ts";
@@ -24,5 +24,5 @@ export const GET = (request: Request, { params }: { params: Promise<{ site: stri
   }
   const today = isoDate(new Date(), site.timezone), given = [searchParams.get("from"), searchParams.get("to")].map(value => dayOf(value, today)), [from, to] = given[0] <= given[1] ? given : [given[1], given[0]];
   const [{ notes, next }, strange] = await Promise.all([listNotes(site, { from, to, limit: 50 }, viewer), from === to && from <= today ? unusual(site, from) : null]);
-  return { notes, more: next !== null, unusual: strange?.text ?? null };
+  return { notes, more: next !== null, unusual: strange?.text ?? null, ordinary: strange && ordinary(strange) };
 }, { reader: request, guests: true });

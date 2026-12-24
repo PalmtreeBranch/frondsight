@@ -153,7 +153,7 @@ function barPaths(bars: ChartBars, width: number) {
  * the point `openFrom`, where the numbers can still change. `bars` stand beneath it in a band of their own, so that neither
  * needs a second axis.
  */
-export function MainChart({ points, metric, bars, facts, compare, before, viewKey, openFrom, onZoom, only, onNote, marks, onMark }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; facts?: (index: number) => Fact[]; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** The button that leads to one point alone, when that is possible. */ only?: string; onNote?: (index: number) => void; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
+export function MainChart({ points, metric, bars, facts, compare, before, viewKey, openFrom, onZoom, only, onNote, onDay, remark, marks, onMark }: { points: ChartPoint[]; metric: Metric; bars?: ChartBars; facts?: (index: number) => Fact[]; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** The button that leads to one point alone, when that is possible. */ only?: string; /** Opens everything about the days of a point. */ onDay?: (index: number) => void; /** What was unusual about a point, in a sentence. */ remark?: (index: number) => string | undefined; onNote?: (index: number) => void; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -244,13 +244,14 @@ export function MainChart({ points, metric, bars, facts, compare, before, viewKe
   const labelCount = Math.max(2, Math.min(7, Math.floor(plotWidth / 120)));
   const labelEvery = Math.max(1, Math.ceil(points.length / labelCount));
   const left = (i: number) => (chart.x(i) / W) * 100;
+  const strange = spot === null ? undefined : remark?.(spot);
   const rescale = reduce ? instant : motionTokens.spring.smooth;
   const was = compare ? focus?.previous : undefined, delta = focus && !focus.unknown && was ? ((focus.value - was) / was) * 100 : 0;
   const bar = spot === null ? undefined : bars?.points[spot], barWas = compare ? bar?.previous : undefined, open = spot !== null && spot >= (openFrom ?? points.length), told = spot === null ? [] : facts?.(spot) ?? [], more = told.filter(fact => fact.brief), earlier = told.some(fact => fact.was !== null);
   /** With more than one part, each that is something gets a line, and the whole comes last. */
   const split = bars && bar && bars.parts.length > 1 ? bars.parts.flatMap((label, k) => (bar.parts[k] ? [{ label, k, value: bar.parts[k] }] : [])) : [];
 
-  return <div ref={whole} className={styles.plot} data-bars={bars ? "" : undefined} data-marks={marks?.length ? "" : undefined}>
+  return <div ref={whole} className={styles.plot} data-bars={bars ? "" : undefined} data-marks={marks ? "" : undefined}>
     {marks?.length && onMark ? <Marks marks={marks} points={points} width={plotWidth} left={i => (left(i) / 100) * plotWidth} onMark={onMark} /> : null}
     <div className={styles.yAxes} aria-hidden="true">
       <div className={styles.yAxis}>{[...chart.scale.ticks].reverse().map(t => <span key={t}>{metric.axis(t)}</span>)}</div>
@@ -298,16 +299,19 @@ export function MainChart({ points, metric, bars, facts, compare, before, viewKe
           {bar && split.length !== 1 && <span className={styles.tooltipRow}>{split.length ? <i className={styles.barSwatch} data-part="none" /> : <i className={styles.barSwatch} data-part={0} />}{bars!.label}<b>{bars!.format(bar.total)}</b></span>}
           {barWas !== undefined && <span className={styles.tooltipRow}><i className={styles.swatchPrevious} data-mark="" />{before}<b>{bars!.format(barWas)}</b></span>}
           {more.map(fact => <span key={fact.key} className={styles.tooltipRow}><i className={styles.swatchNone} />{fact.label}<b>{fact.value}</b></span>)}
+          {strange && <span className={styles.remark}>{strange}</span>}
           {facts && <span className={styles.tooltipHint}>Click to keep this open</span>}
         </div>}
       </>}
-      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${open ? ", not over yet" : ""}: ${bars ? `${metric.label} ` : ""}${focus.unknown ? "not known" : metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}${bar ? `. ${bars!.label} ${bars!.format(bar.total)}${barWas !== undefined ? `, ${before.toLowerCase()} ${bars!.format(barWas)}` : ""}` : ""}${more.map(fact => `. ${fact.label} ${fact.value}`).join("")}` : ""}</span>
+      <span id={descId} className={styles.srOnly} role="status">{focus ? `${focus.long}${open ? ", not over yet" : ""}: ${bars ? `${metric.label} ` : ""}${focus.unknown ? "not known" : metric.format(focus.value)}${was !== undefined ? `, ${before.toLowerCase()} ${metric.format(was)}` : ""}${bar ? `. ${bars!.label} ${bars!.format(bar.total)}${barWas !== undefined ? `, ${before.toLowerCase()} ${bars!.format(barWas)}` : ""}` : ""}${more.map(fact => `. ${fact.label} ${fact.value}`).join("")}${strange ? `. ${strange}` : ""}` : ""}</span>
     </div>
     {held !== null && focus && <div className={styles.dayLayer}><div ref={box} className={styles.dayBox} role="group" aria-label={focus.long} data-side={left(held) > 55 ? "left" : "right"} style={{ "--at": `${left(held)}%` } as CSSProperties} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
       <div className={styles.dayHead}><strong>{focus.long}{open && ", not over yet"}</strong></div>
+      {strange && <p className={styles.remark}>{strange}</p>}
       <table className={styles.dayFacts}>{earlier && <thead><tr><td /><th scope="col">Now</th><th scope="col">{before}</th></tr></thead>}<tbody>{told.map(fact => <tr key={fact.key}><th scope="row">{fact.label}</th><td>{fact.value}</td>{earlier && <td>{fact.was ?? "–"}</td>}</tr>)}</tbody></table>
       <div className={styles.dayFoot}>
         {only && <Button size="sm" variant="secondary" onClick={() => { const at = held; setHeld(null); setActive(null); onZoom(at, at); }}>{only}</Button>}
+        {onDay && <Button size="sm" variant="ghost" onClick={() => onDay(held)}>Notes</Button>}
         {onNote && <Button size="sm" variant="ghost" onClick={() => onNote(held)}>Add a note</Button>}
         <Button size="sm" variant="ghost" onClick={close}>Close</Button>
       </div>

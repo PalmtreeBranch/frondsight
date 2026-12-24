@@ -1,3 +1,4 @@
+import { sql } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
 import type { Site } from "../core/sites.ts";
 import { count, country } from "../format.ts";
@@ -7,7 +8,7 @@ import { ask } from "./ask.ts";
 import { median } from "./attribution-math.ts";
 import { notExcluded } from "./filters.ts";
 import { visitorsSql } from "./people.ts";
-import { isoDate, localMidnight } from "./range.ts";
+import { isoDate, localMidnight, slotsOf, type Range } from "./range.ts";
 
 /**
  * What made a day unusual: far more or far fewer visitors than the same weekday had in the eight weeks before, and the source,
@@ -63,6 +64,11 @@ const SAY: Record<Reason["kind"], (name: string, visitors: string, usual: string
   page: (name, visitors, usual) => `${visitors} came to ${name} first, ${usual}.`, country: (name, visitors, usual) => `${visitors} came from ${withArticle(name)}, ${usual}.`,
 };
 
+/** A day by its number alone. */
+const plainly = (visitors: number, usual: number, weekday: string, running: boolean) => (visitors ? `${people(visitors)} came${running ? " so far" : ""}, ${usualText(usual, running)} on a ${weekday}.` : `Nobody came${running ? " so far" : ""}, ${usualText(usual, running)} on a ${weekday}. Check that the script is still on your pages.`);
+/** What to say of a day like others, for whoever asks about it. Null while there are too few weeks to say what is usual. */
+export const ordinary = ({ way, visitors, usual, weekday, running }: Unusual): string | null => (way || usual === null ? null : `A day like others: ${people(visitors).replace(/^No/, "no")}${running ? " so far" : ""}, ${usualText(usual, running)} on a ${weekday}.`);
+
 interface Part { kind: Reason["kind"]; value: string; name: string; days: number[] }
 /** The visitors of some days by where they came from, the page they came to first, and their country. Only what brought a few people on one of them. */
 async function partsOf(site: Site, days: { from: Date; to: Date }[]): Promise<Iterable<Part>> {
@@ -82,6 +88,8 @@ async function partsOf(site: Site, days: { from: Date; to: Date }[]): Promise<It
   return found.values();
 }
 
+/** How far the last removal of visits is, which another process works on. A sentence kept from before could name a source whose visits are gone. */
+const takenOut = async (site: Pick<Site, "id">) => (await sql<{ done: string | null }>("select concat_ws(' ', removing->>'at', removing->>'done', removing->>'over') as done from frondsight.sites where id = $1", [site.id]))[0]?.done ?? "";
 const NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** Looks at one day of a site, named as YYYY-MM-DD in its time zone. Whether whoever asks may see the numbers is decided before. */
 export async function unusual(site: Site, day: string, now = new Date()): Promise<Unusual> {
@@ -89,7 +97,39 @@ export async function unusual(site: Site, day: string, now = new Date()): Promis
   if (!at || at.toISOString().slice(0, 10) !== day) throw new Error("Write the day as a date, such as 2026-12-24.");
   const today = isoDate(now, site.timezone), nothing = { day, weekday: NAMES[at.getUTCDay()], running: day === today, visitors: 0, usual: null, weeks: 0, way: null, because: [], text: null };
   // A day that is over can still change, when somebody brings in an older history.
-  return day > today ? nothing : kept(site.id, `unusual ${day}`, nothing.running ? 60 : 600, async () => ({ ...nothing, ...await look(site, [+year, +month, +date], nothing.weekday, nothing.running ? now : null) }));
+  return day > today ? nothing : kept(site.id, `unusual ${day} ${await takenOut(site)}`, nothing.running ? 60 : 600, async () => ({ ...nothing, ...await look(site, [+year, +month, +date], nothing.weekday, nothing.running ? now : null) }));
+}
+
+/** Before the first visit nobody counted, and the day on which it came is only a part of one: both are null. A day without anybody on a site that is never empty is one on which nothing was counted either. */
+const believed = (counted: (number | null)[]) => counted.map((n, i) => (n === 0 && (median(counted.filter((other, j) => other && (i - j) % 7 === 0) as number[]) ?? 0) >= LEAST ? null : n));
+
+/** The most days a chart is searched for unusual ones, and the most of them that are looked into for what made them so. */
+const SEARCHED = 92, EXPLAINED = 12;
+export interface UnusualDay { /** The number of the point on the chart, from 0 on. */ point: number; day: string; text: string }
+/**
+ * The unusual days among the points of a chart by days, each with its sentence. They are found with one question for all of
+ * them, by the same rule as `unusual`. Nothing for a chart by anything else, or by more days than anybody looks at one by one.
+ */
+export async function unusualDays(site: Site, range: Pick<Range, "from" | "to" | "bucket">, now = new Date()): Promise<UnusualDay[]> {
+  if (range.bucket !== "day") return [];
+  const today = isoDate(now, site.timezone), points = slotsOf(range, site.timezone).map(({ at }, point) => ({ point, day: at.slice(0, 10) })).filter(({ day }) => day <= today);
+  if (!points.length || points.length > SEARCHED) return [];
+  const [year, month, date] = points[0].day.split("-").map(Number), last = points.at(-1)!, start = (i: number) => localMidnight(year, month, date + i, site.timezone);
+  const found = await kept(site.id, `unusual days ${points[0].day} ${last.day} ${today} ${await takenOut(site)}`, 600, async () => {
+    const [[first], rows] = await Promise.all([
+      ask<{ at: Date | null }>(site.id, "select min(started_at) as at from frondsight.sessions where site_id = $1", [site.id]),
+      ask<{ day: string; n: number }>(site.id, `select (s.started_at at time zone $4)::date::text as day, ${visitorsSql("s")} as n from frondsight.sessions s where s.site_id = $1 and s.started_at >= $2 and s.started_at < $3 and ${notExcluded("s")} group by 1`, [site.id, start(-DAYS_BEFORE), start(points.length), site.timezone]),
+    ]);
+    const byDay = new Map(rows.map(row => [row.day, row.n])), all = Array.from({ length: DAYS_BEFORE + points.length }, (_, i) => { const at = start(i - DAYS_BEFORE); return first?.at && at >= first.at ? byDay.get(isoDate(at, site.timezone)) ?? 0 : null; });
+    return points.flatMap(({ day }, i) => {
+      const n = all[i + DAYS_BEFORE], { usual, way } = day === today || n === null ? { usual: null, way: null } : judge(n, believed(all.slice(i, i + DAYS_BEFORE).reverse()));
+      return way ? [{ day, far: Math.abs(ratio(n!, usual!)), text: plainly(n!, usual!, NAMES[new Date(`${day}T00:00:00Z`).getUTCDay()], false) }] : [];
+    });
+  });
+  // The day that goes on is held against as much of the days before, so it is asked about by itself.
+  const closer = [...found].sort((a, b) => b.far - a.far).slice(0, EXPLAINED).map(({ day }) => day), said = new Map(found.map(({ day, text }) => [day, text] as [string, string | null]));
+  for (const { day, text } of await Promise.all([...closer, ...(last.day === today ? [today] : [])].map(day => unusual(site, day, now)))) if (text || day === today) said.set(day, text);
+  return points.flatMap(({ point, day }) => { const text = said.get(day); return text ? [{ point, day, text }] : []; });
 }
 
 async function look(site: Site, [year, month, date]: [number, number, number], weekday: string, now: Date | null): Promise<Pick<Unusual, "visitors" | "usual" | "weeks" | "way" | "because" | "text">> {
@@ -100,13 +140,10 @@ async function look(site: Site, [year, month, date]: [number, number, number], w
       where s.site_id = $1 and s.started_at >= $2 and s.started_at < $3 and ${notExcluded("s")}${now ? " and (s.started_at at time zone $4)::time < ($3::timestamptz at time zone $4)::time" : ""} group by 1`, [site.id, start(DAYS_BEFORE), now ?? start(-1), site.timezone]),
   ]);
   const byDay = new Map(rows.map(row => [row.day, row.n])), visitors = byDay.get(isoDate(start(0), site.timezone)) ?? 0;
-  // Before the first visit nobody counted, and the day on which it came is only a part of one.
-  const counted = Array.from({ length: DAYS_BEFORE }, (_, i) => { const at = start(i + 1); return first?.at && at >= first.at ? byDay.get(isoDate(at, site.timezone)) ?? 0 : null; });
-  // A day without anybody on a site that is never empty is one on which nothing was counted either.
-  const before = counted.map((n, i) => (n === 0 && (median(counted.filter((other, j) => other && (i - j) % 7 === 0) as number[]) ?? 0) >= LEAST ? null : n));
+  const before = believed(Array.from({ length: DAYS_BEFORE }, (_, i) => { const at = start(i + 1); return first?.at && at >= first.at ? byDay.get(isoDate(at, site.timezone)) ?? 0 : null; }));
   const { usual, same, noise, way } = judge(visitors, before), answer = { visitors, usual: usual === null ? null : Math.round(usual), weeks: same.length, way, because: [], text: null };
   if (!way) return answer;
-  if (!visitors) return { ...answer, text: `Nobody came${now ? " so far" : ""}, ${usualText(usual!, !!now)} on a ${weekday}. Check that the script is still on your pages.` };
+  if (!visitors) return { ...answer, text: plainly(0, usual!, weekday, !!now) };
 
   const span = (back: number) => ({ from: start(back), to: passed === null ? start(back - 1) : new Date(Math.min(start(back).getTime() + passed, start(back - 1).getTime())) });
   const found: (Reason & { by: number })[] = [], weeks = Array.from({ length: WEEKS }, (_, i) => 7 * (i + 1)).filter(back => before[back - 1] !== null);
@@ -118,5 +155,5 @@ async function look(site: Site, [year, month, date]: [number, number, number], w
   }
   const most = (kind: Reason["kind"]) => found.filter(one => one.kind === kind).sort((a, b) => b.by - a.by || (a.value < b.value ? -1 : 1))[0];
   const because = [most("source"), most("page"), most("country")].filter(one => !!one).sort((a, b) => b.by - a.by).map(({ by: _, ...reason }) => reason);
-  return { ...answer, because, text: (because.find(({ kind }) => kind === "source") ?? because[0])?.text ?? `${people(visitors)} came${now ? " so far" : ""}, ${usualText(usual!, !!now)} on a ${weekday}.` };
+  return { ...answer, because, text: (because.find(({ kind }) => kind === "source") ?? because[0])?.text ?? plainly(visitors, usual!, weekday, !!now) };
 }

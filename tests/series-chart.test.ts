@@ -75,7 +75,7 @@ describe("names and marks", () => {
   it("bring neighbours together where they have no room, and take the shape of the most", () => {
     const some = [mark(9, "release", 4), mark(3, "note"), mark(10, "mention", 2)];
     expect(gather(some, at => at * 30)).toHaveLength(3);
-    expect(gather(some, at => at * 9)).toEqual([{ from: 3, to: 3, left: 27, kind: "note", count: 1, lines: ["note 3"] }, { from: 9, to: 10, left: 85.5, kind: "release", count: 6, lines: ["release 9", "mention 10"] }]);
+    expect(gather(some, at => at * 9)).toEqual([{ from: 3, to: 3, left: 27, kind: "note", count: 1, lines: ["note 3"], mixed: false }, { from: 9, to: 10, left: 85.5, kind: "release", count: 6, lines: ["release 9", "mention 10"], mixed: true }]);
     const crowd = gather(Array.from({ length: 365 }, (_, i) => mark(i, "note")), at => at * 3);
     expect(crowd.reduce((all, group) => all + group.count, 0)).toBe(365); for (let i = 1; i < crowd.length; i++) expect(crowd[i].left - crowd[i - 1].left).toBeGreaterThanOrEqual(22);
   });

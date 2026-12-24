@@ -75,7 +75,7 @@ export function apart(tops: number[], gap: number, most: number): number[] {
 /** What happened on a day, for the row above a chart. The shape says what kind it is: a note, a release or commit, somebody who wrote about you, a site that began to send visitors, or a day unlike the others. */
 export type MarkKind = "note" | "release" | "mention" | "site" | "unusual";
 export interface Mark { /** Which point of the chart it belongs to. */ at: number; kind: MarkKind; count: number; /** The first of them in words, for whoever points at it. */ lines: string[] }
-export interface Gathered { from: number; to: number; left: number; kind: MarkKind; count: number; lines: string[] }
+export interface Gathered { from: number; to: number; left: number; kind: MarkKind; count: number; lines: string[]; /** They are not all of one kind. */ mixed: boolean }
 
 /** With a year of days, marks stand closer than they are wide. Neighbours become one, which says how many it stands for. `left` gives the middle of a point in pixels. */
 export function gather(marks: Mark[], left: (at: number) => number, room = 22): Gathered[] {
@@ -83,9 +83,10 @@ export function gather(marks: Mark[], left: (at: number) => number, room = 22): 
   for (const mark of [...marks].sort((a, b) => a.at - b.at)) {
     const last = groups.at(-1), x = left(mark.at);
     if (last && x - last.left < room) {
+      last.mixed ||= mark.kind !== last.kind;
       if (mark.count > last.most) { last.kind = mark.kind; last.most = mark.count; }
       last.to = mark.at; last.left = (left(last.from) + x) / 2; last.count += mark.count; last.lines.push(...mark.lines);
-    } else groups.push({ from: mark.at, to: mark.at, left: x, kind: mark.kind, count: mark.count, lines: [...mark.lines], most: mark.count });
+    } else groups.push({ from: mark.at, to: mark.at, left: x, kind: mark.kind, count: mark.count, lines: [...mark.lines], mixed: false, most: mark.count });
   }
   return groups.map(({ most: _, ...group }) => group);
 }

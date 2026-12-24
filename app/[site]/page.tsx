@@ -37,6 +37,7 @@ import { requestOrigin } from "@/lib/origin.ts";
 import { fill } from "@/lib/remember.ts";
 import { NotedBoard } from "@/components/notes/noted-board";
 import { marks } from "@/lib/query/marks.ts";
+import { unusualDays } from "@/lib/query/unusual.ts";
 import { placesShown } from "@/lib/places/credit.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
 import { PlacesCredit } from "@/components/app/places-credit";
@@ -67,13 +68,15 @@ export default async function Overview({ params, searchParams }: { params: Promi
     only ? stands ? accountTotals(site, range.from, range.to, own.filters) : null : productTotals(site, range.from, range.to), only ? stands ? accountTotals(site, range.previousFrom, range.previousTo, own.filters) : null : productTotals(site, range.previousFrom, range.previousTo),
     any.recurring && stands ? recurringTotals(site, range, own.filters) : null, known(site.id), whoCounted(site, range), marks(site, range, viewer),
   ]);
+  // On a large site looking for unusual days can take longer than the figures, and then their marks come afterwards.
+  const strange = seen && !only ? unusualDays(site, range).catch(() => []) : [];
   // The lists take longest. They wait in line behind the figures, and each comes into its card when it is there.
   const lists = seen ? open.map(key => later(page, choiceRows(site, range, key, { filters, limit: 11, results: results.length > 0, goal, renewals, brought: brought?.lists, viewer }))) : [];
-  const [web, [came, part], [past, pastPart], product, earlier, recurring, names, counted, noted] = await figures;
+  const [web, [came, part], [past, pastPart], product, earlier, recurring, names, counted, noted] = await figures, there = await Promise.race([strange, null]);
   const board = {
     ...boardOf(range, web, came, past, { came: part, past: pastPart }), since: sinceText(part, web.totals.visitors, site.timezone), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: <>{any.paid && (!renewals || !!came?.totals.repeat || !!past?.totals.repeat) && <WithoutRenewals on={!renewals} />}{names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />}</>,
-    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: noted, today: isoDate(new Date(), site.timezone) },
+    notes: { siteId: site.id, timezone: site.timezone, currency: site.currency, editable: can(member.role, "notes"), marks: noted, unusual: there ?? strange, filtered: only, today: isoDate(new Date(), site.timezone) },
   }, shared = { siteId: site.id, results, aim, currency: site.currency, added: range.added };
   const posts = Object.fromEntries(NEXT_PLACES.map(({ place }) => [place, `${carry(`/${site.id}/sources`, query, { view: "links", place })}#builder`]));
   return <Page title="Overview" actions={<>{can(member.role, "share") && <LinkButton href={carry(`/${site.id}/settings`, query, { tab: "sharing" })} variant="secondary">Share</LinkButton>}<FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>

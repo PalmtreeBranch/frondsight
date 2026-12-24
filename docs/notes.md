@@ -2,6 +2,14 @@
 
 Three months later nobody remembers why the line went up. A note does. It stands on the chart of the overview at its day: a new price, a release, a post that took off. Click a mark to read what happened, and what it brought.
 
+## Days unlike others
+
+On a chart by days, up to 92 of them, an exclamation mark stands above each day that had far more or far fewer visitors than usual. Point at the day, and one line says why: "Hacker News brought 412 visitors, usually 3."
+
+Each day is held against the same weekday of the eight weeks before, and against how much your days differ anyway. So a quiet Sunday and a site that grows are nothing special. It takes four weeks of visits and at least 20 visitors on one side to say anything. With a filter on there are no such marks, because they are about all visitors.
+
+Click any point of the chart and press **Notes** for everything about its days: what people wrote, and how the day compares with others like it.
+
 ## Write one
 
 On the overview press **Add a note**, or open **Notes** in the menu. A text or a link is enough. Without a time the note is about the whole day.
@@ -68,4 +76,6 @@ A list of up to 100 notes is taken too. The answer says for each whether it was 
 
 ## For Claude and other assistants
 
-`list_notes` reads them, so an assistant can say why a figure went up. See [Ask Claude](claude.md).
+`list_notes` reads them, so an assistant can say why a figure went up. Asked about a single day, it also says what was unusual about it.
+
+With the right "Write notes", an assistant also has `add_note`, `change_note` and `delete_note`. Ask it to note each release, or let an agent do it after a commit: with the id of the commit as `key`, a second try adds no second note. Such a note says which app wrote it. What an assistant deletes is only hidden, and **Hidden** under Notes brings it back. See [Ask Claude](claude.md).
