@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { Params } from "../lib/core/db.ts";
 import { siteById } from "../lib/core/sites.ts";
@@ -86,6 +86,9 @@ describe("a step that says what should not happen", () => {
     expect(found.map(step => [step.count, step.dropped, step.waiting, step.medianSeconds])).toEqual([[3, 1, 1, null], [1, 0, 0, null], [1, 0, 0, 24 * 3600]]);
     expect(found[1]).toMatchObject({ absent: true, label: 'Did not do "Left"' });
     const last = await runFunnel(site, shape(steps.slice(0, 2)), range, undefined, seen); expect([last.completed, last.medianSeconds, last.steps[0].waiting]).toEqual([1, null, 1]);
+    // Whoever is out a moment after the start cannot go on, however much of their time is left.
+    await event("signup", "2026-12-10T08:00:00Z", { account_id: "gone" }); await event("left", "2026-12-10T09:00:00Z", { account_id: "gone" });
+    const { steps: later, progress } = await runFunnel(site, shape(steps), range, undefined, seen); expect([later[0].count, later[0].dropped, later[0].waiting]).toEqual([4, 2, 1]); expect(progress.find(entry => entry.entity === "gone")).toMatchObject({ reached: 1, out: true });
   });
 });
 
@@ -111,6 +114,8 @@ describe("what a step is worth", () => {
     await view("/docs", "2026-12-02T09:10:00Z", { visitor_id: "v1" }); await pay("org", "2026-12-02T10:00:00Z", 50);
     const funnel = shape([{ page: "/pricing" }, { page: "/docs" }], { entity: "visitor" }), result = await runFunnel(site, funnel, range, undefined, now);
     expect(await revenueOf(site, funnel, range, result)).toEqual([50, 50]);
+    // What an account that is left out pays counts nowhere, also when somebody behind it came as a visitor before.
+    await insert("accounts", { site_id: "s1", id: "org", excluded: true }); expect(await revenueOf(site, funnel, range, result)).toBeNull(); await sql("update frondsight.accounts set excluded = false");
     expect((await peopleAt(site, funnel, result.progress, 0, "reached", now)).map(row => [row.entity, row.wentOn, row.visit?.id.slice(-1), row.channel])).toEqual([["v1", true, "0", "Direct"], ["v2", false, "1", "Direct"]]);
     expect(await originsAt(site, funnel, range, result, 0)).toEqual([{ by: "channel", rows: [{ value: "Direct", people: 2, wentOn: 1 }] }, { by: "country", rows: [{ value: "SE", people: 2, wentOn: 1 }] }, { by: "entry", rows: [{ value: "/pricing", people: 2, wentOn: 1 }] }]);
     // No visitor can reach what only an account does, whatever it is called.
@@ -126,6 +131,16 @@ it("works out who reached which step once for a page, and anew for a program", a
   expect((await seeFunnel(site, { ...funnel, steps: [{ event: "a", label: "Began" }, { event: "b" }] }, range)).steps[0]).toMatchObject({ count: 1, label: "Began" });
   expect((await seeFunnel(site, funnel, range)).progress).toEqual(first.progress); expect(await seeSteps(site, funnel, range)).toMatchObject({ entered: 1, steps: first.steps });
   expect((await runFunnel(site, funnel, range)).steps[0].count).toBe(2); expect((await seeFunnel(site, funnel, range, undefined, { channel: "Direct" })).entered).toBe(0);
+});
+
+it("keeps for a page what took long for five minutes, and what took no second for a quarter of one", async () => {
+  const site = await makeSite(), funnel = shape([{ event: "a" }, { event: "b" }]), many = async () => (await seeFunnel(site, funnel, range)).entered, real = performance.now.bind(performance); let later = 0, slow = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => real() + (later += slow)); try {
+    await event("a", "2026-12-02T10:00:00Z", { account_id: "one" }); expect(await many()).toBe(1); await event("a", "2026-12-02T10:00:00Z", { account_id: "two" });
+    later += 10_000; expect(await many()).toBe(1); later += 6_000; expect(await many()).toBe(2);
+    later += 400_000; slow = 1_500; expect(await many()).toBe(2); slow = 0; await event("a", "2026-12-02T10:00:00Z", { account_id: "three" });
+    later += 200_000; expect(await many()).toBe(2); later += 110_000; expect(await many()).toBe(3);
+  } finally { clock.mockRestore(); }
 });
 
 it("names nobody any more who was erased a moment ago", async () => {

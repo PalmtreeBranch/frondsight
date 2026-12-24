@@ -47,7 +47,7 @@ Visitors without an account have no name. Of them the list links to the visit in
 
 **Revenue** beside a step is what those who reached it paid from then on, until their time to finish was over. Refunds are taken off. Above the funnel you see what that makes for each one who began. Without any payment in that time, both are left out.
 
-Who reached which step is kept for five minutes, so opening another step or a file is quick.
+Who reached which step is kept for five minutes when it took a second or longer to work out, so opening another step or a file is quick.
 
 **What goes together with finishing** compares those who finished with those who stopped: what did the first group do early that the second did not? It takes at least ten of each. It shows what goes together, not what causes what, so treat it as a list of things to try.
 
