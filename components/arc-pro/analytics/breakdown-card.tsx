@@ -41,7 +41,7 @@ const markOf = (by: BreakdownKey, value: string) => { const flag = flagOf(by, va
 /** What a row says about a result. */
 const brought = (row: ListRow, result: Result) => row.brought?.[result.key] ?? 0;
 /** How wide the column of a result is, so that its name and its amounts have room. */
-const beside = ({ label, unit }: Result) => Math.min(104, Math.max(unit === "money" ? 72 : 64, Math.ceil(label.length * 6.6)));
+const beside = ({ label, unit }: Result) => Math.min(104, Math.max(unit === "money" ? 72 : 64, Math.ceil(label.length * 7.1)));
 interface List { id: string; rows?: ListRow[]; failed?: boolean; /** Why there is no list. */ said?: string; /** The one from before, while the next is on its way. */ old?: boolean }
 
 /** Only whoever looks at the map loads the shapes of the countries. */
