@@ -24,4 +24,4 @@ export const moneyOf = (renewals: boolean, alias: string) => (renewals ? `${alia
 
 /** How an address says it. It goes along from page to page, see `carry` in `lib/href.ts`. */
 export const withRenewals = (query: { renewals?: string | string[] | null }): boolean => query.renewals !== "without";
-export const WITHOUT = "Without renewals: only first payments count, less what went back of them.";
+export const WITHOUT = "Without renewals: only new payments count, less what went back of them.";

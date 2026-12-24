@@ -220,7 +220,7 @@ async function splitValues(site: Site, entity: Entity, by: Split, range: Pick<Ra
  * before the step was not brought by it. It is found by the account, else by the visitor who paid, and it counts once for a step
  * whoever of an account reached it. Null when nobody paid anything in this time.
  *
- * Without renewals only first payments count, see `money.ts`.
+ * Without renewals only new payments count, see `money.ts`.
  */
 export async function revenueOf(site: Site, funnel: FunnelShape, range: Pick<Range, "from" | "to">, { progress, now }: Pick<FunnelResult, "progress" | "now">, renewals = true): Promise<number[] | null> {
   if (!progress.length) return null;

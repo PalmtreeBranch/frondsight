@@ -116,9 +116,9 @@ const uuid = (value: unknown) => { if (!isUuid(value)) throw new Error("That id 
 const percent = (value: number) => Math.round(value * 1000) / 10;
 
 const modelOf = (value: unknown): Model => { if (value === undefined || value === "") return "first"; if (!isModel(value)) throw new Error(`credit must be one of ${Object.keys(MODELS).join(", ")}.`); return value; };
-/** Judged by first payments alone. */
+/** Judged by new payments alone. */
 const WHAT = { new: "new", renewal: "renewal", change: "upgrade", other: "other", back: "refund" } as const satisfies Record<PaidFor, string>;
-const RENEWALS = { renewals: { type: "boolean", description: "With false only first payments count, less what went back of them: renewals, upgrades and other later payments are left out of every sum. Default true." } };
+const RENEWALS = { renewals: { type: "boolean", description: "With false only new payments count, less what went back of them: renewals, upgrades and other later payments are left out of every sum. Default true." } };
 const withLater = (args: { renewals?: unknown }) => args.renewals !== false;
 /** The parts of revenue, by the names that they have for programs. */
 const paidFor = <T extends Pick<OutcomePoint, "renewed" | "changed" | "other">>({ renewed, changed, other, ...rest }: T) => ({ ...rest, renewals: renewed, upgrades: changed, otherPayments: other });

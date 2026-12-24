@@ -73,7 +73,7 @@ const PAID_FOR: Fields = {
 };
 const RESULTS: Fields = {
   ...BROUGHT, refunds: number("What was paid back, as a number below zero."),
-  firstPayments: number("What new customers paid the first time."), laterPayments: number("Every payment after a first one: the next three together."), ...PAID_FOR,
+  firstPayments: number("What was new: the first payment of a customer or of a subscription."), laterPayments: number("Every payment that was not new: the next three together."), ...PAID_FOR,
 };
 /** Visitors by whether they had been here before. */
 const COMERS = group("The visitors by whether they had been here before. The three add up to `visitors`.", {
@@ -177,7 +177,7 @@ const LEADS: Fields = {
 const LEAD_TOTALS: Fields = { ...LEADS, daysToCustomer: maybe(number("The median of the days from asking to paying.")), alreadyCustomers: number("Leads from somebody who had paid before. They count as leads and not as new customers.") };
 
 const PAID: Fields = {
-  revenue: number("What was paid, less what was paid back."), fresh: number("What new customers paid the first time."), repeat: number("Every payment after a first one: the next three together."), ...PAID_FOR, refunds: number("What was paid back, as a number below zero."), payments: number("How many payments. A refund is none."),
+  revenue: number("What was paid, less what was paid back."), fresh: number("What was new: the first payment of a customer or of a subscription."), repeat: number("Every payment that was not new: the next three together."), ...PAID_FOR, refunds: number("What was paid back, as a number below zero."), payments: number("How many payments. A refund is none."),
   leftOutUnlinked: sometimes(number("What was left out because no account is known. Only there with `renewals=false`.")),
   unlinked: number("The part of `revenue` from payments that name no account."), payers: number("Accounts that paid."), customers: number("Accounts that paid for the first time."),
 };

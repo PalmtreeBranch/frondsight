@@ -10,7 +10,7 @@ Revenue is everything that was paid in the period, less what was paid back. Besi
 
 Growth that comes from new customers and growth that comes from old ones look the same in the sum. So the bars and the boxes below them keep them apart:
 
-- **New** is the first payment of a customer.
+- **New** is the first payment of a customer. The first one of another subscription is new too, also when that customer already pays for one.
 - **Renewals** are the later payments of a subscription, month after month or year after year.
 - **Upgrades** are what somebody paid for a larger plan, or for more seats.
 - **Other payments** came after the first one, and nobody said what for. A second purchase in a shop is one, and so is a payment that does not say who paid.
