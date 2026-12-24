@@ -5,6 +5,7 @@ import PublicLayout from "../app/(public)/layout.tsx";
 import DocsLayout from "../app/(public)/docs/layout.tsx";
 import SearchPage, { metadata } from "../app/(public)/docs/search/page.tsx";
 import * as answers from "../app/(public)/docs/search.json/route.ts";
+import { findFor } from "../components/public/docs/search.tsx";
 import { library } from "../lib/docs/read.ts";
 import { near, search } from "../lib/docs/search.ts";
 import { WORDS } from "../lib/docs/words.ts";
@@ -120,5 +121,13 @@ describe("the page and the list below the field", () => {
     for (let i = 0; i < 61; i++) last = (await ask(stranger, "mrr", from("203.0.113.9"))).status;
     expect(last).toBe(429); expect((await ask(stranger, "mrr", from("203.0.113.10"))).status).toBe(200);
     stranger.headers.set("x-forwarded-for", "203.0.113.9"); expect(words(await open(stranger, "mrr"))).toContain("That was a lot of searches in a short time.");
+  });
+  it("take only what a search answers, whatever else comes back", async () => {
+    // While a new version starts, something in between can answer for it, with a page, with nothing or with other JSON.
+    const all = [{ to: "/docs/live", page: "Who is there now", line: [["Live", true]] }], asked: string[] = []; off = () => vi.unstubAllGlobals();
+    const from = async (answer: () => Response | Promise<Response>) => { vi.stubGlobal("fetch", async (to: string) => { asked.push(to); return answer(); }); return findFor("a&b=%_ é"); };
+    expect(await from(() => Response.json({ found: all }))).toEqual(all); expect(asked).toEqual(["/docs/search.json?q=a%26b%3D%25_%20%C3%A9"]); expect(await from(() => Response.json({ found: [] }))).toEqual([]);
+    for (const odd of [{}, null, 7, "found", [], { found: null }, { found: "all" }, { found: { length: 3 } }]) expect(await from(() => Response.json(odd)), JSON.stringify(odd)).toBeUndefined();
+    expect(await from(() => new Response("<html>"))).toBeUndefined(); expect(await from(() => new Response(null, { status: 204 }))).toBeUndefined(); expect(await from(() => Response.json({ found: all }, { status: 429 }))).toBeUndefined(); expect(await from(() => Promise.reject(new TypeError("offline")))).toBeUndefined();
   });
 });
