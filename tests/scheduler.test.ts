@@ -348,11 +348,11 @@ describe("what a site no longer keeps", () => {
   it("does not take a day too many at the end of a month, and what comes in is turned away by the same day", async () => {
     const all = ["02-27", "02-28", "03-01", "03-02", "03-03", "03-04"], noon = (day: string) => `2026-${day}T12:00:00Z`;
     const days = async (months: number, now: string) => {
-      await sql("delete from frondsight.events"); for (const day of all) await event("x", noon(day)); await dropOldData({ id: "s1", retention_months: months }, at(now));
+      await sql("delete from frondsight.events"); await sql("update frondsight.sites set gone_until = null"); for (const day of all) await event("x", noon(day)); await dropOldData({ id: "s1", retention_months: months }, at(now));
       const [{ first }] = await sql("select to_char(min(ts), 'MM-DD') as first from frondsight.events"); expect(all.find(day => !tooOld({ retention_months: months }, { ts: at(noon(day)), name: "x" }, at(now)))).toBe(first); return first;
     };
     undo.push(hostedOn()); await makeSite("s1");
-    expect(await days(1, "2026-03-31T00:00:00Z")).toBe("02-28"); expect(await days(1, "2026-04-02T00:00:00Z")).toBe("03-02"); expect(await days(24, "2028-02-29T13:00:00Z")).toBe("03-01"); expect(await days(1, "2026-03-28T13:00:00Z")).toBe("03-01");
+    expect(await days(1, "2026-03-31T00:00:00Z")).toBe("02-28"); expect(await days(1, "2026-04-02T00:00:00Z")).toBe("03-02"); expect(await days(24, "2028-02-29T13:00:00Z")).toBe("02-28"); expect(await days(1, "2026-03-28T13:00:00Z")).toBe("02-28");
   });
 
   const person = (name: string, seen: string | null) => insert("users", { site_id: "s1", id: name, account_id: "acme", first_seen_at: "2024-01-01", last_seen_at: seen });

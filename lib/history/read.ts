@@ -39,7 +39,9 @@ export function wholeDays({ from, to }: Pick<Range, "from" | "to">, timeZone: st
   return [day(new Date(from.getTime() - 1)) === first ? moveDay(first, 1) : first, moveDay(day(to), -1)];
 }
 
-export interface Asked { filters?: Filters; /** What a point of the chart stands for. */ per?: Bucket; /** The list that is asked for. */ list?: ListKey }
+export interface Asked { filters?: Filters; /** What a point of the chart stands for. */ per?: Bucket; /** The list that is asked for. */ list?: ListKey; /** Who asks for a list of events. A shared page, and whoever says nothing, gets what the browser sent. */ sees?: Sees }
+/** `members` may see everything but money, and `money` is for whoever may see accounts. */
+export type Sees = "share" | "members" | "money";
 /** What a rest row is for a test: some value, and never one that somebody asks for. So "is not" and "does not contain" let it through. */
 const tested = (column: string) => (column === "channel" ? "(case when d.rest then coalesce(d.channel, chr(1)) else d.channel end)" : `(case when d.rest then chr(1) else d.${column} end)`);
 /** The channel of a rest row is known when the tool told it. */
@@ -51,10 +53,12 @@ export interface PastSql {
   /** The same as `from`, for the visitors that a share is a part of. Ask for it only when it is used, because it adds to `params`. */ whole(): string;
 }
 /** The rows that count for a question, for a statement of your own. */
-export function pastSql(params: Params, site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, { filters = {}, per = "day", list }: Asked = {}): PastSql {
+export function pastSql(params: Params, site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, { filters = {}, per = "day", list, sees = "share" }: Asked = {}): PastSql {
   const [first, last] = wholeDays(range, site.timezone), tests = testsOf(filters), kind = kindFor(filters, per, list), column = (list && PLACE[list]?.[1]) ?? "value";
+  // Our own totals leave out hosts, so a list of them is about the other days alone. Their events say who may see them.
+  const hosts = list === "host" || tests.some(({ key }) => key === "host") ? ["i.source <> 'own'"] : [], who = `(d.seen_by is null or d.seen_by = any('{${sees === "money" ? "members,money" : sees}}'))`;
   const of = (kind: Kind | null) => `frondsight.imported d join frondsight.imports i on i.id = d.import_id and i.ready and (i.days is null or i.days @> d.day) where ${kind === null || last < first ? "false"
-    : [`d.site_id = ${params.add(site.id)}`, `d.kind = ${params.add(kind)}`, `d.day between ${params.add(first)}::date and ${params.add(last)}::date`, ...tests.map(test => passes(params, tested(PLACE[test.key]![1]), test))].join(" and ")}`;
+    : [`d.site_id = ${params.add(site.id)}`, `d.kind = ${params.add(kind)}`, `d.day between ${params.add(first)}::date and ${params.add(last)}::date`, ...hosts, ...(kind === "event" ? [who] : []), ...tests.map(test => passes(params, tested(PLACE[test.key]![1]), test))].join(" and ")}`;
   // With a filter the whole is everybody who passes, and without one it is every visitor. A list that has no answer here is only about visits, and so is its whole.
   return { from: of(kind), value: shown(column), whole: () => of(kind && (tests.length ? kind : "all")) };
 }

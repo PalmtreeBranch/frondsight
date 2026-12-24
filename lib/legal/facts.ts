@@ -62,7 +62,7 @@ export function facts() {
     people: "Everybody in a workspace sees all of its sites, or only those that you choose for them.",
 
     // Keeping, leaving and deleting.
-    history: `Visits and events are kept for ${many(HISTORY_MONTHS, "month")}, or for a shorter time that you choose. Older ones are not taken in. Payments, subscriptions, leads and accounts stay until you delete them.`,
+    history: `Visits and events are kept for ${many(HISTORY_MONTHS, "month")}, or for a shorter time that you choose. After that their totals by day stay, until you delete them or switch that off. Older visits and events are not taken in. Payments, subscriptions, leads and accounts stay until you delete them.`,
     ended: withPlans(`When a trial or a plan is over, the reports close. We go on collecting for ${many(COLLECT_DAYS, "day")} and keep your data for ${KEEP_DAYS}, so you can come back or take it with you.`),
     leave: paid ? `You can leave on any day. Cancel your plan, and your data can be downloaded for ${many(KEEP_DAYS, "day")} after it ends. Delete your workspace, and it goes sooner.` : "You can leave on any day. Download your data, and delete your workspace.",
     export: "An admin can download the data of a site on any day, one file for each kind of data, with every value as it is stored. FrondSight cannot read these files back in yet.",

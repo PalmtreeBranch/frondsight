@@ -4,6 +4,7 @@ import { dropOldKeys } from "../auth/making.ts";
 import { dropOldLinks } from "../accounts/links.ts";
 import { dropOldApps } from "../auth/oauth.ts";
 import { runChores } from "../chores/run.ts";
+import { letGo } from "../history/totals.ts";
 import { keptSince } from "../ingest/event.ts";
 import { attributeAccounts, dropOldSalts } from "../ingest/identity.ts";
 import { LEAD } from "../ingest/leads.ts";
@@ -73,22 +74,30 @@ for (const [table, old] of [["crawls", "hour < $2"], ["skipped", "day < $2::date
   select (select count(*) from old) as found, (select count(*) from gone) as gone` });
 
 /**
- * Deletes visits and events that are older than the site keeps them. Payments, subscriptions, leads and accounts stay. A hosted
- * install also forgets people who were not seen since and have nothing left, and which alerts went out. It goes in small steps,
- * so new events never wait for a long delete, and for about `forMs`. What is left then goes the next time.
+ * Deletes visits and events that are older than the site keeps them, a day at a time, and the oldest first. Unless somebody
+ * switched that off, the totals of a day are written down before anything of it goes. Payments, subscriptions, leads and accounts
+ * stay. A hosted install also forgets people who were not seen since and have nothing left, and which alerts went out. It goes in
+ * small steps, so new events never wait for a long delete, and for about `forMs`. What is left then goes the next time.
  */
-export async function dropOldData(site: Pick<Site, "id" | "retention_months">, now = new Date(), forMs = Infinity): Promise<number> {
-  const began = performance.now(), before = keptSince(site, now);
-  if (!before) return 0;
+export async function dropOldData(site: Pick<Site, "id" | "retention_months"> & Partial<Pick<Site, "timezone" | "gone_until">>, now = new Date(), forMs = Infinity): Promise<number> {
+  const began = performance.now(), since = keptSince(site, now);
+  if (!since) return 0;
   let dropped = 0;
-  for (const { size, visits, people, text } of OLD) {
-    if (people && !hosted()) continue;
-    for (let found = size; found === size;) {
-      const { rows: [row] } = await step(site.id, db => db.query(text, [site.id, before, size]));
-      found = row.found;
-      if (visits) dropped += row.gone;
-      if (performance.now() - began > forMs) return dropped;
+  // What was let go the last time and is still there goes before another day does.
+  for (let before = site.gone_until ?? null, more = true; ;) {
+    if (before) for (const { size, visits, people, text } of OLD) {
+      if (people && !hosted()) continue;
+      for (let found = size; found === size;) {
+        const until = before, { rows: [row] } = await step(site.id, db => db.query(text, [site.id, until, size]));
+        found = row.found;
+        if (visits) dropped += row.gone;
+        if (performance.now() - began > forMs) return dropped;
+      }
     }
+    if (!more) break;
+    const last: Date | null = before;
+    ({ until: before, more } = await letGo(site.id, since));
+    if (!before || (!more && last && before <= last)) break;
   }
   return dropped;
 }

@@ -5,6 +5,7 @@ import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { countedAll } from "../money/counted.ts";
 import { isOwn, ownPayments } from "../payments/own.ts";
+import { localDate, localMidnight } from "../query/range.ts";
 import { sizeOf, tally, there } from "../usage/meter.ts";
 import { goneAmong } from "./erase.ts";
 import { LIFECYCLE } from "./lifecycle.ts";
@@ -86,14 +87,18 @@ export function readTime(value: unknown, now: Date): Date | string {
   return at;
 }
 
-/** From when on a site keeps its visits and events. Null when it keeps all of them. */
-export function keptSince({ retention_months: months }: Pick<Site, "retention_months">, now: Date): Date | null {
+/**
+ * From when on a site keeps its visits and events: the beginning of a day where the site is, because a day goes as a whole. Null
+ * when it keeps all of them. What went once does not come back, also when the time is made longer.
+ */
+export function keptSince({ retention_months: months, timezone = "UTC", gone_until: gone }: Pick<Site, "retention_months"> & Partial<Pick<Site, "timezone" | "gone_until">>, now: Date): Date | null {
   if (!months) return null;
   const since = new Date(now);
   since.setUTCMonth(since.getUTCMonth() - months);
   // A month before the 31st can be a day that does not exist. It would come out later, and take a few days too many.
   if (since.getUTCDate() !== now.getUTCDate()) since.setUTCDate(0);
-  return since;
+  const { year, month, day } = localDate(since, timezone), begin = localMidnight(year, month, day, timezone);
+  return gone && gone > begin ? gone : begin;
 }
 /** What `dropOldData` never deletes, next to everything with revenue: leads, and what a subscription tells. */
 const KEPT: readonly string[] = ["lead", ...LIFECYCLE];
@@ -102,7 +107,7 @@ const KEPT: readonly string[] = ["lead", ...LIFECYCLE];
  * it is not even taken in, or a server that sends five years again and again would have them stored, counted and deleted
  * each time.
  */
-export function tooOld(site: Pick<Site, "retention_months">, event: Pick<StoredEvent, "ts" | "name" | "revenue">, now = new Date()): boolean {
+export function tooOld(site: Parameters<typeof keptSince>[0], event: Pick<StoredEvent, "ts" | "name" | "revenue">, now = new Date()): boolean {
   const since = hosted() ? keptSince(site, now) : null;
   return !!since && event.ts < since && (event.revenue ?? null) === null && !KEPT.includes(event.name);
 }

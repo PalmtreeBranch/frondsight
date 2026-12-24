@@ -6,6 +6,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 
 ## Next
 
+- **Numbers stay when visits go.** A day whose visits are too old leaves its totals behind: visitors, page views, and its sources, pages, countries, devices and events, without anybody in them. So this year can still be compared with the one three years ago. Settings, Site, "How long data is kept" has a switch for it, and a button that deletes them. A site that already deleted visits after a time of its own choice keeps nothing until you switch it on.
+- **Visits are deleted by whole days.** Until now a day could be cut at noon.
 - **Keys and connected apps do what you tick for them.** Everybody makes keys under Settings, API and assistants: with rights, for one site, some or all, and with an end if you like. A key can be changed, renewed while the old secret goes on for a day or a week, and taken over from somebody who left. Claude and others can write notes and change settings when you allow it. What is connected now goes on as it did, and only reads.
 - **A key that is good for something else gets 403 and no longer 401.** `code` and `error` say which right is missing. A program that opens several sites says which one with `?site=`.
 - **The API guesses nothing.** A setting that is misspelt, empty, written twice or of the wrong kind is refused with a sentence, a word for programs and what was probably meant. Until now it was passed over. A wrong address is answered in the same way. Every answer says how many requests are left, and a key has 60 a minute on a service.
