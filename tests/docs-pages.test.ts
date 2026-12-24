@@ -135,6 +135,8 @@ describe("the pages", () => {
       const levels = [...html.matchAll(/<h([1-6])\b/g)].map(match => Number(match[1])); expect(levels.filter(level => level === 1), path).toHaveLength(1);
       expect(levels.every((level, i) => level <= (levels[i - 1] ?? 0) + 1), `${path}: ${levels}`).toBe(true);
       expect(new Set(ids.get(path)).size, path).toBe(ids.get(path)!.length);
+      // Every table that scrolls is a place of its own to whoever hears the page, so two of them need two names.
+      const places = [...html.matchAll(/ role="region" aria-label="([^"]*)"/g)].map(match => match[1]); expect(places.filter((name, i) => places.indexOf(name) !== i), path).toEqual([]);
       expect(/undefined|\[object|NaN/.exec(words(html.replace(/<pre[\s\S]*?<\/pre>/g, ""))), path).toBeNull();
       for (const href of new Set(attributes(html, "href"))) {
         const [to, part] = href.split("#"), file = /^https:\/\/github\.com\/PalmtreeBranch\/frondsight\/(?:blob|edit)\/main\/([^?#]+)$/.exec(to)?.[1];

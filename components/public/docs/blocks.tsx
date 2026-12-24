@@ -34,10 +34,10 @@ function fieldIn([first]: Block[]): { name: string; kind: string; words: Words }
 
 /** Guides give a file its name in bold right above its lines. The two belong together, as do a sentence and the list or table it leads to. */
 export function Blocks({ blocks, around, about }: { blocks: Block[]; around: Around; /** What the last heading said, for whoever hears the page. */ about: string }): ReactNode {
-  let said = about;
+  let said = about, tables = 0;
   return blocks.map((block, i) => {
     if (block.kind === "heading") {
-      const Heading = `h${Math.min(6, block.level)}` as "h2"; said = plain(block.words);
+      const Heading = `h${Math.min(6, block.level)}` as "h2"; said = plain(block.words); tables = 0;
       return <Heading key={i} id={block.id}><a href={`#${block.id}`}><Say words={block.words} around={{ ...around, place: undefined }} /></a></Heading>;
     }
     if (block.kind === "text") return <p key={i}><Say words={block.words} around={around} /></p>;
@@ -49,7 +49,8 @@ export function Blocks({ blocks, around, about }: { blocks: Block[]; around: Aro
       const List = block.first === undefined ? "ul" : "ol";
       return <List key={i} start={block.first === 1 ? undefined : block.first} className={block.boxes ? styles.boxes : undefined}>{block.items.map((item, i) => <li key={i}>{item.length === 1 && item[0].kind === "text" ? <Say words={item[0].words} around={around} /> : <Blocks blocks={item} around={around} about={said} />}</li>)}</List>;
     }
-    return <div key={i} className={`${ui.tableScroll} ${styles.table}`} tabIndex={0} role="region" aria-label={`${said}, a table`}><table>
+    // Whoever hears the page tells two tables under one heading apart by their number.
+    return <div key={i} className={`${ui.tableScroll} ${styles.table}`} tabIndex={0} role="region" aria-label={`${said}, ${++tables > 1 ? `table ${tables}` : "a table"}`}><table>
       <thead><tr>{block.head.map((cell, i) => (cell.length ? <th key={i} scope="col"><Say words={cell} around={around} /></th> : <td key={i} />))}</tr></thead>
       <tbody>{block.rows.map((row, i) => <tr key={i}>{row.map((cell, i) => (i ? <td key={i}><Say words={cell} around={around} /></td> : <th key={i} scope="row"><Say words={cell} around={around} /></th>))}</tr>)}</tbody>
     </table></div>;
