@@ -22,6 +22,7 @@ import Retention from "../app/[site]/retention/page.tsx";
 import Revenue from "../app/[site]/revenue/page.tsx";
 import Sources from "../app/[site]/sources/page.tsx";
 import Visits from "../app/[site]/visits/page.tsx";
+import { GET as TABLE } from "../app/api/app/[site]/export/route.ts";
 import { GET as VALUES } from "../app/api/app/[site]/values/route.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { lookAgain } from "../lib/places/file.ts";
@@ -78,6 +79,20 @@ it("a list by place names the file, and no other list", async () => {
   for (const [name, setting, query] of [["sources", "by", {}], ["leads", "by", {}], ["revenue", "by", { view: "payments" }], ["revenue", "split", { view: "recurring" }]] as ["sources" | "leads" | "revenue", string, object][]) {
     for (const by of ["region", "city"]) expect(await list(name, { ...query, [setting]: by }), `${name} by ${by}`).toEqual([1, 1]);
     expect(await list(name, { ...query, [setting]: "country" }), name).toEqual([0, 1]); expect(await list(name, { ...query, [setting]: "channel" }), name).toEqual([0, 0]);
+  }
+  // Behind a number of such a list stand accounts, and above them the place.
+  for (const [by, row, said] of [["city", "SE:Norrbotten:Kiruna", [1, 1]], ["country", "SE", [0, 1]], ["channel", "Email", [0, 0]]] as const) expect(await list("accounts", { new: "signed_up", by, row }), by).toEqual(said);
+});
+
+it("so does a table by place in its first line, and an answer to a program", async () => {
+  const line = async (report: string, asked: string) => (await (await me.ask(TABLE, `/api/app/s1/export?report=${report}&${asked}`, { site: "s1" })).text()).replace(/^\uFEFF/, "").split("\r\n")[0];
+  for (const [table, setting] of [["breakdown", "by"], ["sources", "by"], ["leads", "by"], ["revenue", "by"], ["recurring", "split"]]) {
+    expect(await line(table, `${setting}=region`), table).toMatch(`"Region, ${CREDIT}",`); expect(await line(table, `${setting}=city`), table).toMatch(`"City, ${CREDIT}",`);
+    for (const by of ["country", "channel", "whole_link"]) expect(await line(table, `${setting}=${by}`), table).not.toContain(LINK);
+  }
+  for (const name of ["get_breakdown", "get_sources", "get_leads", "get_revenue", "get_recurring"]) {
+    const ask = async (by: string) => { const { note, places_from } = await reportByName(name)!.run(site, { by, range: "30d" }) as Record<string, unknown>; return [note, places_from]; };
+    for (const by of ["region", "city"]) expect(await ask(by), name).toEqual(["Estimated from the visitor's network.", [CREDIT]]); expect(await ask("channel"), name).toEqual([undefined, undefined]);
   }
 });
 

@@ -3,6 +3,7 @@ import { QuerySelect, QueryTabs, RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Pager } from "@/components/app/pager";
+import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Download, Page, Table, ui } from "@/components/app/ui";
 import { sql } from "@/lib/core/db.ts";
 import { plural } from "@/lib/core/sites.ts";
@@ -35,6 +36,7 @@ export async function Newcomers({ opened: { site, member, range, query }, asked 
       {(asksVisit(filters) || row) && <div style={{ minWidth: 200 }}><QuerySelect name="credit" label="Give the credit to" fallback="first" value={asked.model} options={CREDIT} /></div>}
     </div>
     {limited && <p className={ui.breakAll}>{only} <Link className={ui.link} href={withQuery(path, query, { seen: null, by: null, row: null, p: null })}>Show all of them</Link></p>}
+    {row && <PlacesCredit by={row.by} />}
     {hidden ? <p className={ui.card}>{hidden}</p> : !rows.length ? (any && !limited ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none={paid ? "Nobody paid for the first time in this period." : "Nobody signed up in this period."} /> : <p className={ui.card}>{people.length ? "There is nothing on this page." : limited ? "There is nobody like that in this period." : paid ? "Nobody paid for the first time in this period." : "Nobody signed up in this period."}</p>)
       : <Table label={paid ? `New paying ${nouns}` : `New ${nouns}`} head={[{ label: site.account_noun.charAt(0).toUpperCase() + site.account_noun.slice(1) }, { label: paid ? "Paid first" : "Signed up" }, ...(shared ? [{ label: "Counts for", num: true }] : []), { label: "Last seen" }, { label: "Revenue", num: true }, { label: "Channel" }]}>
         {rows.map(one => <tr key={one.account ?? `user ${one.user}`}>
