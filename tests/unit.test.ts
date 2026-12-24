@@ -103,7 +103,7 @@ describe("client", () => {
   it("knows every bot of the list that has a name, and takes no person and no app for one", () => {
     const people: string[] = JSON.parse(readFileSync(new URL("bots/people.json", import.meta.url), "utf8")); expect(people.length).toBeGreaterThan(50); expect(people.filter(isBot)).toEqual([]);
     expect(BOTS.filter(bot => bot.agent && bot.match.length && !isBot(bot.agent)).map(bot => bot.id)).toEqual([]);
-    for (const [agent, os] of [["okhttp/4.12.0", "Android"], ["okhttp/5.0.0-alpha.14", "Android"], ["Dart/3.5 (dart:io)", "Other"], ["ktor-client", "Other"]]) { expect(isBot(agent), agent).toBe(false); expect(parseUa(agent), agent).toEqual({ os, browser: "App", device: "Mobile" }); }
+    for (const [agent, os] of [["okhttp/4.12.0", "Android"], ["okhttp/5.0.0-alpha.14", "Android"], ["Dart/3.5 (dart:io)", "Other"], ["ktor-client", "Other"], ["Acme%20Shop/42 CFNetwork/3826.500.131 Darwin/25.0.0", "iOS"]]) { expect(isBot(agent), agent).toBe(false); expect(parseUa(agent), agent).toEqual({ os, browser: "App", device: "Mobile" }); }
     for (const agent of ["okhttpbot/1.0 (+https://example.com/bot)", "Dartmouth/1.0", "python-requests/2.32.0 okhttp"]) expect(isBot(agent), agent).toBe(true);
   });
 });

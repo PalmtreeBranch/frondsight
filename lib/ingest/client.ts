@@ -9,13 +9,13 @@ import { isCloudflare } from "./cloudflare.ts";
 // "Cubot" is a phone maker, so "bot" has to end a word or be followed by what crawlers write after it.
 const BOT = /(?<!cu)bot(?:\b|[^a-z])|bots\b|robot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit|embedly|quora link|pingdom|uptime|monitor|curl|wget|python|axios|node-fetch|undici|go-http|java\/|phantom|puppeteer|playwright|selenium|gptbot|bytespider/i;
 /** What an app on a phone sends with. Whoever reads a website with these runs no script, so what they send is meant for us. */
-const APP = /^(okhttp|ktor-client|Dart)\b/i, OURS = /^FrondSight-App\//;
+const APP = /^(okhttp|ktor-client|Dart)\b/i, APPLE = / CFNetwork\/[\d.]+ Darwin\/[\d.]+$/, OURS = /^FrondSight-App\//;
 
 /** The rough look comes first, because it also finds what has no name on the list. Some name themselves only in a way that the list knows, such as Perplexity-User. */
 export const isBot = (ua: string) => (ua.length < 20 && !APP.test(ua)) || BOT.test(ua) || isKnownBot(ua);
 
 export function parseUa(ua: string, width?: number) {
-  const app = APP.exec(ua)?.[1].toLowerCase(); if (app) return { os: app === "okhttp" ? "Android" : "Other", browser: "App", device: "Mobile" };
+  const app = APPLE.test(ua) ? "ios" : APP.exec(ua)?.[1].toLowerCase(); if (app) return { os: app === "ios" ? "iOS" : app === "okhttp" ? "Android" : "Other", browser: "App", device: "Mobile" };
   const os = /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "Other";
   const browser = OURS.test(ua) ? "App" : /EdgA?\/|EdgiOS/.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /FBAN|FBAV/.test(ua) ? "Facebook app" : /Instagram/.test(ua) ? "Instagram app"
     : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "Other";
