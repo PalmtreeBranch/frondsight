@@ -265,6 +265,15 @@ describe("Whose a name is", () => {
     const [a, b] = [await customer("a"), await customer("b")]; await addName(b, jo, "stats.acme.com"); await look(b.id, "stats.acme.com"); await earlier(8 * DAY); await look(b.id, "stats.acme.com");
     await ready(a); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("waiting"); expect((await view(a))!.stage).toBe("ready");
   });
+  it("whoever types it only when the record is there holds nobody up either", async () => {
+    const [a, b] = [await customer("a"), await customer("b")]; await addName(a, jo, "stats.acme.com"); await look(a.id, "stats.acme.com"); lead("stats.acme.com");
+    await addName(b, jo, "stats.acme.com"); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.records).toMatchObject([{ type: "TXT" }]);
+    await tend(a.id, "stats.acme.com", 8_000); expect((await view(a))!.stage).toBe("ready"); expect((await view(b))!.stage).toBe("waiting");
+  });
+  it("whoever took it away does not learn that somebody else has it by now", async () => {
+    const [a, b] = [await customer("a"), await customer("b")]; await ready(a); await removeName(a.id, "stats.acme.com"); const before = (await view(a))!.says; expect(before).toMatch(/^Removed\. Its place is free again on /);
+    await addName(b, jo, "stats.acme.com"); prove(b); await tend(b.id, "stats.acme.com", 8_000); expect((await view(b))!.stage).toBe("ready"); expect((await view(a))!.says).toBe(before); expect(await letters()).toHaveLength(0);
+  });
   it("in one workspace it can move, but never stand twice", async () => {
     const a = await customer("a"), b = await customer("b", { workspace_id: a.workspace_id }); await ready(a);
     await expect(addName(b, jo, "stats.acme.com")).rejects.toThrow("Another site of your workspace has stats.acme.com already. Remove it there first, or take another name."); await expect(addName(a, jo, "stats.acme.com")).rejects.toThrow("stats.acme.com is on the list already.");
