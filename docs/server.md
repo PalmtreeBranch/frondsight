@@ -27,6 +27,8 @@ Leave the amount out when Stripe or another [payment provider](payments.md) is c
 
 ## Any other language
 
+Python, PHP, Ruby, Go and whatever else can send JSON over HTTP:
+
 ```bash
 curl https://analytics.example.com/api/v1/events \
   -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \

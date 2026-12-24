@@ -92,9 +92,12 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Whoever was erased stays away with their payments too. Those of a buyer without a number at the provider could come back without a name when it was read again.
 - A table of yours can name its subscriptions and customers by their ids at any payment provider, and not only at Stripe. A subscription at Paddle, Dodo Payments or Creem that also stood in your table counted twice, and is put right after the update.
 - Events says which payment provider an event came from, also when that is not Stripe, and splits payments by product before the number of the customer.
+- The documentation can be read in the browser, under `/docs`: by everybody on a service, and on an install of your own by whoever is signed in. It has a search, the lines to copy carry your own address and the id of your site, and every report and address of the API has a page with all its fields and a form that asks for your own numbers. An assistant gets each page as Markdown, and beside [Claude](docs/claude.md) there are steps for ChatGPT, Codex and Cursor. [All chapters](docs/README.md).
+- Help is new in the menu. It says what the open page is for, leads to its chapter, searches the docs, shows what is new, and begins the mail to whoever runs FrondSight for you.
+- A report that is asked for a day that does not exist, such as 2026-02-31, says so. Until now it took 3 March for it.
 - A server for running FrondSight as a service gets ready by itself from one file, and `./service.sh setup` asks for the rest and tries each answer at once. Until you let strangers in, the public pages say that the service is being set up. `./service.sh ready` says what is still missing. [Running it as a service](docs/service.md#the-first-start) has the steps.
 
-## 0.2.0
+## 0.2.0, 22 December 2026
 
 **Where customers come from**
 
@@ -169,6 +172,6 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 
 If you ran 0.1.0 on a public address, update.
 
-## 0.1.0
+## 0.1.0, 22 December 2026
 
 The first version: website and product analytics, funnels, retention, journeys, accounts, revenue from Stripe, reading from your own Postgres, alerts, a weekly summary and reports for Claude.

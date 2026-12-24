@@ -12,6 +12,7 @@ interface Told { name: string; title: string; description: string; input: Schema
 export interface Report extends Told {
   /** What the answer holds, each field with one sentence. */ output: Record<string, unknown>;
   /** What somebody needs to ask it at all. Fields that need more are left out for whoever lacks it, and `leftOut` in the answer names them. */ right: Right;
+  /** Why it knows no filters, for a report without that setting. */ everybody?: string;
   scope?: undefined;
   run(site: Site, args: Record<string, unknown>, viewer: Viewer): Promise<unknown>;
 }

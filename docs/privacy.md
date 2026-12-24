@@ -1,6 +1,6 @@
 # Privacy
 
-This page is about an install that you run yourself. Where somebody else runs FrondSight for you, the pages `/privacy` and `/dpa` of that service count.
+This page is about an install that you run yourself. Where somebody else runs FrondSight for you, the privacy notice of that service counts, `/privacy`, and its data processing agreement, `/dpa`.
 
 FrondSight works with ids instead of people.
 

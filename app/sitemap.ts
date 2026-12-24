@@ -2,6 +2,8 @@ import type { MetadataRoute } from "next";
 import { notFound } from "next/navigation";
 import { PUBLIC_PAGES } from "@/components/public/pages.ts";
 import { hosted } from "@/lib/core/env.ts";
+import { releases } from "@/lib/docs/news.ts";
+import { library } from "@/lib/docs/read.ts";
 import { signupOpen } from "@/lib/operator.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 
@@ -10,5 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (!hosted()) notFound();
   const origin = await requestOrigin();
-  return (signupOpen() ? PUBLIC_PAGES : []).map(path => ({ url: origin + path }));
+  if (!signupOpen()) return [];
+  // Only of the versions is it known when their pages changed last.
+  return [...[...PUBLIC_PAGES, ...[...library().all.keys()].map(path => `/docs/${path}`)].map(path => ({ url: origin + path })), ...releases().map(({ version, day }) => ({ url: `${origin}/news/${version}`, ...(day && { lastModified: day }) }))];
 }

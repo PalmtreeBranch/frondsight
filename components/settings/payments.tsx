@@ -203,7 +203,7 @@ export async function PaymentSettings({ site, member, origin, open }: { site: Si
       {locked ? can(member.role, "plan") ? <Locked standing={place} workspaceId={site.workspace_id} /> : <p className={ui.muted}>{lockedText(place)}</p> : no && rows.length > 0 && <Notice tone="warning" title="Nothing is read right now" action={<LinkButton href={plans} variant="secondary">See the plans</LinkButton>}>{no.text}</Notice>}
       {shown.length > 0 && <div className={ui.group}>
         {shown.map(row => <PaymentCard key={row.guide.id} siteId={site.id} row={row} editable={editable} locked={locked} first={open === row.guide.id} />)}
-        {editable && !locked && <div className={styles.provider}><div className={styles.head}><div className={styles.names}><strong>Another one</strong></div><LinkButton href="/docs/server" plain variant="secondary">How it works</LinkButton></div>
+        {editable && !locked && <div className={styles.provider}><div className={styles.head}><div className={styles.names}><strong>Another one</strong></div><LinkButton href="/docs/selling#another-provider-or-invoices-of-your-own" plain variant="secondary">How it works</LinkButton></div>
           <div className={styles.text}><p>An app store, Lemon Squeezy, a bank: your server can send the payments that anybody else takes, and they count in the same way.</p></div></div>}
       </div>}
       {!editable && !locked && <>{!rows.length && <p className={ui.muted}>No provider is connected.</p>}<p className={ui.hint}>Something to connect or to change here? <AskAdmin workspace={site.workspace_id} right="share" /></p></>}

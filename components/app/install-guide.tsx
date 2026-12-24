@@ -69,6 +69,7 @@ export function InstallStatus({ siteId, origin, editable = true, stopped: known 
       <li>Put <span className={ui.code}>data-debug="true"</span> on the script tag and look in the browser console on your site. It says there what was sent, and what was left out and why.</li>
       <li>A content security policy has to allow {origin} in script-src and connect-src.</li>
       <li>If you once left your own visits out, open your site with <span className={ui.code}>?frondsight=count</span> after the address.</li>
+      <li><a className={ui.link} href="/docs/tracking#when-nothing-arrives">When nothing arrives</a> in the documentation says what each answer of the server means.</li>
     </ul></details>}
   </div>;
 }

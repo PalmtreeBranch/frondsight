@@ -37,14 +37,14 @@ export function privacy({ who, changed }: Given): Text {
           "The same reaches us when you open a page that somebody shared with you by a link, or a website that shows one of our widgets. There we note how often the page was opened and when the widget was last seen, and not by whom.",
           `To show you the page, and to turn away floods and attacks.${counted ? " The count tells us which pages are read." : ""}`,
           `Our legitimate interest in a service that runs${counted ? " and in knowing which pages help" : ""} ${INTEREST}.`,
-          `Your IP address is not written down. To turn away floods, the server keeps it in its memory for a while, and loses it when it starts again.${counted ? ` Counted visits are deleted after ${many(HISTORY_MONTHS, "month")} at the latest.` : ""}`),
+          `Neither your IP address nor what you look for in the docs is written down. To turn away floods, the server keeps the address in its memory for a while, and loses it when it starts again.${counted ? ` Counted visits are deleted after ${many(HISTORY_MONTHS, "month")} at the latest.` : ""}`),
         f.pages,
         `When a page that somebody shared with you asks for a password, your browser gets a cookie with the name frondsight_share once you typed the right one. It shows that you know the password, goes only to that page, and is gone after ${many(SHARE_DAYS, "day")}. It is needed for that and does nothing else.`,
         counted && place && say`You can stay out of the count. Open ${{ text: `${place}/privacy?frondsight=ignore`, to: "/privacy?frondsight=ignore" }} once in the browser that you use, and it leaves you out from then on.`),
 
       part("account", "If you have an account",
         kept(
-          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role and your sites in each and since when, which of them you own, the order that you gave your sites and which one you opened last, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, whether you get alerts and summaries, at what hour and about which sites you want the numbers of the day before, and how you last looked at each site, such as the period, the open list and the order of a table.",
+          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role and your sites in each and since when, which of them you own, the order that you gave your sites and which one you opened last, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, whether you get alerts and summaries, at what hour and about which sites you want the numbers of the day before, how you last looked at each site, such as the period, the open list and the order of a table, and up to which version you have read what is new.",
           "To sign you in, to show you what you may see, to let you go on where you stopped, and to write to you about your workspace. Alerts and summaries can be switched off on the page of your account.",
           `The contract, when you use the service for a business of your own ${CONTRACT}. When you use it for the company you work for, our legitimate interest and that of your company in letting its people in ${INTEREST}.`,
           `Until you delete your account. When you are in no workspace any more, we delete it after ${many(ALONE_DAYS, "day")}.${paid ? " When we delete your only workspace because it has no plan, your account goes with it." : ""}`),
@@ -84,7 +84,7 @@ export function privacy({ who, changed }: Given): Text {
 
       part("support", "If you write to us",
         kept(
-          "Your address, what you write, and what we answer. When you ask for something to be done, also a note of what it was, how we made sure that it was you, and what we did.",
+          "Your address, what you write, and what we answer. Help in the app begins the mail with the names and ids of your workspace and the site, the kind of page that was open and the version, and you see that before you send it. When you ask for something to be done, also a note of what it was, how we made sure that it was you, and what we did.",
           "To help you, and to be able to show later what was asked and done.",
           `The contract ${CONTRACT}, or our legitimate interest in answering whoever writes to us and in showing what we did ${INTEREST}.`,
           "As long as we need it for your question, for others that follow from it, and to show what was done.")),

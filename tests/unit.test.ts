@@ -283,6 +283,19 @@ describe("ranges", () => {
     expect(resolveRange({ from: "2025-01-01", to: "2025-12-31" }, "UTC", new Date("2026-12-22T09:00:00Z")).label).toBe("2025");
     expect(resolveRange({ from: "2025-02-01", to: "2026-01-31" }, "UTC", new Date("2026-12-22T09:00:00Z")).label).toBe("2025-02-01 to 2026-01-31");
   });
+  it("does not take a day that the calendar does not have for another one", () => {
+    // A computer makes 3 March of 2026-02-31. Whoever ends every month on the 31st would count three days of March into February.
+    const now = new Date("2027-02-22T09:00:00Z"), label = (from: string, to: string) => resolveRange({ from, to }, zone, now).label;
+    for (const day of ["2026-02-31", "2026-02-29", "2026-04-31", "2026-13-01", "2026-00-10", "2026-12-00", "2026-02-31T09:00Z", "2026-02-30T09:00:00+01:00"]) {
+      expect([label("2025-01-01", day), label(day, "2027-01-10")], day).toEqual(["Last 30 days", "Last 30 days"]);
+      // Then the address says nothing about time, and what somebody chose the last time holds.
+      expect([namesPeriod({ from: "2025-01-01", to: day }), namesPeriod({ from: day, to: "2027-01-10" })], day).toEqual([false, false]);
+    }
+    expect([label("2024-02-01", "2024-02-29"), label("2026-02-01", "2026-02-28"), label("2026-12-31", "2026-12-31")]).toEqual(["February 2024", "February 2026", "2026-12-31"]);
+    expect(namesPeriod({ from: "2024-02-29", to: "2024-02-29T10:00Z" })).toBe(true);
+    // An address can say it twice, and a program can send a number.
+    for (const odd of [["2026-12-01", "2026-12-02"], ["2026-12-01"], 20261201, {}, true, ""]) expect([label(odd as string, "2026-12-10"), label("2026-12-01", odd as string), namesPeriod({ from: odd, to: "2026-12-10" })], JSON.stringify(odd)).toEqual(["Last 30 days", "Last 30 days", false]);
+  });
   it("takes a year that nobody can have meant for the first one that counts, and an end that lies years ahead for today", () => {
     const now = new Date("2026-12-23T09:00:00Z"), at = (from: string, to: string) => resolveRange({ from, to }, zone, now), days = (range: ReturnType<typeof at>) => [range.from, range.to, range.previousFrom, range.previousTo].map(local);
     // A digit too few, and what a program writes for "everything". Every day of it has a point of its own in the chart, up to now.

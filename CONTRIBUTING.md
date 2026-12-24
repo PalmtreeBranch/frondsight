@@ -34,7 +34,7 @@ npm run typecheck && npm test
 | `tracker/`, `sdk/` | What runs in other people's products. Keep both small and free of dependencies. |
 | `lib/ingest/` | Everything that comes in. `privacy.ts` decides what may be stored. |
 | `lib/query/` | The reports. `attribution.ts` gives credit for signups and payments, `funnels.ts` runs funnels. |
-| `lib/reports/registry.ts` | The list of reports that the HTTP API and MCP offer. A new report goes here once and shows up in both. |
+| `lib/reports/registry.ts` | The list of reports that the HTTP API and MCP offer. A new report goes here once and shows up in both. Its page in the documentation is made from it: a test names each setting and field that has no sentence yet in `lib/docs/answers.ts`, and `node --env-file-if-exists=.env scripts/api-docs.ts` makes the examples. |
 | `lib/sync/` | Reading from other databases. |
 | `lib/alerts/` | Alerts and summaries: what they are about, what they say, where they go, and the list of what was sent. `lib/hooks/` writes to chats and programs, `lib/push/` to phones. |
 | `lib/reports/changes.ts` | What a program can change, such as alerts. A new change goes here once. |
@@ -42,6 +42,7 @@ npm run typecheck && npm test
 | `deploy/hosted/`, `scripts/operator.ts` | Everything that runs the service on one server, and the commands for it. |
 | `app/`, `components/app/` | The dashboard. |
 | `components/arc/`, `components/arc-pro/` | Interface components from [Arc](https://uiarc.dev). The Pro folder has [its own terms](components/arc-pro/LICENSE.md): changing a file in it takes an Arc Pro seat of your own. |
-| `docs/` | The guides. A test checks their links, settings and examples. |
+| `docs/`, `lib/docs/` | The guides, and what turns them into the pages under `/docs`. A new guide needs a line in `docs/README.md`. Tests check links, settings and examples. |
+| `lib/help.ts` | What Help says about each page of the app, and the chapter it leads to. A new page or tab needs a line there. |
 
 Two rules decide most questions: nothing that identifies a person gets stored, and a report that cannot be trusted says so instead of showing a number.

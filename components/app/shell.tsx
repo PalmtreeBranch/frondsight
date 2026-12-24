@@ -28,7 +28,7 @@ export function AppShell({ sites, siteId, email, role, adds, nouns, bots, place,
       { id: "manage", label: "Manage", items: [{ id: "notes", label: "Notes", icon: icons.notes }, { id: "alerts", label: "Alerts", icon: icons.alerts }, { id: "settings", label: "Settings", icon: icons.settings }] },
     ]}
     address={id => carry(id === "overview" ? `/${siteId}` : `/${siteId}/${id}`, search)}
-    email={email} detail={ROLES[role].label} places={place ? [place] : []}
+    email={email} detail={ROLES[role].label} places={place ? [place] : []} site={{ id: siteId, name: site?.name ?? "FrondSight" }}
     entries={place ? [] : [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(carry(`/${siteId}/settings`, search, { tab: "team" })) }]}
     sidebarFooter={!place?.locked && <LiveFooter siteId={siteId} onOpen={() => go(carry(`/${siteId}/live`, search))} />}>
     {children}

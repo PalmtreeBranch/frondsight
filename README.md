@@ -48,7 +48,7 @@ If port 3000 is taken, write `PORT=3001` in a file called `.env` next to `docker
 
 **Alerts** by mail, in Slack, Discord or Teams, on your phone, or at a web address of yours: when something happens, somebody pays, an account gets stuck or the traffic jumps. A summary every Monday, and one every morning if you want it. [Alerts and summaries](docs/alerts.md).
 
-**The rest:** events, retention, journeys, a timeline for each account, pages, countries, devices, all your sites on one page, and [who is there right now](docs/live.md) on a map or a globe, and [which assistants and search engines read your pages](docs/bots.md). [Claude](docs/claude.md) can read all of it, and so can your own code over HTTP.
+**The rest:** events, retention, journeys, a timeline for each account, pages, countries, devices, all your sites on one page, and [who is there right now](docs/live.md) on a map or a globe, and [which assistants and search engines read your pages](docs/bots.md). [Claude, ChatGPT and other assistants](docs/claude.md) can read all of it, and so can [your own code](docs/api.md) over HTTP.
 
 It works with ids, not people: no names, emails, IP addresses or session recordings. [What is stored](docs/privacy.md).
 
@@ -71,6 +71,10 @@ Use one of these, or all of them together. They meet in the account id.
 | [Filters](docs/filters.md) | Every report for one channel, one country, people who saw a page or did something, or one plan, with the same meaning everywhere. |
 | [Who is likely to pay](docs/score.md) | Five steps for accounts that never paid, learned from what your customers did before they paid, with the signs for and against. |
 | [What another tool counted before](docs/history.md) | From DataFast, Plausible, Google Analytics, Umami or a table of your own, as sums by day, so your charts do not begin at zero. |
+
+## Documentation
+
+[All chapters](docs/README.md): how the script goes onto a site, what every page and figure means, what to do when a figure looks wrong, and each report of the API with an example. Your install shows them under `/docs` too, with your own address and site in the lines to copy.
 
 ## Good to know
 

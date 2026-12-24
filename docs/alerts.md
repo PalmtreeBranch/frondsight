@@ -42,7 +42,7 @@ The first message goes at once. Whatever follows within a minute becomes one mes
 
 Choose **Your own words** in the form and write a subject and a text. **Insert a field** puts in what is known about each message:
 
-| Field | |
+| Field | What it puts in |
 | --- | --- |
 | `{{event}}` | What happened. |
 | `{{account}}` | The id of the account, or the name you show for it. FrondSight knows no names or mail addresses of people. |
@@ -84,11 +84,23 @@ A program changes alerts with the write key of a site, the one that begins with 
 curl https://analytics.example.com/api/v1/changes/save_alert \
   -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"name": "Large payments", "kind": "payment", "conditions": {"from": 500}, "text": "{{account}} paid {{amount}}."}'
+  -d '{
+    "name": "Large payments",
+    "kind": "payment",
+    "conditions": {"from": 500},
+    "text": "{{account}} paid {{amount}}."
+  }'
 ```
 
 ```json
-{ "id": "0b0f…", "added": true, "name": "Large payments", "rule": "Every payment from EUR 500", "enabled": true, "open": "https://analytics.example.com/shop/alerts/0b0f…" }
+{
+  "id": "0b0f…",
+  "added": true,
+  "name": "Large payments",
+  "rule": "Every payment from EUR 500",
+  "enabled": true,
+  "open": "https://analytics.example.com/shop/alerts/0b0f…"
+}
 ```
 
 The same name again changes that alert and adds no second one, and what you leave out stays as it was. With `"dry": true` everything is checked and nothing is done.
@@ -119,8 +131,10 @@ The first three also take `only`, a list of up to five such as `{"field": "count
 What there is, and what was sent, comes with a read key:
 
 ```bash
-curl "https://analytics.example.com/api/v1/reports/get_sent_messages?result=failed&from=2026-12-01" \
-  -H "Authorization: Bearer $FRONDSIGHT_READ_KEY"
+curl -G https://analytics.example.com/api/v1/reports/get_sent_messages \
+  -H "Authorization: Bearer $FRONDSIGHT_READ_KEY" \
+  -d result=failed \
+  -d from=2026-12-01
 ```
 
 [Claude and other assistants](claude.md) can list your alerts and write one for you: "Tell me when somebody from Sweden pays more than 500." They cannot save it. You get an address where everything is filled in, and it begins when you press **Save alert**.
