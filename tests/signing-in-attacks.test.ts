@@ -8,7 +8,9 @@ import * as actions from "../app/actions/auth.ts";
 import { GET as start } from "../app/api/google/signin/route.ts";
 import { GET as callback } from "../app/api/google/signin/callback/route.ts";
 import ConfirmPage from "../app/confirm/page.tsx";
+import { joinGoogle } from "../lib/accounts/signin.ts";
 import { currentMember } from "../lib/auth/session.ts";
+import { tx } from "../lib/core/db.ts";
 import { hashPassword } from "../lib/core/secret.ts";
 
 /** Whoever wants into an account that is not theirs, and whoever has lost the way into their own. `signing-in.test.ts` has what is meant to happen. */
@@ -73,5 +75,13 @@ describe("a new address", () => {
     expect(await here.run(() => account.changeAddress(form({ email: "new@example.com", current: PASSWORD })))).toMatchObject({ ok: true }); const token = tokenIn("new@example.com"); expect(await text(here, ConfirmPage, { token })).not.toContain("Google");
     await sql("insert into frondsight.member_logins (provider, subject, member_id) values ('google', '42', $1)", [jo.id]); expect(await text(here, ConfirmPage, { token })).toContain(STOPS); expect(await text(await signedIn(), ConfirmPage, { token })).not.toContain("Google");
     expect(await here.run(() => account.confirmNewAddress(token))).toMatchObject({ ok: true }); expect(await sql("select 1 from frondsight.member_logins")).toEqual([]);
+  });
+});
+
+describe("a Google account", () => {
+  it("is the only one that opens an account, also when two are joined at the same moment", async () => {
+    const jo = await somebody(); let go = () => {}, there = () => {}; const joined = new Promise<void>(done => { there = done; }), held = new Promise<void>(done => { go = done; });
+    const first = tx(async db => { await joinGoogle(db, jo.id, "42"); there(); await held; }); await joined; const second = tx(db => joinGoogle(db, jo.id, "43")); await new Promise(done => setTimeout(done, 200)); go(); await Promise.all([first, second]);
+    expect(await sql("select subject from frondsight.member_logins")).toEqual([{ subject: "43" }]);
   });
 });
