@@ -35,3 +35,19 @@ describe("a stranger", () => {
     expect(await withPassword(from(await signedIn(), "198.51.100.7"), "jo@example.com", PASSWORD)).toEqual(refused("Too many tries. Wait a minute and try again.")); expect(await withPassword(here, "jo@example.com", PASSWORD)).toBe("/");
   });
 });
+
+describe("the way back to a page", () => {
+  /** What a browser takes: 4,096 letters for the name and what stands in it. A longer cookie is dropped without a word. */
+  const LONGEST = 4_096, long = (length: number) => `/acme/visits?filter=${"a".repeat(length - 20)}`;
+  it("never costs somebody the way in, however long its address is", async () => {
+    const { id } = await somebody(); await sql("insert into frondsight.member_logins (provider, subject, member_id) values ('google', '42', $1)", [id]);
+    for (const length of [500, 2_000, 2_600, 3_000, 3_999]) {
+      const here = await signedIn(), next = long(length), query = `?${new URLSearchParams({ next, site: "shop.example" })}`; from(here, `203.0.113.${length % 251}`);
+      const fits = () => { for (const [name, value] of here.cookies) expect(name.length + value.length, `${name} for ${length}`).toBeLessThanOrEqual(LONGEST); };
+      const address = await away(here, query); fits(); expect([next, ...(length > 2_000 ? ["/"] : [])]).toContain(await back(here, door.choose(address, { sub: "42", email: "jo@example.com" }))); expect(await who(here)).toBe("jo@example.com");
+      // By mail the address stands in our own database, so it leads there whatever its length is.
+      const there = from(await signedIn(), `203.0.114.${length % 251}`); expect(await there.run(() => actions.signIn(null, form({ email: "jo@example.com", way: "link", next })))).toMatch(/^\/login\/code$/); for (const [name, value] of there.cookies) expect(name.length + value.length).toBeLessThanOrEqual(LONGEST);
+      expect(await there.run(() => actions.signInWithCode(null, form({ digits: digitsIn("jo@example.com") })))).toBe(next);
+    }
+  });
+});
