@@ -302,7 +302,7 @@ A backup that was never brought back is a hope. Do this before the first custome
 
 It brings the newest backup back into a copy next to the service, says how long that took and how much is in there, and how to look at it. The copy has no background work, no mail and no Stripe, so it writes to nobody, reads nobody's database and ends no plan. Never start one in another way: a second service with the real `.env` would do all of that.
 
-Sign in, look at the numbers of yesterday, and take the copy away on the same day, because it holds what customers have deleted since:
+Sign in, look at the numbers of yesterday, and take the copy away on the same day, because it holds what customers have deleted since. As long as it is there, `status` and `ready` say so.
 
 ```bash
 ./service.sh rehearse stop

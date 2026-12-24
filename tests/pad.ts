@@ -57,7 +57,7 @@ export async function openPad(lines: Lines = {}, own = "203.0.113.7"): Promise<P
     });
   });
   await new Promise<void>(done => engine.listen(0, "127.0.0.1", done));
-  const named = [...new Set([...readFileSync(join(folder, "compose.yml"), "utf8").matchAll(/\$\{([A-Z0-9_]+)/g)].map(match => match[1]))].join(" ");
+  const named = ["COMPOSE_PROJECT_NAME", ...new Set([...readFileSync(join(folder, "compose.yml"), "utf8").matchAll(/\$\{([A-Z0-9_]+)/g)].map(match => match[1]))].join(" ");
   return {
     folder, names, rig,
     get env() { return env(); }, set env(text) { writeFileSync(settings, text, { mode: 0o600 }); },

@@ -38,7 +38,7 @@ describe("ready", () => {
     // What a program can find out comes to pass, one after the other, and the rest is said once.
     pad.rig.front = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; pad.rig.database = true;
     await pad.run(["account", "jo@example.com"]); await sql("update frondsight.members set password_hash = 'x'");
-    expect((await pad.run(["rehearse"])).said).toContain("The copy was ready after"); await pad.run(["copy"], [[/^Which sign stands in the last line of your copy\?/, (sign() ?? "none").replace("-", " ")]]);
+    expect((await pad.run(["rehearse"])).said).toContain("The copy was ready after"); await pad.run(["rehearse", "stop"]); await pad.run(["copy"], [[/^Which sign stands in the last line of your copy\?/, (sign() ?? "none").replace("-", " ")]]);
     // Confirming that a mail arrived, and an update while page views come in, are tested where they happen.
     const noted = join(pad.folder, "confirmed"), sums = readFileSync(noted, "utf8"); writeFileSync(noted, `${sums}views ${day} -\n`);
     const second = await pad.run(["ready"], points);
@@ -66,6 +66,12 @@ describe("ready", () => {
     // Whoever is not root cannot see all of it, and is asked for it in place of a guess.
     pad.says("sshd", undefined); pad.says("apt-config", 'APT::Periodic::Unattended-Upgrade "1";'); pad.says("free", "Swap: 1 0 1"); pad.rig.published = "";
     const { said: asked } = await pad.run(["ready", "--check"]); expect(asked).toContain("[ ] The server lets in only ports 22, 80 and 443, takes keys and no passwords, and installs security updates by itself."); expect(asked).not.toContain("The server is not as it should be");
+  });
+  it("speaks of the copy of a rehearsal until it is gone, and so does status, because it holds what customers have deleted since", async () => {
+    const LEFT = 'The copy from "rehearse" is still on this server. It holds what customers have deleted since, so take it away on the same day: ./service.sh rehearse stop\n';
+    const heard = async () => [(await pad.run(["ready", "--check"])).said.includes(`\n[ ] ${LEFT}`), (await pad.run(["status"])).said.includes(`\n${LEFT}`)];
+    pad.rig.fine = pad.rig.database = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; await pad.run(["start"]); await pad.run(["rehearse"]);
+    expect(await heard()).toEqual([true, true]); expect((await pad.run(["rehearse", "stop"])).code).toBe(0); expect(await heard()).toEqual([false, false]);
   });
   it("leaves no gap in a sentence where a setting is still empty", async () => {
     write({ SUPPORT_EMAIL: "", SUBPROCESSORS: "" }); await pad.run(["start"]); const { said } = await pad.run(["ready", "--check"]);
@@ -95,7 +101,7 @@ describe("whether strangers can sign up", () => {
   });
   it("is asked at the end, when nothing is missing any more", async () => {
     pad.rig.fine = pad.rig.front = pad.rig.database = true; pad.rig.backups = [Math.floor(before(.2).getTime() / 1000)]; write({ SIGNUP: "off" }); await pad.run(["start"]); await pad.run(["account", "jo@example.com"]); await sql("update frondsight.members set password_hash = 'x'");
-    await pad.run(["rehearse"]); await pad.run(["copy"], [[/^Which sign/, sign()!]]); const noted = join(pad.folder, "confirmed"); writeFileSync(noted, `${readFileSync(noted, "utf8")}views ${day} -\nmail ${day} ${await sum(["SMTP_URL", "MAIL_FROM"])}\n`);
+    await pad.run(["rehearse"]); await pad.run(["rehearse", "stop"]); await pad.run(["copy"], [[/^Which sign/, sign()!]]); const noted = join(pad.folder, "confirmed"); writeFileSync(noted, `${readFileSync(noted, "utf8")}views ${day} -\nmail ${day} ${await sum(["SMTP_URL", "MAIL_FROM"])}\n`);
     const later = await pad.run(["ready"], [...points, [/^Strangers cannot sign up yet\. Let them in now\? \[no\]$/, ""]]); expect(later.code, later.said).toBe(0); expect(later.said).toMatch(/\nReady\.\n[\s\S]*\nLater: \.\/service\.sh signup on\n$/);
     const checked = await pad.run(["ready", "--check"]); expect(checked.code).toBe(0); expect(checked.said.endsWith(`\nReady.\n\n${CLOSED}`)).toBe(true);
     const now = await pad.run(["ready"], [[/Let them in now\?/, "yes"]]); expect(now.code, now.said).toBe(0); expect(now.said.endsWith(OPEN)).toBe(true); expect(web().SIGNUP).toBe("on"); expect((await pad.run(["ready", "--check"])).said).toMatch(/\nReady\.\n$/);

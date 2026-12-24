@@ -258,6 +258,7 @@ status() {
   # The tool says seven lines about each one, and there are dozens of them. What goes wrong stands there as it comes.
   backups info | awk '/^ *$|^stanza|^ *cipher|^ *db \(|wal archive|wal start|backup reference/ {next} / backup: / {kind = $1; next} /timestamp start/ {at = $(NF-1) " " substr($NF, 1, 5); next} /database size/ {size = $3; next}
     /repo1: backup size/ {print "  " at "  " kind "  " size " " $NF " in the storage"; next} {sub(/^ +/, "  "); print}' || true
+  if copied; then say "" "$COPIED"; fi
   say "" "Background work: $(compose exec -T web node -e 'fetch("http://127.0.0.1:3000/api/health?work").then(r => r.text()).then(text => console.log(text))' || true)"
   say "" "What the service has told you in the last days:"
   ask "select coalesce(string_agg(to_char(noted_at at time zone 'utc', '  YYYY-MM-DD HH24:MI  ') || text, e'\n' order by noted_at desc), '  Nothing.') from (select noted_at, text from frondsight.operator_notes order by noted_at desc limit 20) n" || true
@@ -404,6 +405,9 @@ closed() {
     "To leave everything as it was before: ./service.sh restore \"${newest%+00}\" \"${newest%+00}\""
 }
 
+# The disk of the copy holds the data, also when nothing of it runs any more.
+copied() { [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME-rehearsal")" ]; }
+COPIED='The copy from "rehearse" is still on this server. It holds what customers have deleted since, so take it away on the same day: ./service.sh rehearse stop'
 rehearse() {
   local at= began=$SECONDS needs free there= part port=${REHEARSAL_PORT:-3100}
   begin; alone restore

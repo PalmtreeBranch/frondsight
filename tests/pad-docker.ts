@@ -8,6 +8,7 @@ export interface Rig {
   /** Whether there is a database on its disk. */ database: boolean; /** The seconds at which each backup was done. */ backups: number[]; /** Rows of customers at Stripe. */ billing: number;
   /** Whether the address answers with a certificate. */ front: boolean; /** What others say the address of this server is. */ ip?: string; /** Whether every check of an answer finds it right at once, for a test about something else. */ fine?: boolean; /** What else stands in the environment of whoever types. */ shell?: Record<string, string>; /** What it cannot do. */ broken?: "build" | "up"; /** What "docker ps" says is open. */ published: string;
   /** What happens while "views" sends page views. */ meanwhile?: () => void;
+  /** Whether a copy from "rehearse" is there. */ copied?: boolean;
   /** The life of the database that each backup was made in, when it is not the first one. */ made?: number[];
   /** The lives after the first one. A restore begins one: the second at which that was, and the life and the second to which it went back. */ lives?: Record<number, { began: number; from: number; until: number; /** Its file is not in this storage. */ lost?: boolean }>;
   /** The words of every restore that the tool for the backups has taken. */ restored?: string[][];
@@ -85,10 +86,12 @@ export function docker(rig: Rig, { words: args, folder, env }: Call): Answer {
   if (args[0] === "rm") { rig.containers = rig.containers.filter(({ id }) => !args.includes(id)); return end(); }
   if (args[0] === "ps") return end(0, rig.published);
   if (args[0] === "info") return end(0, "/");
+  if (args[0] === "volume") return end(0, rig.copied && args.includes("label=com.docker.compose.project=frondsight-service-rehearsal") ? "frondsight-service-rehearsal_db" : "");
   if (args[0] !== "compose") return end();
 
   const [what, ...rest] = args.slice(args[1] === "--progress" ? 3 : 1);
   if (what === "version") return end(0, "2.40.0");
+  if (named.COMPOSE_PROJECT_NAME === "frondsight-service-rehearsal") { if (what === "down") { rig.copied = false; return end(); } if (what === "run" || what === "up") rig.copied = true; }
   for (const [, name, says] of compose.matchAll(/\$\{([A-Z0-9_]+):\?([^}]*)\}/g)) if (!named[name]) return end(1, "", `error while interpolating: required variable ${name} is missing a value: ${says}`);
   if (what === "config") {
     if (rest[0] === "--hash") return end(0, (rest[1] === "*" ? Object.keys(PARTS) : [rest[1]]).map(part => `${part} ${hash(part)}`).join("\n"));

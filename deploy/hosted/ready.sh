@@ -130,6 +130,7 @@ ready() {
   if [ -z "$day" ]; then due "No backup was ever brought back from this storage, so nobody knows whether that works. This tries it, next to the service: ./service.sh rehearse"
   elif (($(date +%s) - $(date -d "$day" +%s) > 93 * 86400)); then due "A backup was last brought back on $day. Try it every three months: ./service.sh rehearse"
   else good "A backup was brought back as a try on $day."; fi
+  if copied; then due "$COPIED"; fi
   if [ -n "$(noted copy "$(all_of_it)")" ]; then good "You have a copy of .env, as you said on $(noted copy)."; else due "$([ -z "$(noted copy)" ] && echo "No copy of .env lies away from this server, as far as anybody has said here." || echo "Your copy of .env from $(noted copy) is older than the settings.") This shows how to get one: ./service.sh copy"; fi
   if [ -n "$(noted views)" ]; then good "During an update on $(noted views), every page view was stored."; else due "Nobody has looked yet whether an update loses page views. Start ./service.sh views in one window, and run ./service.sh update in another."; fi
 
