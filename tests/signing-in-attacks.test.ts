@@ -51,3 +51,17 @@ describe("the way back to a page", () => {
     }
   });
 });
+
+describe("taking a way in away", () => {
+  it("leaves nobody on an install of their own with a mailbox that no mail reaches", async () => {
+    // Nobody has ever written to this address. An admin made it up, or it was typed when the install was set up.
+    install({ HOSTED: undefined, GOOGLE_CLIENT_ID: undefined }); const jo = await somebody(), here = await signedIn(jo), drop = (current: string) => here.run(() => account.dropPassword(form({ current }))), has = async () => (await sql("select password_hash is not null as has from frondsight.members"))[0].has;
+    expect([await drop(PASSWORD), await drop(""), await has()]).toEqual([refused("Write the six digits from the mail."), refused("Have a code sent to you first, and write its six digits here."), true]);
+    await here.run(() => account.askForCode("password")); expect(await drop(digitsIn("jo@example.com"))).toEqual({ ok: true }); expect([await has(), await who(here)]).toEqual([false, "jo@example.com"]);
+    // Google lets them in as well, as long as this install offers it.
+    install({ HOSTED: undefined }); await sql("update frondsight.members set password_hash = $1", [hashed]); await sql("insert into frondsight.member_logins (provider, subject, member_id) values ('google', '42', $1)", [jo.id]);
+    install({ HOSTED: undefined, GOOGLE_CLIENT_ID: undefined }); expect(await drop(PASSWORD)).toEqual(refused("Write the six digits from the mail.")); install({ HOSTED: undefined }); expect(await drop(PASSWORD)).toEqual({ ok: true });
+    // On a service a link has shown it long ago.
+    install(); await sql("delete from frondsight.member_logins"); await sql("update frondsight.members set password_hash = $1", [hashed]); expect(await drop(PASSWORD)).toEqual({ ok: true });
+  });
+});

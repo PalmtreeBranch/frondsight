@@ -29,6 +29,8 @@ You can also join a Google account with another address, under **Your account**.
 
 It has at least 10 characters. Set one, change it or take it away under **Your account**. When it is lost, come in with a link by mail, and choose a new one there with six digits in place of the old one. On a service, "Lost your password?" on the page to sign in on sends a mail that does the same. On an install that sends no mail, an admin gives you another first password.
 
+On an install of your own, taking the password away needs six digits by mail, unless Google signs you in there. They show that a mail reaches you, because after that it is your only way in.
+
 A new password signs out every other browser, phone and connected app. Keys of your servers go on.
 
 ## Who is asked again

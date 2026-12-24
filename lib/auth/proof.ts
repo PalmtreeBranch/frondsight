@@ -31,19 +31,19 @@ export async function askForProof(memberId: string, step: unknown): Promise<stri
   return me.email;
 }
 
-/** Whether somebody who is signed in has shown who they are, for this one step. `given` is their password, or the digits. */
-export async function prove(memberId: string, step: Step, given: unknown): Promise<void> {
+/** Whether somebody who is signed in has shown who they are, for this one step. `given` is their password, or the digits. With `mail` only the digits count, because it matters too that a mail reaches them. */
+export async function prove(memberId: string, step: Step, given: unknown, mail = false): Promise<void> {
   if (!limits.password.allow(memberId)) throw new Error("Too many tries. Wait a minute and try again.");
   const member = await one<{ password_hash: string | null }>("select password_hash from frondsight.members where id = $1", [memberId]);
   if (!member) throw new Error("Sign in again.");
-  if (member.password_hash !== null) {
+  if (member.password_hash !== null && !mail) {
     const password = typeof given === "string" && given.length <= 200 ? given : "";
     if (await verifyPassword(password, member.password_hash)) return;
     // A password has ten characters or more. What looks like the digits of a mail and is no password is tried as what it is.
     if (!areDigits(given)) throw new Error("The current password is wrong.");
   }
   if (!given) throw new Error("Have a code sent to you first, and write its six digits here.");
-  const mail = await tryDigits(given, whose(memberId, step), "l.id = (select n.id from frondsight.mail_links n where n.kind = 'confirm' and n.member_id = $1 and n.about->>'what' = $2 order by n.created_at desc limit 1)", [memberId, step], "Ask for a new mail.");
+  const sent = await tryDigits(given, whose(memberId, step), "l.id = (select n.id from frondsight.mail_links n where n.kind = 'confirm' and n.member_id = $1 and n.about->>'what' = $2 order by n.created_at desc limit 1)", [memberId, step], "Ask for a new mail.");
   // For one of two who press at the same moment.
-  if (!(await one("delete from frondsight.mail_links where id = $1 returning 1", [mail.id]))) throw new Error("These digits were used already. Ask for a new mail.");
+  if (!(await one("delete from frondsight.mail_links where id = $1 returning 1", [sent.id]))) throw new Error("These digits were used already. Ask for a new mail.");
 }

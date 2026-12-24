@@ -17,7 +17,7 @@ import { Notice } from "@/components/app/notice";
 import { cx, Page, Section, ui } from "@/components/app/ui";
 import { Devices } from "@/components/settings/devices";
 import { accountPage, type MyApp } from "@/lib/accounts/account.ts";
-import { waysOf, whyStay } from "@/lib/accounts/ways.ts";
+import { mustReach, waysOf, whyStay } from "@/lib/accounts/ways.ts";
 import { googleReady, googleSaid } from "@/lib/auth/google.ts";
 import { calledApp, receiver } from "@/lib/auth/oauth.ts";
 import { sitesFor, workspacesFor, type SiteEntry } from "@/lib/auth/rights.ts";
@@ -51,7 +51,7 @@ export default async function Account({ searchParams }: { searchParams: Search }
 async function Ways({ member }: { member: Member }) {
   const ways = await waysOf(member.id), offers = googleReady();
   return <Section title="How you sign in" hint={ways.link || offers ? "Each of these gets you in by itself." : undefined}>
-    <SignInWays google={ways.google ? date(ways.google, "UTC") : undefined} offers={offers} byMail={ways.link} stay={{ password: whyStay(ways, "password"), google: whyStay(ways, "google") }} />
+    <SignInWays google={ways.google ? date(ways.google, "UTC") : undefined} offers={offers} byMail={ways.link} reach={mustReach(ways, "password")} stay={{ password: whyStay(ways, "password"), google: whyStay(ways, "google") }} />
   </Section>;
 }
 const Sites = ({ sites, several }: { sites: SiteEntry[]; /** They stand in more than one workspace. */ several: boolean }) => (sites.length > 0 ? <Section id="sites" title="Your sites" hint={sites.length > 1 ? ORDERED : undefined} action={sites.length > 1 && <LinkButton href="/sites" variant="secondary">All sites</LinkButton>}><MySites sites={mySites(sites, several)} /></Section> : null);
