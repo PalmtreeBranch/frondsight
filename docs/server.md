@@ -25,6 +25,8 @@ await analytics.flush(); // before a serverless function returns
 
 ## Any other language
 
+Python, PHP, Ruby, Go and whatever else can send JSON over HTTP:
+
 ```bash
 curl https://analytics.example.com/api/v1/events \
   -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \

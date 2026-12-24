@@ -104,7 +104,7 @@ interface Way { words: Meant[]; phrase: string; whole?: boolean }
 /** What a question asks for. Each thing can be said in several ways, and one of them is enough. */
 function thingsIn(question: string, all: Index): Way[][] {
   const things: Way[][] = [], way = (words: readonly string[], sure = 1, exactly = false, guess = true): Way => ({ words: telling(words).map(word => meant(word, sure, all, exactly, guess)), phrase: phraseOf(words) }), known = ({ words }: Way) => words.every(word => word.size);
-  let left = namesIn(question.slice(0, LONGEST)).slice(0, MOST);
+  let left = namesIn(question).slice(0, MOST);
   // "do not track" has nothing but small words, and "delete a user" one too many. So what belongs together is looked for with them, and then without.
   // What needs a small word is a way of speaking, and counts for what it means alone.
   for (const whole of [true, false]) { if (!whole) { const told = left.filter(word => !small(word)); if (told.length || things.length) left = told; }
@@ -117,7 +117,7 @@ function thingsIn(question: string, all: Index): Way[][] {
 const ABLE = /\b(?:(?:do|does|will|can) (?:you|it|this|they|frondsight)(?: also)? support|support for|supported)\b/gi;
 
 export function search(asks: string, limit = 10): Found[] {
-  const about = asks.replace(ABLE, " "), question = namesIn(about).some(word => !small(word)) ? about : asks;
+  const typed = asks.slice(0, LONGEST), about = typed.replace(ABLE, " "), question = namesIn(about).some(word => !small(word)) ? about : typed;
   const all = index(), things = thingsIn(question, all), worth = new Map<number, { score: number; things: number }>(); if (normal(question).replace(/[^\p{L}\p{N}]/gu, "").length < 2) return [];
   for (const ways of things) {
     const best = new Map<number, number>();
@@ -132,7 +132,7 @@ export function search(asks: string, limit = 10): Found[] {
     for (const [at, score] of best) { const now = worth.get(at) ?? { score: 0, things: 0 }; worth.set(at, { score: now.score + score, things: now.things + 1 }); }
   }
   // The label of a button or a figure is often typed as it stands there.
-  const label = namesIn(question.slice(0, LONGEST)).slice(0, MOST); while (label.length && small(label[0])) label.shift(); while (label.length && small(label.at(-1)!)) label.pop();
+  const label = namesIn(question).slice(0, MOST); while (label.length && small(label[0])) label.shift(); while (label.length && small(label.at(-1)!)) label.pop();
   const phrase = phraseOf(label); if (phrase) for (const [at, one] of worth) if (beside(all.places[at].said, phrase)) one.score *= 2;
   // When no place has everything, those that have most of it are better than none. Less than half of a question is another question.
   const whole = Math.max(0, ...[...worth.values()].map(one => one.things)), many = new Map<Sheet, number>(); if (whole * 2 < things.length) return [];

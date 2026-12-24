@@ -15,6 +15,8 @@ What another tool calls a goal or a conversion is an event here. Choose one with
 
 One event can arrive from several places. The tabs above the list show those from one of them.
 
+An app on a phone tells your server what happened, and the server sends the event. There is no kit for iOS, Android, React Native or Flutter.
+
 Pick names that say what has happened, in the past tense and with underscores: `report_exported`, `team_member_invited`. Reports write them as words, "Report exported".
 
 ## The list
