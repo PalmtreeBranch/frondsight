@@ -62,9 +62,11 @@ if (!response.ok) throw new Error(answer.error);
 for (const row of answer.rows) console.log(row.value, row.visitors);
 ```
 
-A setting that a report does not know is passed over, so look at the spelling when one seems to do nothing. A value that makes no sense is an error, and the error says what would.
+A setting that a report does not know is an error, and so is a value that makes no sense. The error says what would.
 
 **The period.** `range` is `30m`, `24h`, `today`, `yesterday`, `7d`, `30d`, `90d`, `3m`, `6m`, `12m`, `week`, `month`, `year` or `all`. For any other period, give `from` and `to`, as days such as `2026-12-01` or as moments with their time zone such as `2026-12-01T09:00:00Z`. A last day counts whole, and a last moment is where the period is over. A day that does not exist, such as `2026-02-31`, is an error. Without either it is the last 30 days. A report with figures from before compares with the period right before, with `versus=year` with the same days a year earlier, and with `versus=none` with nothing. `per` cuts a series into `minute` (up to three hours), `hour` (up to two weeks), `day`, `week` or `month`.
+
+**The time zone.** Days begin and end where your site is. For one question they can begin somewhere else, with `timezone=America/New_York`. `period` in the answer says which time zone it was.
 
 ### Filters
 
@@ -79,6 +81,17 @@ A setting that a report does not know is passed over, so look at the spelling wh
 
 A filter that is not there, that a report cannot follow, or that is written without `filter.` is refused with the reason.
 
+### Fewer fields and more rows
+
+`fields` keeps only the fields that you name in each row, and `limit` says how many rows come, up to 1,000. For `get_visits` it is up to 250.
+
+```bash
+curl "https://analytics.example.com/api/v1/reports/get_breakdown?by=page&limit=200&fields=value,visitors" \
+  -H "Authorization: Bearer $FRONDSIGHT_READ_KEY"
+```
+
+`more` is `true` in an answer whose list was cut. A list of single things, such as visits, leads and messages that were sent, has `next` instead. Send it as `after` to go on where the answer ended, until it is `null`. Accounts have pages: `page=2` brings the next ones.
+
 ## Read an answer
 
 - A key that may only read sums gets reports without customers, money and single visits. `leftOut` names the fields that are missing and the right that they need.
@@ -86,7 +99,7 @@ A filter that is not there, that a report cannot follow, or that is written with
 - Shares go from 0 to 1. Where a name ends in `Percent`, they go to 100.
 - Moments are written in UTC, such as `2026-12-01T09:30:00.000Z`. The days and hours of a series are those of your site, in its time zone, and have no `Z`.
 - `null` means that nobody knows. 0 means that it was counted, and there was none.
-- Long lists stop somewhere. `limit` asks for more or fewer rows, and a report whose list goes on says how to ask for the rest.
+- Long lists stop somewhere. [`more` and `next`](#fewer-fields-and-more-rows) say so.
 - New fields can join an answer at any time. Read the ones you know and pass over the others.
 
 Some fields say that a number is not what it seems. They are only there when they have something to say, or they are `true` then:
@@ -122,25 +135,46 @@ Give everything an `id` of your own when it has one. What comes again under the 
 
 ## When something goes wrong
 
-An answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right. `code` says the same in one word where a program can do something about it: `no_key`, `no_right`, `which_site` or `unknown_site`.
+An answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right. `code` says the same in one word, for a program. `field` names the setting that was wrong, and `known` lists what could stand there.
+
+```json
+{
+  "error": "There is no setting called \"limitt\". Did you mean \"limit\"?",
+  "code": "unknown_argument", "field": "limitt"
+}
+```
+
+Nothing is guessed. A setting that is misspelt, empty, written twice or of the wrong kind is refused, because the numbers would be right for another question than yours. Addresses that you [send data](#send-data) to are kinder: fields they do not know are passed over.
 
 | Status | What it means |
 | --- | --- |
-| 400 | A setting or a field is wrong, or there is nothing under the id you asked for. When you sent a list and nothing of it could be stored, `errors` has a line for each entry that was wrong. |
-| 401 | There is no key, or it opens nothing: it was revoked, it has ended, or whoever made it is gone. |
-| 402 | A service answers this when a plan has ended or a month is full. |
-| 403 | The key is good, but not for this. `error` says which right it needs. Or whoever made it [may not do this any more](people.md#change-or-remove-somebody). |
-| 404 | There is no report of that name, or the key opens no such site. The answer lists what there is. |
-| 413 | The body is too large. Send it in parts. |
-| 429 | Too many requests. Wait for the seconds in the header `retry-after`. |
-| 500 | Something broke in FrondSight. Try the same again later. Only this answer can come without `error`. |
-| 503 | FrondSight is busy. Ask again after the seconds in `retry-after`. |
+| 400 | A setting or a field is wrong: `unknown_argument`, `twice`, `missing`, `wrong_value`, `not_json`. Or the key opens several sites and none was named: `which_site`. Or the question takes longer than a report may, so ask for a shorter period: `too_slow`. When you sent a list and nothing of it could be stored, `errors` has a line for each entry that was wrong. |
+| 401 | There is no key, or it opens nothing: it was revoked, it has ended, or whoever made it is gone. `no_key`. |
+| 402 | A service answers this when a plan has ended or a month is full. `locked`. |
+| 403 | The key is good, but not for this: `no_right`, and `error` says which right it needs. Or whoever made it [may not do this any more](people.md#change-or-remove-somebody). `full`: there are as many as there can be. `switched_off`: the site does not keep what you ask for. |
+| 404 | There is no report of that name, `unknown_name`. The key opens no such site, `unknown_site`. Or there is nothing under the id or name that you gave, `not_found`. The answer lists what there is. |
+| 409 | Something else has that name or address already. `taken`. |
+| 413 | The body is too large. Send it in parts. `too_large`. |
+| 429 | Too many requests, `too_many`, or questions that took too long together, `too_much_work`. Wait for the seconds in the header `retry-after`. |
+| 500 | Something broke in FrondSight. Try the same again later. `our_fault`. |
+| 503 | FrondSight is busy. Ask again after the seconds in `retry-after`. `busy`. |
 
 When a list arrives with a few wrong entries, the answer is 200. The others are stored, and `errors` says which ones were wrong.
 
 ## How often you may ask
 
-A site answers 120 questions a minute. On a service, all sites of a workspace share them, also with [Claude](claude.md) and other assistants. How much each address takes at once stands on its page.
+An own install answers 120 questions a minute for each key. On a service it is 60 for each key, and 120 for all keys of a workspace together, with [Claude](claude.md) and other assistants among them. The questions of a workspace may also keep the database busy for 20 seconds in a minute. Most take a few hundredths of one.
+
+Every answer of a report or a change says where you stand, for whichever of these limits is nearer:
+
+| Header | What it says |
+| --- | --- |
+| `ratelimit-limit` | How many requests you have in a minute. |
+| `ratelimit-remaining` | How many of them are left. |
+| `ratelimit-reset` | In how many seconds all of them are back. |
+| `retry-after` | Only with 429 and 503: how many seconds to wait. |
+
+Requests come back one by one and not all at once, so a program that asks once a second never meets a limit. Addresses that take data have limits of their own, which stand on their pages.
 
 ## Reports and addresses
 

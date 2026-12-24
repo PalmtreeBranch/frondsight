@@ -8,6 +8,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:36.841Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:36.841Z"
@@ -128,6 +129,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.034Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.034Z"
@@ -173,6 +175,7 @@
       "period": {
         "from": "2026-12-17T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.145Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-12-10T23:00:00.000Z",
           "to": "2026-12-17T08:13:37.145Z"
@@ -510,6 +513,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.190Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.190Z"
@@ -589,6 +593,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.237Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.237Z"
@@ -685,8 +690,10 @@
           "customer": null
         }
       ],
+      "next": null,
       "truncated": false,
-      "open": "https://analytics.example.com/your-site-id/leads"
+      "open": "https://analytics.example.com/your-site-id/leads",
+      "more": true
     }
   },
   "get_revenue": {
@@ -748,6 +755,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.335Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.335Z"
@@ -808,6 +816,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.384Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.384Z"
@@ -927,7 +936,8 @@
       "notCounted": { "free": 0, "otherCurrencies": [] },
       "notTiedToAnAccount": { "payers": 0, "monthly": 0 },
       "truncated": false,
-      "open": "https://analytics.example.com/your-site-id/revenue?view=recurring"
+      "open": "https://analytics.example.com/your-site-id/revenue?view=recurring",
+      "more": true
     }
   },
   "list_events": {
@@ -949,6 +959,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.440Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.440Z"
@@ -1115,6 +1126,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.673Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.673Z"
@@ -1162,6 +1174,7 @@
       "period": {
         "from": "2026-09-25T22:00:00.000Z",
         "to": "2026-12-24T08:13:37.686Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-06-27T22:00:00.000Z",
           "to": "2026-09-25T07:13:37.686Z"
@@ -1239,6 +1252,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.709Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.709Z"
@@ -1508,7 +1522,8 @@
           },
           "channel": "Direct"
         }
-      ]
+      ],
+      "more": true
     }
   },
   "get_alerts": {
@@ -1636,6 +1651,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.889Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.889Z"
@@ -1712,6 +1728,7 @@
       "period": {
         "from": "2026-11-24T23:00:00.000Z",
         "to": "2026-12-24T08:13:37.908Z",
+        "timezone": "Europe/Stockholm",
         "comparedWith": {
           "from": "2026-10-25T23:00:00.000Z",
           "to": "2026-11-24T08:13:37.908Z"

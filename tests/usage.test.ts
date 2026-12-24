@@ -583,11 +583,11 @@ describe("what was turned away", () => {
     off(); off = () => {}; const asked = vi.spyOn(pool(), "query"); expect(await reportByName("get_overview")!.run(site, {})).not.toHaveProperty("gap"); expect(asked.mock.calls.map(([text]) => String((text as any).text ?? text)).join()).not.toContain("frondsight.usage"); asked.mockRestore(); expect((await read("get_data_status")).body).toEqual([]);
   });
   it("keeps the reports open, unlike a plan that has ended", async () => {
-    for (const [state, text] of [["ended", "The trial of this workspace has ended. Its reports open as soon as an admin chooses a plan."], ["suspended", "This workspace is suspended. Write to support@example.com to sort it out."]] as const) { await reset(); expect(await (await open(state)).read("get_overview")).toEqual({ status: 402, retry: null, body: { error: text } }); }
+    for (const [state, text] of [["ended", "The trial of this workspace has ended. Its reports open as soon as an admin chooses a plan."], ["suspended", "This workspace is suspended. Write to support@example.com to sort it out."]] as const) { await reset(); expect(await (await open(state)).read("get_overview")).toEqual({ status: 402, retry: null, body: { error: text, code: "locked" } }); }
     await reset(); const { workspace, read } = await open("active"); await used(workspace, now, { events: 9 * M, refused: 5 }); expect((await read("get_overview")).status).toBe(200); expect((await read("nothing")).status).toBe(404); expect((await read("get_overview", "range=nonsense")).status).toBe(400);
   });
   it("is something else than a report that has to wait", async () => {
-    const { workspace, read } = await open("active"); vi.spyOn(reportByName("get_live")!, "run").mockRejectedValueOnce(new Busy()); expect(await read("get_live")).toEqual({ status: 503, retry: "5", body: { error: "There is a lot going on right now. Try again in a few seconds." } });
+    const { workspace, read } = await open("active"); vi.spyOn(reportByName("get_live")!, "run").mockRejectedValueOnce(new Busy()); expect(await read("get_live")).toEqual({ status: 503, retry: "5", body: { error: "There is a lot going on right now. Try again in a few seconds.", code: "busy" } });
     // All sites of a customer share what they may ask.
     await makeSite("second", { workspace_id: workspace }); const second = await createKey("second", "reader", "read"); (limits.reports as any).buckets.set(workspace, { tokens: -1_000, at: Date.now() }); expect([(await read("get_live")).status, (await read("get_live", "", second)).status]).toEqual([429, 429]);
   });

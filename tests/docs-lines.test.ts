@@ -12,6 +12,7 @@ import { openapi } from "../lib/docs/openapi.ts";
 import { library } from "../lib/docs/read.ts";
 import { referenceSheets } from "../lib/docs/reference.ts";
 import { TAKES } from "../lib/docs/sending.ts";
+import { settle } from "../lib/reports/args.ts";
 import { askedIn } from "../lib/reports/asked.ts";
 import { changeByName, changes } from "../lib/reports/changes.ts";
 import { reportByName, reports } from "../lib/reports/registry.ts";
@@ -76,7 +77,7 @@ it("sets a name as code where the text of a report uses it, and leaves the same 
 });
 
 it("has requests that work in the chapter as well", async () => {
-  const lines = library().all.get("api")!.blocks.flatMap(block => (block.kind === "code" ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(["bash", "bash", "js", "bash"]);
+  const lines = library().all.get("api")!.blocks.flatMap(block => (block.kind === "code" && block.language !== "json" ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(["bash", "bash", "js", "bash", "bash"]);
   for (const { language, code } of lines) expect((await (language === "bash" ? curl(code.replace("site=example.com", "site=demo")) : run(code))).status, code).toBe(200);
 });
 
@@ -111,9 +112,10 @@ describe("the description for programs", () => {
 });
 
 it("reads the settings of a report from an address", () => {
-  const read = (query: string, name = "get_bots") => askedIn(new URLSearchParams(query), reportByName(name)!);
-  expect(read("range=7d&unconfirmed=true")).toEqual({ range: "7d", unconfirmed: true }); expect(read("unconfirmed=1").unconfirmed).toBe(true); expect(read("unconfirmed=false").unconfirmed).toBe(false); expect(() => read("unconfirmed=perhaps")).toThrow("unconfirmed must be true or false.");
-  expect(read("filter.channel=Email&filter.channel=Direct&filter.country.not=SE&limit=5", "get_overview")).toEqual({ filters: { channel: ["Email", "Direct"], "country.not": ["SE"] }, limit: "5" });
+  const read = (query: string) => askedIn(new URLSearchParams(query));
+  expect(settle(reportByName("get_bots")!.input, read("range=7d&unconfirmed=true"))).toEqual({ range: "7d", unconfirmed: true });
+  expect(() => read("range=7d&range=30d")).toThrow("range is there twice."); expect(() => read(`filter.channel=Email&filters=${encodeURIComponent('{"country":"SE"}')}`)).toThrow("Not both.");
+  expect(read("filter.channel=Email&filter.channel=Direct&filter.country.not=SE&limit=5")).toEqual({ filters: { channel: ["Email", "Direct"], "country.not": ["SE"] }, limit: "5" });
   // Names that every object has are settings like any other, which no report knows.
-  expect(Object.keys(read("__proto__=x&constructor=y&filter.__proto__=z", "get_overview"))).toEqual(["__proto__", "constructor", "filters"]);
+  expect(Object.keys(read("__proto__=x&constructor=y&filter.__proto__=z"))).toEqual(["__proto__", "constructor", "filters"]);
 });

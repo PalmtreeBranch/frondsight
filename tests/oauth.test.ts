@@ -112,8 +112,8 @@ describe("tokens", () => {
   it("opens one site, or every site, and nothing after an hour", async () => {
     await makeSite("s1"); await makeSite("s2"); const me = await person(), one = await connect(me, "s1");
     expect(one.url.searchParams.get("state")).toBe("s 1&2"); expect(one.url.searchParams.get("iss")).toBe(HOME); expect(one.tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "read visits money" });
-    expect(await readerFor(bearer(one.tokens.access_token))).toMatchObject({ key: "s1", every: false, sites: [{ id: "s1" }] });
-    const all = await connect(me, null), reader = await readerFor(bearer(all.tokens.access_token)); expect(reader).toMatchObject({ key: me, every: true }); expect(reader!.sites.map(site => site.id).sort()).toEqual(["s1", "s2"]);
+    expect(await readerFor(bearer(one.tokens.access_token))).toMatchObject({ every: false, sites: [{ id: "s1" }] });
+    const all = await connect(me, null), reader = await readerFor(bearer(all.tokens.access_token)); expect(reader).toMatchObject({ every: true }); expect(reader!.sites.map(site => site.id).sort()).toEqual(["s1", "s2"]);
     await sql("update frondsight.oauth_grants set access_expires_at = now()"); expect(await readerFor(bearer(all.tokens.access_token))).toBeUndefined();
   });
   it("stores no code and no token", async () => {
@@ -222,7 +222,7 @@ describe("the page that asks, on an install of one's own", () => {
 describe("apps on a service", () => {
   let off = () => {}, one: string, two: string, jo: string, sam: string;
   const reach = async (member: string, where: { site?: string; workspace?: string }, client?: string) => { const id = client ?? (await app()), { verifier, challenge } = proof(), code = new URL(await letIn({ app: id, name: "", redirect: BACK, challenge, rights: ALL }, HOME, member, await to(where))).searchParams.get("code")!; return { id, ...(await tokensForCode({ app: id, code, redirect: BACK, verifier })) }; };
-  const reads = async (token: string) => { const found = await readerFor(bearer(token)); return found && { key: found.key, every: found.every, sites: found.sites.map(site => site.id), ...(found.locked ? { locked: found.locked } : {}) }; };
+  const reads = async (token: string) => { const found = await readerFor(bearer(token)); return found && { workspace: found.turn.workspaceId, every: found.every, sites: found.sites.map(site => site.id), ...(found.locked ? { locked: found.locked } : {}) }; };
   beforeEach(async () => {
     off = hostedOn(); [one, two] = [await workspaceIn("active", { name: "One" }), await workspaceIn("active", { name: "Two" })]; jo = (await makeMember("jo@example.com", "admin", one)).id; await makeMember("jo@example.com", "viewer", two); sam = (await makeMember("sam@example.com", "admin", two)).id;
     await makeSite("s1", { workspace_id: one, name: "Shop" }); await makeSite("s2", { workspace_id: one, name: "Blog" }); await makeSite("s3", { workspace_id: two, name: "App" });
@@ -230,8 +230,8 @@ describe("apps on a service", () => {
   afterEach(() => off());
 
   it("read the workspace or the site that was chosen, and share its limit", async () => {
-    const all = await reach(jo, { workspace: one }), site = await reach(jo, { site: "s3" }); expect(await reads(all.access_token)).toEqual({ key: one, every: true, sites: ["s1", "s2"] }); expect(await reads(site.access_token)).toEqual({ key: two, every: false, sites: ["s3"] });
-    expect((await reads(await createKey("s1", "x", "read")))!.key).toBe(one); expect((await reads(await createKey("s2", "x", "read")))!.key).toBe(one); await makeSite("s4", { workspace_id: one }); await makeSite("s5", { workspace_id: two }); expect((await reads(all.access_token))!.sites).toEqual(["s1", "s2", "s4"]);
+    const all = await reach(jo, { workspace: one }), site = await reach(jo, { site: "s3" }); expect(await reads(all.access_token)).toEqual({ workspace: one, every: true, sites: ["s1", "s2"] }); expect(await reads(site.access_token)).toEqual({ workspace: two, every: false, sites: ["s3"] });
+    expect((await reads(await createKey("s1", "x", "read")))!.workspace).toBe(one); expect((await reads(await createKey("s2", "x", "read")))!.workspace).toBe(one); await makeSite("s4", { workspace_id: one }); await makeSite("s5", { workspace_id: two }); expect((await reads(all.access_token))!.sites).toEqual(["s1", "s2", "s4"]);
   });
   it("are not let in to what somebody may not see, or cannot see right now", async () => {
     const id = await app(), ask = { app: id, name: "", redirect: BACK, challenge: proof().challenge, rights: ALL }, say = async (member: string, where: { site?: string; workspace?: string }) => letIn(ask, HOME, member, await to(where)).catch(error => error.message);
@@ -288,7 +288,7 @@ describe("what a connected app is told", () => {
 describe("two generations of the protocol", () => {
   const NEW = "2026-07-28", meta = (version = NEW, more = {}) => ({ _meta: { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}, ...more } });
   let site: Awaited<ReturnType<typeof makeSite>>; beforeEach(async () => { site = await makeSite("s1"); });
-  const send = (method: string, params: object | undefined, headers: Record<string, string>) => answerMcp({ key: "s1", sites: [site], every: false, rights: ALL, by: { kind: "key", id: "1", name: "x" } }, { jsonrpc: "2.0", id: 1, method, params }, new Headers(headers));
+  const send = (method: string, params: object | undefined, headers: Record<string, string>) => answerMcp({ turn: { id: "s1", workspaceId: "w" }, sites: [site], every: false, rights: ALL, by: { kind: "key", id: "1", name: "x" } }, { jsonrpc: "2.0", id: 1, method, params }, new Headers(headers));
   const fresh = (method: string, name?: string) => ({ "mcp-protocol-version": NEW, "mcp-method": method, ...(name ? { "mcp-name": name } : {}) });
   it("still opens with initialize for older clients, in a version both know", async () => {
     const { status, body } = await send("initialize", { protocolVersion: "2025-06-18" }, {}) as any; expect(status).toBe(200); expect(body.result.protocolVersion).toBe("2025-06-18"); expect(body.result).not.toHaveProperty("resultType");
@@ -314,7 +314,7 @@ describe("two generations of the protocol", () => {
     expect((await send("tools/list", meta("2025-11-25"), { "mcp-protocol-version": "2025-11-25" })).status).toBe(200);
   });
   it("answers nonsense without falling over", async () => {
-    const reader = { key: "s1", sites: [site], every: false, rights: ALL, by: { kind: "key" as const, id: "1", name: "x" } };
+    const reader = { turn: { id: "s1", workspaceId: "w" }, sites: [site], every: false, rights: ALL, by: { kind: "key" as const, id: "1", name: "x" } };
     for (const message of [null, 7, "x", {}, [], { jsonrpc: "2.0" }, { jsonrpc: "2.0", id: 1, method: 7 }]) expect((await answerMcp(reader, message as never, new Headers())).body).toMatchObject({ error: { code: -32600 } });
     expect(await answerMcp(reader, { jsonrpc: "2.0", method: "notifications/initialized" }, new Headers())).toEqual({ status: 202 });
     expect(VERSION).toBe(manifest.version);

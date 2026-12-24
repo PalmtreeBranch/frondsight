@@ -58,6 +58,8 @@ const COMMON: Record<string, (schema: Schema) => string> = {
   per: ({ enum: all }) => `How much time one entry of \`series\` stands for: ${codes(all!)}. Left out, it is what fits the period.`,
   credit: ({ enum: all }) => `[Which visit gets the credit](../attribution.md#which-visit-gets-the-credit) when several led to one signup or payment: ${codes(all!)}. Left out, it is \`first\`.`,
   segment: () => "The name or the id of a [segment](../filters.md#segments), which is a set of filters that somebody here gave a name. With filters beside it, both have to fit.",
+  timezone: () => "Where the days of the period begin and end, for this question alone, such as `America/New_York`. Left out, it is the time zone of the site.",
+  fields: () => "Only these [fields of each row](../api.md#fewer-fields-and-more-rows), with commas between them, such as `value,visitors`. Left out, all of them come.",
   goal: () => "The name of an event. Everybody who did it is counted beside signups and payments, as `goals`.",
   conditions: () => "What has to be true, as an object. What stands in it depends on `kind`, and [the guide has a table](../alerts.md#from-a-program).",
 };
@@ -138,7 +140,7 @@ ${sending(`${ADDRESS}/api/v1/changes/${name}`, send)}
 
 **Key.** One that may do this: ${RIGHTS[right].label.toLowerCase()}. [Where to make one](../api.md#get-a-key).
 
-**Limits.** One change and 64 kB in one request. Changes, notes and costs share 60 requests a minute.
+**Limits.** One change and 64 kB in one request. [How often you may ask](../api.md#how-often-you-may-ask) is the same for reports and changes.
 
 ## What to send
 

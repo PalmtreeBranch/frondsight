@@ -106,12 +106,12 @@ describe("the form on the page of a report", () => {
     }
     expect(filterOf("channel", ".not")).toBe("filter.channel.not"); expect(filterOf("visits", ".least", "left from before")).toBe("filter.visits.least");
     // In an address the name of a setting is written like its value, and to a command line a quotation mark is the end.
-    const strange = filterOf("account:", "", "it's 100% \"fun\" & more"), written = /'([^']+)'/.exec(curlOf("list_accounts", [["sort", "revenue"], [strange, "a b"]]))![1]; expect(askedIn(new URLSearchParams(`${written.split("=")[0]}=a+b`), reports.find(({ name }) => name === "list_accounts")!)).toEqual({ filters: { [strange.slice("filter.".length)]: ["a b"] } });
+    const strange = filterOf("account:", "", "it's 100% \"fun\" & more"), written = /'([^']+)'/.exec(curlOf("list_accounts", [["sort", "revenue"], [strange, "a b"]]))![1]; expect(askedIn(new URLSearchParams(`${written.split("=")[0]}=a+b`))).toEqual({ filters: { [strange.slice("filter.".length)]: ["a b"] } });
     expect(curlOf("list_accounts", [[strange, "Pro"]])).toContain(`/list_accounts?filter.account:it%27s%20100%25%20%22fun%22%20%26%20more=Pro"`); expect(curlOf("list_accounts", [[filterOf("account:", "", "plan"), "Pro"]])).toContain(`/list_accounts?filter.account:plan=Pro"`);
   });
   it("shows the same question for a command line, whatever stands in the fields", () => {
     expect(curlOf("get_overview", [], { address: "https://stats.example.com", key: "fs_read_..." })).toBe('curl "https://stats.example.com/api/v1/reports/get_overview" \\\n  -H "Authorization: Bearer fs_read_..."');
     const hostile = "x' ; rm -rf ~ #\" $(id) `id` &a=1", line = curlOf("get_overview", [["range", "7d"], ["filter.channel.has", hostile]]); expect(line).toContain(`--data-urlencode 'filter.channel.has=x'\\'' ; rm -rf ~ #" $(id) \`id\` &a=1'`);
-    const overview = reports.find(({ name }) => name === "get_overview")!; expect(askedIn(new URLSearchParams([["filter.channel.has", hostile]]), overview)).toEqual({ filters: { "channel.has": [hostile] } });
+    expect(askedIn(new URLSearchParams([["filter.channel.has", hostile]]))).toEqual({ filters: { "channel.has": [hostile] } });
   });
 });

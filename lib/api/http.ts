@@ -26,7 +26,7 @@ export const callerOf = (request: Request) => addressGroup(guardedIp(request.hea
 export const parse = (text: string): any => { try { return JSON.parse(text); } catch { return undefined; } };
 /** Wrong keys are slowed down per address. The keys are far too long to guess, but every try costs a look in the database. */
 export function noKey(request: Request, signIn?: string): Response {
-  if (request.headers.has("authorization") && !limits.badKey.allow(callerOf(request))) return json({ error: "Too many tries with a wrong key." }, 429, { "retry-after": "60" });
+  if (request.headers.has("authorization") && !limits.badKey.allow(callerOf(request))) return json({ error: "Too many tries with a wrong key. Wait a minute.", code: "too_many" }, 429, { "retry-after": "60" });
   return json({ error: `${signIn ? "Sign in, or send" : "Send"} a key: "Authorization: Bearer fs_...". You make one under Settings, ${KEYS_TAB}. One that was revoked, that ended, or whose maker is gone opens nothing.`, code: "no_key" }, 401, { "www-authenticate": signIn ?? "Bearer" });
 }
 /** What the tab with the keys is called, for every sentence that leads there. */
@@ -40,8 +40,8 @@ export const noRight = ({ named }: Pick<Opened, "named">, right: Right): string 
  * says why it gets nothing. `may` lets a key in that has the right by another name. With `loose` a key for one site does not
  * look at ?site=, because the route has a use of its own for it.
  */
-export async function forKey(request: Request, right: Right, { may, loose }: { may?: (opened: Opened) => boolean; loose?: boolean } = {}): Promise<{ site: Site; opened: Opened } | Response> {
-  const opened = await openKey(request.headers);
+export async function forKey(request: Request, right: Right, { may, loose, known }: { may?: (opened: Opened) => boolean; loose?: boolean; /** The key, when somebody has looked already. */ known?: Opened } = {}): Promise<{ site: Site; opened: Opened } | Response> {
+  const opened = known ?? await openKey(request.headers);
   // The token of a connected app is good for the address of the assistants, and nowhere else.
   if (opened?.kind !== "key") return noKey(request);
   if (!opened.rights.includes(right) && !may?.(opened)) return json({ error: noRight(opened, right), code: "no_right" }, 403);
@@ -49,7 +49,7 @@ export async function forKey(request: Request, right: Right, { may, loose }: { m
   catch (error) { if (!(error instanceof Refused)) throw error; return opened.reach?.length === 1 && error.code === "unknown_site" && !new URL(request.url).searchParams.get("site") ? noKey(request) : json({ error: error.message, code: error.code, ...(error.known ? { known: error.known } : {}) }, error.status); }
 }
 
-const OPEN = { "access-control-allow-origin": "*", "access-control-expose-headers": "www-authenticate, retry-after" };
+const OPEN = { "access-control-allow-origin": "*", "access-control-expose-headers": "www-authenticate, retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, x-after, x-places-from" };
 /** Lets a page on any site call this address. That is safe only where no cookie is read, so a caller has nothing but what it sends itself. */
 export function open(response: Response): Response { for (const [name, value] of Object.entries(OPEN)) response.headers.set(name, value); return response; }
 /** What a browser asks before such a call. */

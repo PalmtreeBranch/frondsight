@@ -29,13 +29,13 @@ function parameters({ name: report, input }: Report): Json[] {
   }));
 }
 const failures = (...statuses: number[]) => Object.fromEntries(statuses.map(status => [status, { $ref: `#/components/responses/${status}` }]));
-const refused = (description: string, later = false, more: Json = {}): Json => ({ description, ...(later && { headers: { "retry-after": { description: "Seconds to wait.", schema: { type: "integer" } } } }), content: { "application/json": { schema: { type: "object", properties: { error: { type: "string", description: "What is wrong, in a sentence." }, ...more } } } } });
+const refused = (description: string, later = false, more: Json = {}): Json => ({ description, ...(later && { headers: { "retry-after": { description: "Seconds to wait.", schema: { type: "integer" } } } }), content: { "application/json": { schema: { type: "object", properties: { error: { type: "string", description: "What is wrong, in a sentence." }, code: { type: "string", description: "The same in one word." }, field: { type: "string", description: "The setting or the field that was wrong." }, known: { type: "array", description: "What could stand there.", items: {} }, ...more } } } } });
 
 export function openapi(address: string): Json {
   const examples = given as unknown as Record<string, { answer: unknown }>, page = (name: string) => ({ externalDocs: { url: `${address}/docs/api/${name}` } });
   const asking = reports.filter(({ name }) => name in ANSWERS).map(report => {
     const { about, part, answer, list } = ANSWERS[report.name], one = schemaOf(answer);
-    return [`/api/v1/reports/${report.name}`, { get: { operationId: report.name, tags: [part], summary: report.title, description: `${about} ${report.description}`, ...page(report.name), security: [{ key: [] }], parameters: parameters(report), responses: { 200: { description: about, content: { "application/json": { schema: list ? { type: "array", items: one } : one, example: examples[report.name]?.answer } } }, ...failures(400, 401, 402, 403, 429, 500, 503) } } }] as const;
+    return [`/api/v1/reports/${report.name}`, { get: { operationId: report.name, tags: [part], summary: report.title, description: `${about} ${report.description}`, ...page(report.name), security: [{ key: [] }], parameters: parameters(report), responses: { 200: { description: about, content: { "application/json": { schema: list ? { type: "array", items: one } : one, example: examples[report.name]?.answer } } }, ...failures(400, 401, 402, 403, 404, 429, 500, 503) } } }] as const;
   });
   const sending = Object.entries(TAKES).map(([name, { title, about, says, much, body, several, query, send, answer, given }]) => {
     const one = schemaOf(body, true);
@@ -47,7 +47,7 @@ export function openapi(address: string): Json {
   const changing = changes.filter(({ name }) => name in CHANGES).map(({ name, title, description, input }) => {
     const { about, send, answer, given } = CHANGES[name], body = { ...input, properties: { ...input.properties, dry: { type: "boolean", description: "True checks everything, says what would happen, and changes nothing." } } };
     return [`/api/v1/changes/${name}`, { post: { operationId: name, tags: [CHANGE], summary: title, description, ...page(name), security: [{ key: [] }], requestBody: { required: true, content: { "application/json": { schema: body, example: send } } },
-      responses: { 200: { description: about, content: { "application/json": { schema: schemaOf(answer), example: given } } }, ...failures(400, 401, 402, 403, 413, 429, 503) } } }] as const;
+      responses: { 200: { description: about, content: { "application/json": { schema: schemaOf(answer), example: given } } }, ...failures(400, 401, 402, 403, 404, 409, 413, 429, 500, 503) } } }] as const;
   });
   return {
     openapi: "3.1.0",
@@ -59,7 +59,8 @@ export function openapi(address: string): Json {
       parameters: { filters: FILTERS },
       responses: {
         400: refused("A setting or a field is wrong. Nothing was stored.", false, { errors: { type: "array", description: "What was wrong with each entry of a list.", items: { type: "object" } } }), 401: refused("The key is missing, or it opens nothing any more."), 403: refused("The key was not made for this, or whoever made it may not do this any more."), 402: refused("Only on a service: a plan has ended, or a month is full."),
-        413: refused("The body is too large. Send it in parts."), 429: refused("Too many requests.", true), 500: refused("Something broke in FrondSight. The same request can work later. This answer can come without a body."), 503: refused("Busy. Ask again.", true),
+        404: refused("There is no such report, site or thing."), 409: refused("Something else has that name or address already."),
+        413: refused("The body is too large. Send it in parts."), 429: refused("Too many requests.", true), 500: refused("Something broke in FrondSight. The same request can work later."), 503: refused("Busy. Ask again.", true),
       },
     },
   };

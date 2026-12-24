@@ -210,25 +210,24 @@ export const endByToken = (token: string, app: string) => sql("delete from frond
 /* Reading */
 
 export interface Reader {
-  /** What the limit on questions counts by. */ key: string; sites: Site[]; /** Let in to several sites, so each question has to say which one it is about. */ every: boolean;
+  /** What the limits count by. */ turn: { id: string; workspaceId: string }; sites: Site[]; /** Let in to several sites, so each question has to say which one it is about. */ every: boolean;
   /** Those are not all that there are. */ part?: boolean; /** They were chosen one by one. */ chosen?: boolean; /** Why the reports cannot be read right now, as the answer to every question. */ locked?: string;
   /** What it may do. */ rights: readonly Right[]; /** Who it is, for what it changes. */ by: By;
 }
 
 /**
  * Who may read the reports as an assistant: a key, or an app that somebody let in, as far as `openKey` lets them at this
- * moment. The limit counts for a self-hosted install by key. On a service all readers of a workspace share one, or a second key
- * would double it.
+ * moment.
  */
 export async function readerFor(headers: Headers): Promise<Reader | undefined> {
   const opened = await openKey(headers);
   if (!opened?.rights.includes("read")) return undefined;
-  const { kind, id, name, workspaceId, person, reach, chosen, rights } = opened, every = !(chosen && reach?.length === 1);
+  const { kind, id, name, workspaceId, reach, chosen, rights } = opened, every = !(chosen && reach?.length === 1);
   let sites: Site[];
   try { sites = every ? await opensSites(opened) : [await siteOf(opened)]; } catch (error) { if (error instanceof Refused) return undefined; throw error; }
   const now = await standing(workspaceId);
   if (now.state === "closed") return undefined;
-  return { key: hosted() ? workspaceId : every ? person ?? id : sites[0].id, sites, every, ...(every && reach ? { part: true, ...(chosen ? { chosen } : {}) } : {}), ...(now.reports ? {} : { locked: lockedText(now) }), rights, by: { kind, id, name } };
+  return { turn: { id, workspaceId }, sites, every, ...(every && reach ? { part: true, ...(chosen ? { chosen } : {}) } : {}), ...(now.reports ? {} : { locked: lockedText(now) }), rights, by: { kind, id, name } };
 }
 
 /* Looking after */

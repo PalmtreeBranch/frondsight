@@ -3,6 +3,7 @@ import { addNote, changeNote, deleteNote, hideNote, noteById, type NoteInput } f
 import { KINDS, type Note } from "../notes/types.ts";
 import { object } from "./args.ts";
 import type { Change } from "./types.ts";
+import { Wrong } from "./wrong.ts";
 
 /** Notes on the chart, written, changed and taken away by a script or an assistant. */
 const text = (description: string) => ({ type: "string", description });
@@ -15,7 +16,7 @@ const ID = { id: { type: "integer", description: "Which note, by its id from lis
 const told = ({ id, day, at, kind, text, link }: Note) => ({ id, day, ...(at ? { at } : {}), kind, text, ...(link ? { link } : {}) });
 async function noteOf(site: Site, id: unknown): Promise<Note> {
   const note = Number.isSafeInteger(id) ? await noteById(site, id as number) : undefined;
-  if (!note) throw new Error("No note has that id. list_notes gives the ids there are.");
+  if (!note) throw new Wrong("not_found", "No note has that id. list_notes gives the ids there are.", { field: "id" });
   return note;
 }
 

@@ -1,3 +1,4 @@
+import { LISTS, MOST_ROWS } from "../reports/lists.ts";
 /**
  * What each report answers, with a sentence for every field, and what its example asks. The pages of the API and its description
  * for programs are made from this. A test asks every report of the made-up site and fails for a field without a sentence, for a
@@ -36,7 +37,7 @@ const GAP: Fields = {
 const PERIOD: Fields = {
   ...GAP,
   period: group("The days that were asked for.", {
-    from: moment("When it begins."), to: moment("When it ends. For a period that still goes on, that is now."),
+    from: moment("When it begins."), to: moment("When it ends. For a period that still goes on, that is now."), timezone: text("The time zone in which its days begin and end."),
     comparedWith: maybe(group("The earlier period. Null when there is none to compare with.", { from: moment("When it begins."), to: moment("When it ends.") })),
   }),
 };
@@ -257,7 +258,7 @@ export const ANSWERS: Record<string, Answered> = {
       kinds: list("The kinds of lead there are.", { kind: text("The kind. The setting `kind` takes it."), everRecorded: number("How many of them ever came.") }), details: list("What else leads can be split by. `size` in this list is `by=prop:size`.", "text"),
       rows: list("One for each source, or whatever you asked for.", { value: text("The channel, the kind, or whatever you asked for. `(unknown)` is a lead without a recorded visit."), ...LINK_PARTS, ...LEADS, cost: COST }),
       ads: maybe(group("What ads cost and brought. Null when no cost is known.", { spent: number("What was spent."), leads: number("Leads of the channels that it was spent on.") })),
-      latest: maybe(list("The latest leads one by one. Null when `notListed` is there.", { ...LEAD, customer: maybe(text("Whether they pay: `after 12 days`, `on the same day`, or `before this lead`. Null while they do not.")) })), truncated: yes(MORE_THAN_READ), ...OPEN,
+      latest: maybe(list("The latest leads one by one. Null when `notListed` is there.", { ...LEAD, customer: maybe(text("Whether they pay: `after 12 days`, `on the same day`, or `before this lead`. Null while they do not.")) })), next: maybe(text("Send it as `after` to get older ones. Null when there are none.")), truncated: yes(MORE_THAN_READ), ...OPEN,
     },
   },
   get_revenue: {
@@ -398,11 +399,11 @@ export const ANSWERS: Record<string, Answered> = {
     more: "[Accounts](../accounts.md) says what active, quiet and inactive mean, and [Who is likely to pay](../score.md) where `likely` comes from.",
     settings: {
       status: "`active` was seen in the last 7 days, `quiet` in the last 30 but not the last 7, and `inactive` not for 30 days or more. `excluded` ones count in no report, and `all` is everybody but them. Left out, it is `all`.",
-      sort: "What comes first: who was seen last, the newest, the most events in the last 30 days, the most revenue, or who is most likely to pay. Left out, it is `last_seen`.", page: "An answer holds 50 accounts. With `page=2` come the next 50. Left out, it is 1.",
+      sort: "What comes first: who was seen last, the newest, the most events in the last 30 days, the most revenue, or who is most likely to pay. Left out, it is `last_seen`.", page: "An answer holds as many accounts as `limit` says. With `page=2` come the next ones. Left out, it is 1.",
     },
     answer: {
       ...GAP, ...NOTHING_FITS, ...NOT_KNOWN, ...NOT_LISTED, counts: group("How many accounts there are.", { all: number("All that are not left out."), active: number("Did something in the last 7 days."), quiet: number("Did something in the 23 days before those."), inactive: number("Did nothing for 30 days, or never did."), excluded: number("Left out of all reports.") }),
-      total: number("How many match what you asked. A page holds 50, and `page` takes you to the next."),
+      total: number("How many match what you asked. `page` takes you to the next ones."),
       accounts: maybe(list("The accounts. Null when `notListed` is there.", {
         id: text("Your own id for it."), props: PROPS, created_at: maybe(moment("When it was created, as you told it.")), first_seen_at: maybe(moment("When something was heard of it for the first time.")), last_seen_at: maybe(moment("And for the last.")), excluded: yes("Whether it is left out of all reports."),
         channel: maybe(text("The channel that brought it.")), events: number("What it did in the last 30 days."), activeDays: number("On how many of those days."), users: number("How many people it has."), revenue: number("What it has paid in all, less what was paid back."),
@@ -561,3 +562,6 @@ export const ANSWERS: Record<string, Answered> = {
     },
   },
 };
+// What was cut says so, in every report with such a list.
+for (const [name, { cut }] of Object.entries(LISTS)) if (cut) ANSWERS[name].answer.more = sometimes(yes(`There are more than are listed in \`${cut}\`. Ask with a larger \`limit\`, up to ${MOST_ROWS.toLocaleString("en")}, or narrow the question down.`));
+

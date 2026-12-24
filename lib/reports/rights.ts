@@ -1,6 +1,7 @@
 import { RIGHTS, type Right } from "../auth/roles.ts";
 import { aboutMoney } from "../query/meaning.ts";
 import { keyView, type Viewer } from "../share/view.ts";
+import { Wrong } from "./wrong.ts";
 
 /**
  * What each report tells beyond sums, so that a key or an app that may only read sums learns nothing else. `wants` is what
@@ -25,7 +26,7 @@ export const lacks = (name: string, rights: readonly Right[]): Right | undefined
 /** What somebody who may not see customers cannot ask for either, because the answer would tell it all the same. */
 function refuse(args: Record<string, any>, viewer: Viewer): void {
   if (viewer.money) return;
-  const no = (what: string) => { throw new Error(`${what} is about customers. It needs the right "${RIGHTS.money.label}".`); };
+  const no = (what: string) => { throw new Wrong("no_right", `${what} is about customers. It needs the right "${RIGHTS.money.label}".`); };
   if (/^(account|prop):/.test(String(args.by ?? ""))) no("A property of an account");
   for (const name of ["event", "goal"]) if (typeof args[name] === "string" && aboutMoney(args[name])) no(`The event ${args[name]}`);
 }
@@ -33,7 +34,7 @@ function refuse(args: Record<string, any>, viewer: Viewer): void {
 /** A report, as far as these rights reach. The numbers are worked out the same way for everybody, and what is not theirs is taken out of the answer. */
 export async function reportFor<T>(report: { name: string; run(site: T, args: Record<string, any>, viewer: Viewer): Promise<unknown> }, site: T, args: Record<string, any>, rights: readonly Right[]): Promise<unknown> {
   const missing = lacks(report.name, rights), viewer = keyView(rights), { money = [], visits = [] } = ASKS[report.name] ?? {};
-  if (missing) throw new Error(`${report.name} needs the right "${RIGHTS[missing].label}".`);
+  if (missing) throw new Wrong("no_right", `${report.name} needs the right "${RIGHTS[missing].label}".`);
   refuse(args, viewer);
   const answer = await report.run(site, args, viewer), hidden = new Map<string, Right>([...(viewer.visits ? [] : visits).map(name => [name, "visits"] as const), ...(viewer.money ? [] : money).map(name => [name, "money"] as const)]);
   if (!hidden.size) return answer;
