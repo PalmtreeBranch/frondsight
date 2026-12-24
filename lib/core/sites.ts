@@ -14,6 +14,7 @@ export interface Site {
   /** Further hosts whose visits count as one with this site's. */ joined: string[];
   /** The ids that ad platforms put on a click are kept, for visitors who agreed. */ keep_click_ids: boolean;
   /** Pages, addresses, countries and hosts that are not counted. Only admins may read the addresses. */ left_out: LeftOut;
+  /** Made-up visits, see lib/ingest/shield.ts: what to do about them, since when and until when it is done, and what ten minutes usually bring, for each hour of a week. */ shield: "auto" | "on" | "off"; shield_since: Date | null; shield_until: Date | null; usual: number[] | null;
   /** Amounts in other currencies are counted in that of the site. */ convert: boolean;
   /** Set while the history is being sorted by rules that were changed. */
   unsorted_at: Date | null;

@@ -76,8 +76,8 @@ export const count = (script: Tag | null) => {
     }, () => more(Tell.Answer, message));
     else nav.sendBeacon(endpoint, body);
   };
-  /** Somebody looks at the page: it was in view for a second, or was touched. */
-  const look = () => { looked = 2; for (const message of held.splice(0)) post({ ...message, g: 1 }); };
+  /** Somebody looks at the page: it was in view for a second, or was touched. One that was opened behind another had no width until now. */
+  const look = () => { looked = 2; for (const message of held.splice(0)) post({ ...message, g: 1, w: innerWidth }); };
   const send = (name: string, props?: object, key = id(), own?: object) => {
     start();
     if (muted()) return more(Tell.Quiet, name);

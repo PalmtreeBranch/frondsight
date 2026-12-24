@@ -6,7 +6,7 @@ import { hostAllowed } from "./origin.ts";
 /**
  * What arrived and was not stored, as a number for each day. `why` is "property:name" for a detail that can name a person or is
  * too long, "refused:host" for a domain that is not on the list, or a word of lib/ingest/left-out.ts for what the site leaves out
- * itself. Nothing else is kept of it.
+ * itself, and "rush" for what the shield holds back (lib/ingest/shield.ts), less what comes back. Nothing else is kept of it.
  *
  * It adds up in memory and is written every ten seconds, in one statement for all sites, so a rush of them is no rush of writes.
  */
@@ -100,5 +100,5 @@ const after = (rows: { why: string; hits: number }[], word: string) => rows.filt
 export interface NotStored { /** Domains that are not on the list, as it is now. */ refused: { name: string; hits: number }[]; /** Properties, and with them userId, accountId and visit. */ dropped: { name: string; hits: number }[]; /** How often something was left out because the site excludes it. */ left: number }
 export async function notStored(siteId: string, days = 7): Promise<NotStored> {
   const [rows, site] = await Promise.all([skippedOf(siteId, days), siteById(siteId)]);
-  return { refused: after(rows, "refused:").filter(({ name }) => site && !hostAllowed(site, name)), dropped: after(rows, "property:"), left: rows.reduce((sum, { why, hits }) => (why.includes(":") ? sum : sum + hits), 0) };
+  return { refused: after(rows, "refused:").filter(({ name }) => site && !hostAllowed(site, name)), dropped: after(rows, "property:"), left: rows.reduce((sum, { why, hits }) => (why.includes(":") || why === "rush" ? sum : sum + hits), 0) };
 }

@@ -1095,4 +1095,11 @@ update frondsight.sites s set own_accounts = true where not own_accounts and exi
 delete from frondsight.signals where kind = 'host';
 `,
   },
+  {
+    id: "019_server",
+    sql: /* sql */ `
+-- usual: how many visits ten minutes bring in each of the 168 hours of a week in UTC, worked out once a night. removing: visits or events that somebody takes out of the reports, and how far that is.
+alter table frondsight.sites add column usual real[], add column removing jsonb;
+`,
+  },
 ];

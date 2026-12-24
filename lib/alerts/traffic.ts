@@ -7,6 +7,7 @@ import { median } from "../query/attribution-math.ts";
 import { notExcluded } from "../query/filters.ts";
 import { visitorsSql } from "../query/people.ts";
 import { refusedDays } from "../usage/meter.ts";
+import { shieldOn } from "../ingest/shield.ts";
 import { standing } from "../workspace/standing.ts";
 import type { TrafficConfig } from "./kinds.ts";
 import { sourceName } from "./match.ts";
@@ -42,7 +43,7 @@ export const isJump = ({ hour, usual }: Traffic) => usual !== null && hour >= JU
 const isSilent = ({ two, fewest }: Traffic) => two === 0 && fewest !== null && fewest >= SILENCE.least;
 
 /** Where most of the last hour came from, and the page that most of them began on. */
-async function mostOf(site: Pick<Site, "id">, now: Date): Promise<{ source?: [string, number]; page?: [string, number] }> {
+export async function mostOf(site: Pick<Site, "id">, now: Date): Promise<{ source?: [string, number]; page?: [string, number] }> {
   const rows = await ask<{ kind: "source" | "page"; value: string; n: number }>(site.id, `with s as (select * from frondsight.sessions s where s.site_id = $1 and s.started_at > $2::timestamptz - interval '1 hour' and s.started_at <= $2 and ${notExcluded("s")})
     (select 'source' as kind, coalesce(utm_source, referrer_host, channel) as value, ${visitorsSql("s")}::int as n from s group by 2 order by 3 desc limit 200) union all (select 'page', entry_path, ${visitorsSql("s")}::int from s where entry_path is not null group by 2 order by 3 desc limit 1)`, [site.id, now]);
   const sources = new Map<string, number>();
@@ -81,7 +82,8 @@ async function onlyUs(siteId: string, now: Date): Promise<boolean> {
 export async function lookAtTraffic(site: Site, seen: Seen, now = new Date()): Promise<Seen> {
   if (!(await standing(site.workspace_id)).reports) return {};
   const at = now.toISOString(), since = (then?: string) => (then ? now.getTime() - Date.parse(then) : Infinity), up = since(seen.looked) > AWAY && seen.looked ? at : seen.up, next: Seen = { ...seen, looked: at, ...(up ? { up } : {}) };
-  const traffic = await trafficNow(site, now), jump = isJump(traffic) && since(seen.jumped) >= JUMP.again;
+  // A rush of made-up visits is told by the alert that is about them.
+  const traffic = await trafficNow(site, now), jump = isJump(traffic) && !shieldOn(site, now) && since(seen.jumped) >= JUMP.again;
   // Somebody came, so the next silence is a new one.
   if (traffic.two) delete next.silent;
   // Whoever is turned away came all the same. Those are counted by days in UTC.
