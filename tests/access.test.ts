@@ -63,7 +63,7 @@ async function fill(id: string, workspace: string, email: string) {
   await recordBrowserHit(site, { n: "$pageview", u: "https://acme.com/", us: "newsletter", aid: "acme", uid: "jo" }, from()); await recordServerEvents(site, [{ event: "order", accountId: "acme", revenue: 50 }]);
   await of("campaigns", { id: "1200001", name: "Spring" }); await of("spend", { first_day: "2026-12-01", last_day: "2026-12-01", channel: "Email", auto_channel: "Email", utm_source: "newsletter", utm_campaign: "Spring", campaign_id: "1200001", amount: 5 }); await of("channel_rules", { field: "utm_source", op: "is", value: "newsletter", channel: "Email" });
   await of("leads", { id: "lead", source: "server", at: now, kind: "Demo", kind_key: "demo" }); await of("subscriptions", { id: "sub", source: "server", account_id: "acme", status: "active", currency: "SEK", monthly: 5, started_at: now });
-  await of("signals", { kind: "host", detail: "acme.app" }); await of("stripe_connections", { key_enc: "x", key_end: "1234", heard_at: now, asked_at: now }); await sql("insert into frondsight.oauth_clients (id, name, redirect_uris) values ('app', 'Claude', '{https://claude.ai/cb}') on conflict do nothing");
+  await of("signals", { kind: "host", detail: "acme.app" }); await of("stripe_connections", { key_enc: "x", key_end: "1234", heard_at: now, asked_at: now, ok_at: now }); await sql("insert into frondsight.oauth_clients (id, name, redirect_uris) values ('app', 'Claude', '{https://claude.ai/cb}') on conflict do nothing");
   await insert("site_names", { site_id, name: "stats.acme.com", created_by: admin.id });
   await sql("update frondsight.sites set hostnames = '{acme.com}', stripe_secret_enc = 'x', alert_emails = $2 where id = $1", [id, [email]]); forgetSite(id);
   return {

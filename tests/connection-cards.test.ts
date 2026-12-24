@@ -96,6 +96,11 @@ describe("the row of a payment provider", () => {
     off(); await reset(); const own = await siteIn(); await link(failed); expect((await own.tab("payments", "stripe")).words).toMatch(/does not know this key any more\..*one on your own computer does not work/);
   });
 
+  it("goes on looking until the answer is here, and not for ever where none came", async () => {
+    const { tab } = await siteIn("active"), said = async () => (await tab("payments")).words; await other({ asked_at: ago(0), ok_at: ago(30) }); expect(await said()).toMatch(/Polar On .*0 payments\. Asking now, with the key/);
+    await sql("update frondsight.payment_connections set asked_at = null"); expect(await said()).toContain("0 payments. Asking now, with the key"); await sql("update frondsight.payment_connections set asked_at = $1", [ago(3)]); expect(await said()).toContain("0 payments. Asked 3 min ago, with the key");
+  });
+
   it("says how far the first read has come, whichever end it began at", async () => {
     const { tab } = await siteIn("active"), said = async () => (await tab("payments")).words; await link({ stage: "customers", ok_at: null, counts: '{"customers": 3200}' }); await other({ stage: "past", ok_at: null });
     let words = await said(); expect(words).toMatch(/Stripe Reading .*Reading everything since your first day\. 3,200 customers so far, and then the payments\./); expect(words).toMatch(/Polar Reading Test version .*Reading everything since your first day\. No payment so far\./);

@@ -63,13 +63,16 @@ function soFar(paid: Paid | undefined, timezone: string, now: number): string {
 interface Going { reading: boolean; again: boolean; waiting: boolean; stopped: boolean; error: string | null; subscriptions: number; asked: Date | null; key: string | null }
 interface Around { site: Site; editable: boolean; now: number; minutes: number; origin: string; /** What the workspace needs before anything is read again. */ needs: string; paid: Partial<Record<Provider, Paid>>; without: Partial<Record<Provider, Without>>; also: Also[] }
 
+/** It is asked right now or in a moment. The answer can take a while after that, and until then the page looks again. */
+const asking = (asked: Date | null, ok: Date | null, now: number) => !asked || ((!ok || ok < asked) && now - asked.getTime() < 120_000);
+
 function said(state: Going, paid: Paid | undefined, { site, editable, now, needs }: Around, start = ""): string {
   const had = `${several(paid?.payments ?? 0, "payment")}${state.subscriptions ? ` and ${several(state.subscriptions, "running subscription")}` : ""}.`, far = start || soFar(paid, site.timezone, now), key = editable && state.key ? `, with the key that ends in ${state.key}` : "";
   if (state.stopped) return `${state.reading ? far : had} ${needs}`;
   // Where a page asks nobody itself, this is where somebody sees that pressing the button did something.
   if (state.error) return `${state.reading ? `Not everything is here yet. ${far}` : had} ${state.waiting ? "It is tried again in a moment" : `Last tried ${ago(state.asked, now).toLowerCase()}, and tried again by itself`}${key}.`;
   if (state.reading) return `Reading everything since your first day. ${far}`;
-  return `${had} ${state.again ? "Everything is being read once more" : state.waiting ? "Asked in a moment" : `Asked ${ago(state.asked, now).toLowerCase()}`}${key}.`;
+  return `${had} ${state.again ? "Everything is being read once more" : state.waiting ? "Asking now" : `Asked ${ago(state.asked, now).toLowerCase()}`}${key}.`;
 }
 const badgesOf = (state: Going, more: { test: boolean; ends?: boolean; untried?: boolean }): Badges => [
   state.stopped ? { label: "Waiting", tone: "warning" } : state.error ? { label: "Failing", tone: "danger" } : more.ends ? { label: "Ends soon", tone: "warning" } : state.reading ? { label: "Reading", tone: "info" } : { label: "On", tone: "success" },
@@ -119,7 +122,7 @@ function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: str
     guide, shop: null, connected: on, key: false, badges: !on ? [] : hook.state === "broken" || hook.state === "thin" ? [{ label: "Failing", tone: "danger" }] : [{ label: "Webhook only" }], helps, notes: [], hook: webhook, sandbox: false, every: null, reads: [],
     said: on ? `Only its webhook is set up. It tells of new payments, and of nothing from before.${paid ? ` ${several(paid.payments, "payment")} so far.` : ""}` : notConnected(paid),
   };
-  const first = !!state.stage && !state.again, going: Going = { ...state, reading: first, asked: state.asked_at }, early = !paid && (state.counts.subscriptions ? `${several(state.counts.subscriptions, "subscription")} so far, and then the payments.` : state.counts.customers ? `${several(state.counts.customers, "customer")} so far, and then the payments.` : "");
+  const first = !!state.stage && !state.again, going: Going = { ...state, reading: first, asked: state.asked_at, waiting: asking(state.asked_at, state.ok_at, around.now) }, early = !paid && (state.counts.subscriptions ? `${several(state.counts.subscriptions, "subscription")} so far, and then the payments.` : state.counts.customers ? `${several(state.counts.customers, "customer")} so far, and then the payments.` : "");
   const read = (stage: Stage) => (state.stage && STAGES.indexOf(stage) >= STAGES.indexOf(state.stage) && !state.counts[stage] ? null : state.counts[stage] ?? 0), orders = ordersWords(state.orders);
   return {
     guide, shop: null, connected: true, key: true, badges: badgesOf(going, state), said: said(going, paid, around, early || undefined), hook: webhook, sandbox: state.test, every: everyOf(going),
@@ -140,11 +143,11 @@ function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: str
 }
 
 function otherRow(state: ProviderState, around: Around): PaymentRow {
-  const { site, now, minutes, origin, editable, also, paid: { [state.provider]: paid }, without: { [state.provider]: without } } = around, provider = providerBy(state.provider)!, { hook } = provider, ends = !!state.until && state.until.getTime() - now < 2 * WEEK, address = hookAddress(origin, site.id, provider.id);
+  const { site, now, minutes, origin, editable, also, paid: { [state.provider]: paid }, without: { [state.provider]: without } } = around, provider = providerBy(state.provider)!, { hook } = provider, going: Going = { ...state, waiting: asking(state.asked, state.ok, now) }, ends = !!state.until && state.until.getTime() - now < 2 * WEEK, address = hookAddress(origin, site.id, provider.id);
   // A message comes within seconds. So a payment that is newer than the last sign of life came without one.
   const missing = state.hook === "set" && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, set = state.hook === "set" || state.hook === "broken";
   return {
-    guide: guideOf(provider, state.test), shop: state.name, connected: true, key: true, badges: badgesOf(state, { test: state.test, ends, untried: !provider.tried }), said: said(state, paid, around), sandbox: state.test, every: everyOf(state),
+    guide: guideOf(provider, state.test), shop: state.name, connected: true, key: true, badges: badgesOf(going, { test: state.test, ends, untried: !provider.tried }), said: said(going, paid, around), sandbox: state.test, every: everyOf(going),
     helps: [
       ...failed(provider.name, state), ...(ends && !state.error ? [{ title: endWords(state.until!, site.timezone, new Date(now)), text: "Make a new one, and paste it under Use another key." }] : []),
       ...(state.hook === "broken" ? [PASTE] : missing ? [{ title: "Somebody has paid, and the webhook said nothing about it", text: `Payments are read without it as well, only later. Check the address in ${provider.name}.` }] : []),
