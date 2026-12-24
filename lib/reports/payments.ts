@@ -155,12 +155,12 @@ export const connectPayments: Change = {
     old: { type: "string", enum: ["keep", "drop"], description: "What becomes of payments that came from another account of this provider: keep them, or drop them for good, which needs the right to delete. Only needed when the answer asks for it." },
   }, ["provider", "key"]),
   async run(site, args, by, { dry, may = () => false }) {
-    const provider = providerIn(args.provider), name = PROVIDERS[provider], old = oldIn(args.old), here = await rowOf(site, provider);
+    const provider = providerIn(args.provider), name = PROVIDERS[provider], old = oldIn(args.old), member = by.kind === "member" ? by.id : null, here = await rowOf(site, provider);
     if (typeof args.key !== "string" || !args.key.trim()) throw new Error("key is missing.");
     if (args.old !== undefined && !old) throw new Error("old must be keep or drop.");
     if (old === "drop" && !may("delete")) throw new Error(`This would delete payments for good. ${onlyFor("delete")}`);
     if (!hosted() && !may("plan")) await staysOut(provider, args.shop);
-    const others = provider === "stripe" ? await connectStripe(site.id, args.key.slice(0, 300), undefined, old, dry) : await connectProvider(site.id, provider, args, by.kind === "member" ? by.id : null, publicUrl(), old, dry);
+    const others = provider === "stripe" ? await connectStripe(site.id, args.key.slice(0, 300), undefined, old, dry, member) : await connectProvider(site.id, provider, args, member, publicUrl(), old, dry);
     if (others && !old) throw new Error(question(name, { ...others, keeps: !may("delete") }));
     if (dry) return { would: `${here.key ? `${name} would get this key.` : `${name} would be connected.`} ${others ? (old === "drop" ? `${several(others.others, "payment")} of the former account would be taken out for good.` : `${several(others.others, "payment")} of the former account would stay, and its subscriptions would leave.`) : here.key ? "It goes on where it is." : "Everything since your first day would be read."}` };
     // A service reads in the background. An install of one's own begins now, and nobody waits for it here.

@@ -18,7 +18,7 @@ import { hookAddress, providerStates, type ProviderState } from "@/lib/payments/
 import { fromProvider, PROVIDERS, SELDOM, type Provider } from "@/lib/payments/names.ts";
 import type { PaymentProvider } from "@/lib/payments/types.ts";
 import { withoutVisit, type Without } from "@/lib/payments/without.ts";
-import type { Choice } from "@/lib/payments/sold.ts";
+import { choosesWords, mayChoose, type Choice, type Chooser } from "@/lib/payments/sold.ts";
 import { chargedWords, choiceWords, dueWords, endWords, freshWords, NAMELESS, ordersWords, tabWords, withoutWords } from "@/lib/payments/words.ts";
 import { RIGHTS } from "@/lib/stripe/client.ts";
 import { keyPage, missedEvents, stripeHook, stripeState, type StripeHook, type StripeState } from "@/lib/stripe/connect.ts";
@@ -62,7 +62,7 @@ function soFar(paid: Paid | undefined, timezone: string, now: number): string {
 
 /** What both kinds of connections have, for the sentence that says how one is doing. */
 interface Going { reading: boolean; again: boolean; waiting: boolean; stopped: boolean; error: string | null; subscriptions: number; asked: Date | null; key: string | null }
-interface Around { site: Site; editable: boolean; now: number; minutes: number; origin: string; /** What the workspace needs before anything is read again. */ needs: string; paid: Partial<Record<Provider, Paid>>; without: Partial<Record<Provider, Without>>; also: Also[] }
+interface Around { site: Site; member: Chooser; editable: boolean; now: number; minutes: number; origin: string; /** What the workspace needs before anything is read again. */ needs: string; paid: Partial<Record<Provider, Paid>>; without: Partial<Record<Provider, Without>>; also: Also[] }
 
 /** It is asked right now or in a moment. The answer can take a while after that, and until then the page looks again. */
 const asking = (asked: Date | null, ok: Date | null, now: number) => !asked || ((!ok || ok < asked) && now - asked.getTime() < 120_000);
@@ -82,19 +82,20 @@ const badgesOf = (state: Going, more: { test: boolean; ends?: boolean; untried?:
 /** When there may be something new to show. A service gives everybody a turn after the other, so there it is not more often than that. A failure stands until the next try, and nothing moves in a workspace that is closed or full. */
 const everyOf = (state: Going): number | null => (state.stopped ? null : state.waiting || (state.reading || state.again) && !state.error ? (hosted() ? 5_000 : 2_000) : state.error ? 30_000 : null);
 /** Several sites count one account. That is right for two views of one shop, and for two shops each of them counts products of its own. */
-function alsoWords(provider: Provider, choice: Choice | null, { also, editable }: Around): string[] {
+function alsoWords(provider: Provider, choice: Choice | null, may: boolean, { also }: Around): string[] {
   const there = also.filter(item => item.provider === provider), some = there.filter(item => item.chose).map(item => item.name), whole = there.filter(item => !item.chose).map(item => item.name), mine = !!choice && !choice.all;
   return there.length ? [`This ${PROVIDERS[provider]} account is also connected to ${list.format(there.map(item => item.name))}. ${
     mine ? (whole.length ? `${list.format(whole)} ${whole.length === 1 ? "counts" : "count"} all of its payments, and so also those that count here.` : "Each of these sites counts what was chosen for it.")
     : some.length ? `${list.format(some)} ${some.length === 1 ? "counts" : "count"} only some of its products. This site counts all of them, and so also those that count there.`
-    : `${there.length === 1 ? "Both" : "All of these"} sites count all of its payments.${editable && choice && !choice.crowded ? " If each of them sells products of its own, choose under Manage which ones count here." : ""}`}`] : [];
+    : `${there.length === 1 ? "Both" : "All of these"} sites count all of its payments.${may && choice && !choice.crowded ? " If each of them sells products of its own, choose under Manage which ones count here." : ""}`}`] : [];
 }
-/** What the choice of products adds to a row. Which products there are is only for whoever may choose. */
-function chosen(provider: Provider, choice: Choice | null, { site, editable, now, also }: Around) {
-  const said = choice && choiceWords(choice), fresh = choice?.products.filter(product => product.fresh).map(({ id, name }) => name ?? id) ?? [];
+/** What the choice of products adds to a row. Which products there are is only for whoever may choose, and an editor who may not reads who can. */
+function chosen(provider: Provider, { choice, by }: Pick<ProviderState, "choice" | "by">, { site, member, editable, now, also }: Around) {
+  const said = choice && choiceWords(choice), may = editable && mayChoose(member, by), fresh = may && choice ? choice.products.filter(product => product.fresh).map(({ id, name }) => name ?? id) : [];
   return {
-    notes: [...(said ? [said] : []), ...(choice?.due ? [dueWords(choice.due, site.timezone, now)] : [])], helps: editable && fresh.length ? [{ ...freshWords(PROVIDERS[provider], fresh), choose: true }] : [],
-    choice: editable ? choice : null, nameless: NAMELESS[provider] ?? null, shared: !!choice?.all && !choice.crowded && also.some(item => item.provider === provider),
+    notes: [...(said ? [said] : []), ...(choice?.due ? [dueWords(choice.due, site.timezone, now)] : [])], helps: fresh.length ? [{ ...freshWords(PROVIDERS[provider], fresh), choose: true }] : [],
+    choice: may ? choice : null, chooses: editable && !may && choice ? <>{choosesWords(PROVIDERS[provider])} <AskAdmin workspace={site.workspace_id} /></> : null,
+    nameless: NAMELESS[provider] ?? null, shared: may && !!choice?.all && !choice.crowded && also.some(item => item.provider === provider),
   };
 }
 const subscribed = ({ subscriptions, ended }: { subscriptions: number; ended: number }) => ({ label: "Subscriptions", count: subscriptions + ended, ...(subscriptions + ended ? { note: `${count(subscriptions)} running, ${count(ended)} ended` } : {}) });
@@ -134,11 +135,11 @@ function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: str
   ];
   const webhook = editable ? stripeWebhook(site, hook, !!state, around) : null;
   if (!state) return {
-    guide, shop: null, connected: on, key: false, choice: null, nameless: null, shared: false, badges: !on ? [] : hook.state === "broken" || hook.state === "thin" ? [{ label: "Failing", tone: "danger" }] : [{ label: "Webhook only" }], helps, notes: [], hook: webhook, sandbox: false, every: null, reads: [],
+    guide, shop: null, connected: on, key: false, choice: null, chooses: null, nameless: null, shared: false, badges: !on ? [] : hook.state === "broken" || hook.state === "thin" ? [{ label: "Failing", tone: "danger" }] : [{ label: "Webhook only" }], helps, notes: [], hook: webhook, sandbox: false, every: null, reads: [],
     said: on ? `Only its webhook is set up. It tells of new payments, and of nothing from before.${paid ? ` ${several(paid.payments, "payment")} so far.` : ""}` : notConnected(paid),
   };
   const first = !!state.stage && !state.again, going: Going = { ...state, reading: first, asked: state.asked_at, waiting: asking(state.asked_at, state.ok_at, around.now) }, early = !paid && (state.counts.subscriptions ? `${several(state.counts.subscriptions, "subscription")} so far, and then the payments.` : state.counts.customers ? `${several(state.counts.customers, "customer")} so far, and then the payments.` : "");
-  const read = (stage: Stage) => (state.stage && STAGES.indexOf(stage) >= STAGES.indexOf(state.stage) && !state.counts[stage] ? null : state.counts[stage] ?? 0), orders = ordersWords(state.orders), some = chosen("stripe", state.choice, around);
+  const read = (stage: Stage) => (state.stage && STAGES.indexOf(stage) >= STAGES.indexOf(state.stage) && !state.counts[stage] ? null : state.counts[stage] ?? 0), orders = ordersWords(state.orders), some = chosen("stripe", state, around);
   return {
     ...some, guide, shop: null, connected: true, key: true, badges: badgesOf(going, state), said: said(going, paid, around, early || undefined), hook: webhook, sandbox: state.test, every: everyOf(going),
     helps: [
@@ -146,7 +147,7 @@ function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: str
       ...(state.left ? [{ title: `${state.left === 1 ? "One payment is" : `${count(state.left)} payments and refunds are`} left out`, text: `This workspace had no room for the time ${state.left === 1 ? "it is" : "they are"} from, so its sums are too low. Once the plan has more room, all of it is read again by itself.` }] : []),
     ],
     notes: [
-      ...some.notes, ...(orders ? [orders] : []), ...alsoWords("stripe", state.choice, around),
+      ...some.notes, ...(orders ? [orders] : []), ...alsoWords("stripe", state.choice, !!some.choice, around),
       ...(!first && state.without.includes("customer_read") ? [`The key may not read customers, so a payment finds its ${noun} only when the subscription or the checkout says whose it is. To let the customer say it too, set Customers to Read in Stripe, and paste the key once more.`] : []),
       ...(!first && state.without.includes("dispute_read") ? ["This key cannot see disputes, so lost ones are not taken off. Tick Payment Disputes in Stripe for that. It is noticed within a day, or at once when you press Ask now."] : []),
       ...(first ? [] : unknown("stripe", around)),
@@ -161,7 +162,7 @@ function otherRow(state: ProviderState, around: Around): PaymentRow {
   const { site, now, minutes, origin, editable, paid: { [state.provider]: paid }, without: { [state.provider]: without } } = around, provider = providerBy(state.provider)!, { hook } = provider, going: Going = { ...state, waiting: asking(state.asked, state.ok, now) }, ends = !!state.until && state.until.getTime() - now < 2 * WEEK, address = hookAddress(origin, site.id, provider.id);
   // A message comes within seconds. So a payment that is newer than the last sign of life came without one.
   // Where the secret is made here, it is there from the start, and only a message shows that somebody has set up a webhook.
-  const set = state.hook === "set" && (!hook.ours || state.messages > 0), missing = set && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, broken = state.hook === "broken" && !hook.ours, some = chosen(provider.id, state.choice, around);
+  const set = state.hook === "set" && (!hook.ours || state.messages > 0), missing = set && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, broken = state.hook === "broken" && !hook.ours, some = chosen(provider.id, state, around);
   return {
     ...some, guide: guideOf(provider, state.test), shop: state.name, connected: true, key: true, badges: badgesOf(going, { test: state.test, ends, untried: !provider.tried }), said: said(going, paid, around), sandbox: state.test, every: everyOf(going),
     helps: [
@@ -170,7 +171,7 @@ function otherRow(state: ProviderState, around: Around): PaymentRow {
       ...some.helps,
     ],
     notes: [
-      ...some.notes, ...(state.charged ? [chargedWords(state.charged, state.payments)] : []), ...alsoWords(provider.id, state.choice, around), ...state.without,
+      ...some.notes, ...(state.charged ? [chargedWords(state.charged, state.payments)] : []), ...alsoWords(provider.id, state.choice, !!some.choice, around), ...state.without,
       ...(state.reading ? [] : unknown(provider.id, around)),
       ...(hosted() && SELDOM.includes(state.provider) && !state.stopped && ["none", "broken"].includes(state.hook) ? [`${provider.name} counts the questions of all our customers together, so it is asked every ${minutes} minutes only. With its webhook a payment is here at once.`] : []),
     ],
@@ -185,13 +186,13 @@ function otherRow(state: ProviderState, around: Around): PaymentRow {
 }
 /** They stay when somebody disconnects a provider, and whoever looks for missing revenue should know where they stop. */
 const notConnected = (paid: Paid | undefined) => (paid ? `${several(paid.payments, "payment")} from before ${paid.payments === 1 ? "is" : "are"} still here.` : null);
-const freeRow = (provider: PaymentProvider, paid: Paid | undefined): PaymentRow => ({ guide: guideOf(provider), shop: null, connected: false, key: false, badges: [], said: notConnected(paid), helps: [], notes: [], hook: null, sandbox: false, every: null, reads: [], choice: null, nameless: null, shared: false });
+const freeRow = (provider: PaymentProvider, paid: Paid | undefined): PaymentRow => ({ guide: guideOf(provider), shop: null, connected: false, key: false, badges: [], said: notConnected(paid), helps: [], notes: [], hook: null, sandbox: false, every: null, reads: [], choice: null, chooses: null, nameless: null, shared: false });
 
 /** Everybody who takes payments for this site, one row for each, and those that are connected first. Whoever may not connect anything sees how it stands. */
 export async function PaymentSettings({ site, member, origin, open }: { site: Site; member: Insider; origin: string; /** The provider that a link is about. */ open?: string }) {
   const editable = can(member.role, "share"), now = Date.now(), minutes = stripeMinutes();
   const [stripe, others, hook, place, no, paid, without, also] = await Promise.all([stripeState(site.id), providerStates(site), stripeHook(site), standing(site.workspace_id), hosted() ? refusal(site, "payments") : undefined, paidAt(site.id), withoutVisit(site.id, now), alsoAt(site, member.id)]);
-  const locked = !place.reports, plans = `/workspace/${site.workspace_id}`, around: Around = { site, editable, now, minutes, origin, paid, without, also, needs: `Waits until this workspace ${place.collects ? "has room" : "is open"} again.` };
+  const locked = !place.reports, plans = `/workspace/${site.workspace_id}`, around: Around = { site, member, editable, now, minutes, origin, paid, without, also, needs: `Waits until this workspace ${place.collects ? "has room" : "is open"} again.` };
   const missed = !stripe && site.stripe_secret_enc ? await missedEvents(site.id) : [], first = stripeRow(stripe, hook, missed, around), rows = [...(first.connected ? [first] : []), ...others.map(state => otherRow(state, around))];
   const free = [...(first.connected ? [] : [first]), ...PAYMENT_PROVIDERS.filter(({ id }) => !others.some(state => state.provider === id)).map(provider => freeRow(provider, paid[provider.id]))], shown = editable && !locked ? [...rows, ...free] : rows;
   // Amounts in several currencies are not one number. What a rate is known for has been turned into that of the site already.

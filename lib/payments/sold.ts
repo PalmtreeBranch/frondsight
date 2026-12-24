@@ -8,6 +8,12 @@ export interface Chosen { products: string[]; not: string[]; /** Whether payment
 /** Every product that was seen at the account so far: its id over there, and its name. */
 export type Sold = Record<string, string | null>;
 
+/** Who asks: a member, and whether they are in for every site of the workspace. */
+export interface Chooser { id: string; all: boolean }
+/** An account can sell for sites that not everybody here may open. So what it sells is named to whoever gave its key, `by`, and to those who are in for every site, and only they choose from it. */
+export const mayChoose = ({ id, all }: Chooser, by: string | null): boolean => all || id === by;
+export const choosesWords = (name: string): string => `Only whoever connected ${name}, or an editor or an admin who is in for every site, can choose its products.`;
+
 /** So many are kept. Whoever sells more makes a product for every sale, and nobody ticks those one by one. */
 export const MOST = 500;
 

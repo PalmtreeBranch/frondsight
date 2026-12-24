@@ -80,6 +80,7 @@ describe("a connection", () => {
     const page = async () => String(await admin.show(Settings, { site: "s1" }, { tab: "payments", open: "polar" })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); expect(await page()).toMatch(/Payment providers.*Polar Not connected.*Make a token.*Connect Polar/);
     expect(await viewer.run(() => linkProvider("s1", "polar", form(shop.given)))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "nobody", form(shop.given)))).toEqual({ ok: false, error: "There is no payment provider by that name." });
     expect(await admin.run(() => linkProvider("s1", "polar", form({ key: "sk_live_x" })))).toMatchObject({ ok: false }); expect(await admin.run(() => linkProvider("s1", "polar", form(shop.given)))).toEqual({ ok: true });
+    expect(await sql("select m.email from frondsight.payment_connections c join frondsight.members m on m.id = c.created_by")).toEqual([{ email: "bo@example.com" }]);
     expect(await page()).toContain("Reading everything since your first day. No payment so far."); await read(); const now = await page(); expect(now).toContain("2 payments. Asked"); expect(now).toContain("Set up a webhook"); expect(now).not.toContain(shop.given.key);
   });
 });

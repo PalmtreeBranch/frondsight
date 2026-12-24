@@ -58,8 +58,8 @@ async function alone<T>(siteId: string, work: () => Promise<T>): Promise<T> {
 /** How long somebody waits for the answer whether a key is good. */
 const PATIENCE = 20_000;
 
-/** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer. With `dry` it stops before the first change. */
-export async function connectStripe(siteId: string, given: string, client?: (key: string) => StripeClient, old?: Old, dry = false): Promise<Others | undefined> {
+/** Tries what the key can read, and keeps it. What it brings in is read afterwards, by readStripe. When the payments that are here belong to another account, nothing changes, and it gives back what to ask. `old` is the answer. With `dry` it stops before the first change. `by` is the member who did it, or null for a key of theirs. */
+export async function connectStripe(siteId: string, given: string, client?: (key: string) => StripeClient, old?: Old, dry = false, by: string | null = null): Promise<Others | undefined> {
   const key = given.trim(), wrong = notAReadingKey(key), site = wrong ? undefined : await siteById(siteId, true);
   if (wrong) throw new Error(wrong);
   if (!site) throw new Error("This site no longer exists.");
@@ -69,7 +69,7 @@ export async function connectStripe(siteId: string, given: string, client?: (key
     if (no && no.reason !== "full") throw new Error(no.text);
     if (!limits.connect.allow(limitKey(site))) throw new Error("Too many tries. Wait a minute and try again.");
   }
-  return alone(siteId, () => connect(site, key, (client ?? (key => stripeClient(key, undefined, hosted() ? performance.now() + PATIENCE : Infinity)))(key), old, dry));
+  return alone(siteId, () => connect(site, key, (client ?? (key => stripeClient(key, undefined, hosted() ? performance.now() + PATIENCE : Infinity)))(key), old, dry, by));
 }
 
 /** What a person reads when Stripe could not say something about a key. */
@@ -81,7 +81,7 @@ async function knows(stripe: StripeClient, key: string): Promise<boolean> {
   catch (error) { if (error instanceof StripeProblem && (error.status === 404 || error.reason === "resource_missing")) return false; throw failed(error); }
 }
 
-async function connect(site: Site, key: string, stripe: StripeClient, old: Old | undefined, dry: boolean): Promise<Others | undefined> {
+async function connect(site: Site, key: string, stripe: StripeClient, old: Old | undefined, dry: boolean, by: string | null): Promise<Others | undefined> {
   const siteId = site.id, test = key.startsWith("rk_test_");
   const before = await one<Connection>("select * from frondsight.stripe_connections where site_id = $1", [siteId]);
   if (test && !before?.test && (before || await one("select 1 from frondsight.events where site_id = $1 and source = 'stripe' limit 1", [siteId])))
@@ -119,10 +119,10 @@ async function connect(site: Site, key: string, stripe: StripeClient, old: Old |
     // What Dodo took through this account counts there from now on, so its payments are looked at once more and leave.
     if (!now) await db.query("update frondsight.payment_connections set again_at = now(), asked_at = null, counts = counts - 'next' where site_id = $1 and provider = 'dodo'", [siteId]);
     await db.query(
-      `insert into frondsight.stripe_connections as c (site_id, key_enc, key_end, test, without, stage, heard_at, again_at, sold) values ($1, $2, $3, $4, $5, $6, $7, null, $8)
-       on conflict (site_id) do update set key_enc = excluded.key_enc, key_end = excluded.key_end, test = excluded.test, without = excluded.without, connected_at = greatest(excluded.connected_at, c.connected_at + interval '1 millisecond'), asked_at = null, error = null
+      `insert into frondsight.stripe_connections as c (site_id, key_enc, key_end, test, without, stage, heard_at, again_at, sold, created_by) values ($1, $2, $3, $4, $5, $6, $7, null, $8, $9)
+       on conflict (site_id) do update set key_enc = excluded.key_enc, key_end = excluded.key_end, test = excluded.test, without = excluded.without, created_by = excluded.created_by, connected_at = greatest(excluded.connected_at, c.connected_at + interval '1 millisecond'), asked_at = null, error = null
          ${same ? `, sold = c.sold || excluded.sold, counts = c.counts - '{failed,tried,told}'::text[]${more ? ", again_at = excluded.heard_at" : ""}` : ", stage = excluded.stage, after_id = null, since = null, counts = '{}', heard_at = excluded.heard_at, heard = '{}', ok_at = null, full_at = null, again_at = null, chosen = null, sold = excluded.sold"}`,
-      [siteId, encrypt(key), key.slice(-4), test, missing, STAGES[0], new Date(stripe.now()), JSON.stringify(sold)]);
+      [siteId, encrypt(key), key.slice(-4), test, missing, STAGES[0], new Date(stripe.now()), JSON.stringify(sold), by]);
   }, { slow: true, together: true });
   if (!same) forgetKept(siteId);
   if (!before) await runSoon(PAYMENTS, siteId);
@@ -160,7 +160,7 @@ export interface StripeState {
   key: string; test: boolean; stage: Connection["stage"]; /** All of it was here before, and is only read once more. */ again: boolean; /** How many of each list are here so far. */ counts: Partial<Record<Stage, number>>; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[];
   payments: number; refunds: number; /** Payments that are orders of a shop and count there, by the shop. */ orders: Partial<Record<Other, number>>; /** The ones that run, and the ones that are over. */ subscriptions: number; ended: number; /** The one with the most payments first. */ currencies: string[];
   /** Only on a hosted install. `error` says why the workspace takes nothing in for now. Stripe is not to blame, and the read goes on where it stopped once there is room again. */ stopped: boolean; /** It is read as soon as its turn comes. */ waiting: boolean; /** Payments that found no room any more, so the sums have holes. */ left: number;
-  /** Which products count here, as far as there is something to choose. */ choice: Choice | null;
+  /** Which products count here, as far as there is something to choose. */ choice: Choice | null; /** The member who gave the key, as far as it was kept. */ by: string | null;
 }
 /**
  * Which messages a webhook without a key does not send, although payments came in that belong to them. One that was set up
@@ -177,7 +177,7 @@ export async function missedEvents(siteId: string): Promise<string[]> {
 
 export async function stripeState(siteId: string): Promise<StripeState | undefined> {
   const row = await one<Omit<StripeState, "counts" | "again" | "stopped" | "left" | "choice"> & Pick<Connection, "counts" | "sold" | "chosen" | "again_at">>(
-    `select c.key_end as key, c.test, c.stage, c.counts, c.asked_at, c.asked_at is null as waiting, c.ok_at, c.error, c.without, c.sold, c.chosen, c.again_at, coalesce(p.n, 0)::int as payments, coalesce(p.currencies, '{}') as currencies,
+    `select c.key_end as key, c.test, c.stage, c.counts, c.asked_at, c.asked_at is null as waiting, c.ok_at, c.error, c.without, c.sold, c.chosen, c.again_at, c.created_by as by, coalesce(p.n, 0)::int as payments, coalesce(p.currencies, '{}') as currencies,
        (select count(*)::int from frondsight.events e where e.site_id = c.site_id and e.source = 'stripe' and e.name = 'refund') as refunds,
        (select coalesce(jsonb_object_agg(o.source, o.n), '{}') from (select e.source, count(*)::int as n from frondsight.events e where e.site_id = c.site_id and e.props ->> 'charge' is not null and e.source in ('woocommerce', 'shopify') and e.revenue > 0 and ${NAMED} group by e.source) o) as orders,
        (select count(*)::int from frondsight.subscriptions s where s.site_id = c.site_id and s.source = 'stripe' and s.status <> 'ended') as subscriptions, (select count(*)::int from frondsight.subscriptions s where s.site_id = c.site_id and s.source = 'stripe' and s.status = 'ended') as ended

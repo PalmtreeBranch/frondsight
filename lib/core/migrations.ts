@@ -1132,4 +1132,11 @@ alter table frondsight.stripe_connections add column chosen jsonb, add column so
 alter table frondsight.payment_connections add column chosen jsonb, add column sold jsonb not null default '{}';
 `,
   },
+  {
+    id: "021_who_connected",
+    sql: /* sql */ `
+-- Who gave the key of Stripe, as it is kept for every other provider. An account can sell for sites that not everybody may open, so its list of products is for them, and for whoever is in for every site.
+alter table frondsight.stripe_connections add column created_by uuid references frondsight.members(id) on delete set null;
+`,
+  },
 ];

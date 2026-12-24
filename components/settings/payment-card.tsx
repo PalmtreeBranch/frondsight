@@ -33,7 +33,7 @@ export interface Help { title: string; text: ReactNode; /** Nothing comes in bec
 export interface PaymentRow {
   guide: Guide; /** The shop that the key belongs to, in the provider's words. */ shop: string | null; connected: boolean; /** Connected with a key, and not only through its webhook. */ key: boolean; badges: Badges; said: string | null;
   helps: Help[]; /** What is good to know. */ notes: ReactNode[]; hook: HookRow | null; sandbox: boolean; /** After how many milliseconds there may be something new to show. */ every: number | null; reads: { label: string; count: number | null; note?: string }[];
-  /** The products to choose from, for whoever may choose. */ choice: Choice | null; /** What a payment without a product is over there. */ nameless: string | null; /** Another site counts the same account, and nobody has said which products belong to which. */ shared: boolean;
+  /** The products to choose from, for whoever may choose. */ choice: Choice | null; /** Who can, for somebody who may do all the rest. */ chooses: ReactNode; /** What a payment without a product is over there. */ nameless: string | null; /** Another site counts the same account, and nobody has said which products belong to which. */ shared: boolean;
 }
 
 export const Copyable = ({ value }: { value: string }) => <div className={ui.address}><span>{value}</span><CopyButton value={value} label="Copy" variant="plain" /></div>;
@@ -114,7 +114,8 @@ export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: 
         </div>
         <p className={ui.hint}>Ask now looks for what is new. Read everything again goes through all of it since your first day, once an hour at most: nothing counts twice, and payments that you chose to ignore stay out.</p>
         {changing && <div className={styles.part}><KeyForm siteId={siteId} guide={row.guide} again onDone={() => { setChanging(false); other.current?.focus(); }} /></div>}
-        {row.choice && <details open={choosing} onToggle={event => setChoosing(event.currentTarget.open)}><summary ref={products} className={ui.link}>Only some products</summary>{choosing && <OnlySome siteId={siteId} id={id} choice={row.choice} nameless={row.nameless} />}</details>}
+        {(row.choice || row.chooses) && <details open={choosing} onToggle={event => setChoosing(event.currentTarget.open)}><summary ref={products} className={ui.link}>Only some products</summary>
+          {choosing && (row.choice ? <OnlySome siteId={siteId} id={id} choice={row.choice} nameless={row.nameless} /> : <p className={cx(ui.hint, styles.inside)}>{row.chooses}</p>)}</details>}
       </>}
       {hook && <Hook siteId={siteId} id={id} name={name} hook={hook} alone={!key} />}
       {row.reads.length > 0 && <details><summary className={ui.link}>What it read</summary><div className={styles.reads}><Table label={`What was read from ${name}`} head={[{ label: "What" }, { label: "How many", num: true }]}>{row.reads.map(line => <tr key={line.label}><td>{line.label}{line.note && <span className={ui.cellSub}>{line.note}</span>}</td><td className={ui.num}>{line.count === null ? "Not yet" : count(line.count)}</td></tr>)}</Table></div></details>}

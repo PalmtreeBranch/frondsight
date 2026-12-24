@@ -46,6 +46,7 @@ Where each site sells products of its own, open **Manage** and then **Only some 
 - A payment or a subscription with several products counts as a whole when one of them is ticked.
 - What you sell later does not count until you tick it, and the row asks you about it. As long as everything is ticked, new products count by themselves.
 - **Payments that name no product** are, at Stripe, those that a form of your own takes without an invoice and without Stripe's checkout page, and what was made up for a single sale.
+- The list names everything the account sells, also for sites that not everybody here may open. So it is for whoever gave the key, and for editors and admins who are [in for all sites](people.md#all-sites-or-some-of-them).
 
 At the other providers all payments of the account count.
 

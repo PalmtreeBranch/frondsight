@@ -1,4 +1,5 @@
 /** "Read everything again", and "Only some products", which needs that as well. For Stripe and for the others alike. What is there is put right, nothing counts twice, and what somebody chose to ignore stays out. */
+import { whomToAsk } from "../auth/rights.ts";
 import { runSoon } from "../chores/soon.ts";
 import { one } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
@@ -7,10 +8,10 @@ import { clock } from "../format.ts";
 import { refusal } from "../usage/meter.ts";
 import { providerBy } from "./all.ts";
 import { PAYMENTS } from "./names.ts";
-import { chosenFrom, type Chosen, type Sold } from "./sold.ts";
+import { chosenFrom, choosesWords, mayChoose, type Chooser, type Chosen, type Sold } from "./sold.ts";
 
 const HOUR = 3_600_000;
-interface Row { stage: string | null; again: number | null; connected_at: Date; chosen: Chosen | null; sold: Sold }
+interface Row { stage: string | null; again: number | null; connected_at: Date; created_by: string | null; chosen: Chosen | null; sold: Sold }
 
 /** The connection that is meant, and where its row stands. It throws when nothing can be read for this site just now. */
 async function linked(siteId: string, id: unknown, now: Date) {
@@ -18,7 +19,7 @@ async function linked(siteId: string, id: unknown, now: Date) {
   if (id !== "stripe" && !other) throw new Error("There is no payment provider by that name.");
   if (!site) throw new Error("This site no longer exists.");
   const name = other?.name ?? "Stripe", [table, where, given] = other ? ["payment_connections", "site_id = $1 and provider = $2", [site.id, other.id]] : ["stripe_connections", "site_id = $1", [site.id]];
-  const row = await one<Row>(`select stage, (counts ->> 'again')::float8 as again, connected_at, chosen, sold from frondsight.${table} where ${where}`, given), no = hosted() && row && await refusal(site, "payments", now);
+  const row = await one<Row>(`select stage, (counts ->> 'again')::float8 as again, connected_at, created_by, chosen, sold from frondsight.${table} where ${where}`, given), no = hosted() && row && await refusal(site, "payments", now);
   if (!row) throw new Error(`${name} is not connected.`);
   if (no) throw new Error(no.text);
   return { site, other, name, table, where, given, row };
@@ -41,10 +42,12 @@ const counting = (chosen: Chosen | null) => (chosen ? JSON.stringify([chosen.nam
 /**
  * Which products of this account count at this site. `shown` is what stood in the form, and `ticked` what of it somebody wants.
  * What comes in from now on goes by that at once. What came before is put right by reading everything once more: right away, or
- * when the hour since the last time is over. A reading that runs is finished first, unless it has only just begun.
+ * when the hour since the last time is over. A reading that runs is finished first, unless it has only just begun. `who` is
+ * whoever chooses.
  */
-export async function chooseProducts(siteId: string, id: unknown, { shown, ticked, nameless }: { shown: readonly string[]; ticked: readonly string[]; nameless: boolean }, now = new Date()): Promise<boolean> {
+export async function chooseProducts(siteId: string, id: unknown, { shown, ticked, nameless }: { shown: readonly string[]; ticked: readonly string[]; nameless: boolean }, who: Chooser, now = new Date()): Promise<boolean> {
   const { site, other, name, table, where, given, row } = await linked(siteId, id, now), chosen = chosenFrom(row.sold, shown, ticked, nameless);
+  if (!mayChoose(who, row.created_by)) throw new Error(`${choosesWords(name)}${await whomToAsk(site.workspace_id)}`);
   if (other && !other.names) throw new Error(`${name} does not say for every payment what it was for, so its products cannot be chosen here.`);
   const anew = `${name} was connected anew in the meantime. Load the page again, and look at the list once more.`;
   // The list is that of another account.

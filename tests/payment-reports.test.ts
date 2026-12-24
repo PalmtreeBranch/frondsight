@@ -149,7 +149,8 @@ describe("connecting from a program", () => {
     const fake = await only(new FakePolar()); expect(await change("connect_payments", { provider: "polar", ...fake.given }, true)).toEqual({ would: "Polar would be connected. Everything since your first day would be read." }); expect(await sql("select 1 from frondsight.payment_connections")).toEqual([]); expect(fake.asked.some(line => /POST|DELETE/.test(line))).toBe(false);
     await change("connect_payments", { provider: "polar", ...fake.given }); expect(await sql("select created_by from frondsight.payment_connections")).toEqual([{ created_by: null }]); await read();
     expect(await change("connect_payments", { provider: "polar", ...fake.given }, true)).toEqual({ would: "Polar would get this key. It goes on where it is." }); expect((await change("connect_payments", { provider: "polar", ...fake.given })).did).toBe("Polar has this key now. What it brings in is read in the background.");
-    const ann = await makeMember("ann@example.com", "admin", workspace); await changes[0].run(site, { provider: "polar", ...fake.given }, { kind: "member", id: ann.id, name: "Ann" }, { dry: false }); expect(await sql("select created_by from frondsight.payment_connections")).toEqual([{ created_by: ann.id }]);
+    const ann = await makeMember("ann@example.com", "admin", workspace), by = () => sql("select created_by from frondsight.stripe_connections union all select created_by from frondsight.payment_connections"); expect(await by()).toEqual([{ created_by: null }, { created_by: null }]);
+    for (const given of [{ provider: "stripe", key: KEY }, { provider: "polar", ...fake.given }]) await changes[0].run(site, given, { kind: "member", id: ann.id, name: "Ann" }, { dry: false }); expect(await by()).toEqual([{ created_by: ann.id }, { created_by: ann.id }]);
   });
 
   it("says how to answer when the payments that are here belong to another account", async () => {

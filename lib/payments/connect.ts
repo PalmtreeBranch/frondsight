@@ -29,7 +29,7 @@ export interface Counts { shop?: string; hook?: string; /** Refused or silent so
 export interface Connection {
   id: string; site_id: string; provider: Other; name: string | null; key_enc: string | null; key_end: string | null; key_until: Date | null; secret_enc: string | null; settings: Record<string, string>; test: boolean;
   connected_at: Date; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[]; /** `past` while everything since the first day is read, `settle` while the past of subscriptions is put together, null after that. */ stage: "past" | "settle" | null;
-  after_id: string | null; since: Date | null; counts: Counts; heard_at: Date; heard: string[]; /** When everything is asked for once more. */ again_at: Date | null; /** Which products count here. Null when all of them do. */ chosen: Chosen | null; sold: Sold;
+  after_id: string | null; since: Date | null; counts: Counts; heard_at: Date; heard: string[]; /** When everything is asked for once more. */ again_at: Date | null; /** Which products count here. Null when all of them do. */ chosen: Chosen | null; sold: Sold; /** The member who gave the key. */ created_by: string | null;
 }
 export const connections = (siteId: string) => sql<Connection>("select * from frondsight.payment_connections where site_id = $1 order by connected_at", [siteId]);
 export const connection = (siteId: string, provider: Other) => one<Connection>("select * from frondsight.payment_connections where site_id = $1 and provider = $2", [siteId, provider]);
@@ -155,7 +155,7 @@ export interface ProviderState {
   provider: Other; name: string | null; key: string | null; until: Date | null; test: boolean; /** Everything since the first day comes in for the first time. */ reading: boolean; /** All of it was here before, and is only read once more. */ again: boolean; /** It is asked as soon as its turn comes. */ waiting: boolean; error: string | null; /** The workspace takes nothing in for now, and `error` says why. The provider is not to blame. */ stopped: boolean;
   asked: Date | null; /** Until when everything is known. */ ok: Date | null; without: string[]; payments: number; refunds: number; /** Payments that Stripe tells of as well, since a Stripe account of the shop took the money. They count here. */ charged: number; subscriptions: number; ended: number;
   /** Whether messages can come in: with our own address that we made over there, with a secret, or not at all. */ hook: "made" | "set" | "broken" | "none"; /** The secret to copy, where it is made here. */ secret: string | null; messages: number; heard: Date;
-  /** What this account sells, and what of it counts here. Null where there is nothing to choose. */ choice: Choice | null;
+  /** What this account sells, and what of it counts here. Null where there is nothing to choose. */ choice: Choice | null; /** The member who gave the key, as far as they are still there. */ by: string | null;
 }
 export async function providerStates(site: Site): Promise<ProviderState[]> {
   const rows = await connections(site.id);
@@ -172,7 +172,7 @@ export async function providerStates(site: Site): Promise<ProviderState[]> {
       provider: row.provider, name: row.name, key: row.key_end, until: row.key_until, test: row.test, reading: row.stage !== null && row.counts.again === undefined, again: row.stage !== null && row.counts.again !== undefined, waiting: row.asked_at === null, error: no?.text ?? row.error, stopped: !!no, asked: row.asked_at, ok: row.ok_at, without: row.without,
       payments: sum?.payments ?? 0, refunds: sum?.refunds ?? 0, charged: (staysHere(row.provider, stripe) && sum?.charged) || 0, subscriptions: sub?.running ?? 0, ended: sub?.ended ?? 0,
       hook: row.secret_enc && !secret ? "broken" : row.counts.hook ? "made" : secret ? "set" : "none", secret: providerBy(row.provider)?.hook.ours ? secret : null, messages: row.counts.messages ?? 0, heard: row.heard_at,
-      choice: providerBy(row.provider)?.names ? choiceOf(row, false) : null,
+      choice: providerBy(row.provider)?.names ? choiceOf(row, false) : null, by: row.created_by,
     };
   });
 }

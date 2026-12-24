@@ -149,6 +149,21 @@ describe("the row of a payment provider", () => {
       off(); await reset(); const closed = await siteIn("ended"); await other({ ...SOLD, ...some(["prod_a"], ["prod_b"]) }); const shut = (await closed.tab("payments", "polar")).words; expect(shut).toContain("Counts 1 of 3 products"); expect(shut).not.toMatch(/New at|Tick it|Only some/);
     });
 
+    it("names them to whoever connected the account and to those who are in for every site, and to nobody else", async () => {
+      const { workspace, jo, tab } = await siteIn("active"), [ivy, eve, max] = await Promise.all([["ivy", ["s1"]], ["eve", ["s1"]], ["max"]].map(async ([name, only]) => { const member = await makeMember(`${name}@example.com`, "editor", workspace, only as string[] | undefined); return { id: member.id, who: await signedIn(member) }; }));
+      const by = (id: string | null) => Promise.all(["stripe_connections", "payment_connections"].map(table => sql(`update frondsight.${table} set created_by = $1`, [id]))), save = (who: typeof jo, provider: string) => who.run(() => saveProducts("s1", provider, { shown: ["prod_a", "prod_b", "prod_c"], ticked: ["prod_a", "prod_c"], nameless: true }));
+      const stands = async () => (await sql("select chosen from frondsight.payment_connections union all select chosen from frondsight.stripe_connections")).map(({ chosen }) => chosen.products), start = async () => { await sql("delete from frondsight.payment_connections"); await sql("delete from frondsight.stripe_connections"); for (const row of [other, link]) await row({ ...SOLD, ...some(["prod_a"], ["prod_b"]), connected_at: ago(9) }); };
+      const sees = async (who: typeof jo) => { given.splice(0); const { words } = await tab("payments", "polar", who), sent = JSON.stringify(given); return { words, sent }; }, REFUSED = (name: string) => `Only whoever connected ${name}, or an editor or an admin who is in for every site, can choose its products.`;
+      for (const [connected, may, not] of [[ivy.id, [ivy.who, max.who, jo], [eve.who]], [eve.id, [eve.who, max.who, jo], [ivy.who]], [null, [max.who, jo], [ivy.who, eve.who]]] as const) {
+        for (const who of may) { await start(); await by(connected); const { words, sent } = await sees(who); expect(words).toMatch(/New at Polar: Team .*Only some products/); expect(sent).toContain('"id":"prod_b","name":"Pro"'); expect(sent).not.toContain("Only whoever"); for (const provider of ["polar", "stripe"]) expect(await save(who, provider)).toEqual({ ok: true, reads: true }); expect(await stands()).toEqual([["prod_a", "prod_c"], ["prod_a", "prod_c"]]); }
+        for (const who of not) {
+          // They still learn that it is not all, and who can change that. Everything else that can be done with a connection is theirs.
+          await start(); await by(connected); const { words, sent } = await sees(who); expect(words).toMatch(/Counts 1 of 3 products, and payments that name none\. .*Ask now Read everything again Use another key Disconnect .*Only some products/); expect(words).not.toMatch(/New at|Team|Basic|choose under Manage/); expect(sent).not.toMatch(/prod_|Basic|Team/); for (const name of ["Polar", "Stripe"]) expect(sent).toContain(REFUSED(name));
+          for (const [id, name] of [["polar", "Polar"], ["stripe", "Stripe"]]) expect(await save(who, id)).toEqual({ ok: false, error: `${REFUSED(name)} Ask jo@example.com.` }); expect(await stands()).toEqual([["prod_a"], ["prod_a"]]);
+        }
+      }
+    });
+
     it("says what of several sites counts where, until each of them has its own", async () => {
       const { workspace, tab } = await siteIn("active"), said = async () => (await tab("payments")).words, of = (site: string, choice: { chosen: string } | null) => Promise.all(["stripe_connections", "payment_connections"].map(table => sql(`update frondsight.${table} set chosen = $2::jsonb where site_id = $1`, [site, choice?.chosen ?? null])));
       await makeSite("s2", { workspace_id: workspace, name: "Acme Shop" }); for (const site_id of ["s1", "s2"]) { await other({ ...SOLD, site_id, counts: '{"shop": "org_1"}' }); await link({ ...SOLD, site_id }); }

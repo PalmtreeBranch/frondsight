@@ -14,7 +14,7 @@ import { expectCounted } from "./recount.ts";
 
 /* "Only some products" at Stripe, where a payment does not say what it was for: its invoice does, or its checkout. */
 
-const KEY = "rk_live_working1234567890", NOW = new Date("2026-12-22T12:00:00Z"), MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+const KEY = "rk_live_working1234567890", NOW = new Date("2026-12-22T12:00:00Z"), MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR, /** Somebody who is in for every site. */ ADMIN = { id: "", all: true };
 const quick = (key: string) => stripeClient(key, async () => {}), before = (days: number) => seconds(NOW.getTime() - days * DAY), iso = (at: number) => new Date(at * 1000).toISOString();
 let shop: FakeStripe, shops: FakeStripe[], workspace: string, off: () => void;
 beforeEach(async () => {
@@ -44,7 +44,7 @@ const paid = async (id = "s1") => (await sql("select dedupe_key as key from fron
 /** Ticks the ones with these names, and nothing else. */
 async function tick(names: string[], { nameless = true, id = "s1" } = {}) {
   const { products } = await choice(id); for (const name of names) expect(products.map(product => product.name)).toContain(name);
-  await chooseProducts(id, "stripe", { shown: products.map(product => product.id), ticked: products.filter(({ name }) => names.includes(name!)).map(product => product.id), nameless });
+  await chooseProducts(id, "stripe", { shown: products.map(product => product.id), ticked: products.filter(({ name }) => names.includes(name!)).map(product => product.id), nameless }, ADMIN);
 }
 const everything = async () => tick((await choice()).products.map(({ name }) => name!));
 
@@ -141,7 +141,7 @@ describe("the list of products", () => {
     later(2 * HOUR); await tick(["Handbook"]); await read(); expect(await paid()).toContain(single.form.id); expect(await paid()).not.toContain(tea.form.id);
     // Two of the same name, and only one of them ticked: nobody can say which of them this was.
     product("prod_course_old", "Course"); later(2 * HOUR); await readAgain("s1", "stripe"); await read(); expect((await choice()).products.filter(({ name }) => name === "Course").map(({ fresh, counts }) => [fresh, counts])).toEqual([[false, false], [true, false]]);
-    const { products } = await choice(); await chooseProducts("s1", "stripe", { shown: products.map(item => item.id), ticked: ["prod_book", "prod_course_old"], nameless: false }); later(2 * HOUR); await read(); expect(await paid()).not.toContain(tea.form.id);
+    const { products } = await choice(); await chooseProducts("s1", "stripe", { shown: products.map(item => item.id), ticked: ["prod_book", "prod_course_old"], nameless: false }, ADMIN); later(2 * HOUR); await read(); expect(await paid()).not.toContain(tea.form.id);
   });
 
   it("ends at a number that nobody ticks one by one", async () => {

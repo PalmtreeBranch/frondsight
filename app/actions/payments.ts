@@ -20,7 +20,7 @@ const oldOf = async (siteId: string, form: FormData) => { const old = oldIn(form
 /** The Stripe account that belongs to a site: what its own customers pay. A service reads it in the background, and starts nothing here. */
 
 export const linkStripe = async (siteId: string, form: FormData) => run(async () => {
-  const { member, site } = await openSite(siteId, "share"), old = await oldOf(siteId, form), other = await connectStripe(site.id, word(form.get("key"), 300), undefined, old);
+  const { member, site } = await openSite(siteId, "share"), old = await oldOf(siteId, form), other = await connectStripe(site.id, word(form.get("key"), 300), undefined, old, false, member.id);
   // The payments that are here belong to another account. Nothing has changed yet, and somebody says first what becomes of them.
   if (other) return { ...other, keeps: !can(member.role, "delete") };
   // Years of payments can take minutes, so they are read after the answer. The page shows how far it got.
@@ -66,9 +66,9 @@ export const readEverythingAgain = async (siteId: string, provider: string) => r
 });
 
 const idsIn = (value: unknown): string[] => (Array.isArray(value) ? value.slice(0, MOST).filter((id): id is string => typeof id === "string") : []);
-/** Which products of an account count here. What somebody leaves out goes, and it comes back from the provider when they tick it again, so this is no more than to connect. */
+/** Which products of an account count here. What somebody leaves out goes, and it comes back from the provider when they tick it again, so this is no more than to connect. Somebody who is in for some sites chooses only from an account that they connected themselves. */
 export const saveProducts = async (siteId: string, provider: string, given: { shown: string[]; ticked: string[]; nameless: boolean }) => run(async () => {
-  const { site } = await openSite(siteId, "share"), reads = await chooseProducts(site.id, provider, { shown: idsIn(given?.shown), ticked: idsIn(given?.ticked), nameless: given?.nameless === true });
+  const { member, site } = await openSite(siteId, "share"), reads = await chooseProducts(site.id, provider, { shown: idsIn(given?.shown), ticked: idsIn(given?.ticked), nameless: given?.nameless === true }, member);
   if (reads && provider === "stripe" && !hosted()) after(() => readStripeSoon(site.id).catch(error => console.error("[frondsight] reading some products of Stripe failed:", error.message)));
   refresh(); return { reads };
 });

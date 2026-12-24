@@ -16,7 +16,7 @@ import { expectCounted } from "./recount.ts";
 
 /* "Only some products": one account sells for several sites, and each of them counts its own. */
 
-const HOUR = 3_600_000, DAY = 24 * HOUR;
+const HOUR = 3_600_000, DAY = 24 * HOUR, /** Somebody who is in for every site. */ ADMIN = { id: "", all: true };
 let shop: FakeProvider, shops: FakeProvider[], workspace: string, ann: string, off: () => void;
 beforeEach(async () => {
   await reset(); off = hostedOn(); shops = []; workspace = await workspaceIn("active", { created_at: new Date(Date.now() - 1_200 * DAY), trial_ends_at: new Date(Date.now() - 1_180 * DAY) });
@@ -43,7 +43,7 @@ const all = async (id = "s1") => ({
 /** Ticks the ones with these names, and nothing else. */
 async function tick(names: string[], { nameless = true, now, id = "s1" }: { nameless?: boolean; now?: Date; id?: string } = {}) {
   const { choice, provider } = await state(id), products = choice!.products; for (const name of names) expect(products.map(product => product.name)).toContain(name);
-  await chooseProducts(id, provider, { shown: products.map(product => product.id), ticked: products.filter(({ name }) => names.includes(name!)).map(product => product.id), nameless }, now);
+  await chooseProducts(id, provider, { shown: products.map(product => product.id), ticked: products.filter(({ name }) => names.includes(name!)).map(product => product.id), nameless }, ADMIN, now);
 }
 const everything = async (now?: Date) => tick((await state()).choice!.products.map(({ name }) => name!), { now });
 
@@ -185,8 +185,8 @@ describe("what somebody ticked", () => {
     expect(choiceOf(row({ a: "Pro" }, { products: ["a"], not: [], nameless: false }), false)).toMatchObject({ all: false, nameless: false });
   });
   it("is refused where the provider does not say what was paid for, and for what is not connected", async () => {
-    await open("creem", false); await connect("creem"); expect((await state()).choice).toBeNull(); await expect(chooseProducts("s1", "creem", { shown: [], ticked: [], nameless: true })).rejects.toThrow("Creem does not say for every payment what it was for, so its products cannot be chosen here.");
-    await expect(chooseProducts("s1", "polar", { shown: [], ticked: [], nameless: true })).rejects.toThrow("Polar is not connected."); await expect(chooseProducts("s1", "stripe", { shown: [], ticked: [], nameless: true })).rejects.toThrow("Stripe is not connected.");
-    await expect(chooseProducts("s1", "__proto__", { shown: [], ticked: [], nameless: true })).rejects.toThrow("There is no payment provider by that name."); await expect(chooseProducts("nobody", "polar", { shown: [], ticked: [], nameless: true })).rejects.toThrow("This site no longer exists.");
+    await open("creem", false); await connect("creem"); expect((await state()).choice).toBeNull(); await expect(chooseProducts("s1", "creem", { shown: [], ticked: [], nameless: true }, ADMIN)).rejects.toThrow("Creem does not say for every payment what it was for, so its products cannot be chosen here.");
+    await expect(chooseProducts("s1", "polar", { shown: [], ticked: [], nameless: true }, ADMIN)).rejects.toThrow("Polar is not connected."); await expect(chooseProducts("s1", "stripe", { shown: [], ticked: [], nameless: true }, ADMIN)).rejects.toThrow("Stripe is not connected.");
+    await expect(chooseProducts("s1", "__proto__", { shown: [], ticked: [], nameless: true }, ADMIN)).rejects.toThrow("There is no payment provider by that name."); await expect(chooseProducts("nobody", "polar", { shown: [], ticked: [], nameless: true }, ADMIN)).rejects.toThrow("This site no longer exists.");
   });
 });
