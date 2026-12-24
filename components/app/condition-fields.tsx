@@ -33,7 +33,7 @@ export function choices(known: Known, value: Condition, titles?: Titles): Combob
   const seen = (name: string) => (known.counts[name] ? count(known.counts[name]) : undefined);
   const list: ComboboxOption[] = [
     // One name for every payment, so nobody has to know what each company calls it.
-    ...(known.events.some(aboutMoney) ? MONEY_WORDS.map(word => ({ value: `e:${word}`, label: eventTitle(word, titles), keywords: [word, "payment", "money"], detail: meaning(word)!.hint, group: "Payments" })) : []),
+    ...(known.events.some(aboutMoney) ? MONEY_WORDS.map(word => ({ value: `e:${word}`, label: eventTitle(word, titles), keywords: [word, "payment", "money"], hint: meaning(word)!.hint, group: "Payments" })) : []),
     ...known.events.filter(name => !known.events.some(aboutMoney) || !MONEY_WORDS.includes(name)).map(name => ({ value: `e:${name}`, label: eventTitle(name, titles), keywords: [name], detail: seen(name), group: "Events" })),
     ...(known.pages.length ? ["/*", ...sections(known.pages), ...known.pages.filter(page => page !== "/*")] : []).map(page => ({ value: `p:${page}`, label: conditionLabel({ page }), keywords: [page], detail: seen(page), group: "Pages" })),
   ];

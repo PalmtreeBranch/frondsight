@@ -15,7 +15,7 @@
 .hint { color: var(--text-muted); font-size: var(--text-xs); }
 .popover { position: absolute; z-index: 80; top: calc(100% + 8px); right: 0; left: 0; overflow: hidden; transform-origin: top center; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 5px; background: var(--surface-raised); color: var(--foreground); box-shadow: var(--shadow-floating); will-change: transform, opacity; }
 .autoHeight { overflow: hidden; }
-.listbox { max-height: min(300px, 40vh); overflow-y: auto; overscroll-behavior: contain; }
+.listbox { max-height: min(300px, 40vh); overflow-y: auto; overscroll-behavior: contain; container-type: inline-size; }
 /* Arrow keys move the highlight often, so it changes almost instantly. */
 .option { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: var(--space-3); border-radius: calc(var(--radius-panel) - 5px); padding: 0 12px; color: var(--foreground); font-size: var(--text-sm); cursor: pointer; outline: none; user-select: none; transition: background-color 80ms var(--ease-standard), color 80ms var(--ease-standard); }
 .option > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -23,6 +23,12 @@
 .option[data-disabled="true"] { opacity: .42; cursor: not-allowed; }
 .check { flex: 0 0 auto; color: var(--foreground); }
 .detail { flex: 0 0 auto; margin-left: auto; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+/* A sentence never takes the room of the name that it explains. */
+@container (max-width: 520px) {
+  .option[data-told="true"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 1px var(--space-3); padding-block: 7px; }
+  .option[data-told="true"] .detail { grid-area: 2 / 1; margin-left: 0; }
+  .option[data-told="true"] .check { grid-area: 1 / 2 / span 2; }
+}
 .group { padding: 10px 12px 4px; color: var(--text-muted); font-size: var(--text-xs); }
 .hiddenLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .empty { padding: var(--space-3); color: var(--text-muted); font-size: var(--text-sm); }
