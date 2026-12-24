@@ -4,7 +4,7 @@
  * have the right shape is as good as missing.
  */
 import { isUnique } from "../ingest/identity.ts";
-import { cleanId, cleanText, looksPersonal, namesPerson } from "../ingest/privacy.ts";
+import { cleanId, cleanProps, cleanText, looksPersonal, namesPerson } from "../ingest/privacy.ts";
 import { visitKey } from "../ingest/visit.ts";
 import type { Brand, Whose } from "./types.ts";
 
@@ -22,6 +22,8 @@ export function idOf(value: unknown): string | null {
 export const currencyOf = (value: unknown): string | null => (typeof value === "string" && /^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : null);
 /** The name of a product, as the shop wrote it. */
 export const textOf = (value: unknown): string | null => (typeof value === "string" ? cleanText(value.trim(), 200).trim() || null : null);
+/** What it is called here, as far as that says nothing about a person. It is looked at as a plan: under the word "name" nothing would be let through. */
+export const nameFor = (name: unknown, guard: boolean): string | null => { const { plan } = cleanProps({ plan: name }, guard).props; return typeof plan === "string" ? plan : null; };
 export const productOf = (id: unknown, name: unknown): Brand[] => { const known = idOf(id); return known ? [{ id: known, name: textOf(name) }] : []; };
 
 /** Far more than anybody pays at once, and less than a column can hold. */

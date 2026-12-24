@@ -248,6 +248,8 @@ export interface PaymentProvider {
   newest?(link: Link, place: string | null, options: { since: Date; signal?: AbortSignal }): Promise<Pick<Page, "told" | "stored">>;
   /** False where nobody tells of subscriptions, so that no zero is said about them. */
   subscriptions?: false;
+  /** Every payment and every subscription says which product it was for, in lists and in messages alike. So a person can choose which of them count at a site. */
+  names?: true;
   /** Whether this account has a payment that is here already, by its number over there and the time at which it was paid. For a new key, because no provider says whose it is in the same words every time. */
   knows(link: Link, payment: { id: string; at: Date }, options?: { signal?: AbortSignal }): Promise<boolean>;
   /** Every shop counts its orders from one, so the payments of two shops cannot stand side by side in one site. */

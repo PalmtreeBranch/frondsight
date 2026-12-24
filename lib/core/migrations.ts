@@ -1124,4 +1124,12 @@ update frondsight.source_cursors c set cursor_ts = null, cursor_id = '' from fro
   and c.stream in (select name #>> '{}' from jsonb_path_query(s.mapping, '$.subscriptions[*].name') name union all select name #>> '{}' from jsonb_path_query(s.mapping, '$.accounts[*] ? (exists (@.stripe_customer)).name') name);
 `,
   },
+  {
+    id: "020_products",
+    sql: /* sql */ `
+-- One account at a payment provider can sell for several sites. sold: every product that was seen there so far, by its id, with its name. chosen: which of them count at this site, as {"products": [], "not": [], "nameless": true}, or null when all do. A product in neither list came later.
+alter table frondsight.stripe_connections add column chosen jsonb, add column sold jsonb not null default '{}';
+alter table frondsight.payment_connections add column chosen jsonb, add column sold jsonb not null default '{}';
+`,
+  },
 ];

@@ -183,7 +183,7 @@ async function newest(link: Link, _place: string | null, { since, signal }: { si
 }
 
 export const paddle: PaymentProvider = {
-  id: "paddle", name: "Paddle", rights: RIGHTS,
+  id: "paddle", name: "Paddle", rights: RIGHTS, names: true,
   fields: [{ name: "key", label: "API key", example: "pdl_live_apikey_…", secret: true }],
   steps: (test = false) => [
     `Open ${paddleAt(test).slice(8)}, go to My account, Settings, Authentication, and open the tab API keys.`, "Press New API key and give it a name, such as FrondSight.", "Empty the expiry date. Paddle sets 90 days, and the connection would end with them. Leave Rotatable off.",

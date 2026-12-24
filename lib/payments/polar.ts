@@ -190,7 +190,7 @@ async function newest(link: Link, place: string | null, { since, signal }: { sin
 }
 
 export const polar: PaymentProvider = {
-  id: "polar", name: "Polar", rights: RIGHTS,
+  id: "polar", name: "Polar", rights: RIGHTS, names: true,
   fields: [{ name: "key", label: "Access token", example: "polar_oat_…", secret: true }],
   steps: (test = false) => [
     `Open ${polarAt(test).slice(8)} and look at the name of the organization on the page. It has to be the one that sells on this site.`, "Go to Settings, Access Tokens, and press Create token.", "Set Expiration to No expiration. Otherwise the connection ends after 30 days.",
