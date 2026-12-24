@@ -44,6 +44,8 @@ describe("how somebody left a site", () => {
     expect(await keepView(ann.id, "s1", { range: "7d", tabs: long(0) })).toBe(true); expect(await keepView(ann.id, "s1", { tabs: { new: "y".repeat(80) }, goal: "z".repeat(80) })).toBe(true);
     const now = await left(); expect(now).toMatchObject({ range: "7d", goal: "z".repeat(80), tabs: { new: "y".repeat(80) } }); expect(Buffer.byteLength(JSON.stringify(now))).toBeLessThanOrEqual(600);
     expect(await keepView(ann.id, "s1", { tabs: { ...long(0), ...long(10) } })).toBe(false); expect(await left()).toEqual(now);
+    // The room is counted in bytes, and a letter of another language takes several.
+    const wide = "\u5831".repeat(80); expect(await keepView(ann.id, "s1", { goal: wide, aim: wide, figure: wide })).toBe(false); expect(await left()).toEqual(now);
     await Promise.all(Array.from({ length: 27 }, (_, i) => makeSite(`t${i}`))); for (let i = 0; i < 27; i++) await keepPref(ann.id, `view:t${i}`, { range: "7d", at: 1_000 + i });
     await keepView(ann.id, "s1", { range: "week" }); const kept = Object.keys(await raw()).filter(name => name.startsWith("view:"));
     expect(kept).toHaveLength(25); expect(kept).toContain("view:s1"); expect(kept).toContain("view:t26"); expect(kept).not.toContain("view:t0"); expect(kept).not.toContain("view:t2"); expect(kept).toContain("view:t3");
