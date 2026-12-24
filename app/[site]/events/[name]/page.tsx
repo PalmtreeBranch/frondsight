@@ -18,7 +18,7 @@ import { plural } from "@/lib/core/sites.ts";
 import { ago, count, dateTime, decimal, money, percent, pointLabels } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { ORIGINS } from "@/lib/labels.ts";
-import { accountName } from "@/lib/names.ts";
+import { accountName, shortId } from "@/lib/names.ts";
 import { fromAddress, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { propKeys } from "@/lib/query/accounts.ts";
 import { humanEvent } from "@/lib/query/conditions.ts";
@@ -68,9 +68,9 @@ export default async function EventPage({ params, searchParams }: { params: Para
         <PlacesCredit by={by} />
       </Section>
       <div className={accounts.length ? ui.split : undefined}>
-        <Section title="Latest" hint={hidden ? undefined : "As they came in, so you can check that everything arrives."}><div className={ui.card}>{hidden ?? <ul className={ui.timeline}>{latest.map(event => <li key={event.id} className={cx(ui.event, ui.dated)}>
+        <Section title="Latest" hint={hidden ? undefined : "As they came in, so you can check that everything arrives."} action={!hidden && site.single_visits && <LinkButton variant="secondary" href={carry(`/${site.id}/visits`, query, origins.includes("browser") ? { event: name } : { reached: name })}>{origins.includes("browser") ? "Every visit with it" : "Visits of everybody who did it"}</LinkButton>}><div className={ui.card}>{hidden ?? <ul className={ui.timeline}>{latest.map(event => <li key={event.id} className={cx(ui.event, ui.dated)}>
           <time dateTime={new Date(event.ts).toISOString()}>{dateTime(event.ts, site.timezone)}</time>
-          <div>{event.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(event.account_id)}`, query)}>{accountName(site, event.account_id, event.account_props)}</Link> : <span className={ui.muted}>{event.path ? "Visitor without an account" : `No ${site.account_noun} given`}</span>}{event.revenue !== null && event.currency && <> {money(Number(event.revenue), event.currency)}</>}
+          <div>{event.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(event.account_id)}`, query)}>{accountName(site, event.account_id, event.account_props)}</Link> : event.session_id && site.single_visits ? <Link className={ui.rowLink} href={carry(`/${site.id}/visits/${event.session_id}`, query)}>Visitor without an account</Link> : event.user_id && site.single_visits ? <Link className={ui.rowLink} href={carry(`/${site.id}/visits`, query, { user: event.user_id, range: "all", from: null, to: null }, "time")}>User {shortId(event.user_id)}</Link> : <span className={ui.muted}>{event.path ? "Visitor without an account" : `No ${site.account_noun} given`}</span>}{event.revenue !== null && event.currency && <> {money(Number(event.revenue), event.currency)}</>}
             {(event.path || Object.keys(event.props).length > 0) && <p className={ui.props}>{event.path && <span>on <b>{event.path}</b></span>}{Object.entries(event.props).map(([key, value]) => <span key={key}>{key} <b>{String(value)}</b></span>)}</p>}</div>
           <span className={cx(ui.muted, ui.small)}>{ORIGINS[event.source as keyof typeof ORIGINS] ?? event.source}</span>
         </li>)}</ul>}</div></Section>
