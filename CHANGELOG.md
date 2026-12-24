@@ -128,6 +128,9 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **Visits can be removed** under **Settings → Exclusions**, by period, source, country, page and host, and one event can be deleted between two days on its own page. Both are counted first, and an admin confirms them with a name.
 - Pages under **Exclusions** are compared as the reports show them, so `/orders/:id` leaves out the pages of all orders.
 - Programs have `leave_out`, `remove_visits`, `delete_events` and `get_exclusions`.
+- **Payments from any provider, sent by your server.** `/api/v1/payments` takes payments, refunds and trials, also without an account or a visit, and what was written for DataFast works there as it is. `/api/v1/subscriptions` takes how a subscription stands now, for recurring revenue. [From your own server](docs/payments.md#from-your-own-server) has examples.
+- **A payment can be taken out of the numbers,** such as a test: one on the page of its account, or many under **Settings → Payments**. What your server sent is deleted. What a provider tells of stops counting, also when everything is read again, and can count again. Programs have `DELETE /api/v1/payments` and `delete_payments`.
+- **`/api/v1/events` refuses `refunded: true` with an amount above zero.** Until now it counted as income. Send the amount below zero, or the refund to `/api/v1/payments`.
 
 ## 0.2.0, 22 December 2026
 

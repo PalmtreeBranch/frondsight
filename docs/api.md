@@ -103,6 +103,8 @@ Give everything an `id` of your own when it has one. What comes again under the 
 
 [Send events from your server](server.md) has a small library for JavaScript that does this by itself. It also says which events are worth sending.
 
+Payments that no provider tells of go to `/api/v1/payments`, see [From your own server](payments.md#from-your-own-server). `DELETE` at the same address [takes them out](payments.md#take-payments-out).
+
 ## When something goes wrong
 
 An answer that is an error has `error`, a sentence that says what is wrong and mostly what would be right.

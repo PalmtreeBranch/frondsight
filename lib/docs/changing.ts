@@ -64,6 +64,10 @@ export const CHANGES: Record<string, Changing> = {
     about: "Deletes one event between two days, for good.", more: "[Events](../events.md#delete-one) says for which events it is.", send: { from: "2026-05-04", to: "2026-05-04", event: "button_tested", confirm: "button_tested" },
     answer: REMOVED, given: { found: "1 event", what: "button_tested, 2026-05-04", removing: true },
   },
+  delete_payments: {
+    about: "Takes one payment out of every number, or many at once, with their refunds.", more: "[Take payments out](../payments.md#take-payments-out) says what becomes of them, and how they count again.", send: { from: "2026-05-04", to: "2026-05-04", source: "server", confirm: "Acme" },
+    answer: REMOVED, given: { found: "1 payment, EUR 20", what: "Payments, 2026-05-04, from your server", removing: true },
+  },
   save_funnel: {
     about: "Saves a funnel, or changes one that is there.", more: `${FUNNELS} says what a step can hold.`, send: { name: "Pricing to payment", counts: "mixed", steps: STEPS },
     answer: SAVED, given: { funnel: PRICING },

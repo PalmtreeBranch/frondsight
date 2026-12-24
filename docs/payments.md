@@ -140,6 +140,80 @@ FrondSight knows ids and no names. So the page of an account, a single visit, Li
 - What your own server or database tells about the same payments would count twice. FrondSight [looks for that](attribution.md#counted-twice) once a day.
 - Amounts, currencies, ids, the names of plans and products, and dates are stored. Names, emails, addresses and card details are not.
 
+## From your own server
+
+PayPal, an app store, a bank, Lemon Squeezy or an invoice of your own: whatever takes the money, your server can tell of it. Send a payment when it has come in, mostly from the webhook of whoever took it:
+
+```bash
+curl https://analytics.example.com/api/v1/payments \
+  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \
+  -d '{"id":"PAY-4711","amount":29.99,"currency":"EUR","visit":"fs_visit_0a1b2c3d-0000-4000-8000-00000000000a"}'
+```
+
+- `id` is the number of the payment where it was taken. It counts once, however often you send it.
+- `amount` is in whole units, tax included, and `currency` in three letters.
+- `visit` is `frondsight.visit` from the page. With it the payment has a source. `accountId` or `userId` says who it was, if you know, and `customer` is their number where they paid, so later payments find the same account.
+- Nobody has to be named. A payment without any of these counts as money, without a source.
+- `renewal: true` is for a subscription that goes on. It brings no new customer. `amount: 0` begins a free trial.
+
+Up to 100 go in one call, as a list. The answer says how many were stored and what was wrong with the others. [The API](api.md) has every field. **What was written for DataFast works as it is:** `transaction_id`, `customer_id`, `renewal`, `refunded` and `is_free_trial` mean the same here, and only the address and the key change. `datafast_visitor_id` says nothing here. Send `visit` in its place.
+
+Send only payments that no connected provider tells of. [Counted twice](attribution.md#counted-twice) says what happens otherwise.
+
+### When money goes back
+
+Send the payment once more with `refunded: true`, and all of it goes back. For a part of it, or for several, give each refund an id of its own and say in `of` which payment it is about:
+
+```json
+{ "id": "REF-12", "refunded": true, "of": "PAY-4711", "amount": 10 }
+```
+
+A refund counts on the day on which it was made, for the account of its payment and by the same rate. More than was paid cannot go back. A refund that arrives before its payment waits for it.
+
+### Subscriptions
+
+[Recurring revenue](attribution.md#recurring-revenue) and trials need to know how a subscription stands. Send that to `/api/v1/subscriptions` when something changes, or send all of them once a night:
+
+```json
+{ "id": "sub-81", "accountId": "org_1", "status": "active", "plan": "Pro", "amount": 290, "interval": "year", "currency": "EUR" }
+```
+
+`status` is `trial`, `active`, `late`, `paused` or `ended`. What a month is worth is worked out from `amount` and `interval`, or you send `monthly`. FrondSight compares it with what it knew, and writes down who started, upgraded, downgraded and left. The payments themselves go to `/api/v1/payments` all the same. A subscription that a connected provider tells of is refused.
+
+### Keep the visit until somebody pays
+
+The page knows the visit, and your server is told of the payment later, sometimes by a machine that never saw the page. So take the visit along:
+
+- **You make the order.** Send `frondsight.visit` with the form, keep it with the order, and read it from there when the money comes.
+- **PayPal** gives back what stands in `custom_id` of the purchase, with every webhook. Put the visit there.
+- **A link to a checkout somewhere else** mostly takes a reference in its address. Put the visit there, and the webhook brings it back.
+- **An app store** can carry an id of the account: `appAccountToken` at Apple, which has to be a UUID, and `obfuscatedAccountId` at Google. Send it as `accountId`.
+- **A bank transfer** knows only the number of your invoice. Look the account up by it, and send `accountId`.
+- **Zapier, Make and the like** can send the call without a server: an action that posts JSON to the address, with the key in the header `Authorization`.
+
+Leave `visit` out when you have none, and never let a purchase wait or fail because of FrondSight.
+
+### When all you have is an email address
+
+FrondSight keeps [no names and no addresses](privacy.md). Fields such as `email` and `name` are thrown away unread, and an address as an id is refused. Make an id out of it that only you can make, with a secret of your own:
+
+```js
+import { createHmac } from "node:crypto";
+const customer = createHmac("sha256", process.env.CUSTOMER_ID_SECRET).update(email.trim().toLowerCase()).digest("hex").slice(0, 32);
+```
+
+The same address always gives the same id, so all payments of one customer stand together. A plain hash without a secret is not enough, because anybody can hash a list of addresses and compare.
+
+## Take payments out
+
+A test, a payment of your own, or one that belongs to another product should not count. An admin takes it out:
+
+- **One of them:** on the page of the account, behind the three dots beside the payment.
+- **Many at once:** under **Settings → Payments**, by days, by origin or by account. First you see how many they are and what they come to.
+- **From a program:** `DELETE /api/v1/payments?id=PAY-4711`, or with `visit`, `account`, or `from` and `to`. It needs a key that may delete. More than 1,000 go in the background. The change [`delete_payments`](api.md#reports-and-addresses) does the same and can be tried with `dry`.
+
+Refunds go with their payment. What your own server sent is deleted, and counts again when you send it again with the same `id`. What a provider or your database tells of would come back with the next reading, so it stays and is not counted any more. Nothing changes over there, and **Count it again** under **Settings → Payments** brings it back.
+
 ## Disconnect
 
 Payments and refunds that were read stay. Subscriptions leave, because nobody would say any more when one ends. Connecting the same account again brings them back, and nothing counts twice.

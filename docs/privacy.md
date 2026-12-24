@@ -52,6 +52,8 @@ Open the account and choose **Erase all data** under **Actions**, or call [the e
 
 A hash of each erased id is kept, and one of the number of each payment, so that a row your database still has, a payment provider that is read again, or a tab that is still open cannot bring the account back. Nothing else is kept.
 
+A payment alone [can be taken out as well](payments.md#take-payments-out). Then the hash of its number stays too, so that no refund is taken off for it and no provider brings it back.
+
 ### A visitor who agreed
 
 Whoever [agreed to be recognised](tracking.md#returning-visitors) has an id in their browser, and can have everything erased that was seen under it. Only their browser knows the id, so a page of yours reads it, your server sends it on, and then the page takes the yes back:

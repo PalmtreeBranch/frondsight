@@ -15,6 +15,11 @@ export interface Taking {
 const needed = (one: Field): Field => ({ ...one, needed: true });
 const DROPPED = list("Properties that were left out, because they looked like personal data or there were more than 30 of them.", "text");
 const WRONG = (what: string) => list(`What was wrong with single ${what}. The others are stored.`, { index: number("Which one it was, counted from 0."), message: text("What was wrong with it.") });
+const IGNORED = list("Fields that were thrown away unread, such as `email`.", "text"), HINT = sometimes(text("What would make it better, such as sending the visit."));
+const COUNTS = (what: string): Fields => ({
+  accepted: number("How many were stored."), duplicates: number("How many were there already, by their `id`, with nothing new."), erased: number("How many were left out, because their account, person or payment was erased or taken out."), unknownVisits: number("How many named a visit that is not here. They are stored all the same."),
+  errors: list(`What was wrong with single ${what}. The others are stored.`, { index: number("Which one it was, counted from 0."), field: text("The field. Empty when it is about all of it."), message: text("What was wrong with it.") }), droppedProps: DROPPED, error: sometimes(text("The first of `errors`, when nothing was stored.")),
+});
 const PROPS_IN = "Up to 30 properties: text up to 200 characters, numbers, and true or false. A list or an object in it is left out.";
 const ORIGIN: Fields = {
   utm_source: sometimes(text("The tags of the link.")), utm_medium: sometimes(text("The tags of the link.")), utm_campaign: sometimes(text("The tags of the link.")), utm_content: sometimes(text("The tags of the link.")), utm_term: sometimes(text("The tags of the link.")),
@@ -30,11 +35,38 @@ export const TAKES: Record<string, Taking> = {
     body: {
       event: needed(text("The name, up to 80 characters. Lowercase words with underscores work best.")), accountId: text("Your own id for the account. One of `accountId`, `userId` and `visit` is needed."), userId: text("Your own id for the person."),
       id: text("Your own id for the event. The same id is stored once, so a request can be sent again."), timestamp: moment("When it happened, as ISO 8601 or in seconds since 1970. Left out, it is now."), props: free(PROPS_IN),
-      revenue: number("An amount in whole units, so 49 and not 4900. A refund is below zero. Leave it out when a payment provider tells of the same payment, or it counts twice."), currency: text("Three letters. Left out, it is the currency of the site."), path: text("The page it happened on."), visit: text("`frondsight.visit` from the page. The event belongs to that visit then. With an account or a person beside it, the visit and the source it came from belong to them."),
+      revenue: number("An amount in whole units, so 49 and not 4900. A refund is below zero, or goes to `/api/v1/payments`. Leave it out when a payment provider tells of the same payment, or it counts twice."), currency: text("Three letters. Left out, it is the currency of the site."), renewal: yes("With `revenue`: whether a subscription goes on by it."), refunded: yes("Only beside a `revenue` below zero. With one above zero it is refused."), path: text("The page it happened on."), visit: text("`frondsight.visit` from the page. The event belongs to that visit then. With an account or a person beside it, the visit and the source it came from belong to them."),
     },
     send: { events: [{ event: "signup_completed", accountId: "org_1", userId: "user_7", id: "signup:org_1" }, { event: "invoice_paid", accountId: "org_1", revenue: 49, currency: "EUR", id: "invoice:2041" }] },
     answer: { accepted: number("How many were stored."), duplicates: number("How many were there already, by their `id`."), erased: number("How many were left out, because their account or person was erased."), unknownVisits: number("How many named a visit that is not here, for example because an ad blocker stopped the script. They are stored all the same when they have an `accountId` or a `userId`."), errors: WRONG("events"), droppedProps: DROPPED },
     given: { accepted: 2, duplicates: 0, erased: 0, unknownVisits: 0, errors: [], droppedProps: [] },
+  },
+  payments: {
+    title: "Send payments", about: "Payments, refunds and trials from any provider, told by your server, with or without an account.", key: `${WRITE} Taking payments out needs one that may delete.`, much: "Up to 100 payments and 1 MB in one request. Payments share the 1,200 requests a minute with events.",
+    says: "Tells of one payment, or of up to 100 as a list or in `payments`. The same `id` counts once, so a request can be sent again. Nobody has to be named: a payment without a visit or an account is money without a source. Names and email addresses are thrown away unread.", several: "payments",
+    more: "[From your own server](../payments.md#from-your-own-server) says how to refund, how to keep the visit until somebody pays, and how to take a payment out again with `DELETE` at the same address. A call that was written for DataFast works here as it is.",
+    body: {
+      id: needed(text("The number of the payment where it was taken. `transaction_id` is the same.")), amount: number("What was paid, in whole units, so 29.99 and not 2999. A refund without it gives back all that is left, and 0 begins a free trial."), currency: text("Three letters. Left out, it is the currency of the site, and for a refund that of its payment."),
+      visit: text("`frondsight.visit` from the page. It gives the payment its source."), accountId: text("Your own id for the account."), userId: text("Your own id for the person."), customer: text("The number of the customer where the payment was taken. `customer_id` is the same. What they pay later finds the same account."),
+      renewal: yes("Whether a subscription goes on by it. Such a payment brings no new customer."), refunded: yes("Whether the money went back."), of: text("For a refund with an `id` of its own: the `id` of the payment that it gives back. Without it, `id` is that of the payment."), is_free_trial: yes("Whether a free trial begins, with nothing paid yet."),
+      timestamp: moment("When it was paid, as ISO 8601 or in seconds since 1970. Left out, it is now."), plan: text("What was bought, as reports call it."), props: free(PROPS_IN),
+    },
+    send: { payments: [{ id: "PAY-4711", amount: 29.99, currency: "EUR", customer: "8841" }, { id: "REF-12", refunded: true, of: "PAY-4711", amount: 10 }] },
+    answer: { ...COUNTS("payments"), ignored: IGNORED, hint: HINT },
+    given: { accepted: 2, duplicates: 0, erased: 0, unknownVisits: 0, ignored: [], droppedProps: [], errors: [] },
+  },
+  subscriptions: {
+    title: "Send subscriptions", about: "How a subscription stands now, for recurring revenue, trials and who left.", key: `${WRITE} Taking one out needs one that may delete.`, much: "Up to 100 subscriptions and 1 MB in one request. They share the 1,200 requests a minute with events.",
+    says: "Tells how one subscription stands now, or up to 100 as a list or in `subscriptions`. Send it when something changes, or all of them once a night: what is the same changes nothing. What came in stands apart from it, so send the payments as well.", several: "subscriptions",
+    more: "[From your own server](../payments.md#subscriptions) has an example. `DELETE` at the same address with `?id=` takes one out.",
+    body: {
+      id: needed(text("The number of the subscription, the same each time.")), status: needed(text("`trial`, `active`, `late`, `paused` or `ended`.")), accountId: text("Your own id for the account. One of `accountId`, `userId`, `customer` and `visit` is needed."), userId: text("Your own id for the person."), customer: text("The number of the customer where they pay."), visit: text("`frondsight.visit` from the page."),
+      monthly: number("What it is worth a month, without tax. This, or `amount` and `interval`."), amount: number("What is paid each time."), interval: text("How often: `week`, `month`, `quarter` or `year`."), currency: text("Three letters. Left out, it is the currency of the site."), plan: text("The name of the plan."),
+      startedAt: moment("When it began. Left out, it is the time of the first call."), trialEndsAt: moment("When the trial ends."), endsAt: moment("When it ends, for one that was cancelled and still runs."), endedAt: moment("When it ended."), timestamp: moment("When it stood like this. Something older than what is known is refused. Left out, it is now."),
+    },
+    send: { id: "sub-81", accountId: "org_1", status: "active", plan: "Pro", amount: 290, interval: "year", currency: "EUR" },
+    answer: { ...COUNTS("subscriptions"), ignored: IGNORED },
+    given: { accepted: 1, duplicates: 0, erased: 0, unknownVisits: 0, ignored: [], droppedProps: [], errors: [] },
   },
   identify: {
     title: "Describe an account", about: "The plan of an account, its size, or where it came from, without counting as something it did.", key: WRITE, much: "One account or person and 100 kB in one request, and 1,200 requests a minute.",

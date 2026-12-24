@@ -13,12 +13,13 @@ export const STEPS = [{ page: "/pricing", match: "ends", host: "example.com", la
  */
 export async function before(name: string, siteId: string, make: (name: string, body: Record<string, unknown>) => Promise<unknown>): Promise<void> {
   if (name.endsWith("_event")) { await sql("delete from frondsight.event_names where site_id = $1", [siteId]); await sql("insert into frondsight.events (site_id, ts, name, source) values ($1, now(), 'demo_booked', 'server')", [siteId]); if (name === "hide_event") await make("name_event", CHANGES.name_event.send); return; }
-  if (name === "leave_out" || name === "remove_visits" || name === "delete_events") {
+  if (name === "leave_out" || name === "remove_visits" || name === "delete_events" || name === "delete_payments") {
     // What stands in the example has to fit, and the last removal has to be over.
     const at = "2026-05-04T10:00:00Z", visit = randomUUID(); await sql("update frondsight.sites set name = 'Acme', left_out = '{}', removing = null where id = $1", [siteId]); forgetSite(siteId);
     for (const table of ["events", "sessions"]) await sql(`delete from frondsight.${table} where site_id = $1 and ${table === "events" ? "ts" : "started_at"} < '2026-05-06'`, [siteId]);
     await sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, pageviews, entry_path, exit_path, channel, referrer_host) values ($1, $2, 'fake', $3, $3, 1, '/', '/', 'Referral', 'spam.example')", [visit, siteId, at]);
     for (const [event, session] of [["$pageview", visit], ["button_tested", null]]) await sql("insert into frondsight.events (site_id, ts, name, source, visitor_id, session_id, path) values ($1, $2, $3, 'browser', 'fake', $4, '/')", [siteId, at, event, session]);
+    await sql("insert into frondsight.events (site_id, ts, name, source, revenue, currency, dedupe_key) values ($1, $2, 'payment_received', 'server', 20, 'EUR', 's:test')", [siteId, at]);
     return;
   }
   if (/_funnels?$/.test(name)) {
