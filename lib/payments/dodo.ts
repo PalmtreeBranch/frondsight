@@ -282,6 +282,5 @@ export const dodo: PaymentProvider = {
   },
   // Its documentation names the page of a payment, and none for a customer.
   knows: (link, { id }, { signal } = {}) => get(link, `payments/${id}`, [], { signal, soon: true }).then(() => true, notThere),
-  linkTo: () => null,
   visitIn: object => { const { data, metadata } = thing(object); return visitFrom(thing(data).metadata, metadata); },
 };

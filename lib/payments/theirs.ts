@@ -4,7 +4,7 @@
  * provider tells become one and the same.
  */
 import type { Queryable } from "../core/db.ts";
-import { customerOf, keyOf } from "./common.ts";
+import { customerOf, keyOf } from "./marks.ts";
 import type { Other } from "./types.ts";
 
 const LETTERS = "[A-Za-z0-9]{1,100}", UUID = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}", NUMBER = "[1-9][0-9]{0,14}";

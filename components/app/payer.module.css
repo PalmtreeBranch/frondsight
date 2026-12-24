@@ -1,0 +1,4 @@
+.number { display: inline-flex; max-width: 100%; align-items: center; gap: 2px; white-space: nowrap; }
+.number > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The whole number is what gets copied. In a list its beginning is enough to tell one from the next. */
+.short { display: inline-block; max-width: 15ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }

@@ -8,6 +8,7 @@ import type { Status } from "../ingest/subscriptions.ts";
 import { fromMinor } from "../stripe/amounts.ts";
 import { ask, because, jsonOf, notThere, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
+import { paddleAt } from "./marks.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Bill, type Dispute, type Link, type Page, type PaymentProvider, type Reason, type Refund, type Told } from "./types.ts";
 
@@ -18,7 +19,6 @@ const REASON = new Map<unknown, Reason>([["web", "new"], ["api", "new"], ["subsc
 const REFUND = new Map<unknown, Refund["state"]>([["approved", "done"], ["pending_approval", "open"], ["rejected", "off"], ["reversed", "off"]]);
 /** What a bank took back. A warning moves the money as well, and only one of the two comes. What Paddle wins back is an entry of its own, and the first one is `reversed` then. */
 const DISPUTE = new Map<unknown, Dispute["state"]>([["chargeback", "lost"], ["chargeback_warning", "lost"], ["chargeback_reverse", "won"], ["chargeback_warning_reverse", "won"]]);
-const page = (test: boolean) => `https://${test ? "sandbox-" : ""}vendors.paddle.com`;
 
 // ---- What the objects say ----
 
@@ -186,10 +186,10 @@ export const paddle: PaymentProvider = {
   id: "paddle", name: "Paddle", rights: RIGHTS,
   fields: [{ name: "key", label: "API key", example: "pdl_live_apikey_…", secret: true }],
   steps: (test = false) => [
-    `Open ${page(test).slice(8)}, go to My account, Settings, Authentication, and open the tab API keys.`, "Press New API key and give it a name, such as FrondSight.", "Empty the expiry date. Paddle sets 90 days, and the connection would end with them. Leave Rotatable off.",
+    `Open ${paddleAt(test).slice(8)}, go to My account, Settings, Authentication, and open the tab API keys.`, "Press New API key and give it a name, such as FrondSight.", "Empty the expiry date. Paddle sets 90 days, and the connection would end with them. Leave Rotatable off.",
     `Tick ${RIGHTS.join(", ")}, and nothing that ends in write.`, "Press Save, copy the key and paste it here. Paddle shows it once.",
   ],
-  keyPage: (test = false) => `${page(test)}/settings/authentication`,
+  keyPage: (test = false) => `${paddleAt(test)}/settings/authentication`,
   wrong(given) {
     const key = given.key?.trim() ?? "";
     if (KEY.test(key)) return null;
@@ -224,9 +224,8 @@ export const paddle: PaymentProvider = {
   list, newest,
   hook: {
     events: ["transaction.completed", "subscription.created", "subscription.updated", "subscription.canceled", "subscription.imported", "adjustment.created", "adjustment.updated"],
-    words: (address, test = false) => [`Open ${page(test).slice(8)}, go to Events, Notifications, and press New destination. Ten of them can be active.`, `Leave the type on URL, and paste this address: ${address}`, "Tick the events that stand here, and press Save destination.", "Open the menu of the new destination, press Edit destination, copy the secret key and paste it here."],
+    words: (address, test = false) => [`Open ${paddleAt(test).slice(8)}, go to Events, Notifications, and press New destination. Ten of them can be active.`, `Leave the type on URL, and paste this address: ${address}`, "Tick the events that stand here, and press Save destination.", "Open the menu of the new destination, press Edit destination, copy the secret key and paste it here."],
   },
   knows: (link, { id }, { signal } = {}) => get(link, `transactions/${id}`, [], { signal, soon: true }).then(() => true, notThere),
-  linkTo: (customer, { test }) => `${page(test)}/customers-v2/${encodeURIComponent(customer)}`,
   visitIn: object => { const { data, custom_data, customData } = thing(object); return visitFrom(thing(data).custom_data, custom_data, customData); },
 };

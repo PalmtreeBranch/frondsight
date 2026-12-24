@@ -208,6 +208,5 @@ export const shopify: PaymentProvider = {
   // Without the right to all orders nobody can tell about one that is older than sixty days, and then nobody is asked about it either.
   knows: async (link, { id, at }, { signal } = {}) => !!thing((await graph(link, "query FrondSightKnows($id: ID!) { node(id: $id) { id } }", { id: `gid://shopify/OrderTransaction/${id}` }, { signal, soon: true })).node).id
     || (at.getTime() < Date.now() - 59 * DAY && !(await tokenFor(link, { signal, soon: true })).scopes.some(scope => /_all_orders$/.test(scope))),
-  linkTo: (customer, { settings }) => (settings.shop && /^\d+$/.test(customer) ? `https://${settings.shop}/admin/customers/${customer}` : null),
   visitIn: order => visitsOf(thing(order)),
 };

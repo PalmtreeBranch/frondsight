@@ -205,7 +205,6 @@ export const woocommerce: PaymentProvider = {
   // Another shop has an order with the same number, so it has to be paid at the same time as well.
   knows: async (link, { id, at }, { signal } = {}) => (await listAt(link, "orders", [["include", id], ["_fields", "id,date_paid_gmt"]], { signal, soon: true })).some(order => idOf(thing(order).id) === id && Math.abs((timeOf(order.date_paid_gmt)?.getTime() ?? 0) - at.getTime()) < 60_000),
   mixes: true,
-  linkTo: (customer, { settings }) => (settings.shop && /^\d+$/.test(customer) ? `${settings.shop}/wp-admin/user-edit.php?user_id=${customer}` : null),
   visitIn: object => visitFrom(visitsOf(thing(object))),
 };
 

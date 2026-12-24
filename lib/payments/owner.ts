@@ -45,6 +45,9 @@ const buyerOf = (visit: string) => { const start = visit.replace(/-/g, "").slice
 /** An account that only stands in for the real one, as long as nobody knows that: the number of the customer at the provider, or the beginning of a visit. */
 export const standsIn = (account: string | null, customer: string | null): boolean => account === null || account === customer || /^buyer_[0-9a-f]{12}$/.test(account);
 
+/** Nobody signed in to this account: it goes by the number of a customer, or by the visit that paid. */
+export const onlyPaid = (account: string): boolean => standsIn(account, null) || /^cus_\w/.test(account) || !!whoIs(account);
+
 /** What the account of a customer says, and null for one that only stands in. As long as nobody but a visit tied them, which is what `loose` means, the number of somebody else who paid in it says as little as their own. */
 const known = (account: string | null, customer: string | null, loose: boolean): string | null => (standsIn(account, customer) || (loose && (account!.startsWith("cus_") || !!whoIs(account!))) ? null : account);
 /** The account that a visit gives a customer. For one who was tied by a visit before, only a real one counts, or they would go back and forth between two numbers. Where somebody else is signed in than the payment names, the visit says nothing. */

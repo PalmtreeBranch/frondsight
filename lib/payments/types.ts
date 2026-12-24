@@ -268,8 +268,6 @@ export interface PaymentProvider {
     queue?: boolean;
     drop?(link: Link, id: string): Promise<void>;
   };
-  /** The page of a customer at the provider. Null when there is none that can be named. */
-  linkTo(customer: string, link: Pick<Link, "settings" | "test">): string | null;
   /** Our key of the visit, and the visitor of DataFast, out of what a checkout, an order or a message holds. */
   visitIn(object: unknown): { visit: string | null; datafast: string | null };
 }

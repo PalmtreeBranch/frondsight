@@ -240,6 +240,5 @@ export const creem: PaymentProvider = {
   // Its documentation names no page for a customer.
   // It answers no question about one payment. So the ones from around that time are looked through.
   knows: async (link, { id, at }, { signal } = {}) => (await pageOf(link, "transactions/search", [["page_size", "100"], ["created_after", iso(at.getTime() - AROUND)], ["created_before", iso(at.getTime() + AROUND)], ["page_number", "1"]], { signal, soon: true })).items.some(item => idOf(thing(item).id) === id),
-  linkTo: () => null,
   visitIn: said => { const object = thing(thing(said).object ?? said); return visitFrom(object.metadata, thing(object.subscription).metadata, thing(object.checkout).metadata); },
 };

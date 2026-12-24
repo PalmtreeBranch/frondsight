@@ -8,6 +8,7 @@ import type { Status } from "../ingest/subscriptions.ts";
 import { fromMinor, monthsBetween } from "../stripe/amounts.ts";
 import { ask, because, jsonOf, lineFor, notThere, PaymentProblem, type Question } from "./ask.ts";
 import { currencyOf, idOf, listOf, minorOf, must, periodOf, productOf, thing, timeOf, visitFrom, whoseOf } from "./common.ts";
+import { polarAt } from "./marks.ts";
 import { keptPlace, reading, tellTo } from "./reading.ts";
 import { nothing, type Asking, type Bill, type Dispute, type Link, type Page, type PaymentProvider, type Refund, type Told, type Why } from "./types.ts";
 
@@ -17,7 +18,6 @@ const RIGHTS = ["orders:read", "subscriptions:read", "refunds:read"], DISPUTES =
 const PAID = new Set<unknown>(["paid", "refunded", "partially_refunded"]);
 const STATUS = new Map<unknown, Status>([["trialing", "trial"], ["active", "active"], ["past_due", "late"], ["paused", "paused"], ["trial_ended", "paused"], ["canceled", "ended"], ["unpaid", "ended"]]);
 const WHY = new Set<unknown>(["customer_service", "low_quality", "missing_features", "switched_service", "too_complex", "too_expensive", "unused", "other"] satisfies Why[]);
-const page = (test: boolean) => (test ? "https://sandbox.polar.sh" : "https://polar.sh");
 
 // ---- What the objects say ----
 
@@ -193,12 +193,12 @@ export const polar: PaymentProvider = {
   id: "polar", name: "Polar", rights: RIGHTS,
   fields: [{ name: "key", label: "Access token", example: "polar_oat_…", secret: true }],
   steps: (test = false) => [
-    `Open ${page(test).slice(8)} and look at the name of the organization on the page. It has to be the one that sells on this site.`, "Go to Settings, Access Tokens, and press Create token.", "Set Expiration to No expiration. Otherwise the connection ends after 30 days.",
+    `Open ${polarAt(test).slice(8)} and look at the name of the organization on the page. It has to be the one that sells on this site.`, "Go to Settings, Access Tokens, and press Create token.", "Set Expiration to No expiration. Otherwise the connection ends after 30 days.",
     `Tick ${RIGHTS.join(", ")} and ${DISPUTES}, and nothing that ends in write.`, "Press Create Token, copy it and paste it here. Polar shows it once.",
   ],
   quick: ["Check that the right organization stands on top.", "Under Expiration choose No expiration, or it ends after 30 days.", "Create it, copy it, and paste it here."],
   // Polar made this page for a program of its own. It is the page of the steps with the name and the rights filled in.
-  keyPage: (test = false) => `${page(test)}/to/dashboard/cli/token?name=FrondSight&scopes=${[...RIGHTS, DISPUTES].join(",")}`,
+  keyPage: (test = false) => `${polarAt(test)}/to/dashboard/cli/token?name=FrondSight&scopes=${[...RIGHTS, DISPUTES].join(",")}`,
   wrong: given => (/^polar_oat_[A-Za-z0-9_-]{20,200}$/.test(given.key?.trim() ?? "") ? null : "A token of Polar begins with polar_oat_. Copy all of it."),
   async check(given, { signal } = {}) {
     const key = given.key.trim(), question = { signal, soon: true };
@@ -231,9 +231,8 @@ export const polar: PaymentProvider = {
   list, newest,
   hook: {
     events: ["order.paid", "order.refunded", "refund.created", "refund.updated", "subscription.created", "subscription.updated", "subscription.migrated", "dispute.updated"],
-    words: (address, test = false) => [`Open ${page(test).slice(8)}, go to Settings, Webhooks, and press Add Endpoint.`, `Paste this address: ${address}`, "Leave Format on Raw, and tick the events that stand here.", "Press Create, then Copy Secret, and paste the secret here. Polar shows it once."],
+    words: (address, test = false) => [`Open ${polarAt(test).slice(8)}, go to Settings, Webhooks, and press Add Endpoint.`, `Paste this address: ${address}`, "Leave Format on Raw, and tick the events that stand here.", "Press Create, then Copy Secret, and paste the secret here. Polar shows it once."],
   },
   knows: (link, { id }, { signal } = {}) => get(link, `orders/${id}`, [], { signal, soon: true }).then(() => true, notThere),
-  linkTo: (customer, { test }) => `${page(test)}/to/dashboard/customers/${encodeURIComponent(customer)}`,
   visitIn: object => { const { data, metadata, subscription } = thing(object); return visitFrom(thing(data).metadata, metadata, thing(subscription).metadata); },
 };
