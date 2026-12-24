@@ -7,9 +7,10 @@ import { billingReady, signupOpen, signupReady } from "../operator.ts";
 import { checkParty, makeWorkspace, type Party } from "../workspace/workspaces.ts";
 import { COUNTRIES } from "./countries.ts";
 import { goIn, invitationsFor, type Arrived, type Asked } from "./invitations.ts";
-import { countTry, dead, lookAt, makeLink, mustBeHosted, network, takeLink, TOO_MANY } from "./links.ts";
+import { countTry, dead, googleOf, lookAt, makeLink, mustBeHosted, network, takeLink, TOO_MANY } from "./links.ts";
 import { afterAnswer, countMail, knownMail, orWrite, signupMail, type Later } from "./mails.ts";
 import { hasAccount, holdMe, newMember, type Signed } from "./people.ts";
+import { joinGoogle } from "./signin.ts";
 
 /** Signing up: an address, a link to it, then a password with a company or with an invitation. And one more workspace for somebody who is signed in. */
 
@@ -20,14 +21,14 @@ function mustBeOpen(open = signupReady()): void { if (!open) throw new Error(`Si
  * Asks for the link. The answer is the address as it was understood, or a sentence that is the same for every address: what is
  * known about it is looked up once the answer is out. `trap` is the field that people do not see and scripts fill in.
  */
-export function askToSignUp(given: { email: unknown; trap?: unknown; headers: Headers }, later: Later): string {
+export function askToSignUp(given: { email: unknown; trap?: unknown; /** The website that they wrote down first. It goes along with the link. */ site?: string; headers: Headers }, later: Later): string {
   mustBeHosted(); mustBeOpen(signupOpen());
   const email = checkEmail(given.email);
   if (!limits.signupAddress.allow(network(given.headers))) throw new Error(TOO_MANY);
   if (given.trap) return email;
   countMail(email);
   if (!limits.mailAll.allow("all")) throw new Error(`Many people are signing up right now. ${orWrite("Try again in an hour")}`);
-  afterAnswer(later, async () => sendMail(email, (await one("select 1 from frondsight.members where email = $1", [email])) ? knownMail() : signupMail(await makeLink("signup", email))));
+  afterAnswer(later, async () => sendMail(email, (await one("select 1 from frondsight.members where email = $1", [email])) ? knownMail() : signupMail(await makeLink("signup", email, null, { about: { site: given.site } }))));
   return email;
 }
 
@@ -37,13 +38,13 @@ export const beginsWith = async (email: string): Promise<Begins> => (!billingRea
 /** As `makeWorkspace` remembers it. */
 export const trialHash = (email: string) => hmac(mailKey(email), "trial");
 
-export interface WelcomePage { email: string; /** Somebody set up this address since. The page leads to signing in. */ taken: boolean; begins: Begins; invitations: Asked[] }
-/** What the link for signing up shows, without using it up. Undefined when it no longer works. */
-export async function welcomePage(token: unknown): Promise<WelcomePage | undefined> {
+export interface WelcomePage { email: string; /** Somebody set up this address since. The page leads to signing in. */ taken: boolean; begins: Begins; invitations: Asked[]; /** The Google account that they come with. It opens the account from then on, so no password is asked for. */ google?: string; site?: string }
+/** What the link for signing up shows, without using it up. `browser` is what this one keeps when it asked for a mail. Undefined when the link no longer works. */
+export async function welcomePage(token: unknown, browser?: string): Promise<WelcomePage | undefined> {
   const link = await lookAt("signup", token);
   if (!link) return undefined;
   const [member, begins, invitations] = await Promise.all([one("select 1 from frondsight.members where email = $1", [link.email]), beginsWith(link.email), invitationsFor(link.email)]);
-  return { email: link.email, taken: !!member, begins, invitations };
+  return { email: link.email, taken: !!member, begins, invitations, google: googleOf(link, browser), site: link.about.site };
 }
 
 /** The company, its country and the box, in the order in which the form asks for them. Whoever sends it accepts with their address. */
@@ -62,18 +63,19 @@ function agreed(given: Company, email: string, headers: Headers): Party {
  * `invitation`, given by its id. All of it or nothing: a mistake in the form leaves the link as it is. Of two who press at the
  * same moment, one wins.
  */
-export async function signUp(given: { token: unknown; password: unknown; headers: Headers; invitation?: unknown } & Company): Promise<Arrived<Signed>> {
+export async function signUp(given: { token: unknown; password: unknown; browser?: string; headers: Headers; invitation?: unknown } & Company): Promise<Arrived<Signed> & { google: boolean; site?: string }> {
   mustBeHosted(); mustBeOpen(); countTry(given.headers);
-  const page = await welcomePage(given.token), token = given.token as string;
+  const page = await welcomePage(given.token, given.browser), token = given.token as string;
   if (!page) throw dead("signup");
   if (page.taken) throw hasAccount(page.email);
-  const { email } = page, password = checkPassword(given.password), party = given.invitation ? undefined : agreed(given, email, given.headers), hash = await hashPassword(password);
-  return tx(async db => {
-    const become = async () => { const member = await newMember(db, email, hash); await takeLink(db, "signup", token); return member; };
+  const { email, google, site } = page, password = google ? null : checkPassword(given.password), party = given.invitation ? undefined : agreed(given, email, given.headers), hash = password === null ? null : await hashPassword(password);
+  const arrived = await tx(async db => {
+    const become = async () => { const member = await newMember(db, email, hash); await takeLink(db, "signup", token); if (google) await joinGoogle(db, member.id, google); return member; };
     if (!party) return goIn(db, { id: isUuid(given.invitation) ? given.invitation : undefined, email }, become);
     const member = await become();
     return { member, workspace: await makeWorkspace(db, { memberId: member.id, email, party }), opens: null };
   });
+  return { ...arrived, google: !!google, site };
 }
 
 export interface NewWorkspacePage { begins: Begins; invitations: Asked[]; /** In no workspace at all, for example because somebody has just taken them out of the last one. */ alone: boolean }

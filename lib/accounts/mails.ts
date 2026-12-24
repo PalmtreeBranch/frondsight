@@ -1,6 +1,6 @@
 import type { Role } from "../auth/roles.ts";
 import { mailKey, signInPath } from "../auth/rules.ts";
-import { INVITE_DAYS, LINK_HOURS, RESET_HOURS } from "../billing/plans.ts";
+import { CODE_MINUTES, INVITE_DAYS, LINK_HOURS, RESET_HOURS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { mailReady, sendMail, type Mail } from "../mail.ts";
@@ -40,6 +40,32 @@ export const resetMail = (url: string): Mail => ({
   lines: [{ text: `The link works once, for ${hours(RESET_HOURS)}.` }, { text: "With the new password your other devices are signed out, and the apps you connected have to connect again." }], link: { label: "Set a new password", url },
   why: "You get this because this address has an account here. If it was not you, do nothing: your password stays as it is.",
 });
+/** The digits stand in the subject, where a phone shows them without opening the mail. */
+export const signInMail = (url: string, digits: string, email: string): Mail => ({
+  subject: `${digits} signs you in to FrondSight`, intro: `Somebody, most likely you, wants to sign in as ${address(email)}.`,
+  lines: [
+    { text: `Open the link, or write ${digits} where you asked for this mail. Both work once, for ${CODE_MINUTES} minutes.` },
+    { text: "Tell nobody the digits. We never ask for them." },
+    { text: "You did not ask for this? Then somebody typed your address, and nothing happens as long as you do nothing." },
+  ], link: { label: "Sign in", url },
+  why: "You get this because this address has an account here, and it was written on our sign-in page.",
+});
+/** For somebody without a password, before a step that a stranger at their desk must not take. `step` ends the sentence "You are about to". */
+export const proofMail = (digits: string, step: string): Mail => ({
+  subject: `${digits} is your code for FrondSight`, intro: `You are about to ${step}.`,
+  lines: [
+    { text: `Write ${digits} where you were asked for it. It works once, for ${CODE_MINUTES} minutes, and for nothing else.` },
+    { text: "Tell nobody the digits. We never ask for them." },
+    { text: "If it was not you, somebody else is signed in to your account. Open it, and choose “Sign out everywhere”.", url: `${publicUrl()}/account` },
+  ],
+  why: "You get this because somebody who is signed in to your account asked for it.",
+});
+/** `google` is the address of the account at Google, which can be another one than ours. */
+export const googleMail = (google: string): Mail => ({
+  subject: "Google signs you in to FrondSight from now on", intro: `The Google account ${address(google)} opens your FrondSight account from now on.`,
+  lines: [{ text: "If it was not you, take it away in your account, and choose “Sign out everywhere” there.", url: `${publicUrl()}/account` }],
+  why: "You get this because it was joined to your account.",
+});
 export const confirmMail = (url: string): Mail => ({
   subject: "Confirm your new address for FrondSight", intro: "Somebody, most likely you, wants to use this address for their FrondSight account from now on.",
   lines: [{ text: `Open the link where you are signed in. It works once, for ${hours(LINK_HOURS)}.` }, { text: "Until then your old address stays." }], link: { label: "Confirm this address", url },
@@ -74,7 +100,7 @@ export function mustSend(): void { if (!mailReady() || !publicUrl()) throw new E
  * Links for a new password have a count of their own. Otherwise whoever asks for other mails to an address, again and again,
  * would keep its owner from ever getting back in.
  */
-export function countMail(email: string, about: "password" | "" = ""): void { if (!limits.mailTo.allow(`${about} ${mailKey(email)}`)) throw new Error(`Several mails to ${email} were asked for today. ${orWrite("Look in the spam folder, try again tomorrow")}`); }
+export function countMail(email: string, about: "password" | "sign in" | "sign in, known" | "proof" | "" = ""): void { if (!limits.mailTo.allow(`${about} ${mailKey(email)}`)) throw new Error(`Several mails to ${email} were asked for today. ${orWrite("Look in the spam folder, try again tomorrow")}`); }
 
 /** Whether the mail server is there and turned this one address away. */
 export const refused = (error: unknown) => !!(error as { rejected?: unknown[] } | null)?.rejected?.length;

@@ -1,5 +1,5 @@
 import { copyStops } from "../alerts/stops.ts";
-import { confirmPassword } from "../auth/password.ts";
+import { prove } from "../auth/proof.ts";
 import { checkEmail } from "../auth/rules.ts";
 import { one, tx } from "../core/db.ts";
 import { forgetSite } from "../core/sites.ts";
@@ -13,14 +13,14 @@ import { trialHash } from "./signup.ts";
 /** Another address for the same account. It counts once its owner has opened a link that went there. */
 
 /**
- * Asks for the change. It takes the current password, so an open browser is not enough to take an account over. When the new
- * address has an account already, its owner hears of it, and whoever asks reads the same as always.
+ * Asks for the change. It takes a proof, so an open browser is not enough to take an account over. When the new address has an
+ * account already, its owner hears of it, and whoever asks reads the same as always.
  */
-export async function askForAddress(memberId: string, given: { email: unknown; password: unknown }, later: Later): Promise<string> {
+export async function askForAddress(memberId: string, given: { email: unknown; proof: unknown }, later: Later): Promise<string> {
   mustBeHosted(); mustSend();
   const email = checkEmail(given.email), me = await one<{ email: string }>("select email from frondsight.members where id = $1", [memberId]);
   if (me?.email === email) throw new Error("This is your address already.");
-  await confirmPassword(memberId, given.password);
+  await prove(memberId, "address", given.proof);
   // Somebody with an account could write to many strangers this way, so an account may ask as often as an address is written to.
   if (!limits.mailTo.allow(memberId)) throw new Error(`You asked for several addresses today. ${orWrite("Try again tomorrow")}`);
   countMail(email);
@@ -52,8 +52,9 @@ export async function confirmAddress(memberId: string, given: { token: unknown; 
     await db.query("update frondsight.members set email = $2 where id = $1", [memberId, email]);
     await copyStops(before, email, db);
     await takeLink(db, "email", given.token as string);
-    // Every link of this account, wherever it went.
+    // Every link of this account, wherever it went. The Google account goes too, because it was that of the old address.
     await db.query("delete from frondsight.mail_links where member_id = $1", [memberId]);
+    await db.query("delete from frondsight.member_logins where member_id = $1", [memberId]);
     // A trial that was used stays used.
     await db.query("insert into frondsight.trials (address_hash, used_at) select $2, used_at from frondsight.trials where address_hash = $1 on conflict do nothing", [trialHash(before), trialHash(email)]);
     // Whoever is inside needs no invitation.

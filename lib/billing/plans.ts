@@ -53,7 +53,11 @@ export const CLOSE_DAYS = 7;
 export const ALONE_DAYS = 90;
 /** How long the agreement is kept after its workspace is gone, and how long a trial is remembered. */
 export const AGREEMENT_YEARS = 10, TRIALS_MONTHS = 24;
-/** How long a browser stays signed in. */
+/** How long a browser stays signed in after it was used last. */
 export const SESSION_DAYS = 30;
 /** How long the links in mails work: signing up or a new address, a new password, an invitation. */
 export const LINK_HOURS = 24, RESET_HOURS = 1, INVITE_DAYS = 7;
+/** A mail that signs somebody in, or that asks once more before a large step: how long its link and its digits work, and how many tries the digits have. */
+export const CODE_MINUTES = 15, CODE_TRIES = 5;
+/** The way to Google and back. */
+export const GOOGLE_MINUTES = 10;

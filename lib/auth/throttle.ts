@@ -6,9 +6,10 @@ const address = async () => addressGroup(guardedIp(await headers()));
 
 /**
  * Slows down guessing. The address limit stops one machine. The limit per email stops many machines on one account, and is
- * wide enough that a stranger cannot keep the owner out.
+ * wide enough that a stranger cannot keep the owner out. A browser that has signed somebody in with it before (`known`) is
+ * counted apart.
  */
-export async function allowSignIn(email: string): Promise<boolean> {
-  return limits.signInAddress.allow(await address()) && limits.signInEmail.allow(email);
+export async function allowSignIn(email: string, known = false): Promise<boolean> {
+  return limits.signInAddress.allow(await address()) && limits.signInEmail.allow(known ? `known ${email}` : email);
 }
 export const allowSetup = async () => limits.setup.allow(await address());

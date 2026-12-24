@@ -285,7 +285,7 @@ async function announce([file]: string[], say: Say, send: boolean) {
 /** The first way in for whoever runs the service. Nobody could sign up before everything is set, and a customer has a trial and a limit. */
 async function account([address]: string[], say: Say, sure: boolean) {
   if (address === undefined) {
-    const own = await ownWorkspace(), inside = own?.admins.filter(admin => admin.password).map(admin => admin.email) ?? [];
+    const own = await ownWorkspace(), inside = own?.admins.filter(admin => admin.came).map(admin => admin.email) ?? [];
     if (!own) throw new Error("You have no account of your own here yet. This makes one: account you@example.com");
     if (!inside.length) throw new Error(`${own.admins[0].email} has an account, and nobody has chosen a password for it yet. This prints a link for that: account ${own.admins[0].email}`);
     say(`${new Intl.ListFormat("en-GB").format(inside)} can sign in to ${own.name}, your own workspace.`); return;

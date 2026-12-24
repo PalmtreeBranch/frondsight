@@ -94,7 +94,7 @@ describe("an invitation", () => {
     const { workspace, boss } = await team(), sam = await person("sam@example.com"), lena = await person("lena@example.com"), token = await asked(boss, workspace, "sam@example.com");
     expect((await joinPage(token))!.step).toBe("sign-in");
     const before = await everything();
-    await expect(join({ token, password: "a password of mine", headers })).rejects.toThrow("There is an account for sam@example.com already. Sign in with its password.");
+    await expect(join({ token, password: "a password of mine", headers })).rejects.toThrow("There is an account for sam@example.com already. Sign in with it.");
     expect((await joinPage(token, lena.id))!.step).toBe("sign-out");
     await expect(accept(lena.id, { token })).rejects.toThrow("This invitation is for sam@example.com. Sign out, then open the link again.");
     expect(await everything()).toEqual(before);
@@ -155,7 +155,7 @@ describe("an invitation", () => {
   });
   it("is for the address it went to, not for the person who had that address once", async () => {
     const { workspace, boss } = await team(), sam = await person("sam@example.com"), token = await asked(boss, workspace, "sam@example.com");
-    await askForAddress(sam.id, { email: "next@example.com", password: PASSWORD }, later); await answered(); await confirmAddress(sam.id, { token: linkTo("next@example.com"), headers }, later);
+    await askForAddress(sam.id, { email: "next@example.com", proof: PASSWORD }, later); await answered(); await confirmAddress(sam.id, { token: linkTo("next@example.com"), headers }, later);
     expect((await accountPage(sam.id)).invitations).toEqual([]);
     expect([(await joinPage(token))!.step, (await joinPage(token, sam.id))!.step]).toEqual(["password", "sign-out"]);
   });
@@ -314,7 +314,7 @@ describe("sending an invitation", () => {
   });
   it("is answered once, whoever is faster: two tabs, two links, or an admin who takes it back", async () => {
     const { workspace, boss } = await team(), sam = await person("sam@example.com"), one = await asked(boss, workspace, "new@example.com");
-    expect((await together(join({ token: one, password: PASSWORD, headers }), join({ token: one, password: PASSWORD, headers }))).sort()).toEqual(["There is an account for new@example.com already. Sign in with its password.", "done"]);
+    expect((await together(join({ token: one, password: PASSWORD, headers }), join({ token: one, password: PASSWORD, headers }))).sort()).toEqual(["There is an account for new@example.com already. Sign in with it.", "done"]);
     const two = await asked(boss, workspace, "sam@example.com"), [{ id }] = await invitationsFor("sam@example.com");
     expect((await together(accept(sam.id, { token: two }), accept(sam.id, { id }))).sort()).toEqual([DEAD.invitation, "done"]);
     await removePerson(boss.id, workspace, sam.id);
@@ -456,7 +456,7 @@ describe("the people of a workspace", () => {
     const one = await workspaceIn("active", { name: "One" }), two = await workspaceIn("active", { name: "Two" }), a = await person("a@example.com", "admin", one), b = await person("b@example.com", "admin", one), c = await person("c@example.com", "admin", one);
     for (const email of ["b@example.com", "a@example.com", "c@example.com"]) await makeMember(email, "admin", two);
     await makeSite("s1", { workspace_id: one, alert_emails: ["a@example.com", "b@example.com", "c@example.com"] }); await makeSite("s2", { workspace_id: two, alert_emails: ["c@example.com", "b@example.com", "a@example.com"] });
-    await askForAddress(c.id, { email: "next@example.com", password: PASSWORD }, later); await answered();
+    await askForAddress(c.id, { email: "next@example.com", proof: PASSWORD }, later); await answered();
     expect(await together(deleteAccount(a.id, PASSWORD), deleteAccount(b.id, PASSWORD), confirmAddress(c.id, { token: linkTo("next@example.com"), headers }, later))).toEqual(["done", "done", "done"]);
     expect([await roles(one), await roles(two), (await siteById("s1"))!.alert_emails, (await siteById("s2"))!.alert_emails]).toEqual([{ next: "admin" }, { next: "admin" }, ["next@example.com"], ["next@example.com"]]);
   });

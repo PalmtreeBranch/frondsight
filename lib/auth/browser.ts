@@ -1,0 +1,49 @@
+import { cookies, headers } from "next/headers";
+import { CODE_MINUTES, GOOGLE_MINUTES } from "../billing/plans.ts";
+import { publicUrl } from "../core/env.ts";
+import { hmac } from "../core/secret.ts";
+import { mailKey } from "./rules.ts";
+import { startSession } from "./session.ts";
+import { cookieOf, seal, unseal } from "./ticket.ts";
+
+/** What a browser keeps beside the session, on the pages where somebody comes in. */
+
+/** How somebody comes in. */
+export type Way = "password" | "link" | "google";
+/** They asked for a mail to sign in with. Only a hash of `browser` is stored, and only with it do the digits in that mail count. */
+export interface Ask {
+  browser: string; email: string; next?: string; site?: string; /** When, in milliseconds. */ at: number;
+  /** The number of the Google account that they came with. It opens the account from then on. */ google?: string; /** Google does not vouch for this address. */ unproven?: boolean;
+}
+/** They are on the way to Google. Whoever comes back without this did not start here. */
+export interface Away { state: string; nonce: string; verifier: string; next?: string; site?: string; /** Whose account Google is to be joined to. They were asked for a proof before they left. */ join?: string }
+/** They are back, and the address that Google vouches for has an account. That takes a proof once. */
+export interface Back { subject: string; email: string; next?: string }
+/** Who has come in here before, as keyed hashes, and how it was done last. */
+export interface Known { way: Way; people: string[] }
+interface Kept { ask: Ask; away: Away; back: Back; known: Known }
+
+const WHERE: Record<keyof Kept, [name: string, seconds: number]> = {
+  ask: ["frondsight_ask", CODE_MINUTES * 60], away: ["frondsight_google", GOOGLE_MINUTES * 60], back: ["frondsight_google", GOOGLE_MINUTES * 60], known: ["frondsight_known", 365 * 86_400],
+};
+export async function keep<K extends keyof Kept>(what: K, value: Kept[K]): Promise<void> {
+  const [name, seconds] = WHERE[what];
+  (await cookies()).set(name, seal(what, { ...value, x: Date.now() + seconds * 1_000 }), cookieOf(await headers(), publicUrl(), seconds));
+}
+export async function kept<K extends keyof Kept>(what: K): Promise<Kept[K] | undefined> {
+  const found = unseal<Kept[K] & { x: number }>(what, (await cookies()).get(WHERE[what][0])?.value);
+  return found && found.x > Date.now() ? found : undefined;
+}
+export const drop = async (what: keyof Kept) => { (await cookies()).delete(WHERE[what][0]); };
+
+const PEOPLE = 5, hashOf = (email: string) => hmac(mailKey(email), "known").slice(0, 22);
+/** Whether somebody with this address has signed in here before. The limits then count this browser apart, so that no stranger can use them up. */
+export const knows = async (email: string): Promise<boolean> => !!(await kept("known"))?.people.includes(hashOf(email));
+export const lastWay = async (): Promise<Way | undefined> => (await kept("known"))?.way;
+
+/** Signs somebody in, once they have shown who they are. */
+export async function enter(member: { id: string; email: string; session_epoch: number }, way: Way): Promise<void> {
+  const me = hashOf(member.email), others = ((await kept("known"))?.people ?? []).filter(one => one !== me);
+  await startSession(member); await keep("known", { way, people: [me, ...others].slice(0, PEOPLE) });
+  await drop("ask"); await drop("back");
+}

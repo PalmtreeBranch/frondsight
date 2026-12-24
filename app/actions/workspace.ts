@@ -1,7 +1,7 @@
 "use server";
 import { refresh } from "next/cache";
 import { onlyHosted, openSite, openWorkspace } from "@/lib/auth/access.ts";
-import { confirmPassword } from "@/lib/auth/password.ts";
+import { prove } from "@/lib/auth/proof.ts";
 import type { Right } from "@/lib/auth/roles.ts";
 import { eraseAccount, eraseUser, eraseVisitor, visitorNamed } from "@/lib/ingest/erase.ts";
 import { cleanId } from "@/lib/ingest/privacy.ts";
@@ -45,8 +45,8 @@ export const removeSite = async (siteId: string, typed: string) => run(async () 
   const { member, site } = await atSite(siteId, "delete"); confirm(typed, site.name);
   await closeSite(site.id, member.email); refresh();
 });
-export const deleteWorkspace = async (id: string, typed: string, password: string) => run(async () => {
-  const { member, workspace } = await at(id); confirm(typed, workspace.name); await confirmPassword(member.id, password);
+export const deleteWorkspace = async (id: string, typed: string, proof: string) => run(async () => {
+  const { member, workspace } = await at(id); confirm(typed, workspace.name); await prove(member.id, "close", proof);
   // The plan may have ended already when something goes wrong after it, and then the page has to say so.
   try { await closeWorkspace(workspace.id, member.email); } catch (error) { refresh(); throw error; }
 });
