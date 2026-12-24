@@ -118,7 +118,7 @@ const past = { days: [["2026-01-01", "2026-01-02"]] as [string, string][], mark:
 /** Every action about a site, with the ids of things that may belong to another one. */
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   rateAccounts: site => sites.rateAccounts(site, true), showVisits: site => sites.showVisits(site, false), saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), joinHosts: site => sites.joinHosts(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
-  saveFunnel: (site, of) => sites.saveFunnel(site, of.funnel, { name: "Taken", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "a" }, { event: "b" }] }), deleteFunnel: (site, of) => sites.deleteFunnel(site, of.funnel),
+  saveFunnel: (site, of) => sites.saveFunnel(site, of.funnel, { name: "Taken", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "a" }, { event: "b" }] }), switchFunnel: (site, of) => sites.switchFunnel(site, of.funnel, false), orderFunnels: (site, of) => sites.orderFunnels(site, [of.funnel]), deleteFunnel: (site, of) => sites.deleteFunnel(site, of.funnel),
   setExcluded: site => sites.setExcluded(site, "acme", true), saveRule: (site, of) => alerts.saveRule(site, quiet, of.rule), toggleRule: (site, of) => alerts.toggleRule(site, of.rule, false), deleteRule: (site, of) => alerts.deleteRule(site, of.rule), testRule: site => alerts.testRule(site, quiet), sendAgain: (site, of) => alerts.sendAgain(site, Number(of.sent)),
   createKey: site => sites.createKey(site, "Taken", "read"), deleteKey: (site, of) => sites.deleteKey(site, of.key),
   lookAtSource: (site, of) => sources.lookAtSource(site, of.source, "SOURCE_MAIN_URL"), testSource: site => sources.testSource(site, input), saveSource: (site, of) => sources.saveSource(site, of.source, input), syncNow: (site, of) => sources.syncNow(site, of.source), toggleSource: (site, of) => sources.toggleSource(site, of.source, false), deleteSource: (site, of) => sources.deleteSource(site, of.source, true),
@@ -146,7 +146,7 @@ const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
 /** What each of them needs. Whoever adds an action decides it here once more. */
 const NEEDS: Record<Right, string[]> = {
   read: [], visits: [], money: [], notes: ["saveNote", "showNote", "removeNote"], send: [], bots: ["makeBotKey"], spend: ["previewSpend", "importSpend", "addSpend", "removeSpend", "makeCostKey"],
-  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment", "renameEvent", "hideEvent", "aimAtEvent"],
+  manage: ["rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "switchFunnel", "orderFunnels", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment", "renameEvent", "hideEvent", "aimAtEvent"],
   share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "saveProviderSecret",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "endSearchConsole"],
   export: ["askDownload"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite"], people: [], keys: ["createKey", "deleteKey"], plan: [],
@@ -203,11 +203,11 @@ describe("an action about a site", () => {
   });
   it("says for an id of somebody else's what it says for one that never was", async () => {
     const never = { ...ours, funnel: ours.workspace, rule: ours.workspace, sent: "123456789", key: ours.workspace, source: ours.workspace, link: ours.workspace, segment: ours.workspace };
-    for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "sendAgain", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
+    for (const name of ["saveFunnel", "deleteFunnel", "switchFunnel", "orderFunnels", "saveRule", "toggleRule", "deleteRule", "sendAgain", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) expect(await call(bob, name, "theirs", ours), name).toEqual(await call(bob, name, "theirs", never));
   });
   it("is not upset by nonsense where an id belongs", async () => {
     const before = await everything(ours);
-    for (const junk of JUNK) for (const name of ["saveFunnel", "deleteFunnel", "saveRule", "toggleRule", "deleteRule", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) {
+    for (const junk of JUNK) for (const name of ["saveFunnel", "deleteFunnel", "switchFunnel", "orderFunnels", "saveRule", "toggleRule", "deleteRule", "deleteKey", "syncNow", "toggleSource", "deleteSource", "deleteLink", "editSegment", "shiftSegment", "removeSegment"]) {
       // Without an id these two make a new one.
       if (!junk && ["saveFunnel", "saveRule"].includes(name)) continue;
       const said = await call(ann, name, "ours", { ...ours, funnel: junk, rule: junk, key: junk, source: junk, link: junk, segment: junk }); if (typeof said === "object") expect(said.error ?? "", `${name} ${junk}`).toMatch(/^$|no longer exists\.$|^This segment was deleted\.$/);
@@ -284,7 +284,7 @@ describe("a page", () => {
       expect(await see(bob, name, "ours", ours), name).toBe(404); expect(await see(bob, name, "none", ours), name).toBe(404); expect(await see(nobody, name, "ours", ours), name).toBe("/login");
       const shown = String(await see(vic, name, "ours", ours)); expect(shown, name).toMatch(/^(<!--.*?-->)*</); expect(shown, name).not.toMatch(/theirs|bob@example\.com/i);
       // A page that is not for their role says so, and leads on. Every other one is there.
-      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toMatch(name.startsWith("import") ? /href="\/ours\/settings[?"]/ : /href="\/ours"/);
+      const says = text(shown).includes(`${onlyFor("manage")} Ask ann@example.com.`); expect(says, name).toBe(["funnels/new/page.tsx", "funnels/[id]/edit/page.tsx", "alerts/new/page.tsx", "alerts/[id]/edit/page.tsx", "import/page.tsx"].includes(name)); if (says) expect(shown, name).toMatch(name.startsWith("import") ? /href="\/ours\/settings[?"]/ : name.startsWith("funnels") ? /href="\/ours\/funnels"/ : /href="\/ours"/);
       for (const who of [ann, eve]) { const whole = String(await see(who, name, "ours", ours)); expect(whole, name).toMatch(/^(<!--.*?-->)*</); expect(text(whole), name).not.toContain(onlyFor("manage")); }
     }
   });
@@ -377,7 +377,7 @@ describe("a route of the dashboard", () => {
     for (const me of [who.pam, eve]) { const table = await sent(me); expect(named(table)).toEqual(["eve"]); for (const line of ["eve@example.com stopped alerts.", "The mail server takes nothing for this address.", "This address stopped alerts."]) expect(table).toContain(line); }
   });
   it("exports nothing of another site by its id", async () => {
-    for (const query of [`report=alert&id=${ours.rule}`, `report=stopped&id=${ours.funnel}&step=1`]) { expect((await said(await ask(vic, "export", "ours", query))).status).toBe(200); expect((await said(await ask(bob, "export", "theirs", query))).status).toBe(404); }
+    for (const query of [`report=alert&id=${ours.rule}`, `report=stopped&id=${ours.funnel}&step=1`, `report=reached&id=${ours.funnel}&step=2`]) { expect((await said(await ask(vic, "export", "ours", query))).status).toBe(200); expect((await said(await ask(bob, "export", "theirs", query))).status).toBe(404); }
   });
   it("says why while the workspace is locked, apart from what the settings show", async () => {
     await pictures(); await stand(ours, "suspended_at = now()"); for (const name of names) { const { status, body } = await said(await ask(vic, name, "ours")); expect(status, name).toBe(["icon", "names", "status"].includes(name) ? 200 : 402); if (status === 402) expect(JSON.parse(body).error).toMatch(/^This workspace is suspended\./); }

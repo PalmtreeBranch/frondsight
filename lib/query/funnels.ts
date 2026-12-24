@@ -197,7 +197,7 @@ export async function revenueOf(site: Site, funnel: FunnelShape, range: Pick<Ran
   const windowMs = funnel.window_hours * 3_600_000, early = funnel.ordering === "any" ? windowMs : 0;
   const paid = await ask<{ account: string | null; visitor: string | null; user: string | null; at: number; amount: number }>(site.id, `
     select e.account_id as account, e.visitor_id as visitor, e.user_id as user, (extract(epoch from e.ts) * 1000)::float8 as at, ${worth("e")}::float8 as amount from frondsight.events e
-    where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.revenue is not null and e.currency = $4 and ${notExcluded("e")} order by e.ts limit ${MAX_ROWS}`,
+    where e.site_id = $1 and e.ts >= $2 and e.ts < $3 and e.revenue <> 0 and e.currency = $4 and ${notExcluded("e")} order by e.ts limit ${MAX_ROWS}`,
     [site.id, new Date(range.from.getTime() - early), new Date(Math.min(range.to.getTime() + windowMs, now.getTime() + 60_000)), site.currency]);
   if (!paid.length) return null;
   const { entity } = funnel, people = new Map(progress.map(entry => [entry.entity, entry])), accounts = [...new Set(paid.flatMap(({ account }) => account ?? []))], members = new Map<string, string[]>();
@@ -243,7 +243,7 @@ export const originsAt = (site: Site, funnel: FunnelShape, range: Range, { progr
 
 /** The visit in which somebody without an account reached a step. The channel is that of their first visit, as it is for an account. */
 export interface StepVisit { id: string; channel: string | null; country: string | null; entry: string | null }
-export interface StuckRow { entity: string; accountId: string | null; since: string; deadline: string; waiting: boolean; /** They went on to the step after it. */ wentOn: boolean; lastSeen: string | null; props: Record<string, unknown>; channel: string | null; visit: StepVisit | null }
+export interface StuckRow { entity: string; accountId: string | null; since: string; deadline: string; waiting: boolean; /** They went on to the step after it. */ wentOn: boolean; /** They did what a step after it says should not happen. */ out: boolean; lastSeen: string | null; props: Record<string, unknown>; channel: string | null; visit: StepVisit | null }
 /** `reached` is everybody who came as far as the step, `stopped` those who came no further. */
 export type AtStep = "reached" | "stopped";
 const isAt = (entry: FunnelProgress, step: number, who: AtStep) => (who === "reached" ? entry.reached > step : entry.reached === step + 1);
@@ -266,7 +266,7 @@ export async function peopleAt(site: Site, funnel: FunnelShape, progress: Funnel
     const accountId = accountOf(entry.entity), account = accountId ? accounts.get(accountId) : undefined, visit = accountId ? null : came.get(idOf(entry.entity)) ?? null;
     const windowMs = funnel.window_hours * 3_600_000;
     return {
-      entity: idOf(entry.entity), accountId, since: new Date(entry.times[step]).toISOString(), deadline: new Date(entry.entered + windowMs).toISOString(), waiting: entry.reached === step + 1 && step < funnel.steps.length - 1 && isWaiting(entry, windowMs, now), wentOn: entry.reached > step + 1,
+      entity: idOf(entry.entity), accountId, since: new Date(entry.times[step]).toISOString(), deadline: new Date(entry.entered + windowMs).toISOString(), waiting: entry.reached === step + 1 && step < funnel.steps.length - 1 && isWaiting(entry, windowMs, now), wentOn: entry.reached > step + 1, out: entry.reached === step + 1 && !!entry.out,
       lastSeen: account?.last_seen_at?.toISOString() ?? null, props: account?.props ?? {}, channel: (accountId ? account?.channel : visit?.channel) ?? null, visit,
     };
   });

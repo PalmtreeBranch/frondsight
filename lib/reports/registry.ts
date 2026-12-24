@@ -10,7 +10,7 @@ import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
 import { accountPath, isMoneyBy, isSourceBy, moneyReport, SOURCE_BY, sourceReport } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
-import { entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
+import { beyondText, beyondVisitors, entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, revenueOf, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
 import { placesNamed } from "../places/credit.ts";
 import { ESTIMATED } from "../places/show.ts";
 import { alsoFor, DIMENSIONS, isFilterName } from "../query/filters.ts";
@@ -44,6 +44,7 @@ import { keyView } from "../share/view.ts";
 import { gapText } from "../usage/gaps.ts";
 import { refusedDays } from "../usage/meter.ts";
 import { alertReports } from "./alerts.ts";
+import { plainFunnel, STEP } from "./funnels.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, unknownIn } from "./args.ts";
 import { getLive, getLiveHistory } from "./live.ts";
 import { calledIn } from "./events.ts";
@@ -122,7 +123,7 @@ const FUNNEL = {
   funnel_id: { type: "string", description: "A saved funnel, from list_funnels. Leave it out and give steps to try a funnel that is not saved." },
   steps: {
     type: "array", minItems: 2, maxItems: MAX_STEPS, description: 'The steps of a funnel that is not saved, first to last. Take event names from list_events. Example: [{"page":"/pricing"},{"event":"signup_completed"}].',
-    items: { type: "object", properties: { event: { type: "string" }, page: { type: "string", description: 'A path such as "/pricing". "/blog/*" is every page under it, and "/*" is any page.' }, label: { type: "string" }, filters: { type: "array", maxItems: 5, items: { type: "object", properties: { key: { type: "string" }, op: { type: "string", enum: ["is", "is_not", "contains", "gt", "lt", "exists", "not_exists"] }, value: { type: "string" } }, required: ["key", "op"], additionalProperties: false } } }, additionalProperties: false },
+    items: STEP,
   },
   counts: { type: "string", enum: ["account", "user", "visitor", "mixed"], description: "For steps: what is counted. mixed follows a visitor into the account they create, so use it when a page view leads to an event of an account. Default account." },
   window_hours: { type: "integer", minimum: 1, maximum: 8760, description: "For steps: the time to finish, from the first step. Default 720, which is 30 days." },
@@ -157,7 +158,7 @@ const estimatedFor = async (by: string) => (by === "region" || by === "city" ? {
 const seenFigures = (counts: Record<"visit" | "direct" | "told" | "never", number>) => ({ total: counts.visit + counts.direct + counts.told + counts.never, visitKnown: counts.visit + counts.direct, onlyDirectVisits: counts.direct, toldWithoutVisit: counts.told, neverSeen: counts.never });
 
 /** A saved funnel by its id, or one written into the question. Over HTTP the steps arrive as text. */
-async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDraft & { open: string }> {
+async function funnelOf(site: Site, args: Record<string, any>): Promise<FunnelDraft & { open: string; off_at?: Date | null }> {
   if (args.funnel_id) {
     const funnel = await getFunnel(site.id, uuid(args.funnel_id));
     if (!funnel) throw new Error("No funnel has that id.");
@@ -249,8 +250,8 @@ const every: Report[] = [
     },
   },
   {
-    name: "list_funnels", title: "Funnels", description: "Saved funnels with their steps and ids.", input: object({}), everybody: "Give the filters to run_funnel.",
-    async run(site) { return (await listFunnels(site.id)).map(({ id, name, entity, ordering, window_hours, steps }) => ({ id, name, counts: entity, ordering, window_hours, steps })); },
+    name: "list_funnels", title: "Funnels", description: "Saved funnels with their steps and ids, in the order that people here gave them. main is true for the first one that is on, and off for one that somebody switched off: it is still there and can be run.", input: object({}), everybody: "Give the filters to run_funnel.",
+    async run(site) { const all = await listFunnels(site.id), main = all.find(funnel => !funnel.off_at); return all.map(funnel => ({ ...plainFunnel(funnel), main: funnel === main })); },
   },
   {
     name: "suggest_funnels", title: "Suggested funnels", input: object({}), everybody: "Give the filters to run_funnel, with the steps of a suggestion.",
@@ -262,11 +263,12 @@ const every: Report[] = [
   },
   {
     name: "run_funnel", title: "Run a funnel", input: object({ ...FUNNEL, by: { type: "string", description: `Split by one of ${SPLITS.join(", ")}, or an account property such as "prop:plan".` }, ...COMPARED, ...narrowBy("funnels") }),
-    description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. Filters about a visit go by the visit in which the first step happened. before holds the counts of the period before, seen after the same time. When small is true, quote the counts and not the percentages. open is a page where a person can see it, and save it when it is new.",
+    description: "How many entered a funnel in the period and reached each step, for a saved funnel or for steps you write yourself. dropped means the time to finish ended; waiting means they still have time. Filters about a visit go by the visit in which the first step happened. before holds the counts of the period before, seen after the same time. revenue at a step is what those who reached it paid from then on until their time was over, with refunds taken off, and revenuePerStart is that of the first step for each who began. Both are null when nobody paid in that time. A step with absent true counts those who did not do it. off is true for a funnel that is switched off. beyond names steps that a funnel of visitors can never reach. When small is true, quote the counts and not the percentages. open is a page where a person can see it, and save it when it is new.",
     async run(site, args) {
       if (args.by && !isSplit(args.by)) throw new Error(`by must be one of ${SPLITS.join(", ")}, or prop: and the name of a property.`);
-      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), [{ progress: _, silent, ...result }, past] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now, filters), runBefore(site, funnel, range, now, filters)]);
-      return { name: funnel.name, counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...(args.by === "region" || args.by === "city" ? await placesNamed() : {}), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !result.entered), ...result, steps: result.steps.map((step, i) => ({ ...step, fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
+      const funnel = await funnelOf(site, args), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", FULL), now = new Date(), [{ progress, silent, now: seen, ...result }, past, beyond] = await Promise.all([runFunnel(site, funnel, range, args.by || undefined, now, filters), runBefore(site, funnel, range, now, filters), beyondVisitors(site, funnel)]), revenue = await revenueOf(site, funnel, range, { progress, now: seen });
+      return { name: funnel.name, ...(funnel.off_at ? { off: true } : {}), counts: funnel.entity, window_hours: funnel.window_hours, period: said(range), ...(args.by === "region" || args.by === "city" ? await placesNamed() : {}), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !result.entered), ...(beyond.length ? { beyond: beyond.map(({ step, money }) => ({ step: step + 1, why: `${beyondText(money)} Count mixed instead, which follows visitors into the account they create.` })) } : {}),
+        ...result, currency: site.currency, revenuePerStart: revenue && result.entered ? Math.round((revenue[0] / result.entered) * 100) / 100 : null, steps: result.steps.map((step, i) => ({ ...step, revenue: revenue && revenue[i], fromPrevious: percent(step.fromPrevious), fromStart: percent(step.fromStart), ...held(range, { before: past.steps[i].count }) })), units: "fromPrevious and fromStart are percentages", open: funnel.open };
     },
   },
   {

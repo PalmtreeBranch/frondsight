@@ -1,10 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { at, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { Params } from "../lib/core/db.ts";
+import { siteById } from "../lib/core/sites.ts";
 import { conditionSql, parseCondition, stepLabel, type Condition } from "../lib/query/conditions.ts";
 import { walk, type FunnelRow } from "../lib/query/funnel-math.ts";
 import { beyondVisitors, originsAt, parseShape, peopleAt, revenueOf, runFunnel, seeFunnel, type FunnelShape } from "../lib/query/funnels.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { changeByName, runChange } from "../lib/reports/changes.ts";
+import { reportByName } from "../lib/reports/registry.ts";
 
 beforeEach(reset);
 afterAll(stop);
@@ -121,4 +124,28 @@ it("works out who reached which step once for a page, and anew for a program", a
   await event("a", "2026-12-02T10:00:00Z", { account_id: "two" });
   expect((await seeFunnel(site, { ...funnel, steps: [{ event: "a", label: "Began" }, { event: "b" }] }, range)).steps[0]).toMatchObject({ count: 1, label: "Began" });
   expect((await runFunnel(site, funnel, range)).steps[0].count).toBe(2); expect((await seeFunnel(site, funnel, range, undefined, { channel: "Direct" })).entered).toBe(0);
+});
+
+describe("funnels from outside", () => {
+  const by = { kind: "key", id: "1", name: "Key" } as const, steps = [{ event: "a" }, { page: "/pricing", match: "has", absent: true }];
+  const change = async (name: string, body: object): Promise<any> => runChange(changeByName(name)!, (await siteById("s1"))!, body as Record<string, unknown>, by), list = async (): Promise<any> => reportByName("list_funnels")!.run((await siteById("s1"))!, {});
+  it("are saved, changed, switched off, put in order and deleted, and with dry nothing happens", async () => {
+    await makeSite(); expect(await change("save_funnel", { name: "One", steps, dry: true })).toEqual({ funnel: { name: "One", counts: "account", ordering: "sequential", window_hours: 720, steps, off: false } }); expect(await list()).toEqual([]);
+    const { funnel: one } = await change("save_funnel", { name: "One", steps }), { funnel: two } = await change("save_funnel", { name: "Two", steps, counts: "visitor", window_hours: 24 });
+    await expect(change("save_funnel", { name: "one", steps })).rejects.toThrow(one.id); await expect(change("save_funnel", { name: "Three" })).rejects.toThrow("at least two steps");
+    expect((await change("save_funnel", { id: one.id, window_hours: 48 })).funnel).toEqual({ ...one, window_hours: 48 });
+    expect((await list()).map((row: any) => [row.name, row.main, row.off])).toEqual([["One", true, false], ["Two", false, false]]);
+    await change("switch_funnel", { id: one.id, on: false }); expect((await list()).map((row: any) => [row.name, row.main, row.off])).toEqual([["One", false, true], ["Two", true, false]]);
+    expect(await reportByName("run_funnel")!.run((await siteById("s1"))!, { funnel_id: one.id })).toMatchObject({ off: true, revenuePerStart: null });
+    expect(await change("order_funnels", { ids: [two.id] })).toEqual({ ids: [two.id, one.id] }); expect((await list()).map((row: any) => row.name)).toEqual(["Two", "One"]);
+    await expect(change("order_funnels", { ids: ["00000000-0000-4000-8000-000000000000"] })).rejects.toThrow("no longer exists"); await expect(change("switch_funnel", { id: "x", on: true })).rejects.toThrow("list_funnels"); await expect(change("switch_funnel", { id: one.id, on: "no" })).rejects.toThrow("true or false");
+    expect(await change("delete_funnel", { id: two.id, dry: true })).toEqual({ deleted: { id: two.id, name: "Two" } }); await change("delete_funnel", { id: two.id }); expect((await list()).map((row: any) => row.name)).toEqual(["One"]);
+  });
+  it("say what each step brought, and which one no visitor can reach", async () => {
+    await makeSite("s1", { currency: "EUR" }); const day = (hours: number) => new Date(Date.now() - 5 * 86_400_000 + hours * HOUR).toISOString();
+    for (const id of ["one", "two"]) await event("a", day(0), { account_id: id }); await event("invoice_paid", day(1), { source: "stripe", account_id: "one", revenue: 9, currency: "EUR" });
+    const run = async (args: object): Promise<any> => reportByName("run_funnel")!.run((await siteById("s1"))!, args);
+    const said = await run({ steps: [{ event: "a" }, { event: "paid" }] }); expect([said.currency, said.revenuePerStart, said.steps.map((step: any) => step.revenue), said.beyond]).toEqual(["EUR", 4.5, [9, 9], undefined]);
+    expect((await run({ steps: [{ page: "/" }, { event: "paid" }], counts: "visitor" })).beyond).toMatchObject([{ step: 2 }]);
+  });
 });
