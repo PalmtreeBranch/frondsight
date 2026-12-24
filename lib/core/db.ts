@@ -116,8 +116,8 @@ export async function getToKnow(siteId: string): Promise<void> {
   if (unknown.length) await gatherStatistics(unknown);
 }
 
-/** Postgres refuses a text with a zero byte, and the whole query with it. No search or filter has a use for one. */
-const plain = (values: unknown[]) => values.map(value => (typeof value === "string" && value.includes("\0") ? value.replaceAll("\0", "") : value));
+/** Postgres refuses a text with a zero byte, and the whole query with it, also one that stands in a list. No search or filter has a use for one. */
+const plain = (values: unknown[]): unknown[] => values.map(value => (typeof value === "string" ? value.includes("\0") ? value.replaceAll("\0", "") : value : Array.isArray(value) ? plain(value) : value));
 
 /** Postgres quotes the row that did not fit. On a hosted install that is a customer's data, and an error ends up in a log. */
 function withoutRow(error: unknown): never {
