@@ -108,4 +108,4 @@ export function tooOld(site: Pick<Site, "retention_months">, event: Pick<StoredE
 }
 
 /** Any id that is safe to keep. A long one, or one that names a person, is replaced by its hash and still tells doubles apart. */
-export const dedupeId = (id: string) => (id.length > 120 || /[\p{Cc}]/u.test(id) || looksPersonal(id, true) ? sha256(id) : id);
+export const dedupeId = (id: string) => (id.length > 120 || /[\p{Cc}]/u.test(id) || !id.isWellFormed() || looksPersonal(id, true) ? sha256(id) : id);
