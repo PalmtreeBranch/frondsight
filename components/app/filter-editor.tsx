@@ -6,7 +6,7 @@ import { Icon } from "@/components/arc/lib/icons";
 import { SearchField } from "@/components/arc/search-field/search-field";
 import { Select } from "@/components/arc/select/select";
 import { count, several } from "@/lib/format.ts";
-import { choiceLabel, filterWords, flagOf } from "@/lib/labels.ts";
+import { choiceLabel, filterWords, flagOf, loose } from "@/lib/labels.ts";
 import type { PlacesTold } from "@/lib/places/told.ts";
 import { cleanValue, FILTER_KEYS, filterLabel, filterName, GROUPS, groupOf, MOST_FILTERS, MOST_VALUES, NONE, propOf, TESTS, testsFor, testsOf, TOO_MANY, whyNot, type FilterKey, type FilterTest, type Group, type Subject, type Test } from "@/lib/query/filters.ts";
 import { meaning } from "@/lib/query/meaning.ts";
@@ -50,7 +50,8 @@ export const Places = ({ told }: { told?: PlacesTold | null }) => (told ? <p cla
 /** On a phone the keyboard would cover the list, so there nobody is made to type. */
 export const byTouch = () => window.matchMedia("(pointer: coarse)").matches;
 const useFirst = (field: RefObject<HTMLInputElement | null>) => useEffect(() => { if (!byTouch()) field.current?.focus(); }, [field]);
-const includes = (text: string, part: string) => text.toLowerCase().includes(part);
+/** `part` has been through `loose` already. */
+const includes = (text: string, part: string) => loose(text).includes(part);
 
 interface Option { id: string; label: string; /** Said beside it, such as a number. */ side?: ReactNode; /** Said to somebody who cannot see where the number stands. */ said?: string; hint?: string; flag?: string; on?: boolean }
 interface Offered { name?: string; options: Option[]; empty?: ReactNode; /** Beside each other instead of below. One that is on goes with another press. */ short?: boolean; /** What stands below it. */ note?: ReactNode }
@@ -104,7 +105,7 @@ const isOn = ({ filters }: Ready, tests: FilterTest[]) => testsOf(filters).every
 
 /** The first step: what to filter by. What this page cannot follow is not offered, and said below. Above the fields stands what one press does: a filter that is ready, or a segment. */
 function Fields({ bar, tests, segment, onPick, onApply, onManage }: { bar: Bar; tests: FilterTest[]; /** The id of the one that is chosen. */ segment: string | null; onPick: (key: FilterKey) => void; onApply: (changes: Changes) => void; onManage?: () => void }) {
-  const [text, setText] = useState(""), wanted = text.trim().toLowerCase(), offer = useOffered<Offer>(bar, ""), names = offer.data?.props ?? [], full = tests.length >= MOST_FILTERS, all = bar.segments ?? NO_SEGMENTS;
+  const [text, setText] = useState(""), wanted = loose(text), offer = useOffered<Offer>(bar, ""), names = offer.data?.props ?? [], full = tests.length >= MOST_FILTERS, all = bar.segments ?? NO_SEGMENTS;
   const every: FilterKey[] = full ? [] : [...FILTER_KEYS, ...names.map(name => `account:${name}` as FilterKey)].filter(key => !wanted || includes(nameOf(bar, key), wanted) || includes(GROUPS[groupOf(key)], wanted) || includes(key, wanted));
   const reasons = new Map<string, string[]>();
   for (const key of every) { const why = whyNot(bar.subject, { key, test: "is" }); if (why) reasons.set(why, [...(reasons.get(why) ?? []), nameOf(bar, key)]); }
@@ -150,7 +151,7 @@ const TIMES = Array.from({ length: 10 }, (_, n) => ({ value: String(n + 1), coun
 /** The second step: how to compare, and with what. */
 function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar; start: Pick<FilterTest, "key" | "test" | "values">; /** What the page is narrowed to. */ tests: FilterTest[]; /** One filter is changed here. Otherwise every way to compare is a filter of its own. */ chip: boolean; onBack?: () => void; onApply: (test: Test, values: string[]) => void }) {
   const { key } = start, [test, setTest] = useState(start.test), [given, setGiven] = useState(start.values), [picked, setPicked] = useState(start.values), [top, setTop] = useState(start.values), [text, setText] = useState(""), [full, setFull] = useState(false);
-  const { data, failed, again } = useOffered<Choices & { places?: PlacesTold | null }>(bar, key === "visits" ? null : key), offer = key === "visits" ? { rows: TIMES, more: true } : data, part = partly(test), wanted = text.trim(), low = wanted.toLowerCase();
+  const { data, failed, again } = useOffered<Choices & { places?: PlacesTold | null }>(bar, key === "visits" ? null : key), offer = key === "visits" ? { rows: TIMES, more: true } : data, part = partly(test), wanted = text.trim(), low = loose(wanted);
   const labelOf = (value: string) => (part ? `“${value}”` : key === "visits" ? several(Number(value), "visit") : choiceLabel(key, value)), counted = COUNTED(key), typed = wanted ? cleanValue({ key, test }, wanted) : undefined;
   const tests = offered(key).filter(item => !whyNot(bar.subject, { key, test: item }) || item === start.test), barred = offered(key).map(item => whyNot(bar.subject, { key, test: item })).find(Boolean);
 
@@ -171,14 +172,14 @@ function Values({ bar, start, tests: there, chip, onBack, onApply }: { bar: Bar;
     if (!top.includes(value) && !offer?.rows.some(row => row.value === value)) setTop([value, ...top]);
   };
   const hits = (part ? [] : offer?.rows ?? []).filter(row => !top.includes(row.value) && (!low || includes(labelOf(row.value), low) || includes(row.value, low)));
-  if (low) { const near = (row: Choice) => (labelOf(row.value).toLowerCase() === low || row.value.toLowerCase() === low ? 0 : labelOf(row.value).toLowerCase().startsWith(low) || row.value.toLowerCase().startsWith(low) ? 1 : 2); hits.sort((a, b) => near(a) - near(b)); }
+  if (low) { const near = (row: Choice) => { const names = [loose(labelOf(row.value)), loose(row.value)]; return names.includes(low) ? 0 : names.some(name => name.startsWith(low)) ? 1 : 2; }; hits.sort((a, b) => near(a) - near(b)); }
   const known = new Map((offer?.rows ?? []).map(row => [row.value, row.count])), above = top.filter(value => !low || includes(labelOf(value), low) || includes(value, low)), shown = [...above.map(value => ({ value, count: part ? null : known.get(value) ?? null })), ...hits.slice(0, SHOWN)];
   // Without the list, or with more in it than it holds, whatever is typed can be meant as it stands.
   const same = (value: string) => value === typed || (value.toLowerCase() === typed?.toLowerCase() && !offer?.more), free = typed !== undefined && key !== "country" && !shown.some(row => same(row.value));
   const option = ({ value, count: number }: Choice): Option => ({ id: value, label: labelOf(value), flag: flagOf(key, value), on: picked.includes(value), hint: key === "reached" ? meaning(value)?.hint : undefined, side: number === null || !number ? undefined : count(number), said: number ? several(number, counted.one) : undefined });
   const options = shown.map(option), own: Option[] = free ? [{ id: typed!, label: labelOf(typed!), on: picked.includes(typed!), hint: part ? undefined : key === "visits" ? undefined : (key === "region" || key === "city") && !typed!.includes(":") ? "Every place called that" : typed === wanted ? "As typed" : undefined }] : [];
   // For "contains", what is typed counts without being added first.
-  const values = part && typed !== undefined && !picked.includes(typed) ? [...picked, typed] : picked, near = part ? values.length ? (offer?.rows ?? []).filter(row => row.value !== NONE && values.some(value => includes(key === "event" ? row.value : bare(key, row.value), value.toLowerCase()))) : [] : [];
+  const values = part && typed !== undefined && !picked.includes(typed) ? [...picked, typed] : picked, near = part ? values.length ? (offer?.rows ?? []).filter(row => row.value !== NONE && values.some(value => (key === "event" ? row.value : bare(key, row.value)).toLowerCase().includes(value.toLowerCase()))) : [] : [];
   const apply = () => { if (values.length || given.length) onApply(test, values.slice(0, MOST_VALUES)); };
   const typeable = key !== "country" && key !== "visits" && key !== "device";
   return <form className={styles.menu} onSubmit={event => { event.preventDefault(); apply(); }}>

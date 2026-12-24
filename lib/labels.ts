@@ -31,6 +31,8 @@ export function valueLabel(by: string, value: string, names?: Record<string, str
   return value;
 }
 
+/** A name as somebody may type it: without its accents, and with a space for every "_" and "-" in it. What is looked for and what is looked through both go this way. */
+export const loose = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[\s_-]+/g, " ").trim();
 /** What a value is called that a filter can have. An event goes by its name in words, and `reached` also knows what is meant by "paid". */
 export const choiceLabel = (key: FilterKey, value: string): string => (key === "reached" ? meaning(value)?.label ?? humanEvent(value) : key === "event" ? humanEvent(value) : valueLabel(key, value));
 

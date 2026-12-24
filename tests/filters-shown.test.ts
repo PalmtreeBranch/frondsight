@@ -18,7 +18,7 @@ import { GET as TABLE } from "../app/api/app/[site]/export/route.ts";
 import { applied } from "../components/app/filter-editor.tsx";
 import { changed } from "../components/app/use-query.ts";
 import { siteById } from "../lib/core/sites.ts";
-import { filterWords } from "../lib/labels.ts";
+import { filterWords, loose } from "../lib/labels.ts";
 import { silentWords } from "../lib/query/accounts.ts";
 import { readFilters, testsOf, type FilterKey, type FilterTest } from "../lib/query/filters.ts";
 import { resolveRange } from "../lib/query/range.ts";
@@ -113,6 +113,14 @@ describe("a filter in words", () => {
   it("and so is what nobody knows", () => {
     expect(silentWords({ keys: ["channel", "country", "entry", "device"] as FilterKey[], many: 1, of: 2 }, "company")).toBe("For 1 of 2 companies nobody knows the visit behind them, the country and the device, so it is left out.");
     expect(silentWords({ keys: ["region"] as FilterKey[], many: 2, of: 2 }, "event")).toBe("Nobody knows the region for any of these events, so none can be shown here.");
+  });
+});
+
+describe("what somebody types to find a name", () => {
+  it("finds it without its accents, and with a space for what stands between its words", () => {
+    const finds = (typed: string, name: string) => loose(name).includes(loose(typed));
+    for (const [typed, name] of [["malmo", "Malmö"], ["Zürich", "zurich"], ["company size", "company_size"], ["my post", "/blog/my-post"], ["team_size", "Team size"], ["  PLAN ", "plan"], ["two  words", "two words"]]) expect(finds(typed, name), `${typed} in ${name}`).toBe(true);
+    for (const [typed, name] of [["companysize", "company_size"], ["malmo", "Molnlycke"], ["%", "plan"], ["a_b", "aXb"]]) expect(finds(typed, name), `${typed} in ${name}`).toBe(false);
   });
 });
 
