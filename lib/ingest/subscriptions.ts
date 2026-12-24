@@ -157,10 +157,11 @@ export async function saveSubscription(db: Queryable, siteId: string, sub: Subsc
   if (less.length) { await dropSubscriptions(db, siteId, less.map(row => row.id)); sub = { ...sub, accountId: sub.accountId ?? less.find(row => row.account_id)?.account_id ?? null }; }
   const by = await exchangeOf(db, siteId, sub.currency, sub.startedAt), worth = by.of(sub.monthly, "month");
   const kept = takenBack(old, sub, at);
+  // How it came about is told by its checkout, once.
   const { rows: [written] } = await db.query(
     `insert into frondsight.subscriptions as s (site_id, ${COLUMNS}, was_monthly, was_currency, kept) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
      on conflict (site_id, id) do update set account_id = coalesce(excluded.account_id, s.account_id), customer_id = excluded.customer_id, plan = excluded.plan, status = excluded.status, currency = excluded.currency, monthly = excluded.monthly, was_monthly = excluded.was_monthly, was_currency = excluded.was_currency,
-       started_at = excluded.started_at, trial_ends_at = excluded.trial_ends_at, canceled_at = excluded.canceled_at, ends_at = excluded.ends_at, ended_at = excluded.ended_at, props = excluded.props, lasting = excluded.lasting, kept = excluded.kept
+       started_at = excluded.started_at, trial_ends_at = excluded.trial_ends_at, canceled_at = excluded.canceled_at, ends_at = excluded.ends_at, ended_at = excluded.ended_at, props = case when s.props ? 'via' then jsonb_build_object('via', s.props -> 'via') else '{}' end || excluded.props, lasting = excluded.lasting, kept = excluded.kept
      returning account_id, ${grown("subscriptions", "s", "before.id = s.id")}`,
     [siteId, sub.id, sub.source, sub.accountId, sub.customerId ?? null, sub.plan, sub.status, worth.currency, worth.amount, sub.startedAt, sub.trialEndsAt ?? null, sub.canceledAt ?? null, sub.endsAt ?? null, sub.endedAt ?? null, sub.props ?? {}, sub.lasting ?? [], worth.was, worth.wasCurrency, kept]);
   tallyRoom(db, written.grown);

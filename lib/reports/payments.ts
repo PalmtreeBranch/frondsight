@@ -15,7 +15,8 @@ import { oldIn, type Others } from "../payments/held.ts";
 import { fromProvider, isProvider, PROVIDERS, type Provider } from "../payments/names.ts";
 import { LONE } from "../payments/owner.ts";
 import { countBoth, countOnce, twiceOf } from "../payments/twice.ts";
-import { endWords, named, otherWords, ownPlaces, sums, twiceWords } from "../payments/words.ts";
+import { withoutVisit } from "../payments/without.ts";
+import { endWords, named, otherWords, ownPlaces, sums, twiceWords, withoutWords } from "../payments/words.ts";
 import { connectStripe, disconnectStripe, missedEvents, saveStripeSecret, stripeHook, stripeState, type StripeHook, type StripeState } from "../stripe/connect.ts";
 import { readStripeSoon } from "../stripe/run.ts";
 import { object } from "./args.ts";
@@ -113,12 +114,15 @@ export const getPaymentConnections: Report = {
   description: "Which companies that take payments are connected, how each of them is doing, how many payments it brought, and whether payments count twice because your own server or database tells of them as well. Ask it when revenue looks too low or too high. It never holds a key. To connect a provider, give it another key or disconnect it, send the person to open: a key is pasted there, and nobody should write it into a chat.",
   output: {
     open: { type: "string", description: "The page in the settings where a person connects and disconnects a provider." },
-    providers: { type: "array", description: `Every provider that can be connected. state is ${Object.entries(STATES).map(([state, words]) => `${state} (${words})`).join(", ")}. says has the state in a sentence, and warnings what is missing although it works. key has the last four signs, the day on which the key ends, and whether it is one of a sandbox. webhook.state is none, works, quiet (nothing in the last seven days) or broken. payments, refunds and lastPaymentAt count everything that is here, also from before it was disconnected. withoutVisit are payments of buyers who stand under the number they have at the provider, because no visit and no account of them is known. paidThroughStripe are payments of a shop that takes cards through a Stripe account of its own: they count with the shop, so payments of Stripe leaves them out. subscriptions is null where nobody tells of them: Stripe only does with a key, and Shopify never does.` },
+    providers: { type: "array", description: `Every provider that can be connected. state is ${Object.entries(STATES).map(([state, words]) => `${state} (${words})`).join(", ")}. says has the state in a sentence, and warnings what is missing although it works. key has the last four signs, the day on which the key ends, and whether it is one of a sandbox. webhook.state is none, works, quiet (nothing in the last seven days) or broken. payments, refunds and lastPaymentAt count everything that is here, also from before it was disconnected. withoutVisit are payments of buyers who stand under the number they have at the provider, because no visit and no account of them is known; where that happens to purchases of the last 30 days, warnings says why and what to do. paidThroughStripe are payments of a shop that takes cards through a Stripe account of its own: they count with the shop, so payments of Stripe leaves them out. subscriptions is null where nobody tells of them: Stripe only does with a key, and Shopify never does.` },
     ownPayments: { type: "object", description: "Payments that your server sends or your database holds. count says whether their amounts count beside those of the providers, leftOut how many amounts are left out, and onlyYours the payments that no provider knows although one was connected, with what they came to. onlyYours is null as long as nobody has looked." },
     countedTwice: { type: "object", description: "Payments that a provider and you both tell of: how many, by how much revenue is too high for that in each currency, who tells of them, and when somebody last looked. payments is 0 when nothing counts twice. Null as long as nobody has looked, which happens once a day." },
   },
   async run(site) {
-    const [providers, { once, out, found }] = await Promise.all([paidBy(site), twiceOf(site.id)]);
+    const [rows, { once, out, found }, without] = await Promise.all([paidBy(site), twiceOf(site.id), withoutVisit(site.id)]);
+    // Why nobody knows what led to some purchases, in the words of the settings and without the marks around code.
+    const why = (provider: Provider) => { const said = without[provider]; return said ? withoutWords(provider, said, site.account_noun, site.timezone).map(({ text, line }) => `${text}${line ? ` The line is ${line.replace(/,$/, "")}.` : ""}`.replaceAll("`", "")) : []; };
+    const providers = rows.map(row => ({ ...row, warnings: [...row.warnings, ...(row.state === "not_connected" ? [] : why(row.provider))] }));
     return {
       open: page(site), providers, ownPayments: { count: !once, leftOut: out, onlyYours: found && { payments: found.alone, amounts: cents(found.aloneAmounts) } },
       countedTwice: found && { payments: found.payments, tooHighBy: cents(found.amounts), yours: found.own.map(own => OWN[own]), providers: found.providers, daysLookedAt: found.days, checkedAt: found.at, says: found.payments ? `${twiceWords(found).title}. ${twiceWords(found).text}` : "Nothing counts twice." },

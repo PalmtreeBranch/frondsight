@@ -3,6 +3,7 @@ import { count, date, money } from "../format.ts";
 import type { Others } from "./held.ts";
 import { PROVIDERS, type Provider } from "./names.ts";
 import type { Found, Sums } from "./twice.ts";
+import type { Without } from "./without.ts";
 
 const and = new Intl.ListFormat("en");
 /** "Stripe and Polar" */
@@ -36,7 +37,30 @@ export function chargedWords(charged: number, payments: number): string {
 /** The same on the card of Stripe, whose own sum over there is higher than what stands here. It says what the shop says, because the shop may use another account of Stripe than this one. */
 export function ordersWords(orders: Partial<Record<Provider, number>>): string | null {
   const all = Object.entries(orders).filter(([, orders]) => orders).sort(([, a], [, b]) => b - a), total = all.reduce((sum, [, orders]) => sum + orders, 0);
-  return total ? `${total === 1 ? "One order" : `${count(total)} orders`} of ${named(all.map(([provider]) => provider))} went through Stripe and ${total === 1 ? "counts" : "count"} there.` : null;
+  return total ? `${total === 1 ? "One order" : `${count(total)} orders`} of ${named(all.map(([provider]) => provider))} went through Stripe. ${total === 1 ? "It counts" : "They count"} at the shop, and not a second time here.` : null;
+}
+
+/** Where the visit has to stand, so that a purchase finds it. */
+const PLACE: Record<Provider, (noun: string) => string> = {
+  stripe: noun => `Write the visit into the metadata of the checkout as \`frondsight_visit\`, or your own ${noun} id as \`account_id\`.`,
+  polar: () => "Add `data-payments` to the tag for links and buttons. A checkout that your server makes takes the visit in its metadata, as `frondsight_visit`.",
+  paddle: () => "Add `data-payments` to the tag for buttons. A checkout that you open by code takes the visit in `customData`, as `frondsight_visit`.",
+  dodo: noun => `Write the visit into the metadata of the payment as \`frondsight_visit\`, or your own ${noun} id as \`account_id\`.`,
+  creem: noun => `Write the visit into the metadata of the checkout as \`frondsight_visit\`, or your own ${noun} id as \`account_id\`.`,
+  woocommerce: () => "Write the visit into a field of the order called `_frondsight_visit`.",
+  shopify: () => "Write the visit into an attribute of the cart called `frondsight_visit`.",
+};
+/** Why nobody knows what led to some purchases, and what to do about it. One entry for each reason, and `line` is there to be copied. Code stands between backticks. */
+export function withoutWords(provider: Provider, { purchases, alone, links, marks, tied, since }: Without, noun: string, timezone: string): { text: string; line?: string }[] {
+  const when = since ? `since the first visit on ${date(since, timezone)}` : "of the last 30 days", rest = alone - links - marks;
+  // Of how many, and since when, is only said once.
+  const some = (n: number, before = 0) => (before ? `${count(n)} of the ${count(purchases)}` : `${n < purchases ? `${count(n)} of ${count(purchases)} purchases` : n === 1 ? "The one purchase" : `All ${count(n)} purchases`} ${when}`);
+  return [
+    ...(links ? [{ text: `${some(links)} came through ${links === 1 ? "a payment link and carries" : "payment links and carry"} no visit. ${tied
+      ? "Clicks on your site do carry it, so these links were opened somewhere else, such as in a mail. Let Stripe send buyers back to your site after paying, with `?session_id={CHECKOUT_SESSION_ID}` at the end of the address." : "Add `data-payments` to the tag."}` }] : []),
+    ...(marks ? [{ text: `${some(marks, links)} ${marks === 1 ? "carries" : "carry"} DataFast's mark and not ours. Add this line beside it. The visit is what \`frondsight.visit\` says on your page.`, line: provider === "woocommerce" ? "_frondsight_visit: visit," : "frondsight_visit: visit," }] : []),
+    ...(rest > 0 ? [{ text: `${rest === purchases && rest > 1 ? `None of the ${count(rest)} purchases ${when} carries a visit.` : `${some(rest, links + marks)} ${rest === 1 ? "carries" : "carry"} no visit${links ? " either" : ""}.`} ${PLACE[provider](noun)}` }] : []),
+  ];
 }
 
 /** Payments that count twice, in two sentences. */

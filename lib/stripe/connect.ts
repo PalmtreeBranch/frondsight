@@ -12,7 +12,7 @@ import { dropSubscriptions } from "../ingest/subscriptions.ts";
 import { NAMED } from "../payments/charge.ts";
 import { knowsOne, lastPaid, paidSoFar, type Old, type Others } from "../payments/held.ts";
 import { PAYMENTS } from "../payments/names.ts";
-import { dropGuests, LONE, OURS } from "../payments/owner.ts";
+import { dropGuests, OURS } from "../payments/owner.ts";
 import { takenOut } from "../payments/twice.ts";
 import type { Other } from "../payments/types.ts";
 import { readPayersAgain } from "../sync/again.ts";
@@ -154,7 +154,7 @@ export async function stripeHook({ id, stripe_secret_enc: saved }: Pick<Site, "i
 
 export interface StripeState {
   key: string; test: boolean; stage: Connection["stage"]; /** All of it was here before, and is only read once more. */ again: boolean; /** How many of each list are here so far. */ counts: Partial<Record<Stage, number>>; asked_at: Date | null; ok_at: Date | null; error: string | null; without: string[];
-  payments: number; refunds: number; /** Payments of which nobody knows what led to them. */ alone: number; /** Payments that are orders of a shop and count there, by the shop. */ orders: Partial<Record<Other, number>>; /** The ones that run, and the ones that are over. */ subscriptions: number; ended: number; /** The one with the most payments first. */ currencies: string[];
+  payments: number; refunds: number; /** Payments that are orders of a shop and count there, by the shop. */ orders: Partial<Record<Other, number>>; /** The ones that run, and the ones that are over. */ subscriptions: number; ended: number; /** The one with the most payments first. */ currencies: string[];
   /** Only on a hosted install. `error` says why the workspace takes nothing in for now. Stripe is not to blame, and the read goes on where it stopped once there is room again. */ stopped: boolean; /** It is read as soon as its turn comes. */ waiting: boolean; /** Payments that found no room any more, so the sums have holes. */ left: number;
 }
 /**
@@ -172,13 +172,13 @@ export async function missedEvents(siteId: string): Promise<string[]> {
 
 export async function stripeState(siteId: string): Promise<StripeState | undefined> {
   const found = await one<Omit<StripeState, "counts" | "again" | "stopped" | "left"> & { counts: Connection["counts"] }>(
-    `select c.key_end as key, c.test, c.stage, c.counts, c.asked_at, c.asked_at is null as waiting, c.ok_at, c.error, c.without, coalesce(p.n, 0)::int as payments, coalesce(p.alone, 0)::int as alone, coalesce(p.currencies, '{}') as currencies,
+    `select c.key_end as key, c.test, c.stage, c.counts, c.asked_at, c.asked_at is null as waiting, c.ok_at, c.error, c.without, coalesce(p.n, 0)::int as payments, coalesce(p.currencies, '{}') as currencies,
        (select count(*)::int from frondsight.events e where e.site_id = c.site_id and e.source = 'stripe' and e.name = 'refund') as refunds,
        (select coalesce(jsonb_object_agg(o.source, o.n), '{}') from (select e.source, count(*)::int as n from frondsight.events e where e.site_id = c.site_id and e.props ->> 'charge' is not null and e.source in ('woocommerce', 'shopify') and e.revenue > 0 and ${NAMED} group by e.source) o) as orders,
        (select count(*)::int from frondsight.subscriptions s where s.site_id = c.site_id and s.source = 'stripe' and s.status <> 'ended') as subscriptions, (select count(*)::int from frondsight.subscriptions s where s.site_id = c.site_id and s.source = 'stripe' and s.status = 'ended') as ended
      from frondsight.stripe_connections c left join lateral (
-       select sum(n) as n, sum(alone) as alone, array_agg(currency order by n desc) as currencies from (
-         select currency, count(*) as n, count(*) filter (where ${LONE}) as alone from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id where e.site_id = c.site_id and e.source = 'stripe' and e.revenue > 0 group by currency) x) p on true
+       select sum(n) as n, array_agg(currency order by n desc) as currencies from (
+         select currency, count(*) as n from frondsight.events e where e.site_id = c.site_id and e.source = 'stripe' and e.revenue > 0 group by currency) x) p on true
      where c.site_id = $1`, [siteId]);
   if (!found) return undefined;
   const { left, changed, failed, told, more, again, tried, ...counts } = found.counts, site = hosted() ? await siteById(siteId) : undefined, no = site && await refusal(site, "payments");

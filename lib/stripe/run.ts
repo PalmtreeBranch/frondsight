@@ -19,7 +19,7 @@ import { grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { standing } from "../workspace/standing.ts";
 import { billedBy, discountsOf, lastingDiscounts, listOf, monthsIn, soldIn, STATUS, timeOf, worthOf } from "./amounts.ts";
 import { hide, lastId, RIGHTS, stripeClient, StripeProblem, type Params, type StripeClient } from "./client.ts";
-import { idOf, ownerOf } from "./owner.ts";
+import { idOf, ownerOf, viaOf } from "./owner.ts";
 import { follow, judge } from "./reasons.ts";
 import { currencyOf, dayOf, fullDays, invoiceMoney, saveCharge, saveCheckout, saveDispute, saveInvoice, saveRefunds, type Room } from "./record.ts";
 
@@ -293,7 +293,7 @@ class Reader {
     const sub: Subscription = {
       id: `st:${id}`, source: "stripe", accountId: null, customerId, plan: await this.product(worth.product), status, currency, monthly: Math.min(worth.monthly, 1e11), startedAt,
       trialEndsAt: timeOf(object.trial_end), canceledAt: timeOf(object.canceled_at), endsAt: timeOf(object.cancel_at) ?? (object.cancel_at_period_end ? timeOf(ends) : null), endedAt: timeOf(object.ended_at),
-      props: { ...(worth.interval ? { interval: worth.interval } : {}), ...(worth.quantity && worth.quantity > 1 ? { quantity: worth.quantity } : {}), ...(made && made.getTime() - startedAt.getTime() > MOVED ? { moved: true } : {}) }, lasting: lastingDiscounts(discountsOf(object)).flatMap(discount => idOf(discount) ?? []),
+      props: { ...(worth.interval ? { interval: worth.interval } : {}), ...(worth.quantity && worth.quantity > 1 ? { quantity: worth.quantity } : {}), ...(made && made.getTime() - startedAt.getTime() > MOVED ? { moved: true } : {}), ...(viaOf(object) ? { via: viaOf(object)! } : {}) }, lasting: lastingDiscounts(discountsOf(object)).flatMap(discount => idOf(discount) ?? []),
     };
     return { write: async db => {
       const owner = await ownerOf(db, this.site, object, { customer: customerId, at: startedAt, pays: true, keys: [sub.id], past: this.back });

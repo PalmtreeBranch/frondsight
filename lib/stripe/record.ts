@@ -11,9 +11,9 @@ import { dropAlone, leaveOut, oneBuyer, standsIn } from "../payments/owner.ts";
 import { nothing } from "../payments/types.ts";
 import { dropEvents, insertEvent, tallyEvents, toCount } from "../ingest/event.ts";
 import { signal } from "../ingest/signals.ts";
-import { countUsage, refusal, storing, tally } from "../usage/meter.ts";
+import { countUsage, grown, refusal, storing, tally, tallyRoom } from "../usage/meter.ts";
 import { fromMinor, listOf, timeOf, toMinor } from "./amounts.ts";
-import { idOf, ownerOf } from "./owner.ts";
+import { idOf, ownerOf, viaOf } from "./owner.ts";
 import { belongs, billed, billOf, drop, free, inParts, nearest, ofInvoice, ofPayment, pieceOf, reopen, take, waitingFor, type Row } from "./parts.ts";
 import { beganFree, follow, judge, REASONS, subscriptionOf } from "./reasons.ts";
 
@@ -102,6 +102,12 @@ async function orderFor(db: Queryable, site: Site, numbers: string[], customer: 
 const takenBack = (db: Queryable, site: Site, { provider, key }: Through, { id, at, amount, currency, state }: { id: string; at: Date; amount: number; currency: string; state: "won" | "lost" }, room?: Room) =>
   keepTold(db, site, provider, { ...nothing(), disputes: [{ id, at, amount, currency, payment: numberOf(provider, key), customer: null, state, test: false }] }, { sure: true, room: room && { full: room.full, leave: item => room.leave({ key: id, name: "refund", minor: -toMinor(amount, currency), at: item.at, payment: null, dispute: true }) } });
 
+/** What a checkout says about how a subscription came about stays with the subscription. */
+async function cameBy(db: Queryable, siteId: string, subscription: string, via: string) {
+  const { rows } = await db.query(`update frondsight.subscriptions s set props = s.props || jsonb_build_object('via', $3::text) where s.site_id = $1 and s.id = $2 and s.props ->> 'via' is distinct from $3 returning ${grown("subscriptions", "s", "before.id = s.id")}`, [siteId, subscription, via]);
+  tallyRoom(db, rows.reduce((sum, row) => sum + row.grown, 0));
+}
+
 /** Writes payments down under the ids that Stripe gave them. */
 async function keep(db: Queryable, site: Site, object: any, customer: string | null, money: Money[], at: Date, { sure = false, past = false, whole = false, room }: How): Promise<"recorded" | "linked" | "ignored" | "refused"> {
   const list = money.filter(item => Math.abs(item.minor) < MOST), currency = currencyOf(object), said = REASONS.get(object.billing_reason), subscription = said ? subscriptionOf(object) : null;
@@ -127,6 +133,9 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
     if (!past) { await beganFree(db, site.id, customer!, subscription!); await follow(db, site.id, await judge(db, site.id, [customer!], whole)); }
     return "linked";
   }
+  const via = viaOf(object);
+  // The money of a subscription comes with its invoice, and that knows nothing of the link.
+  if (via && !list.length && idOf(object.subscription)) await cameBy(db, site.id, `st:${idOf(object.subscription)}`, via);
   if (!list.length || !currency) return owner.named ? "linked" : "ignored";
   const { accountId } = owner, bill = what === "invoice_paid" ? subscription : null;
   // Reading everything once more begins with Stripe's own word. What was found out before stays until the end, or it would say something else in between.
@@ -151,7 +160,7 @@ async function keep(db: Queryable, site: Site, object: any, customer: string | n
   const before = sure && what === "invoice_paid" ? await ofInvoice(db, site.id, list[0].key) : [], touched = [...payments];
   let stored = false;
   for (const { key, name, minor, at: ts, payment, dispute, total, invoice, guess } of list.filter(item => !out.has(item))) {
-    const props = { ...(whose ? { customer: whose } : {}), ...(payment ? { payment } : {}), ...(why ? { reason: why } : {}), ...(of ? { subscription: of } : {}), ...(dispute ? { dispute } : {}), ...(total ? { total: fromMinor(total, currency) } : {}), ...(invoice ? { invoice } : {}), ...(guess ? { guess } : {}) };
+    const props = { ...(whose ? { customer: whose } : {}), ...(payment ? { payment } : {}), ...(why ? { reason: why } : {}), ...(of ? { subscription: of } : {}), ...(dispute ? { dispute } : {}), ...(total ? { total: fromMinor(total, currency) } : {}), ...(invoice ? { invoice } : {}), ...(guess ? { guess } : {}), ...(via && name !== "refund" ? { via } : {}) };
     if (await insertEvent(db, { siteId: site.id, ts, name, source: "stripe", accountId, userId: owner.userId, revenue: fromMinor(minor, currency), currency, props, dedupe: `st:${key}` }, sure || turned.has(key))) stored = true;
   }
   for (const row of before) if (!keys.includes(row.key)) await drop(db, site.id, row);

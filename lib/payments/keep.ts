@@ -337,7 +337,7 @@ class Keeper {
     const turned = !!charged?.rows.length && await this.takeOver(payment, charged), line = this.lines.get(key);
     const count = () => { kept.payments++; if (payment.visit || owner.visit) kept.visits++; else if (payment.datafast) kept.marks++; };
     const parts = payment.subscription ? unique([payment.subscription, ...(payment.others ?? [])].map(id => this.key(id))).slice(0, 10) : [...this.starts.get(payment.id) ?? []], name = this.nameOf(payment.products), account = this.accountOf(payment);
-    const props: Props = { ...(paid.customer ? { customer: paid.customer } : {}), payment: key, ...(parts.length ? { subscription: parts.join(" ") } : {}), ...(name ? { [parts.length ? "plan" : "product"]: name } : {}), ...(payment.period ? { until: payment.period.to.toISOString() } : {}), ...(payment.reason && !parts.length ? { reason: payment.reason } : {}), ...(charged ? { charge: charged.id, ...(charged.guess ? { guess: true } : {}) } : {}) };
+    const props: Props = { ...(paid.customer ? { customer: paid.customer } : {}), payment: key, ...(parts.length ? { subscription: parts.join(" ") } : {}), ...(name ? { [parts.length ? "plan" : "product"]: name } : {}), ...(payment.period ? { until: payment.period.to.toISOString() } : {}), ...(payment.reason && !parts.length ? { reason: payment.reason } : {}), ...(charged ? { charge: charged.id, ...(charged.guess ? { guess: true } : {}) } : {}), ...(payment.datafast && !payment.visit && !owner.visit ? { via: "datafast" } : {}) };
     this.said.set(key, payment);
     if (line) {
       if (this.sure) Object.assign(line, { at: payment.at, amount: round(payment.amount), currency: payment.currency });

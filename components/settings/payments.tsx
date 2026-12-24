@@ -1,9 +1,9 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { AskAdmin } from "@/components/app/ask-admin";
 import { LinkButton } from "@/components/app/link-button";
 import { Notice } from "@/components/app/notice";
-import { Section, ui } from "@/components/app/ui";
+import { cx, Section, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import type { Insider } from "@/lib/auth/rights.ts";
 import { can } from "@/lib/auth/roles.ts";
@@ -16,15 +16,16 @@ import { PAYMENT_PROVIDERS, providerBy } from "@/lib/payments/all.ts";
 import { alsoAt, type Also } from "@/lib/payments/also.ts";
 import { hookAddress, providerStates, type ProviderState } from "@/lib/payments/connect.ts";
 import { fromProvider, PROVIDERS, SELDOM, type Provider } from "@/lib/payments/names.ts";
-import type { Other, PaymentProvider } from "@/lib/payments/types.ts";
-import { chargedWords, endWords, ordersWords, tabWords } from "@/lib/payments/words.ts";
+import type { PaymentProvider } from "@/lib/payments/types.ts";
+import { withoutVisit, type Without } from "@/lib/payments/without.ts";
+import { chargedWords, endWords, ordersWords, tabWords, withoutWords } from "@/lib/payments/words.ts";
 import { RIGHTS } from "@/lib/stripe/client.ts";
 import { keyPage, missedEvents, stripeHook, stripeState, type StripeHook, type StripeState } from "@/lib/stripe/connect.ts";
 import { STAGES, stripeMinutes, type Stage } from "@/lib/stripe/run.ts";
 import { refusal } from "@/lib/usage/meter.ts";
 import { standing } from "@/lib/workspace/standing.ts";
 import { Locked } from "./locked";
-import { PaymentCard, type Badges, type Guide, type Help, type HookRow, type PaymentRow } from "./payment-card";
+import { Copyable, PaymentCard, type Badges, type Guide, type Help, type HookRow, type PaymentRow } from "./payment-card";
 import styles from "./payments.module.css";
 import { CountedTwice } from "./twice";
 
@@ -39,12 +40,6 @@ const stripeGuide = (test = false): Guide => ({
   steps: ["What the key needs is ticked already, and it can only read, so nothing in Stripe can change. Leave the page as it is, and press Create key.", "Copy the key, and paste it here."],
   byHand: ["In Stripe, open Developers, API keys, and press Create restricted key.", `Set these to Read, and leave everything else at None: ${list.format(RIGHTS.map(right => right.name))}.`, "Press Create key, copy it, and paste it here."],
 });
-
-const own = (where: string) => `Write your own id of the customer into ${where} as account_id, or the visit as frondsight_visit.`;
-const PLACE: Record<Other, string> = {
-  polar: own("the metadata of the checkout"), paddle: own("customData of the checkout"), dodo: own("the metadata of the payment"), creem: own("the metadata of the checkout"),
-  woocommerce: "Write the visit into a field of the order called _frondsight_visit.", shopify: "Write the visit into an attribute of the cart called frondsight_visit.",
-};
 
 /** What is here of each provider, also of one that was disconnected long ago. */
 interface Paid { payments: number; first: Date; last: Date; currencies: string[] }
@@ -66,7 +61,7 @@ function soFar(paid: Paid | undefined, timezone: string, now: number): string {
 
 /** What both kinds of connections have, for the sentence that says how one is doing. */
 interface Going { reading: boolean; again: boolean; waiting: boolean; stopped: boolean; error: string | null; subscriptions: number; asked: Date | null; key: string | null }
-interface Around { site: Site; editable: boolean; now: number; minutes: number; origin: string; /** What the workspace needs before anything is read again. */ needs: string; paid: Partial<Record<Provider, Paid>>; also: Also[] }
+interface Around { site: Site; editable: boolean; now: number; minutes: number; origin: string; /** What the workspace needs before anything is read again. */ needs: string; paid: Partial<Record<Provider, Paid>>; without: Partial<Record<Provider, Without>>; also: Also[] }
 
 function said(state: Going, paid: Paid | undefined, { site, editable, now, needs }: Around, start = ""): string {
   const had = `${several(paid?.payments ?? 0, "payment")}${state.subscriptions ? ` and ${several(state.subscriptions, "running subscription")}` : ""}.`, far = start || soFar(paid, site.timezone, now), key = editable && state.key ? `, with the key that ends in ${state.key}` : "";
@@ -85,7 +80,12 @@ const everyOf = (state: Going): number | null => (state.stopped ? null : state.w
 /** Both count all of it, which is right for two views of one shop and wrong for two products. */
 const alsoWords = (name: string, provider: Provider, also: Also[]): string[] => { const sites = also.filter(item => item.provider === provider).map(item => item.name); return sites.length ? [`This ${name} account is also connected to ${list.format(sites)}. ${sites.length === 1 ? "Both" : "All of these"} sites count all of its payments.`] : []; };
 const subscribed = ({ subscriptions, ended }: { subscriptions: number; ended: number }) => ({ label: "Subscriptions", count: subscriptions + ended, ...(subscriptions + ended ? { note: `${count(subscriptions)} running, ${count(ended)} ended` } : {}) });
-const aloneWords = (alone: number, payments: number) => (alone === payments ? "No payment has a known visit yet." : `${count(alone)} of ${count(payments)} payments have no known visit.`);
+/** Which purchases nobody knows the visit of, with what to do about it. */
+function unknown(provider: Provider, { site, without: { [provider]: found } }: Around): ReactNode[] {
+  const words = found ? withoutWords(provider, found, site.account_noun, site.timezone) : [];
+  return words.map(({ text, line }, index) => <Fragment key={`unknown ${index}`}>{text.split("`").map((part, at) => (at % 2 ? <span key={at} className={cx(ui.code, part.length < 24 && styles.word)}>{part}</span> : part))}{line && <Copyable value={line} />}{index === words.length - 1 && <> <Link className={ui.link} href="/docs/payments#how-a-payment-finds-its-visit">How a payment finds its visit</Link></>}</Fragment>);
+}
+const bought = ({ purchases, alone, since }: Without) => ({ label: `Purchases ${since ? "since the first visit" : "of the last 30 days"}`, count: purchases, note: alone ? `${count(alone)} without a visit` : "All with a known visit" });
 
 /** Everything that a webhook of Stripe can tell and that counts here. */
 const EVENTS = ["invoice.paid", "checkout.session.completed", "checkout.session.async_payment_succeeded", "payment_intent.succeeded", "invoice_payment.paid", "charge.refunded", "charge.dispute.closed", "charge.dispute.funds_reinstated", "customer.created", "customer.updated"];
@@ -109,7 +109,7 @@ function stripeWebhook(site: Site, { state, at, tests }: StripeHook, connected: 
 }
 
 function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: string[], around: Around): PaymentRow {
-  const { site, paid: { stripe: paid }, also, editable } = around, guide = stripeGuide(state?.test), on = hook.state !== "none", noun = site.account_noun;
+  const { site, paid: { stripe: paid }, without, also, editable } = around, guide = stripeGuide(state?.test), on = hook.state !== "none", noun = site.account_noun;
   const helps: Help[] = [
     ...(hook.state === "broken" ? [PASTE] : hook.state === "thin" ? [{ title: "The webhook in Stripe tells of no payment", text: "Its payload format is Thin, which holds no amounts. Make a new one with Snapshot, and paste its signing secret." }] : []),
     ...(missed.length ? [{ title: "The webhook in Stripe does not tell of everything", text: <span>Payments came in, but no {missed.map((name, index) => <span key={name}>{index > 0 && " and no "}{code(name)}</span>)} in the last seven days. Tick {missed.length === 1 ? "that event" : "those events"} in Stripe as well. {missed.includes("payment_intent.succeeded") ? "Then payments from a form of your own count too, and a refund finds the invoice that it belongs to." : "Then a refund finds the invoice that it belongs to."}</span> }] : []),
@@ -131,16 +131,16 @@ function stripeRow(state: StripeState | undefined, hook: StripeHook, missed: str
       ...(orders ? [orders] : []), ...alsoWords("Stripe", "stripe", also),
       ...(!first && state.without.includes("customer_read") ? [`The key may not read customers, so a payment finds its ${noun} only when the subscription or the checkout says whose it is. To let the customer say it too, set Customers to Read in Stripe, and paste the key once more.`] : []),
       ...(!first && state.without.includes("dispute_read") ? ["This key cannot see disputes, so lost ones are not taken off. Tick Payment Disputes in Stripe for that. It is noticed within a day, or at once when you press Ask now."] : []),
-      ...(!first && state.alone ? [<span key="alone">{aloneWords(state.alone, state.payments)} To see what led to a sale, write the visit into the metadata of the checkout as {code("frondsight_visit")}, or your own {noun} id as {code("account_id")}.</span>] : []),
+      ...(first ? [] : unknown("stripe", around)),
     ],
     reads: first || !state.payments
       ? [{ label: "Customers", count: read("customers"), note: "Only their ids" }, { label: "Subscriptions", count: read("subscriptions") }, { label: "Checkouts", count: read("checkouts") }, { label: "Invoices", count: read("invoices") }, { label: "Payments", count: read("charges") }, { label: "Refunds", count: read("refunds") }, ...(state.without.includes("dispute_read") ? [] : [{ label: "Disputes", count: read("disputes"), note: "Only lost ones are taken off" }])]
-      : [{ label: "Payments", count: state.payments }, { label: "Refunds", count: state.refunds }, subscribed(state)],
+      : [{ label: "Payments", count: state.payments }, ...(without.stripe ? [bought(without.stripe)] : []), { label: "Refunds", count: state.refunds }, subscribed(state)],
   };
 }
 
 function otherRow(state: ProviderState, around: Around): PaymentRow {
-  const { site, now, minutes, origin, editable, also, paid: { [state.provider]: paid } } = around, provider = providerBy(state.provider)!, { hook } = provider, ends = !!state.until && state.until.getTime() - now < 2 * WEEK, address = hookAddress(origin, site.id, provider.id);
+  const { site, now, minutes, origin, editable, also, paid: { [state.provider]: paid }, without: { [state.provider]: without } } = around, provider = providerBy(state.provider)!, { hook } = provider, ends = !!state.until && state.until.getTime() - now < 2 * WEEK, address = hookAddress(origin, site.id, provider.id);
   // A message comes within seconds. So a payment that is newer than the last sign of life came without one.
   const missing = state.hook === "set" && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, set = state.hook === "set" || state.hook === "broken";
   return {
@@ -151,7 +151,7 @@ function otherRow(state: ProviderState, around: Around): PaymentRow {
     ],
     notes: [
       ...(state.charged ? [chargedWords(state.charged, state.payments)] : []), ...alsoWords(provider.name, provider.id, also), ...state.without,
-      ...(!state.reading && state.alone ? [`${aloneWords(state.alone, state.payments)} ${PLACE[provider.id]}`] : []),
+      ...(state.reading ? [] : unknown(provider.id, around)),
       ...(hosted() && SELDOM.includes(state.provider) && !state.stopped && ["none", "broken"].includes(state.hook) ? [`${provider.name} counts the questions of all our customers together, so it is asked every ${minutes} minutes only. With its webhook a payment is here at once.`] : []),
     ],
     hook: !editable ? null : {
@@ -160,7 +160,7 @@ function otherRow(state: ProviderState, around: Around): PaymentRow {
       intro: state.hook === "made" ? null : `Only needed when ${minutes === 1 ? "a minute" : `${minutes} minutes`} is too long to wait for a payment. Next to the key, nothing counts twice.`,
       steps: hook.words(address, state.test),
     },
-    reads: [{ label: "Payments", count: state.payments }, { label: "Refunds", count: state.refunds }, ...(provider.subscriptions === false ? [] : [subscribed(state)])],
+    reads: [{ label: "Payments", count: state.payments }, ...(without && !state.reading ? [bought(without)] : []), { label: "Refunds", count: state.refunds }, ...(provider.subscriptions === false ? [] : [subscribed(state)])],
   };
 }
 /** They stay when somebody disconnects a provider, and whoever looks for missing revenue should know where they stop. */
@@ -170,8 +170,8 @@ const freeRow = (provider: PaymentProvider, paid: Paid | undefined): PaymentRow 
 /** Everybody who takes payments for this site, one row for each, and those that are connected first. Whoever may not connect anything sees how it stands. */
 export async function PaymentSettings({ site, member, origin, open }: { site: Site; member: Insider; origin: string; /** The provider that a link is about. */ open?: string }) {
   const editable = can(member.role, "share"), now = Date.now(), minutes = stripeMinutes();
-  const [stripe, others, hook, place, no, paid, also] = await Promise.all([stripeState(site.id), providerStates(site), stripeHook(site), standing(site.workspace_id), hosted() ? refusal(site, "payments") : undefined, paidAt(site.id), alsoAt(site, member.id)]);
-  const locked = !place.reports, plans = `/workspace/${site.workspace_id}`, around: Around = { site, editable, now, minutes, origin, paid, also, needs: `Waits until this workspace ${place.collects ? "has room" : "is open"} again.` };
+  const [stripe, others, hook, place, no, paid, without, also] = await Promise.all([stripeState(site.id), providerStates(site), stripeHook(site), standing(site.workspace_id), hosted() ? refusal(site, "payments") : undefined, paidAt(site.id), withoutVisit(site.id, now), alsoAt(site, member.id)]);
+  const locked = !place.reports, plans = `/workspace/${site.workspace_id}`, around: Around = { site, editable, now, minutes, origin, paid, without, also, needs: `Waits until this workspace ${place.collects ? "has room" : "is open"} again.` };
   const missed = !stripe && site.stripe_secret_enc ? await missedEvents(site.id) : [], first = stripeRow(stripe, hook, missed, around), rows = [...(first.connected ? [first] : []), ...others.map(state => otherRow(state, around))];
   const free = [...(first.connected ? [] : [first]), ...PAYMENT_PROVIDERS.filter(({ id }) => !others.some(state => state.provider === id)).map(provider => freeRow(provider, paid[provider.id]))], shown = editable && !locked ? [...rows, ...free] : rows;
   // Amounts in several currencies are not one number. What a rate is known for has been turned into that of the site already.
@@ -185,7 +185,7 @@ export async function PaymentSettings({ site, member, origin, open }: { site: Si
         {editable && !locked && <div className={styles.provider}><div className={styles.head}><div className={styles.names}><strong>Another one</strong></div><LinkButton href="/docs/server" plain variant="secondary">How it works</LinkButton></div>
           <div className={styles.text}><p>An app store, Lemon Squeezy, a bank: your server can send the payments that anybody else takes, and they count in the same way.</p></div></div>}
       </div>}
-      {!editable && <>{!rows.length && !locked && <p className={ui.muted}>No provider is connected.</p>}<p className={ui.hint}><AskAdmin workspace={site.workspace_id} right="share" /></p></>}
+      {!editable && <>{!rows.length && !locked && <p className={ui.muted}>No provider is connected.</p>}<p className={ui.hint}>Something to connect or to change here? <AskAdmin workspace={site.workspace_id} right="share" /></p></>}
       {foreign.length > 0 && <Alert tone="warning" title={`Payments in ${list.format(foreign)} are not added up`}>{site.convert ? "They stand apart until there is a rate for them. The European Central Bank publishes rates for about thirty currencies, every working day." : <>Reports count in {site.currency}, and amounts in another currency are left out rather than mixed. {home ? "To add them up as well, switch on “Count other currencies as well”" : `If ${foreign[0]} is what you sell in, make it the currency of this site`} <Link className={ui.link} href={`/${site.id}/settings`}>under Site</Link>.</>}</Alert>}
     </Section>
   </>;

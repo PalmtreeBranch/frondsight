@@ -6,6 +6,9 @@
 .names { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .names strong { font-weight: 500; overflow-wrap: anywhere; }
 .text { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 72ch; gap: 6px; margin-top: 4px; color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; text-wrap: pretty; }
+.text > div > div { margin-top: 6px; }
+/* A name in code that breaks at its hyphen reads like two. */
+.word { white-space: nowrap; }
 .helps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
 .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; border-top: 1px solid var(--border-subtle); padding: 18px 0 8px; }
 .part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }

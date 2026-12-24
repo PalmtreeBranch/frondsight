@@ -129,7 +129,7 @@ describe("the past", () => {
     expect(await sql("select id, status, account_id, plan, monthly from frondsight.subscriptions order by started_at")).toEqual([
       { id: `st:${first.id}`, status: "active", account_id: "org_a", plan: "Pro", monthly: 599 }, { id: `st:${second.id}`, status: "active", account_id: "org_b", plan: "Pro", monthly: 1000 },
       { id: `st:${third.id}`, status: "ended", account_id: "org_c", plan: "Basic", monthly: 299 }, { id: `st:${fourth.id}`, status: "trial", account_id: "org_d", plan: "Pro", monthly: 599 }]);
-    expect(await stripeState("s1")).toMatchObject({ stage: null, error: null, payments: 17, alone: 0, subscriptions: 3, currencies: ["SEK"], counts: { customers: 4, subscriptions: 5, checkouts: 1, charges: 18, refunds: 2 } });
+    expect(await stripeState("s1")).toMatchObject({ stage: null, error: null, payments: 17, subscriptions: 3, currencies: ["SEK"], counts: { customers: 4, subscriptions: 5, checkouts: 1, charges: 18, refunds: 2 } });
 
     // Nothing about a person is kept, and reading it all again changes nothing.
     const all = async () => JSON.stringify([await sql("select ts, name, account_id, props, revenue, dedupe_key from frondsight.events order by dedupe_key"), await sql("select * from frondsight.subscriptions order by id"), await sql("select * from frondsight.subscription_changes order by subscription_id, at"), await sql("select id, props from frondsight.accounts order by id")]), before = await all();

@@ -33,7 +33,7 @@ export interface PaymentRow {
   helps: Help[]; /** What is good to know. */ notes: ReactNode[]; hook: HookRow | null; sandbox: boolean; /** After how many milliseconds there may be something new to show. */ every: number | null; reads: { label: string; count: number | null; note?: string }[];
 }
 
-const Copyable = ({ value }: { value: string }) => <div className={ui.address}><span>{value}</span><CopyButton value={value} label="Copy" variant="plain" /></div>;
+export const Copyable = ({ value }: { value: string }) => <div className={ui.address}><span>{value}</span><CopyButton value={value} label="Copy" variant="plain" /></div>;
 
 /** A page to open is a link in its step, and what has to be copied stands on a line of its own. */
 const Step = ({ text, address }: { text: string; address?: string }) => { const [words, behind] = address ? text.split(address) : [text]; return <>{words.split(/(https:\/\/[^\s,]+[^\s,.])/).map((part, index) => (index % 2 === 0 ? part : <a key={index} className={ui.link} href={part} target="_blank" rel="noreferrer">{part.slice(8)}</a>))}{behind !== undefined && <><Copyable value={address!} />{behind}</>}</>; };
@@ -95,7 +95,7 @@ export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: 
       {editable && (locked ? <Button variant="secondary" size="sm" aria-label={`Disconnect ${name}`} onClick={() => setLeaving(true)}>Disconnect</Button>
         : <Button ref={button} variant="secondary" size="sm" aria-label={`${open ? "Close" : row.connected ? "Manage" : "Connect"} ${name}`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => { setOpen(!open); setChanging(false); }}>{open ? "Close" : row.connected ? "Manage" : "Connect"}</Button>)}
     </div>
-    {(row.said || row.notes.length > 0) && <div className={styles.text}>{row.said && <p>{row.said}</p>}{row.notes.map((note, index) => <p key={index}>{note}</p>)}</div>}
+    {(row.said || row.notes.length > 0) && <div className={styles.text}>{row.said && <p>{row.said}</p>}{row.notes.map((note, index) => <div key={index}>{note}</div>)}</div>}
     {row.helps.length > 0 && <div className={styles.helps}>{row.helps.map(({ title, text, bad }) => <Alert key={title} tone={bad ? "danger" : "warning"} title={title}>{text}</Alert>)}</div>}
     {open && <div id={panel} className={styles.panel}>
       {!key ? <KeyForm siteId={siteId} guide={row.guide} onDone={() => {}} /> : <>

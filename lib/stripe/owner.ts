@@ -3,7 +3,7 @@ import type { Site } from "../core/sites.ts";
 import { goneAmong } from "../ingest/erase.ts";
 import { inherit, sourceOf, touchAccount } from "../ingest/identity.ts";
 import { forgetCheckout, freshCheckout } from "../payments/checkouts.ts";
-import { whoseOf } from "../payments/common.ts";
+import { visitFrom, whoseOf } from "../payments/common.ts";
 import { claimPayments, DATABASE, HEARSAY, Owners, takeAlong } from "../payments/owner.ts";
 import type { Whose } from "../payments/types.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
@@ -12,6 +12,13 @@ export const idOf = (value: any): string | null => { const id = typeof value ===
 
 /** All that a shop can have written on this, and on what it was made from. Checkout and links for paying keep one id for it, and that is the account as well, or the visit. */
 const writtenOn = (object: any): unknown[] => [object?.metadata, object?.subscription_details?.metadata, object?.parent?.subscription_details?.metadata, object?.lines?.data?.[0]?.metadata, { account_id: object?.client_reference_id }];
+
+/** How a purchase came about, as far as it says why nobody knows what led to it: through a payment link, or out of code that writes the mark of DataFast and not ours. Settings tell from it what is missing. */
+export function viaOf(object: any): "link" | "datafast" | null {
+  if (idOf(object?.payment_link)) return "link";
+  const { visit, datafast } = visitFrom(...writtenOn(object));
+  return datafast && !visit ? "datafast" : null;
+}
 
 /** Everything of one account goes to another, because they turned out to be the same customer. `user` is for one that is new here, as in `touchAccount`: without it nobody would know the user with number 12 again. */
 export async function moveAccount(db: Queryable, siteId: string, from: string, to: string, user?: boolean) {
