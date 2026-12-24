@@ -36,9 +36,8 @@ async function forgetPayments(db: Queryable, siteId: string, where: string, valu
   await forget(db, siteId, "payment", [...new Set(rows.flatMap(({ key, source, payment, charge }) => [key, payment && source === "stripe" ? `st:${payment}` : payment, charge?.includes("_") ? `st:${charge}` : null]).filter(Boolean))] as string[]);
 }
 
-/** Which payment a visit came back from is only kept for days, and goes with the visit or with the customer. `where` is about its event. */
-const dropCheckouts = (db: Queryable, siteId: string, customers: string[], where: string, values: unknown[]) => db.query(`delete from frondsight.checkouts c where c.site_id = $1 and (c.customer_id = any($2)
-  or exists (select 1 from frondsight.events e where e.site_id = $1 and e.dedupe_key = 'b:' || c.visit and ${where}))`, [siteId, customers, ...values]);
+/** Which payment a visit came back from is only kept for days, and goes with the visit or with whoever paid. `named` is about them as `c`, and `seen` about the page view as `e`. */
+const dropCheckouts = (db: Queryable, siteId: string, named: string, seen: string, values: unknown[]) => db.query(`delete from frondsight.checkouts c where c.site_id = $1 and (${named} or exists (select 1 from frondsight.events e where e.site_id = $1 and e.dedupe_key = 'b:' || c.visit and (${seen})))`, [siteId, ...values]);
 
 export interface Erased { /** False when nothing was stored under this id. Then nothing is blocked either, so a typo does no harm. */ found: boolean; events: number }
 const NOTHING: Erased = { found: false, events: 0 };
@@ -55,7 +54,7 @@ export async function eraseAccount(siteId: string, accountId: string): Promise<E
     await forget(db, siteId, "account", [accountId]);
     await forget(db, siteId, "user", people);
     await forget(db, siteId, "customer", customers);
-    await dropCheckouts(db, siteId, customers, "(e.account_id = $3 or (e.account_id is null and e.user_id = any($4)))", [accountId, people]);
+    await dropCheckouts(db, siteId, "c.customer_id = any($2) or c.user_id = any($3)", "e.account_id = $4 or (e.account_id is null and e.user_id = any($3))", [customers, people, accountId]);
     await forgetPayments(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
     const events = await db.query("delete from frondsight.events where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
     await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
@@ -72,7 +71,7 @@ export async function eraseUser(siteId: string, userId: string): Promise<Erased>
   return tx(async db => {
     if (!(await holds(db, siteId, "users", "user_id", userId))) return NOTHING;
     await forget(db, siteId, "user", [userId]);
-    await dropCheckouts(db, siteId, [], "e.user_id = $3", [userId]);
+    await dropCheckouts(db, siteId, "c.user_id = $2", "e.user_id = $2", [userId]);
     await forgetPayments(db, siteId, "user_id = $2", [userId]);
     const events = await db.query("delete from frondsight.events where site_id = $1 and user_id = $2", [siteId, userId]);
     await db.query("delete from frondsight.sessions where site_id = $1 and user_id = $2", [siteId, userId]);

@@ -42,7 +42,7 @@ const AD = { us: "google", um: "cpc" }, NUMBER = "cs_live_a1B2c3D4e5F6g7H8i9J0k1
 const look = async (minutes: number, more: BrowserHit = {}, ip = "9.9.9.9") => { const k = more.k ?? randomUUID(); vi.setSystemTime(at(minutes)); await recordBrowserHit(site, { n: "$pageview", u: "https://shop.example/thanks", ...more, k }, from(ip), at(minutes)); return k; };
 const buys = (minutes: number, more: any = {}, type = "checkout.session.completed") => { vi.setSystemTime(at(minutes)); return recordStripe(site, event(type, session(at(minutes).toISOString(), { id: NUMBER, amount_total: 4900, currency: "usd", payment_intent: "pi_1", ...more }), at(minutes))); };
 const accounts = () => sql("select id, created_at, channel from frondsight.accounts order by id"), visits = async () => (await sql("select account_id from frondsight.sessions order by started_at, id")).map(row => row.account_id);
-const owners = async () => (await sql("select account_id from frondsight.events where revenue is not null order by ts, id")).map(row => row.account_id), kept = () => sql("select key, visit, customer_id from frondsight.checkouts");
+const owners = async () => (await sql("select account_id from frondsight.events where revenue is not null order by ts, id")).map(row => row.account_id), kept = () => sql("select key, visit, customer_id, user_id from frondsight.checkouts");
 const links = async () => Object.fromEntries((await sql("select customer_id, account_id from frondsight.stripe_customers order by 1")).map(row => [row.customer_id, row.account_id]));
 const bySource = async (until = 60) => Object.fromEntries((await sourceReport(site, resolveRange({ range: "30d" }, site.timezone, at(until)))).rows.map(row => [row.value, { signups: row.signups, customers: row.customers, revenue: row.revenue }]));
 
@@ -124,6 +124,16 @@ describe("a payment at Stripe and the page after it", () => {
     await look(6, { co: NUMBER }, "6.6.6.6"); await sql("update frondsight.checkouts set at = now() - interval '71 hours'"); await tidy.run(null as never, { signal: AbortSignal.timeout(5000) } as never); expect(await kept()).toHaveLength(1);
     await sql("update frondsight.checkouts set at = now() - interval '73 hours'"); await tidy.run(null as never, { signal: AbortSignal.timeout(5000) } as never); expect(await kept()).toEqual([]);
   });
+  it.each(["payment", "page"])("bring nobody back who was erased, when the %s is first", async first => {
+    await recordServerEvents(site, [{ event: "signup", accountId: "org_7", userId: "u7" }, { event: "signup", accountId: "org_8", userId: "u8" }], at(0)); await sql("update frondsight.sites set own_accounts = true"); await eraseAccount("s1", "org_7"); await eraseUser("s1", "u8"); await written();
+    // They buy again as another customer. Of the second one only the user was erased, and the account pays.
+    for (const [number, more] of [[NUMBER, { customer: "cus_7", metadata: { account_id: "org_7" } }], [NUMBER.replace("a1", "b2"), { customer: "cus_8", payment_intent: "pi_2", metadata: { account_id: "org_8", user_id: "u8" } }]] as const) for (const step of first === "page" ? ["page", "payment"] : ["payment", "page"]) await (step === "page" ? look(3, { co: number }, more.customer === "cus_7" ? "7.7.7.7" : "8.8.8.8") : buys(2, { id: number, ...more }));
+    expect((await accounts()).map(({ id }) => id)).toEqual(["org_8"]); expect(await links()).toEqual({ cus_8: "org_8" }); expect(await owners()).toEqual(["org_8"]); expect((await kept()).map(({ customer_id, user_id }) => [customer_id, user_id]).sort()).toEqual(first === "page" ? [["cus_8", null]] : [[null, null], ["cus_8", null]]);
+    expect(await sql("select account_id, user_id from frondsight.sessions order by account_id nulls last")).toEqual([{ account_id: "org_8", user_id: null }, { account_id: null, user_id: null }]);
+  });
+  it("go with the user whom the payment named, as long as nobody came back", async () => {
+    await buys(1, { customer: "cus_1", metadata: { account_id: "org_1", user_id: "u1" } }); expect(await kept()).toMatchObject([{ visit: null, customer_id: "cus_1", user_id: "u1" }]); await eraseUser("s1", "u1"); expect(await kept()).toEqual([]); await written();
+  });
   /** What was erased by a person stays counted, so the meter begins anew. */
   const written = async () => (await import("./recount.ts")).asItIs(workspace);
 });
@@ -136,15 +146,16 @@ describe("a payment and its page end the same, whichever is first", () => {
     // A guest goes by the visit, and that is another one each time.
     return JSON.parse(JSON.stringify(all).replace(/buyer_[0-9a-f]{12}/g, "a guest"));
   };
-  it.each([["stripe", "cus_1"], ["stripe", null], ["polar", "c1"], ["paddle", "c1"]] as const)("at %s for the customer %s", async (provider, customer) => {
-    let n = 0; const number = { stripe: NUMBER, polar: POLAR, paddle: PADDLE }[provider];
+  it.each([["stripe", "cus_1", "once"], ["stripe", "cus_1", "for a plan"], ["stripe", null, "once"], ["polar", "c1", "once"], ["paddle", "c1", "once"]] as const)("at %s for the customer %s, %s", async (provider, customer, kind) => {
+    let n = 0; const number = { stripe: NUMBER, polar: POLAR, paddle: PADDLE }[provider], plan = kind === "once" ? null : subscription({ id: customer }, [[price(4900)]], iso(0), { currency: "usd" }), bill = plan && invoice(plan, [{ amount: 4900, from: iso(0), to: iso(-30), price: price(4900) }], { paid_at: at(2).toISOString(), billing_reason: "subscription_create" });
     for (const shared of [true, false]) for (const [who, hit] of SIGNED) for (const [account, user] of NAMED) for (const elsewhere of [false, true]) {
       const ends: unknown[] = [];
       for (const first of ["page", "payment"]) {
         site = await makeSite(`${provider}_${n++}`, { currency: "USD", workspace_id: workspace, own_accounts: shared }); await look(0, { ...AD, ...hit });
         // Some name a visit that is not here, such as one that was erased.
-        const visit = elsewhere ? randomUUID() : null, pay = () => (provider === "stripe" ? buys(2, { customer, metadata: { ...(account && { account_id: account }), ...(user && { user_id: user }), ...(visit && { frondsight_visit: `fs_visit_${visit}` }) } })
-          : save(site, provider, told({ payments: [paid({ customer, account, user, visit, checkout: number })] }), {})), back = () => look(3, { ...hit, co: number });
+        // The money for a plan comes with its bill, which knows neither the account nor the user that the checkout named.
+        const visit = elsewhere ? randomUUID() : null, metadata = { ...(account && { account_id: account }), ...(user && { user_id: user }), ...(visit && { frondsight_visit: `fs_visit_${visit}` }) }, back = () => look(3, { ...hit, co: number });
+        const pay = async () => { if (provider !== "stripe") return save(site, provider, told({ payments: [paid({ customer, account, user, visit, checkout: number })] }), {}); await buys(2, { customer, metadata, ...(plan && { mode: "subscription", payment_intent: null, subscription: plan.id, invoice: bill.id }) }); if (bill) await recordStripe(site, event("invoice.paid", bill, at(2))); };
         if (first === "page") { await back(); await pay(); } else { await pay(); await back(); } ends.push(await end());
       }
       expect(ends[1], `${shared ? "people share accounts" : "each user is one"}, signed in: ${who}, named: ${account} ${user}${elsewhere ? " and a visit from elsewhere" : ""}`).toEqual(ends[0]);

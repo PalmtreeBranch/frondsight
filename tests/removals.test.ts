@@ -229,6 +229,6 @@ describe("the file", () => {
   it("covers every table that holds ids of a customer's customers", async () => {
     const known = (await sql("select table_name || '.' || column_name as place from information_schema.columns where table_schema = 'frondsight' and column_name in ('account_id', 'user_id', 'customer_id') and table_name <> 'billing' order by 1")).map(row => row.place);
     // A new one belongs into HOLDS in scripts/removals.ts, and into this list.
-    expect(known).toEqual(["alert_firings.account_id", "checkouts.customer_id", "events.account_id", "events.user_id", "leads.account_id", "leads.user_id", "sent.account_id", "sessions.account_id", "sessions.user_id", "stripe_customers.account_id", "stripe_customers.customer_id", "subscriptions.account_id", "subscriptions.customer_id", "users.account_id"]);
+    expect(known).toEqual(["alert_firings.account_id", "checkouts.customer_id", "checkouts.user_id", "events.account_id", "events.user_id", "leads.account_id", "leads.user_id", "sent.account_id", "sessions.account_id", "sessions.user_id", "stripe_customers.account_id", "stripe_customers.customer_id", "subscriptions.account_id", "subscriptions.customer_id", "users.account_id"]);
   });
 });

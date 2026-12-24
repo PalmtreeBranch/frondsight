@@ -75,7 +75,7 @@ export async function exportRemovals(since: string, out: Say, note: Say): Promis
 /** Where ids of a customer's customers stand. What is found by its mark in `erased` goes from every one of them. */
 export const HOLDS: { kind: "account" | "user" | "customer" | "lead" | "payment"; table: string; id: string; only?: string }[] = [
   ...["events", "sessions", "leads", "users", "stripe_customers", "subscriptions", "alert_firings", "sent"].map(table => ({ kind: "account" as const, table, id: "account_id" })), { kind: "account", table: "accounts", id: "id" },
-  ...["events", "sessions", "leads"].map(table => ({ kind: "user" as const, table, id: "user_id" })), { kind: "user", table: "users", id: "id" },
+  ...["events", "sessions", "leads", "checkouts"].map(table => ({ kind: "user" as const, table, id: "user_id" })), { kind: "user", table: "users", id: "id" },
   { kind: "customer", table: "events", id: "props->>'customer'", only: "source not in ('browser', 'server', 'sync')" }, { kind: "customer", table: "stripe_customers", id: "customer_id" }, { kind: "customer", table: "subscriptions", id: "customer_id" }, { kind: "customer", table: "checkouts", id: "customer_id" },
   { kind: "lead", table: "leads", id: "id" },
   // A payment that somebody left out for good, and those of whoever was erased.
