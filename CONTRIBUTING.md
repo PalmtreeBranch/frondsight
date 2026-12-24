@@ -32,6 +32,7 @@ npm run typecheck && npm test
 | Folder | |
 | --- | --- |
 | `tracker/`, `sdk/` | What runs in other people's products. Keep both small and free of dependencies. |
+| `content/` | Guides, and comparisons with other tools, which a service shows under `/guides` and `/compare`. A new file is a new page. `{price:starter}` and its like take what we charge from `lib/billing/plans.ts`, and `app:/sources` leads to the reader's own site or to the demo. `tests/guides.test.ts` says what each page has to have. |
 | `lib/ingest/` | Everything that comes in. `privacy.ts` decides what may be stored. |
 | `lib/query/` | The reports. `attribution.ts` gives credit for signups and payments, `funnels.ts` runs funnels. |
 | `lib/reports/registry.ts` | The list of reports that the HTTP API and MCP offer. A new report goes here once and shows up in both. Its page in the documentation is made from it: a test names each setting and field that has no sentence yet in `lib/docs/answers.ts`, and `node --env-file-if-exists=.env scripts/api-docs.ts` makes the examples. |

@@ -69,7 +69,7 @@ export async function PiecePage({ name, wanted }: { name: Shelf; wanted: string 
 /** The table that compares: what, we, they. Below what we say about somebody else stands where they say it, and when that was. */
 function Compared({ table, tool, around }: { table: Block & { kind: "table" }; tool: string; around: Around }) {
   return <div className={`${ui.tableScroll} ${docs.table} ${styles.compared}`} tabIndex={0} role="region" aria-label={`FrondSight and ${tool}, a table`}><table>
-    <thead><tr><td /><th scope="col">FrondSight</th><th scope="col">{tool}</th></tr></thead>
+    <thead><tr><th scope="col"><span className={ui.unseen}>What</span></th><th scope="col">FrondSight</th><th scope="col">{tool}</th></tr></thead>
     <tbody>{table.rows.map(([what, we, they, where, looked]) => { const at = plain(looked), about = plain(what), old = /^Price/.test(about) && !isFresh(at); return <tr key={about}>
       <th scope="row"><Say words={what} around={around} /></th><td><Say words={we} around={around} /></td>
       <td>{old ? `We looked at their prices on ${day(at)}. That is too long ago to repeat them here.` : <Say words={they} around={around} />}<small><a className={saying} href={plain(where)} rel="nofollow noreferrer">Their page</a>{!old && `, ${day(at)}`}</small></td>

@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { CEILING, HISTORY_MONTHS, planById } from "./billing/plans.ts";
 import { parse, plain, type Block } from "./docs/markdown.ts";
 import { read } from "./docs/read.ts";
+import { target } from "./domain/name.ts";
+import { operator } from "./operator.ts";
 
 export type Shelf = "guides" | "compare";
 export interface Piece {
@@ -15,8 +17,13 @@ export interface Piece {
 }
 /** What stands above the text, a line each. */
 const HEAD = /^---\n([\s\S]*?)\n---\n/, FIELDS = ["title", "description", "day", "order", "tool", "who"] as const;
-/** What we charge and keep comes from the same place as on /pricing, so no text can say something else. */
-const said = (text: string) => text.replace(/\{(price|ceiling|history)(?::(\w+))?\}/g, (all, what: string, plan?: string) => (what === "ceiling" ? String(CEILING) : what === "history" ? `${HISTORY_MONTHS} months` : planById(plan) ? `€${planById(plan)!.month}` : all));
+/** What we charge, keep and offer comes from the same place as on /pricing and in the contract, so no text can say something else. */
+const SAID: Record<string, (plan?: string) => string | undefined> = {
+  price: plan => (planById(plan) ? `€${planById(plan)!.month}` : undefined), ceiling: () => String(CEILING), history: () => `${HISTORY_MONTHS} months`,
+  region: () => operator()?.region?.replaceAll("|", " ") || "Named in [the contract](/dpa)",
+  names: () => (target() ? "It can load from [a name of your own](/docs/own-domain#with-one-dns-record), with one DNS record." : "It can load from [your own site](/docs/own-domain#through-your-own-site), with a few lines at your host."),
+};
+const said = (text: string) => text.replace(/\{(\w+)(?::(\w+))?\}/g, (all, what: string, plan?: string) => SAID[what]?.(plan) ?? all);
 
 export function piece(shelf: Shelf, name: string, file: string): Piece & { order: number } {
   const head = HEAD.exec(file)?.[1] ?? "", at = Object.fromEntries(head.split("\n").map(line => { const cut = line.indexOf(":"); return [line.slice(0, cut), said(line.slice(cut + 1).trim())]; })) as Partial<Record<(typeof FIELDS)[number], string>>;
