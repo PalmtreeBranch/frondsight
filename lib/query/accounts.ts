@@ -51,7 +51,7 @@ const MOST: Partial<Record<AccountSort, string>> = {
 /** Whether one of its users fits a search, by the id or what stands about them. */
 const userFits = (term: string) => `u.site_id = a.site_id and u.account_id = a.id and u.id <> a.id and (position(${term} in lower(u.id)) > 0 or position(${term} in lower(u.props::text)) > 0)`;
 
-/** The accounts of one page are chosen first, and only those are looked up in the events. */
+/** Thirty times 24 hours back from noon touch 31 dates, and nobody was active on 31 of 30 days, so the days are counted up to 30. The accounts of one page are chosen first, and only those are looked up in the events. */
 export async function listAccounts(site: Site, options: { search?: string; status?: AccountStatus; sort?: AccountSort; page?: number; perPage?: number; filters?: Filters; pays?: Pays | null; /** Only these. */ ids?: string[] } = {}): Promise<{ rows: AccountRow[]; total: number }> {
   const { search = "", status = "all", sort = "last_seen", page = 1, perPage = 50, filters = {}, pays, ids } = options, term = search.trim().toLowerCase();
   const which = (params: Params) => {
@@ -72,7 +72,7 @@ export async function listAccounts(site: Site, options: { search?: string; statu
       from page a left join lateral ${firstPaid("$1", "a.id")} p on true
         left join lateral (select min(s.trial_ends_at) as ends from frondsight.subscriptions s where s.site_id = a.site_id and s.account_id = a.id and ${TRIES}) t on true
         left join lateral (select max(coalesce(s.canceled_at, s.ended_at)) as canceled, max(coalesce(s.ended_at, s.ends_at)) as until from frondsight.subscriptions s where s.site_id = a.site_id and s.account_id = a.id having bool_and(s.status = 'ended' or s.canceled_at is not null or s.ends_at is not null)) c on true,
-        lateral (select count(*) as events, count(distinct (ts at time zone ${params.add(site.timezone)})::date) as days from frondsight.events x where site_id = $1 and account_id = a.id and ${month} and ${isActivity("x")}) e,
+        lateral (select count(*) as events, least(30, count(distinct (ts at time zone ${params.add(site.timezone)})::date)) as days from frondsight.events x where site_id = $1 and account_id = a.id and ${month} and ${isActivity("x")}) e,
         lateral (select count(*) as users from frondsight.users where site_id = $1 and account_id = a.id) u,
         lateral (select coalesce(sum(revenue), 0)::float8 as revenue from frondsight.events where site_id = $1 and account_id = a.id and revenue is not null and currency = ${currency}) r
       order by a.place`, params.values),
@@ -110,7 +110,7 @@ export interface AccountDetail {
 export async function accountDetail(site: Site, accountId: string, user?: string | null): Promise<AccountDetail | undefined> {
   const account = await askOne(site.id, `
     select a.*, ${scoreOn(site) ? scoreSql(site) : "null::int"} as score, (select count(*) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as events,
-      (select count(distinct (ts at time zone $3)::date) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as "activeDays",
+      (select least(30, count(distinct (ts at time zone $3)::date)) from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and ts > now() - interval '30 days' and ${isActivity("e")}) as "activeDays",
       (select count(*) from frondsight.users u where u.site_id = a.site_id and u.account_id = a.id) as users,
       (select coalesce(sum(revenue), 0)::float8 from frondsight.events e where e.site_id = a.site_id and e.account_id = a.id and e.currency = $4) as revenue
     from frondsight.accounts a where a.site_id = $1 and a.id = $2`, [site.id, accountId, site.timezone, site.currency]);

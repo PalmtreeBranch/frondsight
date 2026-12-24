@@ -122,6 +122,10 @@ describe("who pays, and who somebody is", () => {
       expect(await (await member.ask(GET, `/api/app/s1/timeline?${new URLSearchParams({ account: "acme", user: text })}`, { site: "s1" })).json()).toMatchObject({ steps: [] });
     }
   });
+  it("counts no more than 30 active days in 30", async () => {
+    for (let n = 0; n <= 30; n++) await event("used", n * 1_439 + 1);
+    const s1 = await site(); expect((await listAccounts(s1)).rows[0].activeDays).toBe(30); expect((await reportByName("get_account")!.run(s1, { account_id: "acme" }) as any).account.activeDays).toBe(30);
+  });
   it("tells two people of one account apart, also where every id begins with the same word and month", () => {
     expect(["user_2pXkQa7Zr9mN4bVc8sTd3Lw1Ye", "user_2pXkQb1Hf6kP2nGj5xRq7Mu0Ea"].map(shortId)).toEqual(["user_…3Lw1Ye", "user_…7Mu0Ea"]); expect(shortId("auth0|64f1c2a9b8d7e6f5a4b3c2d1")).toBe("auth0|…b3c2d1");
     expect(["user_17", "order-4711", "7c8ae8cd-3f14-4e1d-99d0-177ed4a84b8d"].map(shortId)).toEqual(["user_17", "order-4711", "7c8ae8cd"]); expect(shortId("user_abcdefgh\u{1F600}12345").isWellFormed()).toBe(true);
