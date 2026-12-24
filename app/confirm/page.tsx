@@ -13,5 +13,5 @@ export const generateMetadata = (): Metadata => (hosted() ? { title: "New addres
 export default async function Confirm({ searchParams }: { searchParams: Search }) {
   if (!hosted()) notFound();
   const token = text((await searchParams).token) ?? "", member = await currentMember(), page = await confirmPage(token, member?.id);
-  return page ? <ConfirmAddress token={token} email={page.email} step={page.step} /> : <DeadLink of="email" inside={!!member} />;
+  return page ? <ConfirmAddress token={token} {...page} /> : <DeadLink of="email" inside={!!member} />;
 }

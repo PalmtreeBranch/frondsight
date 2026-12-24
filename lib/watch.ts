@@ -1,11 +1,9 @@
-import { stat, statfs } from "node:fs/promises";
 import { failingChores } from "./chores/soon.ts";
 import { one, sql } from "./core/db.ts";
+import { disks } from "./core/disks.ts";
 import { bytes, clock, date, several } from "./format.ts";
 import { tellOperator } from "./operator-notes.ts";
 
-/** The files of the app. The second one is where deploy/hosted shows the disk of the database, which can be another one. */
-const places = () => [process.env.DATA_DIR || ".data", "/disk"];
 /** In percent. The second one is the last call. */
 const FULL = [70, 85];
 /** A backup is made every day, and may begin a little later than the day before. */
@@ -18,20 +16,12 @@ const fine = (key: string) => sql("delete from frondsight.operator_notes where k
 /** The same text is told once. The number of days makes it another one every day, for as long as nobody has done anything. */
 const since = (at: Date, hours: number) => `${date(at, "UTC")}, ${clock(at, "UTC")} UTC${hours < 24 ? "" : `, ${several(Math.floor(hours / 24), "day")} ago`}`;
 
-async function disks() {
-  const seen = new Set<number>();
-  for (const place of places()) {
-    const [folder, disk] = await Promise.all([stat(/*turbopackIgnore: true*/ place), statfs(/*turbopackIgnore: true*/ place)]).catch(() => []);
-    if (!folder || !disk || seen.has(folder.dev)) continue;
-    seen.add(folder.dev);
-    // As df counts: what is kept for root is no room for the database.
-    const used = disk.blocks - disk.bfree, share = used / (used + disk.bavail) * 100;
-    for (const limit of FULL) {
-      const key = `disk ${place} ${limit}`;
-      if (share >= limit) await tellOperator(key, `A disk of this server is more than ${limit}% full. It has ${bytes(disk.blocks * disk.bsize)} in all, and holds ${place === "/disk" ? "the database" : "the files of the app, and most likely the database"}. When it is full, the database stops and page views are lost. docs/service.md says how to make room.`);
-      // Around the limit it would be told again and again.
-      else if (share < limit - 5) await fine(key);
-    }
+async function full() {
+  for (const { place, size, share } of await disks()) for (const limit of FULL) {
+    const key = `disk ${place} ${limit}`;
+    if (share >= limit) await tellOperator(key, `A disk of this server is more than ${limit}% full. It has ${bytes(size)} in all, and holds ${place === "/disk" ? "the database" : "the files of the app, and most likely the database"}. When it is full, the database stops and page views are lost. docs/service.md says how to make room.`);
+    // Around the limit it would be told again and again.
+    else if (share < limit - 5) await fine(key);
   }
 }
 
@@ -58,5 +48,5 @@ async function chores() {
 
 /** Tells the operator before the disk is full, when a restore would no longer bring back what it should, and when some work never succeeds. Care asks once an hour. */
 export async function watchServer(): Promise<void> {
-  for (const look of [disks, backups, archive, chores]) await look().catch(error => console.error("[frondsight] could not look after the server:", error instanceof Error ? error.message : error));
+  for (const look of [full, backups, archive, chores]) await look().catch(error => console.error("[frondsight] could not look after the server:", error instanceof Error ? error.message : error));
 }

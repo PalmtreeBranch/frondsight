@@ -7,6 +7,7 @@
 .what { display: grid; grid-column: 2; grid-row: 2; align-content: start; gap: 28px; padding-bottom: clamp(56px, 7vw, 88px); font-size: var(--text-lg); }
 .what > p { font-size: var(--text-xl); letter-spacing: -.015em; line-height: 1.4; }
 .example { justify-self: start; color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+@media (pointer: coarse) { .example { min-height: 44px; align-content: center; } }
 
 .way { position: relative; grid-column: 1; grid-row: 2; padding-bottom: clamp(56px, 7vw, 88px); }
 .way::before { position: absolute; top: .9rem; bottom: 0; left: calc((var(--dot) - var(--stem)) / 2); width: var(--stem); background: var(--brand-field-ink); content: ""; }
@@ -45,14 +46,22 @@
 .letter strong { display: block; font-weight: 500; }
 .letter ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 
-.connect { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 32px clamp(24px, 6vw, 80px); padding-block: clamp(64px, 8vw, 112px); border-top: 1px solid var(--border); }
+/* On the left what a part is about, on the right what there is to say. The questions further down have the same two columns. */
+.also, .connect, .maker { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 32px clamp(24px, 6vw, 80px); padding-block: clamp(64px, 8vw, 112px); border-top: 1px solid var(--border); }
+.also ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(24px, 4vw, 48px); margin: -14px 0 0; padding: 0; list-style: none; }
+.also li { display: grid; border-bottom: 1px solid var(--border); }
+.also li a { padding-block: 14px; line-height: 1.4; text-decoration: none; text-wrap: pretty; }
+.also li a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.maker > div { display: grid; gap: 20px; max-width: 62ch; font-size: var(--text-xl); letter-spacing: -.01em; line-height: 1.5; }
+
 .begin { display: grid; align-content: start; gap: 28px; }
 .connect dl > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); gap: 4px 24px; padding-block: 20px; border-top: 1px solid var(--border); }
 .connect dl > div:first-child { padding-top: 0; border-top: 0; }
+.connect dd { display: grid; align-content: start; gap: 10px; }
 .connect dt, .kept dt { font-size: var(--text-lg); font-weight: 500; }
 .connect dd, .kept dd { color: var(--text-secondary); }
 
-.kept { display: grid; gap: clamp(32px, 4vw, 56px); padding-block: 0 clamp(72px, 9vw, 128px); }
+.kept { display: grid; gap: clamp(32px, 4vw, 56px); padding-block: 0 clamp(64px, 8vw, 112px); }
 .kept h2 { max-width: 22ch; }
 .kept dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px clamp(24px, 5vw, 64px); }
 .kept dt { margin-bottom: 6px; }
@@ -67,7 +76,7 @@
 @media (max-width: 60rem) {
   .station > :is(h2, .text, .large), .station.quiet > :is(h2, .text, .letter) { grid-column: 1 / -1; grid-row: auto; }
   .station.paid > :is(.large, .small) { grid-column: span 6; }
-  .connect { grid-template-columns: minmax(0, 1fr); }
+  .also, .connect, .maker { grid-template-columns: minmax(0, 1fr); }
   .kept dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 40rem) {
@@ -78,6 +87,6 @@
   .station :is(.large, .small, .window, blockquote) { position: relative; margin-left: calc(-1 * var(--indent)); }
   /* The dots end at the message, which stands over them here. */
   .quiet::before { top: calc(-1 * clamp(72px, 9vw, 128px)); bottom: calc(-1 * clamp(28px, 3.5vw, 48px)); grid-row: 1 / 3; height: auto; }
-  .connect dl > div { grid-template-columns: minmax(0, 1fr); }
+  .also ul, .connect dl > div { grid-template-columns: minmax(0, 1fr); }
   .kept dl { grid-template-columns: minmax(0, 1fr); gap: 28px; }
 }

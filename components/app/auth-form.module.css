@@ -1,0 +1,14 @@
+/* What the forms for coming in need beyond ui.module.css. */
+
+/* The mark on the button that somebody came in with last time. It sits on the upper edge, so no word of the button moves for it. */
+.lately { position: relative; display: grid; }
+.lately > :last-child { position: absolute; z-index: 1; top: -10px; right: 10px; border: 1px solid var(--border); background: var(--surface); pointer-events: none; }
+
+/* A way in that needs no form. */
+.way { display: grid; }
+.way > a { width: 100%; justify-content: center; gap: 10px; }
+.way svg { flex: none; }
+
+/* Between a way that needs nothing typed and a form. */
+.or { display: flex; align-items: center; gap: 12px; color: var(--text-secondary); font-size: var(--text-sm); }
+.or::before, .or::after { flex: 1; border-top: 1px solid var(--border-subtle); content: ""; }

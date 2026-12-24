@@ -4,6 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import type { ScreenShellIcon } from "@/components/arc-pro/screen-shell/screen-shell";
 import { icons } from "./icons";
 import { Mark } from "./mark";
+import { MeProvider, type Me } from "./me";
 import { MemberShell, useGo, type Place } from "./member-shell";
 import { useService } from "./providers";
 import { SiteSwitcher, type ListedSite } from "./site-switcher";
@@ -18,7 +19,7 @@ function useTiles(places: FramePlace[]): (id: string) => ScreenShellIcon {
   return useMemo(() => { const all = new Map((JSON.parse(known) as [string, string, number | null][]).map(([id, name, icon]) => [id, () => <SiteTile id={id} name={name} icon={icon} small />])); return id => all.get(id) ?? icons.site; }, [known]);
 }
 
-export function FrameShell({ email, places, at, children }: { email: string; places: FramePlace[]; at?: string; children: ReactNode }) {
+export function FrameShell({ email, password, mail, places, at, children }: Me & { places: FramePlace[]; at?: string; children: ReactNode }) {
   const go = useGo(), pathname = usePathname(), { hosted } = useService(), tile = useTiles(places);
   // With only one there is never a question which one is meant.
   const here = places.find(place => place.id === at) ?? (places.length === 1 ? places[0] : undefined);
@@ -29,8 +30,9 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
     ...(place.adds && place.open ? [item(`add:${place.id}`, "Add a site", icons.add, `/new?workspace=${place.id}`)] : []),
   ];
   const known = places.flatMap(place => place.sites), every = known.length > 1 ? [item("sites", "All sites", icons.sites, "/sites")] : [];
-  if (!hosted) return <OwnFrame email={email} places={places} known={known} every={every} paths={paths} active={pathname === "/sites" ? "sites" : ""} items={places.flatMap(place => place.sites.map(site => item(`site:${site.id}`, site.name, tile(site.id), `/${site.id}`)))}>{children}</OwnFrame>;
-  const nav = [...every, ...(here ? [page(here)] : []), item("account", "Your account", icons.account, "/account")];
+  const mine = item("account", "Your account", icons.account, "/account"), page_ = <MeProvider email={email} password={password} mail={mail}>{children}</MeProvider>;
+  if (!hosted) return <OwnFrame email={email} places={places} known={known} nav={[...every, mine]} paths={paths} active={pathname.slice(1)} items={places.flatMap(place => place.sites.map(site => item(`site:${site.id}`, site.name, tile(site.id), `/${site.id}`)))}>{page_}</OwnFrame>;
+  const nav = [...every, ...(here ? [page(here)] : []), mine];
   const sections = here ? [{ id: "sites", label: "Sites", items: sites(here) }].filter(section => section.items.length) : places.map(place => ({ id: place.id, label: place.name, items: [page(place), ...sites(place)] }));
   return <MemberShell skip="Skip to the page" activeId={pathname === "/new" ? `add:${here?.id}` : [...paths].find(([, path]) => path === pathname)?.[0] ?? ""}
     workspace={{
@@ -39,18 +41,17 @@ export function FrameShell({ email, places, at, children }: { email: string; pla
     }}
     nav={nav} sections={sections} address={id => paths.get(id)}
     email={email} detail={here?.role} places={here ? [here] : places} site={undefined}>
-    {children}
+    {page_}
   </MemberShell>;
 }
 
 type Item = { id: string; label: string; icon: ScreenShellIcon };
-/** The same on an install of one's own, which has neither workspaces to choose from nor a page for an account. */
-function OwnFrame({ email, places, known, every, items, paths, active, children }: { email: string; places: FramePlace[]; known: ListedSite[]; every: Item[]; items: Item[]; paths: Map<string, string>; active: string; children: ReactNode }) {
-  const go = useGo();
+/** The same on an install of one's own, which has no workspaces to choose from. */
+function OwnFrame({ email, places, known, nav, items, paths, active, children }: { email: string; places: FramePlace[]; known: ListedSite[]; nav: Item[]; items: Item[]; paths: Map<string, string>; active: string; children: ReactNode }) {
   return <MemberShell skip="Skip to the page" activeId={active}
     workspace={{ name: "FrondSight", mark: <Mark />, panel: close => <SiteSwitcher sites={known} to={id => `/${id}`} after={places.some(place => place.adds) ? [{ id: "add", label: "Add a site", icon: icons.add, href: "/new" }] : []} onClose={close} /> }}
-    nav={every} sections={[{ id: "own", label: "Sites", items }]} address={id => paths.get(id)}
-    email={email} detail={places[0]?.role} places={[]} site={undefined} entries={known.length ? [{ id: "password", label: "Your password", icon: icons.password, onSelect: () => go(`/${known[0].id}/settings?tab=team`) }] : []}>
+    nav={nav} sections={[{ id: "own", label: "Sites", items }]} address={id => paths.get(id)}
+    email={email} detail={places[0]?.role} places={[]} site={undefined}>
     {children}
   </MemberShell>;
 }

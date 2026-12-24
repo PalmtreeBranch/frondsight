@@ -6,7 +6,7 @@ import { refusal, refusedDays, usageByMonth, usageOf } from "../lib/usage/meter.
 
 const now = new Date("2026-12-22T12:00:00Z"), days = (n: number, from = now) => new Date(from.getTime() + n * 86_400_000), M = 1_000_000;
 /** Made in January with a trial that is over, and nothing since. */
-const workspace = (over: Partial<Workspace> = {}): Workspace => ({ id: "w", name: "Acme", created_at: new Date("2026-01-01T00:00:00Z"), trial_ends_at: new Date("2026-01-15T00:00:00Z"), gift_plan: null, gift_until: null, lifted_until: null, suspended_at: null, suspended_for: null, ended_at: null, closed_at: null, delete_after: null, ...over });
+const workspace = (over: Partial<Workspace> = {}): Workspace => ({ id: "w", name: "Acme", created_at: new Date("2026-01-01T00:00:00Z"), trial_ends_at: new Date("2026-01-15T00:00:00Z"), gift_plan: null, gift_until: null, lifted_until: null, self_lifted_at: null, suspended_at: null, suspended_for: null, ended_at: null, closed_at: null, delete_after: null, ...over });
 const subscription = (over: Partial<BillingRow> = {}): BillingRow => ({ workspace_id: "w", customer_id: "cus_1", subscription_id: "sub_1", checkout_id: null, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: days(20), cancel_at: null, past_due_since: null, checked_at: now, ...over });
 
 const everything = { reports: true, collects: true }, nothing = { reports: false, collects: false }, noLimit = { limit: null, ceiling: null, past: null }, noEnd = { endedAt: null, stopsAt: null, deletesAt: null };
@@ -68,6 +68,10 @@ const cases: [name: string, workspace: Partial<Workspace> | undefined, subscript
   ["a plan whose ceiling was lifted", { lifted_until: days(1) }, {}, { limit: 500_000, ceiling: 5 * M, past: 12 * M }],
   ["a trial whose ceiling was lifted", { ...inTrial, lifted_until: days(1) }, undefined, { limit: M, ceiling: 10 * M, past: M }],
   ["a ceiling that was lifted until yesterday", { lifted_until: days(-1) }, {}, growth],
+
+  ["the month of a launch, which moves no limit of its own", { self_lifted_at: now }, {}, { state: "active", ...growth, launch: "2026-12" }],
+  ["a launch in the last second of a month", { self_lifted_at: new Date("2026-11-30T23:59:59.999Z") }, {}, { ...growth, launch: "2026-11" }],
+  ["a workspace that had no launch", {}, {}, { launch: null }],
 ];
 
 describe("standingOf", () => {
@@ -79,7 +83,7 @@ describe("standingOf", () => {
 
   it("keeps its promises for everything that can come together", () => {
     const every = <T extends object>(options: { [K in keyof T]: T[K][] }): T[] => (Object.entries(options) as [keyof T, T[keyof T][]][]).reduce<T[]>((rows, [name, values]) => rows.flatMap(row => values.map(value => ({ ...row, [name]: value }))), [{} as T]);
-    const workspaces = every<Partial<Workspace>>({ trial_ends_at: [null, workspace().created_at, days(-100), now, days(3)], gift_plan: [null, "starter", "huge"], gift_until: [null, days(-1), days(9)], lifted_until: [null, days(1)], ended_at: [null, days(-3), days(-30)], suspended_at: [null, days(-1)], closed_at: [null, days(-1)] }).map(workspace);
+    const workspaces = every<Partial<Workspace>>({ trial_ends_at: [null, workspace().created_at, days(-100), now, days(3)], gift_plan: [null, "starter", "huge"], gift_until: [null, days(-1), days(9)], lifted_until: [null, days(1)], self_lifted_at: [null, now], ended_at: [null, days(-3), days(-30)], suspended_at: [null, days(-1)], closed_at: [null, days(-1)] }).map(workspace);
     const bought = [undefined, ...every<Partial<BillingRow>>({ status: ["none", "incomplete", "incomplete_expired", "trialing", "active", "past_due", "unpaid", "paused", "canceled", "something_new"], plan: [null, "growth"], events: [null, 100_000, 5 * M], past_due_since: [null, days(-3), days(-30)], cancel_at: [null, days(2)] }).map(subscription)];
     const broken = new Set<string>(), seen = new Set<State>(); let row: Workspace, sub: BillingRow | undefined, checked = 0;
     const holds = (promise: string, kept: boolean) => { if (!kept) broken.add(`${promise}: ${JSON.stringify([row, sub])}`); };
@@ -96,6 +100,8 @@ describe("standingOf", () => {
       holds("collecting stops 14 days after the end", free.state !== "ended" || (time(free.stopsAt) === time(days(14, free.endedAt!)) && free.collects === free.stopsAt! > now));
       holds("reports only while something runs", s.reports === ["open", "trial", "active", "past_due"].includes(s.state));
       holds("closed and suspended take in nothing", !["closed", "suspended"].includes(s.state) || !s.collects);
+      const other = (month: string, browser?: boolean) => ceilingIn(s, row, month, browser), without = { ...s, launch: null };
+      holds("a launch gives browsers more room, in its month only, and nobody else", other("2026-12") === ceilingIn(without, row, "2026-12") && other("2027-01", true) === other("2027-01") && (s.ceiling === null ? other("2026-12", true) === null : other("2026-12", true)! >= other("2026-12")!));
       holds("a suspension moves no date", s.state !== "suspended" || (time(s.until) === time(free.until) && time(s.stopsAt) === time(free.stopsAt) && time(s.deletesAt) === time(free.deletesAt)));
       if (broken.size > 5) break;
     }
@@ -109,6 +115,13 @@ describe("ceilingIn", () => {
   it("keeps what the trial let in for the month in which it ended and the ones before", () => {
     expect(["2026-10", "2026-11", "2026-12", "2027-01"].map(month => ceilingIn(small, trial, month))).toEqual([M, M, 300_000, 300_000]);
     expect(["2026-11", "2026-12"].map(month => ceilingIn(large, trial, month))).toEqual([1.5 * M, 1.5 * M]);
+  });
+  it("lets browsers go up to ten times the plan in the month of a launch, and at most up to ten million", () => {
+    const most = (events: number, month = "2026-12", browser = true) => ceilingIn(standingOf(workspace({ self_lifted_at: now }), subscription({ events }), true, now), workspace(), month, browser)!;
+    expect([100_000, 500_000, M, 2 * M, 5 * M, 10 * M].map(events => most(events))).toEqual([M, 5 * M, 10 * M, 10 * M, 15 * M, 30 * M]);
+    expect([most(100_000, "2026-11"), most(100_000, "2027-01"), most(100_000, "2026-12", false)]).toEqual([300_000, 300_000, 300_000]);
+    // The operator has let everything go up to ten times the plan already.
+    expect(ceilingIn(standingOf(workspace({ self_lifted_at: now, lifted_until: days(1) }), subscription({ events: 5 * M }), true, now), workspace(), "2026-12", true)).toBe(50 * M);
   });
   it("is empty where there is no limit", () => {
     const open = standingOf(workspace(never), undefined, true, now);

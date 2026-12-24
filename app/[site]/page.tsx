@@ -35,6 +35,7 @@ import { marks } from "@/lib/query/marks.ts";
 import { placesShown } from "@/lib/places/credit.ts";
 import { KeepOverview } from "@/components/app/keep-overview";
 import { PlacesCredit } from "@/components/app/places-credit";
+import { readable } from "@/lib/core/website.ts";
 import { setupState } from "@/lib/setup.ts";
 import { STEPS, stepsDone } from "@/lib/setup-steps.ts";
 
@@ -55,7 +56,7 @@ const together = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 export default async function Overview({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const page = await openPage(params, searchParams), { site, member, query, range, view } = page, nouns = plural(site.account_noun);
-  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), editable = can(member.role, "manage"), setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any, hosts: site.joined };
+  const [any, origin, credit] = await Promise.all([setupState(site), requestOrigin(), placesShown()]), editable = can(member.role, "manage"), setup = { siteId: site.id, origin, noun: site.account_noun, nouns, signup: site.signup_event, state: any, hosts: site.joined, domains: site.hostnames.map(readable) };
   if (!any.events && !any.past) return <Page narrow title="Overview" lead={`Nothing has been recorded for ${site.name} yet.`}>{editable ? <SetupList {...setup} /> : <p className={ui.hint}>Somebody is still setting this up.</p>}</Page>;
 
   fill(page, "goal", view.goal);

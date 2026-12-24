@@ -15,7 +15,7 @@ import { ago, count, date, several } from "@/lib/format.ts";
 import { PAYMENT_PROVIDERS, providerBy } from "@/lib/payments/all.ts";
 import { alsoAt, type Also } from "@/lib/payments/also.ts";
 import { hookAddress, providerStates, type ProviderState } from "@/lib/payments/connect.ts";
-import { fromProvider, PROVIDERS, SELDOM, type Provider } from "@/lib/payments/names.ts";
+import { fromProvider, PROVIDERS, SELDOM, TRIED, type Provider } from "@/lib/payments/names.ts";
 import type { PaymentProvider } from "@/lib/payments/types.ts";
 import { withoutVisit, type Without } from "@/lib/payments/without.ts";
 import { choosesWords, mayChoose, type Choice, type Chooser } from "@/lib/payments/sold.ts";
@@ -34,7 +34,7 @@ const WEEK = 7 * 86_400_000, list = new Intl.ListFormat("en"), code = (text: str
 
 const guideOf = (provider: PaymentProvider, test = false): Guide => ({
   id: provider.id, name: provider.name, fields: [...provider.fields], page: provider.keyPage(test), make: /token/i.test(provider.fields[0].label) ? "Make a token" : "Make a key",
-  steps: [...(provider.quick ?? provider.steps(test))], byHand: provider.quick ? provider.steps(test) : [], untried: !provider.tried,
+  steps: [...(provider.quick ?? provider.steps(test))], byHand: provider.quick ? provider.steps(test) : [], untried: !TRIED.includes(provider.id),
 });
 const stripeGuide = (test = false): Guide => ({
   id: "stripe", name: "Stripe", fields: [{ name: "key", label: "Restricted key", example: "rk_live_…", secret: true }], page: keyPage(test), make: "Make a key", untried: false,
@@ -164,7 +164,7 @@ function otherRow(state: ProviderState, around: Around): PaymentRow {
   // Where the secret is made here, it is there from the start, and only a message shows that somebody has set up a webhook.
   const set = state.hook === "set" && (!hook.ours || state.messages > 0), missing = set && !!paid && paid.last.getTime() - state.heard.getTime() > 900_000, broken = state.hook === "broken" && !hook.ours, some = chosen(provider.id, state, around);
   return {
-    ...some, guide: guideOf(provider, state.test), shop: state.name, connected: true, key: true, badges: badgesOf(going, { test: state.test, ends, untried: !provider.tried }), said: said(going, paid, around), sandbox: state.test, every: everyOf(going),
+    ...some, guide: guideOf(provider, state.test), shop: state.name, connected: true, key: true, badges: badgesOf(going, { test: state.test, ends, untried: !TRIED.includes(provider.id) }), said: said(going, paid, around), sandbox: state.test, every: everyOf(going),
     helps: [
       ...failed(provider.name, state), ...(ends && !state.error ? [{ title: endWords(state.until!, site.timezone, new Date(now)), text: "Make a new one, and paste it under Use another key." }] : []),
       ...(broken ? [PASTE] : missing ? [{ title: "Somebody has paid, and the webhook said nothing about it", text: `Payments are read without it as well, only later. Check the address in ${provider.name}.` }] : []),

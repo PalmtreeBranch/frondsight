@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe as suite, expect, it } from "vitest";
 import { newPassword } from "../lib/accounts/password.ts";
 import { openStorage, type MadeUpStorage } from "./bucket.ts";
 import { certificate } from "./certificates.ts";
+import { GoogleDoor } from "./google-door.ts";
 import { FakeBilling } from "./fake-billing.ts";
 import { from, hostedOn, reset, sql } from "./helpers.ts";
 import { openMailbox, type Mailbox } from "./mailbox.ts";
@@ -138,7 +139,7 @@ describe("one part of it", () => {
   });
 
   it("is asked for alone, and no other", async () => {
-    expect(await pad.run(["setup", "post"])).toEqual({ code: 1, said: 'There is no part called "post". There is address storage mail company stripe names.\n' }); expect(existsSync(join(pad.folder, ".env"))).toBe(false);
+    expect(await pad.run(["setup", "post"])).toEqual({ code: 1, said: 'There is no part called "post". There is address storage mail company stripe names google.\n' }); expect(existsSync(join(pad.folder, ".env"))).toBe(false);
     const { said, code } = await pad.run(["setup", "storage"], store());
     expect(said).toMatch(/\n\nThe storage for the backups\n/); expect(said).toContain("The service can start as soon as it has an address and a storage for its backups."); expect(code).toBe(1);
   });
@@ -258,6 +259,19 @@ describe("one part of it", () => {
     const broken = await pad.run(["setup", "storage"], wrong); expect(broken.said).toMatch(/The answers of before are in \.env again\.\nThis begins again: \.\/service\.sh setup storage\n$/); expect(pad.env).toBe(before);
     const kept = await pad.run(["setup", "storage"], [...wrong, [/^Enter tries again/, "later"], [/^The service runs with the answers of before/, "new"], [/^The service takes this over when it starts again\. Do that now\? \[yes\]$/, "no"]]);
     expect(pad.value("BACKUP_S3_SECRET")).toBe("another"); expect(kept.said).toContain("Later: ./service.sh start");
+  });
+
+  it("asks for a client at Google only when told to, tries it, and takes no for an answer", async () => {
+    const ID = "123-abc.apps.googleusercontent.com", CLIENT = "GOCSPX-" + "a$b#c", door = await GoogleDoor.open(); door.clients.set(ID, { secret: CLIENT, back: `https://${NAME}/api/google/signin/callback` });
+    try {
+      Object.assign(pad.rig.app, { CALL_INSTEAD: `https://oauth2.googleapis.com=http://127.0.0.1:${door.port}` }); pad.names.lines = { ...MAIL, ...HERE }; pad.env = whole(); const secret = /^The client secret\. Google shows it only once/;
+      const first = await pad.run(["setup", "google"], [[/^The client ID\. With off, no page offers it\.$/, "123-abc"], [/^The client ID/, ID], [secret, "another"], [/^Enter tries again/, "change"], [new RegExp(`^The client ID.* \\[${ID.replaceAll(".", "\\.")}\\]$`), ""], [/^The client secret.*\[there already, Enter keeps it\]$/, CLIENT]]);
+      expect(first.code, first.said).toBe(0); expect(first.said).toContain(`  https://${NAME}/api/google/signin/callback\n`); expect(first.said).toContain("A client ID ends with .apps.googleusercontent.com."); expect(first.said).toContain("Google does not know this ID with this secret"); expect(first.said).toContain("Google knows the client."); expect(first.said).not.toContain(CLIENT);
+      expect([pad.value("GOOGLE_CLIENT_ID"), pad.value("GOOGLE_CLIENT_SECRET")]).toEqual([ID, CLIENT]);
+      // Whoever looks whether all is right hears of it too, and as long as nobody has set it, nobody does.
+      expect((await pad.run(["setup", "--check"])).said).toContain("Google knows the client."); const none = await pad.run(["setup", "google"], [[/^The client ID/, "OFF"]]); expect(none.said).toContain("nobody signs in with a Google account");
+      expect([pad.value("GOOGLE_CLIENT_ID"), pad.value("GOOGLE_CLIENT_SECRET")]).toEqual(["", ""]); expect((await pad.run(["setup", "--check"])).said).not.toContain("Google");
+    } finally { await door.close(); }
   });
 
   it("takes the customers of the key for tests out when the live one comes", async () => {

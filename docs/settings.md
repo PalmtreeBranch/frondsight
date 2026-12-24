@@ -6,7 +6,7 @@ Three fields are worth a look on the first day: the time zone, the currency and 
 
 ## Site
 
-**Add a site** stands in the list that opens at the name of a site, at the top of the menu. A new site asks for its name, its domains, the time zone, the currency and your word for a customer. All of that can be changed later.
+**Add a site** stands in the list that opens at the name of a site, at the top of the menu. A new site asks for the address of your website and nothing else. Its name, the time zone, the currency and your word for a customer are guessed. They stand below the field, where **Change** opens them, and all of them can be changed later. For an app without a website, open them and leave the domains empty.
 
 | Field | What it does |
 | --- | --- |
@@ -42,7 +42,7 @@ Below the form you switch [the score](score.md) and [single visits](visits.md) o
 
 On an install of your own, this tab lists everybody who may sign in. An admin invites somebody by entering an address, and gets a password to pass on, which is shown once. They see all sites, or only those that the admin ticked. [People and roles](people.md) has the rest.
 
-You change your own password here, and see the phones and browsers that get your messages. On a service both stand on [your account](#your-account), and people belong to [the workspace](#workspace).
+On a service there is no such tab, because people belong to [the workspace](#workspace) there. How you sign in, and which phones and browsers get your messages, stands on [your account](#your-account).
 
 ## Server
 
@@ -70,9 +70,9 @@ Under **Workspace → People** an admin invites a colleague, changes what somebo
 
 ## Your account
 
-On a service your account is yours and belongs to no workspace, so you can be in several. Under **Your account** you change your email address and your password, leave a workspace, stop the mails of a site, and disconnect an app that reads in your name.
+Under **Your account** you say [how you sign in](signing-in.md), put your sites in an order, stop the mails of a site, choose the numbers of every morning, and have this phone or browser get messages.
 
-Deleting the account takes your address and your place in every workspace away at once. The data of your sites stays with the others there. If nobody else is an admin, make somebody one first, or delete the workspace.
+On a service your account belongs to no workspace, so you can be in several. There you also change your email address, leave a workspace, and disconnect an app that reads in your name. Deleting the account takes your address and your place in every workspace away at once. The data of your sites stays with the others there. If nobody else is an admin, make somebody one first, or delete the workspace.
 
 **Dark theme** stands in the menu behind your address, on every install. It counts for the browser you choose it in. Before you choose, the pages look as your system does.
 

@@ -21,6 +21,23 @@ export function supportEmail(): string | undefined {
 }
 /** The page that the operator shared so everybody can see what the reports look like. Only the path counts, so nobody is led away from here. */
 export const exampleLink = (): string | undefined => (hosted() ? given(process.env.EXAMPLE_LINK)?.match(/\/share\/[\w-]{8,100}(?=$|[?#])/)?.[0] : undefined);
+/** A page that says whether this service works. One that stands here would be gone together with the rest, so it needs a name of its own. */
+export function statusPage(): string | undefined {
+  try { const url = new URL(known(process.env.STATUS_URL) ?? ""); return hosted() && url.protocol === "https:" && url.host !== new URL(publicUrl()).host ? url.href : undefined; } catch { return undefined; }
+}
+/** How long the words of the maker may be. More than that nobody reads on a front page. */
+export const LETTER = 2_000;
+const written = () => known(process.env.OPERATOR_LETTER)?.replace(/\\n/g, "\n") ?? "";
+/** What whoever makes this says about themselves, one text for each paragraph and in it one for each line. Nothing when they have written nothing, or too much. */
+export const makersLetter = (): string[][] => (!hosted() || written().length > LETTER ? [] : written().split(/\n[^\S\n]*\n/).map(part => part.split("\n").map(line => line.trim()).filter(Boolean)).filter(part => part.length));
+/** Settings of the public pages that are there and do nothing, one sentence for each. Nobody has to have them, so they keep nobody from signing up. */
+export function pageProblems(): string[] {
+  const problems: string[] = [], look = (value: string | undefined, works: unknown, text: string) => { if (hosted() && known(value) && !works) problems.push(text); };
+  look(process.env.EXAMPLE_LINK, exampleLink(), "EXAMPLE_LINK is left out. The address of a page that was shared here has /share/ in it.");
+  look(process.env.STATUS_URL, statusPage(), "STATUS_URL is left out. It has to start with https:// and stand under another name than this service, because it is needed when this one does not answer.");
+  look(process.env.OPERATOR_LETTER, makersLetter().length, `OPERATOR_LETTER is left out. It has ${written().length.toLocaleString("en")} letters, and there is room for ${LETTER.toLocaleString("en")}.`);
+  return problems;
+}
 /** What follows a sentence about something that went wrong here: where the reason stands, or on a service whom to write to. */
 export function whereToTurn(): string {
   const support = supportEmail();

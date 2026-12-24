@@ -60,7 +60,7 @@ tell() {
     # What stands behind a box stays behind it.
     case "$line" in "[x] "* | "[ ] "*) gap='    ' ;; *) gap='' ;; esac
     # A command that is torn apart would be copied by halves.
-    if ((wide > 20 && ${#line} >= wide)) && [ "${line:0:2}" != "  " ]; then sed -E 's/(\.\/service\.sh) ([a-z-]+) (address|names|storage|mail|company|stripe|check|--check|on|off|stop|[^ ]+@[^ ]+)\b/\1\x01\2\x01\3/g; s/(\.\/service\.sh) ([a-z-]+)/\1\x01\2/g' <<<"$line" | fold -s -w $((wide - 1 - ${#gap})) | sed "2,\$s/^/$gap/" | tr '\001' ' '
+    if ((wide > 20 && ${#line} >= wide)) && [ "${line:0:2}" != "  " ]; then sed -E 's/(\.\/service\.sh) ([a-z-]+) (address|names|storage|mail|company|stripe|google|check|--check|on|off|stop|[^ ]+@[^ ]+)\b/\1\x01\2\x01\3/g; s/(\.\/service\.sh) ([a-z-]+)/\1\x01\2/g' <<<"$line" | fold -s -w $((wide - 1 - ${#gap})) | sed "2,\$s/^/$gap/" | tr '\001' ' '
     else printf '%s\n' "$line"; fi
   done
 }
@@ -505,12 +505,29 @@ is_signing() { [[ "$ANSWER" =~ ^whsec_[A-Za-z0-9+/=_-]+$ ]] || { tell "The signi
 side() { case "$1" in *_live_*) echo live ;; *_test_*) echo test ;; *) echo none ;; esac; }
 stripe_look() { tell ""; try_it stripe; }
 
+# ---- Signing in with Google
+
+# Not in the way through all of them either. Nothing waits for it, and Google can take days to look at a name.
+google_questions() {
+  local now; now=$(value GOOGLE_CLIENT_ID)
+  tell "" "People can sign in with their Google account instead of a password. For that you make a project at console.cloud.google.com, apart from the one for Search Console, and in it a client of the type \"Web application\". docs/signing-in.md goes through it. There, as the address to return to, belongs:" \
+    "" "  https://$(value DOMAIN)/api/google/signin/callback"
+  question "The client ID. With off, no page offers it." "$now" is_client || return 1
+  if [ "$ANSWER" = off ]; then [ -z "$now" ] || { keep GOOGLE_CLIENT_ID ""; keep GOOGLE_CLIENT_SECRET ""; }; return 0; fi
+  # A secret belongs to one client.
+  [ "$ANSWER" = "$now" ] || { [ -z "$(value GOOGLE_CLIENT_SECRET)" ] || keep GOOGLE_CLIENT_SECRET ""; keep GOOGLE_CLIENT_ID "$ANSWER"; }
+  hidden GOOGLE_CLIENT_SECRET "The client secret. Google shows it only once, when you make the client." is_key
+}
+is_client() { [ "${ANSWER,,}" != off ] || { ANSWER=off; return 0; }; [[ "$ANSWER" =~ ^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]] || { tell "A client ID ends with .apps.googleusercontent.com."; return 1; }; }
+google_look() { tell ""; try_it google; }
+
 # ---- The way through them
 
 declare -A SETTINGS=(
   [address]="DOMAIN" [names]="OWN_DOMAIN_TARGET" [storage]="BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET BACKUP_S3_KEY BACKUP_S3_SECRET" [mail]="SMTP_URL MAIL_FROM"
   [company]="OPERATOR_NAME OPERATOR_ADDRESS OPERATOR_NUMBER OPERATOR_VAT OPERATOR_LAW SUPPORT_EMAIL SUBPROCESSORS DATA_REGION" [stripe]="BILLING_STRIPE_KEY"
-) TITLES=([address]="The address" [names]="Names of customers" [storage]="The storage for the backups" [mail]="Mail" [company]="Who runs it" [stripe]="Stripe") SMTP=() OFFER=()
+  [google]="GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET"
+) TITLES=([address]="The address" [names]="Names of customers" [storage]="The storage for the backups" [mail]="Mail" [company]="Who runs it" [stripe]="Stripe" [google]="Signing in with Google") SMTP=() OFFER=()
 PARTS=(address storage mail company stripe) STOOD=() OWN=() ROWS=() HOLDS=() SAID=()
 ANSWER='' MORE='' ENDLESS='' SCREEN='' CHECKING='' WHOLE='' AFTER='' AT=0 BEFORE='' LAST='' AGAIN='./service.sh setup'
 
@@ -566,14 +583,17 @@ setup() {
   local word one parts=() open=() number=0
   for word; do case "$word" in
     --check) CHECKING=1 ;;
-    address | names | storage | mail | company | stripe) parts+=("$word") ;;
-    *) fail "There is no part called \"$word\". There is ${PARTS[*]} names." ;;
+    address | names | storage | mail | company | stripe | google) parts+=("$word") ;;
+    *) fail "There is no part called \"$word\". There is ${PARTS[*]} names google." ;;
   esac; done
   if [ ${#parts[@]} = 0 ]; then parts=("${PARTS[@]}"); else AGAIN+=" ${parts[*]}"; fi
   tools
   if [ -z "$CHECKING" ]; then settings; elif [ ! -f .env ]; then fail "There is no .env in $PWD yet. This makes one, and asks for what goes into it: ./service.sh setup"; fi
   # Nobody is asked for these on the way through all parts. But whoever wants to know whether all is right wants to know it of these too.
-  if [ -n "$CHECKING" ] && [ "${parts[*]}" = "${PARTS[*]}" ] && [ -n "$(value OWN_DOMAIN_TARGET)" ]; then parts+=(names); fi
+  if [ -n "$CHECKING" ] && [ "${parts[*]}" = "${PARTS[*]}" ]; then
+    [ -z "$(value OWN_DOMAIN_TARGET)" ] || parts+=(names)
+    [ -z "$(value GOOGLE_CLIENT_ID)$(value GOOGLE_CLIENT_SECRET)" ] || parts+=(google)
+  fi
   stand_in; project
   trap loud EXIT; trap 'halt 130' INT; trap 'halt 143' TERM; trap 'halt 129' HUP
   if [ -z "$CHECKING" ]; then

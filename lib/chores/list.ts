@@ -18,6 +18,7 @@ import { tidy } from "./tidy.ts";
 import { traffic } from "./traffic.ts";
 import { twice } from "./twice.ts";
 import type { Chore } from "./types.ts";
+import { usage } from "./usage.ts";
 
 /** All small work in the background. Each belongs to a part of the product, and this is the only place that knows them all. */
-export const CHORES: Chore[] = [tidy, places, messages, payments, rates, money, imports, ...noteChores, ...adsChores, ...searchChores, scores as Chore, ...BOT_CHORES, icons, alerts, traffic as Chore, mornings, paid, twice, brought as Chore, alone as Chore, names];
+export const CHORES: Chore[] = [tidy, places, messages, payments, rates, money, imports, ...noteChores, ...adsChores, ...searchChores, scores as Chore, ...BOT_CHORES, icons, alerts, traffic as Chore, mornings, paid, twice, brought as Chore, alone as Chore, names, usage as Chore];

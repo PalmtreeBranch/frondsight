@@ -15,8 +15,11 @@ type Api = ((command: string, ...args: any[]) => any) & { q?: IArguments[]; load
 /** Set by scripts/build-tracker.mjs. True in the file for sites that pass the script on by themselves: it holds both, because they pass on only one. */
 declare const WHOLE: boolean;
 
-(() => {
-  const w = window as any, old = w.frondsight || {}, script = document.currentScript as HTMLScriptElement | null;
+/** Where the settings stand: the tag on the page. */
+export type Tag = { src: string; dataset: Record<string, string | undefined> };
+
+export const count = (script: Tag | null) => {
+  const w = window as any, old = w.frondsight || {};
   if (!script || old.loaded) return;
   const data = script.dataset, beside = (file: string) => new URL(file, script.src).href, nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const tried = <T>(what: () => T): T | undefined => { try { return what(); } catch { /* there is none then */ } };
@@ -43,9 +46,14 @@ declare const WHOLE: boolean;
     return /@/.test(text) ? ":redacted" : /^([\da-f]{8}-?([\da-f]{4}-?){3}[\da-f]{12}|(?!(19|20)..$)\d{4,}|[\da-f]{16,}(-\d+)?|[^-_.]{20,})$/i.test(text) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
   }).join("/");
 
+  /**
+   * The address with the campaign and the number of a checkout. For the first page view it is the one where the visitor arrived: an app can
+   * have moved on, or tidied up its address, before this script was there, and the browser still knows it, with what stands behind #.
+   */
+  const where = () => tried(() => last || at !== location ? "" : performance.getEntriesByType("navigation")[0].name) || at!.href;
   /** The site that linked here, and the campaign in the address. */
   const arrival = () => {
-    const query = new URLSearchParams(at!.search), tag = (key: string) => query.get(key) || undefined;
+    const query = new URL(where()).searchParams, tag = (key: string) => query.get(key) || undefined;
     // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
     const mark = [...query.keys()].filter(key => /^((g|y|tt|tw|fb)clid|[gw]braid|gad_source|msclkid|li_fat_id|rdt_cid|sccid|epik)$/i.test(key)).pop();
     return {
@@ -87,12 +95,12 @@ declare const WHOLE: boolean;
     const now = here();
     if (now === last && !again) return;
     entry = last ? {} : arrival();
+    // The number of the checkout that somebody comes back from. Nothing else looks like one of these three, and whatever else stands there stays here. The server takes the name off.
+    entry.co = (/(checkout_id=[\da-f]{8}-|_ptxn=txn_|=cs_(live|test)_)[\w-]+/.exec(where()) || "")[0];
     last = now;
     const key = id();
     // Names this page view. Send it along with a signup or a payment, and the visit behind it is credited.
     api.visit = visit = `fs_visit_${key}`;
-    // The number of the checkout that somebody comes back from. Nothing else looks like one of these three, and whatever else stands there stays here. The server takes the name off.
-    entry.co = (/(checkout_id=[\da-f]{8}-|_ptxn=txn_|=cs_(live|test)_)[\w-]+/.exec(at!.href) || "")[0];
     send("$pageview", undefined, key);
     over = entry.co = undefined;
     more(Tell.View);
@@ -199,7 +207,7 @@ declare const WHOLE: boolean;
   // and HubSpot meetings; then HubSpot forms, Typeform and Tally. A newer form of HubSpot has no frame, and an event of its own.
   const heard = (event: MessageEvent) => {
     const told = event.data || {}, source = event.source;
-    const said = /calendly\.event_scheduled|bookingSuccessful|,,,true$|(^hs|onFormSubmitted|form-submit|Tally\.FormSubmitted)/.exec(event.type + (typeof told === "string" ? told : [told.event, told.eventName, told.type, told.meetingBookSucceeded]));
+    const said = /,,,true$|\.event_scheduled|bookingSuccessful|(form-submit|^hs|FormSubmitted)/.exec(event.type + (typeof told === "string" ? told : [told.event, told.eventName, told.type, told.meetingBookSucceeded]));
     if (!said) return;
     const wish = [...document.querySelectorAll<HTMLElement>(MARK)].find(wish => (source ? [...wish.querySelectorAll("iframe")].some(frame => frame.contentWindow === source) : wish.querySelector("[data-form-id]")));
     if (wish) asked(wish); else if (wants("leads")) lead(said[1] ? "Form" : "Booking");
@@ -238,4 +246,4 @@ declare const WHOLE: boolean;
   if (handed || local || own || !data.site || /"(hosts|clickI|debug)|"all"|seen|down|forms/.test(asks)) load();
   // The first page view waits only where the second file has to look at the address before, and never longer than a second.
   if (!WHOLE && (handed || /"debug|"all".*}#./.test(asks))) { asking!.then(start); setTimeout(start, 1_000); } else start();
-})();
+};

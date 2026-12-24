@@ -17,7 +17,7 @@ When nothing has arrived for five days, or the other side says that the address 
 
 ## Phones and browsers
 
-Everybody switches this on for themselves, on the device that should get the messages: under **Your account** on a hosted service, under **Settings → Team** on a server of your own. On an iPhone or iPad, add FrondSight to the Home Screen first and open it from there.
+Everybody switches this on for themselves, on the device that should get the messages, under **Your account**. On an iPhone or iPad, add FrondSight to the Home Screen first and open it from there.
 
 A device gets the alerts of every site that sends you its alerts by mail, those that somebody sends to your phone, and your numbers of every morning if you choose so. A message says what happened, with the plan and the amount, but not to which account, because others can see the screen. With **Say less** it only says that there is something new.
 

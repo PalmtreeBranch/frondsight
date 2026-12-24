@@ -118,10 +118,10 @@ describe("workspaces", () => {
     await insert("agreements", { workspace_id: beta, company: "Beta Holding AB", country: "Sweden", accepted_by: "jo@example.com", terms: "t", dpa: "d" });
     const all = await run("workspaces");
     expect(all).toEqual([
-      "Id                                    Standing        Events this month  Name",
-      `${acme}  active, Growth  12,345 of 500,000  Acme`,
-      `${beta}  trial           0 of 1,000,000     Beta Shop`,
-      `${gamma}  closed          0                  Gamma`,
+      "Id                                    Standing                Events this month  Name",
+      `${acme}  active, 500,000 events  12,345 of 500,000  Acme`,
+      `${beta}  trial                   0 of 1,000,000     Beta Shop`,
+      `${gamma}  closed                  0                  Gamma`,
       "", "3 workspaces: 1 active, 1 trial, 1 closed.",
     ]);
     const found = async (...words: string[]) => (await run("workspaces", ...words)).map(line => line.split("  ")[0]).filter(id => /^[0-9a-f-]{36}$/.test(id));
@@ -156,7 +156,7 @@ describe("workspace", () => {
     await insert("usage", { workspace_id: id, day: now.toISOString().slice(0, 10), events: 250_000, bytes: 3 * 1_048_576, refused: 12 });
     await insert("notices", { workspace_id: id, kind: "usage-80", period: "2026-11/500000", sent_at: inDays(-20) }); await insert("notices", { workspace_id: id, kind: "announcement", period: "f".repeat(64), sent_at: inDays(-2) });
     expect(await run("workspace", id)).toEqual([
-      "Acme", id, "", `Growth, 500,000 events a month. It renews on ${day(20)}.`, `Made on ${day(-400)}. Trial until ${day(-26)}.`,
+      "Acme", id, "", `500,000 events a month. It renews on ${day(20)}.`, `Made on ${day(-400)}. Trial until ${day(-26)}. A launch made room on ${day(-39)}.`,
       `250,000 of 500,000 events in ${month} (50%), 3.0 MB. 12 were refused.`, `Agreement with Acme AB, Sweden, SE1. Accepted by jo@example.com on ${day(0)}.`, "Stripe: cus_acme, sub_acme, active. Asked 2 h ago.",
       "", "People", `  jo@example.com   owner   since ${day(0)}`, `  kim@example.com  viewer  since ${day(0)}`,
       "", "Invited", `  sam@example.com  viewer  until ${day(3)}  by jo@example.com`,
@@ -180,10 +180,10 @@ describe("workspace", () => {
     const says = async (...of: Parameters<typeof workspaceIn>) => (await run("workspace", await workspaceIn(...of)))[3];
     expect(await says("open")).toBe("Open without a plan, a limit or an end.");
     expect(await says("trial")).toBe(`In its trial until ${day(10)}.`);
-    expect(await says("active", {}, { cancel_at: inDays(5) })).toBe(`Growth, 500,000 events a month. It ends on ${day(5)}.`);
-    expect(await says("active", {}, { plan: "made-by-hand", events: 5_000_000 })).toBe(`A plan of its own, 5,000,000 events a month. It renews on ${day(20)}.`);
-    expect(await says("open", { gift_plan: "scale" })).toBe("Scale as a gift, 1,000,000 events a month. It has no end.");
-    expect(await says("past_due")).toBe(`Growth, 500,000 events a month. A payment is open. Without it, the plan counts as ended after ${day(11)}.`);
+    expect(await says("active", {}, { cancel_at: inDays(5) })).toBe(`500,000 events a month. It ends on ${day(5)}.`);
+    expect(await says("active", {}, { plan: "made-by-hand", events: 5_000_000 })).toBe(`5,000,000 events a month. It renews on ${day(20)}.`);
+    expect(await says("open", { gift_plan: "scale" })).toBe("1,000,000 events a month, as a gift. It has no end.");
+    expect(await says("past_due")).toBe(`500,000 events a month. A payment is open. Without it, the plan counts as ended after ${day(11)}.`);
     expect(await says("new")).toBe(`Without a plan since ${day(-1)}, so nothing is taken in. It is deleted from ${day(59)} on.`);
     expect(await says("ended")).toBe(`Its trial ended on ${day(-3)}, so nobody can read its reports. Events are taken in until ${day(11)}, and it is deleted from ${day(57)} on.`);
     expect(await says("ended", { ended_at: inDays(-20) })).toBe(`Its trial ended on ${day(-20)}, so nobody can read its reports. No events have been taken in since ${day(-6)}, and it is deleted from ${day(40)} on.`);
@@ -200,17 +200,20 @@ describe("gift, trial and lift", () => {
     const id = await workspaceIn("ended", { name: "Acme" });
     expect((await standing(id, true)).reports).toBe(false);
     const until = new Date(); until.setUTCMonth(until.getUTCMonth() + 3);
-    const said = await run("gift", id, "Growth", "3"), stored = await row(id);
-    expect(said[0]).toBe(`Acme (${id})`); expect(said[1]).toMatch(/^Growth as a gift, 500,000 events a month\. It ends on /); expect(said).toHaveLength(2);
+    const said = await run("gift", id, "500000", "3"), stored = await row(id);
+    expect(said[0]).toBe(`Acme (${id})`); expect(said[1]).toMatch(/^500,000 events a month, as a gift\. It ends on /); expect(said).toHaveLength(2);
     expect(Math.abs(+stored.gift_until - +until)).toBeLessThan(4 * 86_400_000); expect([stored.gift_plan, stored.ended_at]).toEqual(["growth", null]);
     // Not remembered from before: the reports are open at once in this process, and within ten seconds in the others.
     expect((await standing(id)).reports).toBe(true);
-    expect(await run("gift", id, "scale")).toEqual([`Acme (${id})`, "Scale as a gift, 1,000,000 events a month. It has no end."]);
+    expect(await run("gift", id, "scale")).toEqual([`Acme (${id})`, "1,000,000 events a month, as a gift. It has no end."]);
     expect((await run("gift", id, "off"))[1]).toBe(`Its plan ended on ${day(0)}, so nobody can read its reports. Events are taken in until ${day(14)}, and it is deleted from ${day(60)} on.`);
     // The plan stays written down, or somebody who never had a trial would count as new, where nothing is taken in.
     expect((await row(id)).gift_plan).toBe("scale");
     expect(await refused("gift", id, "off")).toBe("Acme has no gift that still runs.");
-    expect(await refused("gift", id, "gold")).toBe("There is no plan called \"gold\". Choose starter, growth, scale, or off to end a gift.");
+    expect(await refused("gift", id, "gold")).toBe("There is no plan with \"gold\" events. Write 100000, 500000, 1000000, 2000000, 5000000, 10000000, or off to end a gift.");
+    expect(await refused("gift", id, "300,000")).toMatch(/^There is no plan with 300,000 events\. Write 100000, /);
+    // By its events, however they are written, and also one that nobody can buy yet.
+    for (const events of ["2000000", "2,000,000", "2_000_000", "m2"]) { expect((await run("gift", id, events))[1], events).toBe("2,000,000 events a month, as a gift. It has no end."); expect((await row(id)).gift_plan).toBe("m2"); }
     for (const months of ["0", "-1", "1.5", "121", "x", "1e1"]) expect(await refused("gift", id, "growth", months), months).toBe("Write a whole number of months from 1 to 120.");
   });
   it("say that a plan is paid all the same, and that there are no plans yet", async () => {
@@ -249,7 +252,7 @@ describe("suspend and resume", () => {
     // Once more changes the reason, and nobody reads it twice.
     const since = (await row(id)).suspended_at; await run("suspend", id, "Spam"); expect([(await row(id)).suspended_at, (await row(id)).suspended_for]).toEqual([since, "Spam"]); expect(writeToAdmins).toHaveBeenCalledTimes(1);
 
-    expect(await run("resume", id)).toEqual([`Acme (${id})`, `Growth, 500,000 events a month. It ends on ${day(20)}.`, `Its plan was cancelled and ends on ${day(20)}, unless an admin of the workspace keeps it.`, "A mail went to its admins: jo@example.com."]);
+    expect(await run("resume", id)).toEqual([`Acme (${id})`, `500,000 events a month. It ends on ${day(20)}.`, `Its plan was cancelled and ends on ${day(20)}, unless an admin of the workspace keeps it.`, "A mail went to its admins: jo@example.com."]);
     expect(vi.mocked(writeToAdmins).mock.lastCall).toEqual([id, "resumed", {}]); expect(await row(id)).toMatchObject({ suspended_at: null, suspended_for: null }); expect((await standing(id)).reports).toBe(true);
     expect(await refused("resume", id)).toBe("Acme is not suspended.");
   });
@@ -276,7 +279,7 @@ describe("close, reopen and reopen-site", () => {
     const id = await workspaceIn("active", { name: "Acme" }); await makeMember("jo@example.com", "admin", id); await makeSite("shop", { workspace_id: id, name: "Shop" });
     expect(await run("close", id)).toEqual([`Acme (${id})`, `Closed since ${day(0)}. For its people it no longer exists. Its data is deleted from ${day(7)} on.`, `Until then you can bring it back: reopen ${id}`]);
     expect(closeCheckout).toHaveBeenCalledTimes(1); expect(cancelPlan).toHaveBeenCalledTimes(1); expect((await standing(id)).state).toBe("closed");
-    expect(await run("reopen", id)).toEqual([`Acme (${id})`, `Growth, 500,000 events a month. It ends on ${day(20)}.`, "A mail went to its admins: jo@example.com."]);
+    expect(await run("reopen", id)).toEqual([`Acme (${id})`, `500,000 events a month. It ends on ${day(20)}.`, "A mail went to its admins: jo@example.com."]);
     expect(vi.mocked(writeToAdmins).mock.lastCall).toEqual([id, "resumed", {}]);
     expect(await refused("reopen", id)).toBe("Acme is not closed.");
     await closeSite("shop");

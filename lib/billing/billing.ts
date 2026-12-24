@@ -1,7 +1,7 @@
 import { isUuid, one, sql, tx } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
 import { withLease } from "../core/lease.ts";
-import { date } from "../format.ts";
+import { count, date } from "../format.ts";
 import { Limiter, limits } from "../ingest/ratelimit.ts";
 import { printable, tellOperator } from "../operator-notes.ts";
 import { billingReady, billingSettings, supportEmail } from "../operator.ts";
@@ -9,7 +9,7 @@ import { usageOf } from "../usage/meter.ts";
 import { forgetStanding, standingOf, WORKSPACE, type BillingRow, type WorkspaceRow } from "../workspace/standing.ts";
 import { workspaceById, type Workspace } from "../workspace/workspaces.ts";
 import { monthOf } from "./month.ts";
-import { planById, plans, type Interval, type Plan, type PlanId } from "./plans.ts";
+import { planById, plans, sizes, UNKNOWN_EVENTS, type Interval, type Plan, type PlanId } from "./plans.ts";
 import { differences, lookupKey, productId, soldFor } from "./prices.ts";
 import { canPass, isMissing, stripe, StripeError, type Params } from "./stripe.ts";
 
@@ -96,10 +96,10 @@ async function look(workspaceId: string, ended?: string): Promise<Found | undefi
         checkout_id = case when $14 and b.checkout_id = $15 then null else b.checkout_id end
       where b.workspace_id = $1 and b.customer_id = $2 and b.checked_at < $3::timestamptz returning b.status
     ), going_on as (update frondsight.workspaces set ended_at = null where id = $1 and ended_at is not null and (select status from stored) = any($16))
-    select status from stored`, [workspaceId, customer, row.asked, counts?.status ?? null, counts?.id ?? null, sold?.plan ?? null, counts ? "scale" : null, sold?.events ?? null, counts ? planById("scale")!.events : null, interval,
+    select status from stored`, [workspaceId, customer, row.asked, counts?.status ?? null, counts?.id ?? null, sold?.plan ?? null, counts ? "scale" : null, sold?.events ?? null, counts ? UNKNOWN_EVENTS : null, interval,
       timeOf(end), timeOf(counts?.cancel_at ?? (counts?.cancel_at_period_end ? end : null)), owes(counts), settled, row.checkout_id, RUNS])).rows.length);
   forgetStanding(workspaceId);
-  if (stored && lives(counts) && !sold) await tellOperator(`billing price ${price?.id}`, `Price ${price?.id} at Stripe does not say what it is for, and workspace ${workspaceId} pays it. Set plan (${plans.map(plan => plan.id).join(", ")}) and events (such as 500000) in its metadata. Until then the workspace keeps what it had, or gets the plan Scale.`);
+  if (stored && lives(counts) && !sold) await tellOperator(`billing price ${price?.id}`, `Price ${price?.id} at Stripe does not say what it is for, and workspace ${workspaceId} pays it. Set plan (${sizes.map(plan => plan.id).join(", ")}) and events (such as 500000) in its metadata. Until then the workspace keeps what it had, or gets ${count(UNKNOWN_EVENTS)} events a month.`);
   const others = all.filter(sub => lives(sub) && sub !== counts);
   if (stored && others.length) await tellOperator(`billing double ${workspaceId}`, `Workspace ${workspaceId} has more than one subscription at Stripe. ${counts.id} counts. Cancel and refund ${others.map(sub => sub.id).sort().join(" and ")}, customer ${customer}.`);
   return { row, all, counts };
@@ -198,7 +198,7 @@ export async function takeEvent(event: any): Promise<void> {
   if (lives(sub)) await adopt(sub);
 }
 /** The account can sell other things too. A plan names its workspace, or it is one of our products, also at a price that somebody made by hand. */
-export const isPlan = (sub: any): boolean => !!sub.metadata?.workspace || plans.some(plan => productId(plan) === idOf(sub.items?.data?.[0]?.price?.product));
+export const isPlan = (sub: any): boolean => !!sub.metadata?.workspace || sizes.some(plan => productId(plan) === idOf(sub.items?.data?.[0]?.price?.product));
 /** A plan of a customer that nobody here knows, as after a backup was put back. It belongs to the workspace that it names, unless something else is paid there. Then a person has to look, and this says at what. */
 export async function adopt(sub: any): Promise<string | undefined> {
   const workspaceId = sub.metadata?.workspace, customer = idOf(sub.customer)!;
@@ -213,9 +213,9 @@ export async function adopt(sub: any): Promise<string | undefined> {
 /** Where everybody comes back to from Stripe. `from` tells the page to ask before it shows anything. */
 const back = (workspaceId: string) => `${publicUrl()}/workspace/${workspaceId}?tab=plan&from=stripe`;
 
-/** The plan that somebody chose in a browser, which can send anything. */
+/** The plan that somebody chose in a browser, which can send anything, also a size that is not sold yet. */
 function chosen(id: PlanId, interval: Interval): Plan {
-  const plan = planById(id);
+  const plan = plans.find(plan => plan.id === id);
   if (!plan || (interval !== "month" && interval !== "year")) throw new Error("Choose one of the plans, by month or by year.");
   if (!billingReady() || !publicUrl()) throw new Error("Plans cannot be bought here yet.");
   return plan;
@@ -232,7 +232,7 @@ async function priceOf(plan: Plan, interval: Interval): Promise<any> {
   const key = lookupKey(plan, interval), [price] = (await stripe.get("/v1/prices", { lookup_keys: [key], active: true })).data, wrong = price ? differences(price, plan, interval) : ["it is missing"];
   if (!wrong.length) return price;
   await tellOperator(`billing price ${key}`, `The price ${key} at Stripe is not what is sold here: ${wrong.join(", ")}. Nobody can buy it until you run \`billing setup\`.`);
-  throw new Error(`${plan.name} cannot be chosen right now. We have been told and look into it.${help()}`);
+  throw new Error(`The plan with ${count(plan.events)} events cannot be chosen right now. We have been told and look into it.${help()}`);
 }
 const unclear = () => new Error(`Stripe does not know the plan of this workspace. We have been told and look into it.${help()}`);
 
@@ -376,7 +376,7 @@ export async function previewChange(workspaceId: string, planId: PlanId, interva
 async function tooSmall(workspaceId: string, plan: Plan): Promise<string | undefined> {
   const now = new Date(), [row, used] = await Promise.all([one<WorkspaceRow>(`${WORKSPACE} where w.id = $1`, [workspaceId]), usageOf(workspaceId, now)]);
   const month = row && monthOf(standingOf(row, { ...row, plan: plan.id, events: plan.events, status: "active" }, true, now), row, used);
-  return month && (month.over || month.full) ? month.text : undefined;
+  return month && (month.over || month.full || month.stopped) ? month.text : undefined;
 }
 
 /** Changes the plan to what was seen in the preview. Gives back an address when the payment needs something from the customer, and until it is paid nothing changes. */

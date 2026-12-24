@@ -1,4 +1,5 @@
-import { AGREEMENT_YEARS, ALONE_DAYS, HISTORY_MONTHS, INVITE_DAYS, LINK_HOURS, SESSION_DAYS, TRIALS_MONTHS } from "../billing/plans.ts";
+import { googleReady } from "../auth/google.ts";
+import { AGREEMENT_YEARS, ALONE_DAYS, CODE_MINUTES, GOOGLE_MINUTES, HISTORY_MONTHS, INVITE_DAYS, KNOWN_MONTHS, KNOWN_PEOPLE, LINK_HOURS, SESSION_DAYS, TRIALS_MONTHS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { target } from "../domain/name.ts";
 import { billingReady, billingSettings, ownSite } from "../operator.ts";
@@ -17,8 +18,8 @@ const kept = (what: Words, why: Words, ground: Words, long: Words, from?: Words)
  * whoever pays. What customers send us about their own visitors stands in the data processing agreement.
  */
 export function privacy({ who, changed }: Given): Text {
-  const f = facts(), paid = billingReady(), { tax } = billingSettings(), counted = !!ownSite(), place = publicUrl(), mail = mailTo(who.email), us = who.subprocessors;
-  const dpa = { text: "data processing agreement", to: "/dpa" }, measures = { text: "Annex III", to: "/dpa#annex-3" }, stripe = { text: "stripe.com/privacy", to: "https://stripe.com/privacy" };
+  const f = facts(), paid = billingReady(), { tax } = billingSettings(), counted = !!ownSite(), google = googleReady(), place = publicUrl(), mail = mailTo(who.email), us = who.subprocessors;
+  const dpa = { text: "data processing agreement", to: "/dpa" }, measures = { text: "Annex III", to: "/dpa#annex-3" }, stripe = { text: "stripe.com/privacy", to: "https://stripe.com/privacy" }, atGoogle = { text: "policies.google.com/privacy", to: "https://policies.google.com/privacy" };
   return {
     title: "Privacy",
     blocks: [`This page is about you, when you open these pages, have an account${paid ? ", are invited or pay" : " or are invited"}. It says what we know about you, what for, for how long, and who gets it. It is from ${changed}.`],
@@ -44,12 +45,19 @@ export function privacy({ who, changed }: Given): Text {
 
       part("account", "If you have an account",
         kept(
-          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role and your sites in each and since when, which of them you own, the order that you gave your sites and which one you opened last, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, whether you get alerts and summaries, at what hour and about which sites you want the numbers of the day before, how you last looked at each site, such as the period, the open list and the order of a table, and up to which version you have read what is new.",
+          "Your email address, your password as a hash from which nobody can read it, the number of a Google account that signs you in and since when it does, when you made the account and whether you have been here since, your workspaces with your role and your sites in each and since when, which of them you own, the order that you gave your sites and which one you opened last, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, whether you get alerts and summaries, at what hour and about which sites you want the numbers of the day before, how you last looked at each site, such as the period, the open list and the order of a table, and up to which version you have read what is new.",
           "To sign you in, to show you what you may see, to let you go on where you stopped, and to write to you about your workspace. Alerts and summaries can be switched off on the page of your account.",
           `The contract, when you use the service for a business of your own ${CONTRACT}. When you use it for the company you work for, our legitimate interest and that of your company in letting its people in ${INTEREST}.`,
           `Until you delete your account. When you are in no workspace any more, we delete it after ${many(ALONE_DAYS, "day")}.${paid ? " When we delete your only workspace because it has no plan, your account goes with it." : ""}`),
-        `The links that we send for signing up, for a new password or for a new address work for ${many(LINK_HOURS, "hour")} at most. Then we delete them. If you did not finish signing up, or if somebody else typed your address there, it is deleted with them. Until then we need it to find out whether it was you, which is our legitimate interest ${INTEREST}.`,
-        `When you sign in, your browser gets a cookie with the name frondsight_session. It holds the id of your account and keeps you signed in for ${many(SESSION_DAYS, "day")}, or until you sign out. It is needed for that and does nothing else. Your account uses no other cookie. When you switch between light and dark, your browser remembers that under the name frondsight-theme, and we do not see it.`,
+        `The links and digits that we send for signing up, for signing in, for a new password, for a new address or to ask whether it is you work for ${many(LINK_HOURS, "hour")} at most. With each we keep what you had said until then, such as your website and where you were going, how often its digits were tried, a hash of what the browser that asked was given, and the number of a Google account that you came with. Then we delete all of it. If you did not finish signing up, or if somebody else typed your address there, it is deleted with them. Until then we need it to find out whether it was you, which is our legitimate interest ${INTEREST}.`,
+        google && say`If you sign in with Google, it tells us your email address and the number that it has for you. We ask it for nothing else, and keep only the number. Google learns that you sign in here and when, and is responsible for that itself. Its own notice is at ${atGoogle}.`,
+        "These cookies are needed for your account. Each does what is written here and nothing else, and there is no other:",
+        points(
+          `When you sign in, your browser gets a cookie with the name frondsight_session. It holds the id of your account, and keeps you signed in until you sign out or have opened no page for ${many(SESSION_DAYS, "day")}.`,
+          `With it comes a cookie with the name frondsight_known, for ${many(KNOWN_MONTHS, "month")}. It holds how you signed in, which the page then shows you the next time, and the addresses of the last ${KNOWN_PEOPLE} people who signed in with this browser, as hashes that only we can make. So we know your browser again, and nobody can lock you out by typing wrong passwords for your address somewhere else.`,
+          `When you ask for a mail to sign in with, your browser gets a cookie with the name frondsight_ask, for ${many(CODE_MINUTES, "minute")}. It holds the address that you typed, the website that you named and where you were going${google ? ", and the number of a Google account that you came with" : ""}. It lets the six digits in that mail count in this browser and nowhere else.`,
+          google && `When you go to Google to sign in, your browser gets a cookie with the name frondsight_google, for ${many(GOOGLE_MINUTES, "minute")}. It shows that it was you who went there, and holds the website that you named and where you were going. Once you are back, it holds the address and the number of your Google account, until you have shown that the account here is yours.`),
+        "When you switch between light and dark, your browser remembers that under the name frondsight-theme, and we do not see it.",
         "If you switch on messages for a device, we keep its name, the address that the maker of its browser gave us, and when it last took a message. The maker carries the messages. It sees when one comes and how large it is, and not what it says. All of it is deleted when you take the device away, sign out there, set a new password or delete your account.",
         `When you stop a kind of mail by the link in it, we keep a hash of your address with the site and the kind, so that no more come. It is made with a key that only we have, and the address cannot be read from it. This is our legitimate interest in not writing to you against your will ${INTEREST}. It is deleted with the site.`,
         "Your browser also keeps the sums of the overview that you opened last, for when there is no network, and which address for messages it was given. Both go when you sign out, and we do not see them.",
@@ -105,6 +113,7 @@ export function privacy({ who, changed }: Given): Text {
         us.some(company => company.basis) && say`A ground is named where data goes to a country outside the European Economic Area. Write to ${mail} if you want a copy of it.`,
         paid && "Stripe takes the payments. It handles data in other countries too, also outside the European Economic Area, and its own notice says on what ground.",
         "An app that you connect, such as Claude, can read the reports of the sites that you pick for it.",
+        google && "If you sign in with Google, Google learns that you do and when.",
         "If you switch on messages for a device, Apple, Google, Mozilla or Microsoft carry them to it, whichever made its browser. They cannot read them.",
         !!target() && "If you enter a name of your own for a site, Let's Encrypt gets that name to make the certificate for it, and nothing about you or your visitors.",
         "Authorities get what a law makes us hand over.",
@@ -121,7 +130,7 @@ export function privacy({ who, changed }: Given): Text {
       part("object", "Your right to object", say`Where this page names a legitimate interest, you can object at any time, for reasons that have to do with your situation. Write to ${mail}. We then stop, unless we have reasons that weigh more, or need the data for a claim in court.`),
 
       part("must", "What you have to give, and what decides about you",
-        `Without an email address and a password there is no account, and without the name and the country of a company there is no contract.${paid ? " Without what Stripe asks for at checkout there is no plan." : ""} Everything else is up to you.`,
+        `Without an email address there is no account, and without the name and the country of a company there is no contract.${paid ? " Without what Stripe asks for at checkout there is no plan." : ""} Everything else is up to you.`,
         "No computer here judges you as a person. What happens by itself, such as deleting an account that is in no workspace, follows from the dates on this page and in the terms."),
 
       part("protection", "How we protect it", say`In the same way as the data that we handle for our customers. ${measures} of the ${dpa} lists the measures.`),

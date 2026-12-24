@@ -1,4 +1,5 @@
-import { COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS } from "../billing/plans.ts";
+import { googleReady } from "../auth/google.ts";
+import { CODE_MINUTES, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS } from "../billing/plans.ts";
 import { billingReady } from "../operator.ts";
 import { clauses } from "./clauses.ts";
 import { facts, many, NO_BACKUPS, NOTICE_DAYS } from "./facts.ts";
@@ -14,7 +15,7 @@ const about = (id: string, title: string, ...items: Parameters<typeof points>) =
  * protected, changes them too.
  */
 export function dpa({ who, party, at, changed }: Given): Text {
-  const f = facts(), paid = billingReady(), mail = mailTo(who.email), us = who.subprocessors;
+  const f = facts(), paid = billingReady(), google = googleReady(), mail = mailTo(who.email), us = who.subprocessors;
   const terms = { text: "terms of service", to: "/terms" }, privacy = { text: "Privacy", to: "/privacy" }, companies = { text: "Annex IV", to: "#annex-4" }, measures = { text: "Annex III", to: "#annex-3" };
   const stripe = "Stripe takes the payments for our plans, and gets nothing from your sites for that. Your own account at Stripe, or at another payment provider that you connect, is a contract between you and that company.";
   const signed = party ? `accepted online by ${party.acceptedBy} on ${day(at)}` : "accepted online on the day of signing up";
@@ -71,13 +72,13 @@ export function dpa({ who, party, at, changed }: Given): Text {
             Alerts: "Which rule went off, when and for which account, what the message said and where it went. The words are deleted after 30 days. That it was sent, and where to, is deleted after 90 days.",
             "Marks of what you erased": "A hash of each erased id, so that the same person does not come back with the next event or the next read of your database.",
             "What you set up": "Names of sites, campaigns, links, funnels and rules, how your database and your payment providers are read, and what went wrong there last. Domains that send something and are not on your list, and the names of properties that were left out, with how often that happened on a day. Pages, countries, hosts and IP addresses that you do not want counted, and how many visits that left out. Filters that you give a name, with the values that you chose, such as a country or a plan. Apart from those addresses there is nothing about people in it unless you write it there.",
-            "In memory only": "The IP address, which is also looked up in a file on our own server, the text with which a browser describes itself, the time zone and the width of the window. They are used to work out the id for the day, the place and the kind of device, and to turn away floods. They are not stored.",
+            "In memory only": "The IP address, which is also looked up in a file on our own server, the text with which a browser describes itself, the time zone and the width of the window. They are used to work out the id for the day, the place and the kind of device, to leave out what you do not want counted, to tell whether a bot is the one that it says it is, and to turn away floods. They are not stored.",
           }),
           say`What we keep about the people who sign in to FrondSight for you, we keep in our own responsibility. It stands on the page ${privacy}.`),
         part("sensitive", "Sensitive data processed (if applicable) and applied restrictions or safeguards that fully take into consideration the nature of the data and the risks involved, such as for instance strict purpose limitation, access restrictions (including access only for staff having followed specialised training), keeping a record of access to the data, restrictions for onward transfers or additional security measures",
           say`None. The service is not made for such data, and the ${terms} ask you to send none. There are no safeguards for it beyond those in ${measures}. If some arrives by mistake, erase it in the app or write to ${mail}.`),
         part("nature", "Nature of the processing",
-          `We collect data from your sites, servers, database and payment providers, sort and store it, tie visits to accounts, work out reports, and show them to the people and assistants that you let in, and as sums to whoever opens a link or a website that you put them on. We send the alerts and summaries that you switch on. We ${who.backupDays ? "back the data up, and delete it" : "delete the data"} when its time is over.`),
+          `We collect data from your sites, servers, database and payment providers, sort and store it, tie visits to accounts, work out reports, and show them to the people and assistants that you let in, and as sums to whoever opens a link or a website that you put them on. We send the alerts and summaries that you switch on.${paid ? " Our mails about your plan name a few sums, such as the visits in a trial or the event that took up most of a month." : ""} We ${who.backupDays ? "back the data up, and delete it" : "delete the data"} when its time is over.`),
         part("purpose", "Purpose(s) for which the personal data is processed on behalf of the controller",
           "To show you how your sites and products are found, used and paid for. We use the data for nothing else. We do not tie it to the data of other customers, show nobody advertising because of it, and do not sell it."),
         part("duration", "Duration of the processing",
@@ -97,7 +98,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
           "The address of your database, the keys of your payment providers, of your ad account at Meta, of Google Search Console and of a tool that your history comes from, the secrets of their webhooks, and the addresses of your channels, programs and devices for messages are encrypted before they are stored (AES-256-GCM). The key for that is kept outside of the database.",
           "Passwords are stored as scrypt hashes. API keys, links in mails and the tokens of connected apps are stored as SHA-256 hashes."),
         about("access", "Who gets at the data",
-          "Everybody signs in with an email address and a password of at least 10 characters. The number of tries is limited, and a new password ends all other sessions.",
+          `Everybody signs in with ${google ? "" : "either "}a password of at least 10 characters${google ? "," : " or"} a link or six digits by email that work once and for ${many(CODE_MINUTES, "minute")}${google ? ", or their account at Google" : ""}. The number of tries is limited, and a new password ends all other sessions.`,
           "People see only the workspaces that they are in. Every page, every action and every answer checks that anew.",
           "Everybody is in for all sites of a workspace, or only for those that an admin chose. Admins can change everything, editors can change sites but cannot delete what was counted there, and viewers can only read. A connected assistant can only read too, and a key for reading opens one site.",
           "The people who run the service get at the data only on the server itself. The app has no page for them that shows it.",

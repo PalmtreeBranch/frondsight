@@ -20,7 +20,7 @@ The visit has a name, `frondsight.visit` in the browser, which looks like `fs_vi
 Add `data-payments="true"` to the script tag. That is all.
 
 ```html
-<script defer src="https://analytics.example.com/f.js"
+<script async src="https://analytics.example.com/f.js"
   data-site="your-site-id"
   data-payments="true"></script>
 ```

@@ -1,7 +1,8 @@
-import { AGREEMENT_YEARS, COLLECT_DAYS, KEEP_DAYS, plans, WARN_DAYS } from "../billing/plans.ts";
+import { googleReady } from "../auth/google.ts";
+import { AGREEMENT_YEARS, CEILING, COLLECT_DAYS, KEEP_DAYS, plans, WARN_DAYS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { billingReady, billingSettings } from "../operator.ts";
-import { facts, many, NO_BACKUPS, NOTICE_DAYS } from "./facts.ts";
+import { facts, many, NO_BACKUPS, NOTICE_DAYS, word } from "./facts.ts";
 import { day, lines, mailTo, numbered, part, points, say, type Given, type Text } from "./shape.ts";
 
 const euro = (amount: number) => `€${amount.toLocaleString("en")}`;
@@ -11,7 +12,7 @@ const euro = (amount: number) => `€${amount.toLocaleString("en")}`;
  * Every sentence has to be true of the code, for every value that the settings can have.
  */
 export function terms({ who, party, at, changed }: Given): Text {
-  const f = facts(), paid = billingReady(), { tax } = billingSettings(), place = publicUrl(), mail = mailTo(who.email);
+  const f = facts(), paid = billingReady(), { tax } = billingSettings(), google = googleReady(), place = publicUrl(), mail = mailTo(who.email);
   const dpa = { text: "data processing agreement", to: "/dpa" }, privacy = { text: "Privacy", to: "/privacy" }, after = { text: "What happens after the end", to: "#after" };
   return {
     title: "Terms of service",
@@ -46,12 +47,12 @@ export function terms({ who, party, at, changed }: Given): Text {
         f.trialPlan),
 
       paid && part("prices", "Plans and prices",
-        { head: ["Plan", "Events a month", "A month", "A year"], rows: plans.map(plan => [plan.name, plan.events.toLocaleString("en"), euro(plan.month), euro(plan.year)]) },
+        { head: ["Events a month", "A month", "A year"], rows: plans.map(plan => [plan.events.toLocaleString("en"), euro(plan.month), euro(plan.year)]) },
         f.vat,
-        `${f.counted} ${f.free} ${f.month}`,
+        `${f.counted} ${f.free} ${f.month} ${f.bots}`,
         f.past,
-        `${f.over} ${f.ceiling}`,
-        "What the script on your site sends is turned away as soon as all your events together reach that number. What comes with a key or from your database is measured without the events of the script, so nobody can push it out with made-up visits. Payments still have some room when a month is full.",
+        `${f.over} ${f.ceiling} ${f.launch}`,
+        `What the script on your site sends is turned away as soon as all your events together reach that number. What comes with a key or from your database is measured without the events of the script, so nobody can push it out with made-up visits. For it the limit stays at ${word(CEILING)} times your plan, also after a launch. Payments still have some room when a month is full.`,
         f.size,
         `${f.slowed} ${f.gaps}`,
         "A plan keeps the price and the number of events that it was bought with. When our prices change, the new ones count for plans that are bought after that.",
@@ -62,7 +63,8 @@ export function terms({ who, party, at, changed }: Given): Text {
         f.seller,
         tax === "managed" && "Stripe adds the VAT, sends you receipts and invoices, and answers questions about a payment. The sale is between you and Stripe, and the service is between you and us. You can also see and change your plan in your account at Link. If you ask Stripe to delete your data there, your plan ends.",
         tax === "automatic" && "The VAT is worked out from the address and the VAT number that you give at checkout.",
-        "The first payment is taken when the plan begins, and each further one at the start of its month or year. The Plan tab of your workspace leads to your invoices and to the way you pay.",
+        "The first payment is taken when the plan begins, and each further one at the start of its month or year.",
+        f.invoices,
         `${f.renews} We do not write to you before that.`,
         `${f.change} When more is left than the new one costs, the rest counts towards your next payments, also those of a later plan. It is not paid out. During the trial a change costs nothing. When a payment is open, pay it first. When you have cancelled, take that back first.`,
         `${f.failed} If it is still open then, the plan ends, and the open invoice with it. If you dispute a payment at your bank, the plan ends at once.`),
@@ -121,7 +123,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         `We keep the text that you accepted for as long as your workspace exists, and for ${many(AGREEMENT_YEARS, "year")} after it was deleted. While it exists, an admin can read and download the text on the Data tab.`),
 
       part("signup", "How the contract is made",
-        "You give us your email address, and open the link that we send there. You choose a password, name your company and its country, and tick the box that accepts these terms and the data processing agreement. If you have an account already, you begin with the company. When you then press the button, the contract is made. Until that moment you can correct everything.",
+        `You give us your email address and open the link that we send there${google ? ", or you sign in with Google" : ""}. You choose a password${google ? ", unless you came with Google" : ""}, name your company and its country, and tick the box that accepts these terms and the data processing agreement. If you have an account already, you begin with the company. When you then press the button, the contract is made. Until that moment you can correct everything.`,
         "The contract is in English. We store the text that you accepted, together with the company, the person and the time."),
 
       part("law", "Law and courts",

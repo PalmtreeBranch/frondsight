@@ -70,7 +70,7 @@ Switch them on under **Settings → Notifications**.
 
 **Each week**, on Monday from 08:00 in the time zone of the site, and **each month**, on the first: the figures of the overview beside those of the week or month before, the best channels, pages and countries, recurring revenue, your first funnels, who is stuck, your notes, and one thing that is worth a look. When nothing has come in for four weeks, one last message says so. They come again by themselves with the next visit or event.
 
-**Every morning**, for yourself: choose the hour, up to 20 sites, and mail or phone, under **Your account** on a hosted service and under **Settings → Team** on a server of your own. It holds the numbers of the last whole day beside the same weekday a week before.
+**Every morning**, for yourself: choose the hour, up to 20 sites, and mail or phone, under **Your account**. It holds the numbers of the last whole day beside the same weekday a week before.
 
 ## Stop them
 

@@ -228,8 +228,6 @@ export interface PaymentProvider {
   steps(test?: boolean): string[];
   /** The fewer steps that are left when `keyPage` opens with everything filled in. */
   quick?: readonly string[];
-  /** Somebody has read a real account with it, and the totals were right. Until then the settings call it a test version. */
-  tried?: true;
   /** The page over there on which the key is made. Null when it depends on the shop. */
   keyPage(test?: boolean): string | null;
   /** What the key has to be allowed, in the provider's words. */

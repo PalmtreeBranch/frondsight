@@ -20,22 +20,22 @@ export function askForPassword(given: { email: unknown; headers: Headers }, late
 }
 
 /** What the link shows, without using it up. Undefined when it no longer works. */
-export async function resetPage(token: unknown): Promise<{ email: string; /** There is no password yet, so nothing ends with a new one. */ first: boolean } | undefined> {
-  const link = await lookAt("reset", token);
-  return link && { email: link.email, first: !!(await one("select 1 from frondsight.members where id = $1 and password_hash is null", [link.member_id])) };
+export async function resetPage(token: unknown): Promise<{ email: string; /** There is no password yet, so nothing ends with a new one. */ first: boolean; /** A Google account opens it too, which a new password does not change. */ google: boolean } | undefined> {
+  const link = await lookAt("reset", token), about = link && (await one<{ first: boolean; google: boolean }>("select password_hash is null as first, exists (select 1 from frondsight.member_logins l where l.member_id = m.id) as google from frondsight.members m where id = $1", [link.member_id]));
+  return link && about && { email: link.email, ...about };
 }
 
-/** Sets the password and gives back who is signed in with it. Every other session, connection and link of the account ends. */
-export async function newPassword(given: { token: unknown; password: unknown; headers: Headers }): Promise<Signed> {
+/** Sets the password and gives back who is signed in with it. Every other session, connection and link of the account ends, and with `alone` also the way in with Google. */
+export async function newPassword(given: { token: unknown; password: unknown; alone?: boolean; headers: Headers }): Promise<Signed> {
   mustBeHosted(); countTry(given.headers);
   const link = await lookAt("reset", given.token);
   if (!link) throw dead("reset");
   const password = checkPassword(given.password);
-  const { id, session_epoch } = await tx(async db => {
+  return tx(async db => {
     // The account before the link, as everything else that ends links does it. Then two at once wait instead of stopping each other.
     await db.query("select 1 from frondsight.members where id = $1 for no key update", [link.member_id]);
     await takeLink(db, "reset", given.token as string);
+    if (given.alone) await db.query("delete from frondsight.member_logins where member_id = $1", [link.member_id]);
     return (await setPassword(link.member_id!, password, db))!;
   });
-  return { id, session_epoch };
 }
