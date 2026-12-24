@@ -10,7 +10,7 @@ import { askForSignIn, joinGoogle, signInWithDigits, signInWithLink, tellOfGoogl
 import { askToSignUp, signUp } from "@/lib/accounts/signup.ts";
 import { one, tx } from "@/lib/core/db.ts";
 import { hashPassword, randomToken, safeEqual, verifyPassword } from "@/lib/core/secret.ts";
-import { websiteOf } from "@/lib/core/website.ts";
+import { NO_WEBSITE, websiteOf } from "@/lib/core/website.ts";
 import { onlyHosted, onlySelfHosted } from "@/lib/auth/access.ts";
 import { enter, keep, kept, knows, type Ask } from "@/lib/auth/browser.ts";
 import { endSession, needsSetup } from "@/lib/auth/session.ts";
@@ -131,7 +131,11 @@ export async function signOutTo(next: string, endpoint?: unknown): Promise<Resul
 }
 
 type Asked = Result<{ email: string }>;
-export const askForSignup = async (_: Asked | null, form: FormData): Promise<Asked> => run(async () => { onlyHosted(); return { email: askToSignUp({ email: form.get("email"), trap: form.get("topic"), site: websiteOf(form.get("site")), headers: await headers() }, after) }; });
+export const askForSignup = async (_: Asked | null, form: FormData): Promise<Asked> => run(async () => {
+  onlyHosted(); const site = websiteOf(form.get("site"));
+  if (!site && String(form.get("site") ?? "").trim()) throw new Error(NO_WEBSITE);
+  return { email: askToSignUp({ email: form.get("email"), trap: form.get("topic"), site, headers: await headers() }, after) };
+});
 export const askForReset = async (_: Asked | null, form: FormData): Promise<Asked> => run(async () => { onlyHosted(); return { email: askForPassword({ email: form.get("email"), headers: await headers() }, after) }; });
 export async function welcome(_: Result | null, form: FormData): Promise<Result> {
   let to = "/";

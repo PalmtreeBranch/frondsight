@@ -36,7 +36,7 @@ With `crossorigin="anonymous"` the browser keeps the cookies of your site at hom
 
 - The old tag goes on counting until you replace it, and nobody is counted twice by the change.
 - What you had added to the old tag, such as `data-track` or `data-payments`, goes along.
-- With a content security policy, allow `https://stats.example.com` in `script-src` and `connect-src`.
+- With a [content security policy](policy.md), allow `https://stats.example.com` in `script-src` and `connect-src`.
 - What your server and your payment provider send still goes to `https://analytics.example.com`. A name answers for the script and for visits, and for nothing else.
 - Keep the record for as long as the tag is on your site. FrondSight looks at it once a day, and renews the certificate in time.
 

@@ -9,7 +9,7 @@ import { domainToASCII, domainToUnicode } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
-import { ADDS, mayAddSite, openSite, openWorkspace, outOfLists, refusedText, workspacesFor } from "@/lib/auth/access.ts";
+import { ADDS, mayAddSite, openSite, openWorkspace, outOfLists, refusedText, sitesFor, workspacesFor } from "@/lib/auth/access.ts";
 import { createKey as newKey, type KeyKind } from "@/lib/auth/keys.ts";
 import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
@@ -17,6 +17,7 @@ import { sql, tx, type Queryable } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { randomId, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
+import { NO_WEBSITE, readable, websiteOf } from "@/lib/core/website.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
 import { joinDomains } from "@/lib/ingest/joined.ts";
 import { countAgain, moneyChanged } from "@/lib/money/counted.ts";
@@ -24,7 +25,7 @@ import { parseFunnel } from "@/lib/query/funnels.ts";
 import { endSearch } from "@/lib/search/connection.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
 import { closeSite } from "@/lib/workspace/close.ts";
-import { idOf, run, word } from "./run.ts";
+import { idOf, run, word, type Result } from "./run.ts";
 
 function hostnames(value: unknown): string[] {
   const hosts = String(value ?? "").split(/[\s,]+/).filter(Boolean).map(host => host.replace(/^https?:\/\//i, "").replace(/[/:].*$/, "").replace(/^www\./i, "").toLowerCase());
@@ -52,22 +53,33 @@ async function placeFor(memberId: string, chosen: unknown): Promise<string> {
   return first.id;
 }
 
-export async function createSite(_: unknown, form: FormData) {
+/** A site that somebody has already, for the domain that they add once more. */
+export interface Twin { id: string; name: string; host: string }
+/**
+ * The address of the website is enough: the site is called after it, and counts visits there and nowhere else. Whoever opened
+ * the other fields sends a name and the domains instead. For a domain that is there already the site comes back, and `again`
+ * makes a second one all the same.
+ */
+export async function createSite(_: unknown, form: FormData): Promise<Result<{ twin?: Twin }>> {
   let id = "";
-  const result = await run(async () => {
+  const result = await run<{ twin?: Twin }>(async () => {
     const member = await requireMember(), { workspace } = await openWorkspace(await placeFor(member.id, form.get("workspace")), "manage");
-    const name = word(form.get("name"), 60);
+    const website = form.has("website") ? websiteOf(form.get("website")) : undefined;
+    if (form.has("website") && !website) throw new Error(NO_WEBSITE);
+    const name = word(form.get("name"), 60) || (website ? readable(website).slice(0, 60) : ""), hosts = website ? [website] : hostnames(form.get("hostnames"));
     if (!name) throw new Error("Give the site a name.");
+    const twin = !form.has("again") && (await sitesFor(member.id)).find(site => hosts.some(host => site.hostnames.includes(host)));
+    if (twin) return { twin: { id: twin.id, name: twin.name, host: readable(hosts.find(host => twin.hostnames.includes(host))!) } };
     // The id stands on every page of the website, so with many customers it says nothing about them.
     id = hosted() ? randomId(12) : `${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "site"}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
-    const values = [id, workspace.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", hosted() ? HISTORY_MONTHS : null];
+    const values = [id, workspace.id, name, hosts, timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", hosted() ? HISTORY_MONTHS : null];
     await tx(async db => {
       await roomFor("sites", workspace.id, db);
       await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months) values ($1, $2, $3, $4, $5, $6, $7, $8)", values);
     });
     await runSoon(ICON, id);
   });
-  if (result.ok) redirect(`/${id}`);
+  if (result.ok && !result.twin) redirect(`/${id}`);
   return result;
 }
 

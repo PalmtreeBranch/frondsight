@@ -1,0 +1,4 @@
+/* What keeps the first visit away, below the line that opens it. */
+.causes { padding-top: 10px; }
+.causes ol { padding-top: 0; }
+.causes details { margin-top: 6px; }

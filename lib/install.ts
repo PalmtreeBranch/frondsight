@@ -1,5 +1,5 @@
 import { an } from "./format.ts";
-import { OWN_NAME, QUEUE, snippet } from "./snippet.ts";
+import { OWN_NAME, QUEUE, QUEUE_HASH, snippet } from "./snippet.ts";
 
 /** What the script can count by itself. Each one is an attribute, so it can be switched on without touching other code. */
 export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean; /** The domains between which the id of a visitor who agreed goes along. */ hosts?: string[]; /** The script comes from a name of the site's own. */ own?: boolean }
@@ -133,6 +133,7 @@ export const onRenderBody: GatsbySSR["onRenderBody"] = ({ setHeadComponents }) =
   { key: "ghost", label: "Ghost", file: "Site header", language: "html", where: "In the admin under Settings, Code injection, Site header.", code: html },
   { key: "bubble", label: "Bubble", file: "Script/meta tags in header", language: "html", where: "In the settings of the app under SEO / metatags. Then deploy to live.", note: "It needs a paid plan of Bubble.", code: html },
   { key: "carrd", label: "Carrd", file: "Embed", language: "html", where: "Add an element of the type Embed. Choose Code as its type and Hidden, Head as its style. Then publish the site.", note: "It needs a plan of Carrd with embeds.", code: html },
+  { key: "notion", label: "Notion (Super or Bullet)", file: "Head", language: "html", where: "In Super, open the editor of the site, then Code, Head. In Bullet, open the dashboard of the site, then Code Editor, Head.", note: "Notion's own sites take no code, only the number of a Google Analytics account. A service that puts your Notion pages on your own domain has a field for it.", code: html },
   { key: "hubspot", label: "HubSpot", file: "Site header HTML", language: "html", where: "In the settings under Content, Pages, Site header HTML.", code: html },
   { key: "bigcommerce", label: "BigCommerce", file: "Script Manager", language: "html", where: "In the admin under Storefront, Script Manager. Place it in the header of all pages, with the category Analytics.", code: html },
   { key: "builder", label: "Lovable, Bolt, v0 or Replit", file: "Paste this into the chat", language: "text", where: "Tell the assistant that builds your site. Afterwards publish the site again.", code: (origin, siteId, extras) => `Put these two lines in the head of every page, exactly as they are. Do not bundle, rename or shorten them.
@@ -155,6 +156,31 @@ If this site sells something, ${selling()}` },
   },
 ];
 
+/**
+ * What an assistant looks at when nothing arrives, for one that works on the code and for one that builds the site by itself. The
+ * causes stand in the order of docs/tracking.md, "When nothing arrives".
+ */
+export function troublePrompt({ tag, siteId, own, domains }: { /** Where the script comes from. */ tag: string; siteId: string; /** That is a name of the site's own. */ own?: boolean; /** The domains that count. None means that every domain does. */ domains?: string[] }): string {
+  return `FrondSight, our analytics, is in this project, but no visit arrives. Find out why, repair what is in this project, and tell me in plain words what it was.
+
+These two lines have to be in the head of every page, once each and word for word. If the second has more attributes that begin with data-, they stay.
+
+${snippet(tag, siteId, written(attributes({ own })))}
+
+Look at the pages as the published site sends them, not only at the code. Check in this order:
+
+1. Are both lines on every page? Look for pages that use another layout, for a part of the code that adds them only later or only sometimes, and for a site that has not been published since they were added.
+2. Is data-site exactly "${siteId}", and is src exactly "${tag}/f.js"? A framework or a plugin can rename the attributes, bundle the script, or hold it back until somebody moves the mouse. Leave f.js out of all of that.
+3. Does a consent banner or a tag manager hold the script back until a visitor agrees? Then it does what it should. Do not change that, but tell me, and say yes in the banner when you try it.
+4. Is there a content security policy, in a header, in a meta tag, in the configuration of the host or in a plugin? script-src and connect-src have to allow ${tag}. The first line needs the nonce that the policy uses, or '${QUEUE_HASH}' in script-src. Leave the hash out when 'unsafe-inline' is there, because browsers ignore that beside a hash.
+5. ${domains?.length ? `Which domain is the site on? Visits count only on ${domains.join(", ")} and below. If it is another one, tell me, and I add it in FrondSight under Settings, Site.` : "Is the site on localhost? Visits there count only with data-local=\"true\" on the second line."}
+6. Does a cache, a service worker or a proxy of ours still hand out the page as it was before, or answer in place of ${tag}?
+
+To see it for yourself, add data-debug="true" to the second line and open the site in a browser. The script then says in the console what it sent, what was answered, and what was left out and why. On localhost it needs data-local="true" as well. Take both off again when you are done.
+
+Do not add other tracking, and never send names, email addresses, phone numbers or anything a person has written.`;
+}
+
 /** Everything a coding assistant needs to know to put FrondSight into a project, with the rules about personal data. */
 export function assistantPrompt({ origin, tag = origin, siteId, noun, signup, extras, hosted }: { origin: string; /** Where the script comes from, when that is a name of the site's own. */ tag?: string; siteId: string; noun: string; signup: string; extras: Extras; /** Somebody else runs it, so it is not a server of theirs. */ hosted?: boolean }): string {
   return `Add FrondSight, our ${hosted ? "" : "self-hosted "}analytics, to this project.
@@ -163,7 +189,7 @@ export function assistantPrompt({ origin, tag = origin, siteId, noun, signup, ex
 
 ${snippet(tag, siteId, written(attributes(extras)))}
 
-   If there is a content security policy, allow ${tag} in script-src and connect-src, and allow the inline line with a nonce or a hash.
+   If there is a content security policy, allow ${tag} in script-src and connect-src. Allow the inline line with the nonce that the policy uses, or with '${QUEUE_HASH}'. Leave the hash out when script-src has 'unsafe-inline', because browsers ignore that beside a hash.
 
 2. After sign-in, and on every page load while someone is signed in, call this in the browser. An "account" is what we call ${an(noun)}:
 

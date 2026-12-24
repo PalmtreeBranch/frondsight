@@ -6,7 +6,7 @@ Three fields are worth a look on the first day: the time zone, the currency and 
 
 ## Site
 
-**Add a site** stands in the list that opens at the name of a site, at the top of the menu. A new site asks for its name, its domains, the time zone, the currency and your word for a customer. All of that can be changed later.
+**Add a site** stands in the list that opens at the name of a site, at the top of the menu. A new site asks for the address of your website and nothing else. Its name, the time zone, the currency and your word for a customer are guessed. They stand below the field, where **Change** opens them, and all of them can be changed later. For an app without a website, open them and leave the domains empty.
 
 | Field | What it does |
 | --- | --- |

@@ -97,8 +97,8 @@ export const skippedOf = (siteId: string, days = 7) =>
   sql<{ why: string; hits: number }>("select why, sum(hits)::float8 as hits from frondsight.skipped where site_id = $1 and day > (now() at time zone 'UTC')::date - $2::int group by why order by hits desc, why", [siteId, days]);
 /** Those that begin with a word, without it. */
 const after = (rows: { why: string; hits: number }[], word: string) => rows.filter(row => row.why.startsWith(word)).map(row => ({ name: row.why.slice(word.length), hits: row.hits }));
-export interface NotStored { /** Domains that are not on the list, as it is now. */ refused: { name: string; hits: number }[]; /** Properties, and with them userId, accountId and visit. */ dropped: { name: string; hits: number }[] }
+export interface NotStored { /** Domains that are not on the list, as it is now. */ refused: { name: string; hits: number }[]; /** Properties, and with them userId, accountId and visit. */ dropped: { name: string; hits: number }[]; /** How often something was left out because the site excludes it. */ left: number }
 export async function notStored(siteId: string, days = 7): Promise<NotStored> {
   const [rows, site] = await Promise.all([skippedOf(siteId, days), siteById(siteId)]);
-  return { refused: after(rows, "refused:").filter(({ name }) => site && !hostAllowed(site, name)), dropped: after(rows, "property:") };
+  return { refused: after(rows, "refused:").filter(({ name }) => site && !hostAllowed(site, name)), dropped: after(rows, "property:"), left: rows.reduce((sum, { why, hits }) => (why.includes(":") ? sum : sum + hits), 0) };
 }
