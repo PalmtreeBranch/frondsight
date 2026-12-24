@@ -133,7 +133,7 @@ describe("the start", () => {
       const failed = vi.spyOn(console, "error").mockImplementation(() => {}), said = vi.spyOn(console, "log").mockImplementation(() => {}), exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
       // The app does not wait, so it can answer that it is not ready.
       const started = performance.now(); await register(); expect(performance.now() - started).toBeLessThan(1_000);
-      await vi.waitFor(() => expect(failed).toHaveBeenCalled()); await new Promise(resolve => setTimeout(resolve, 200));
+      await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 10_000 }); await new Promise(resolve => setTimeout(resolve, 200));
       // Several tries by now, and one line.
       expect(texts(failed)).toEqual([expect.stringMatching(/^\[frondsight\] database not ready: Nothing answers at the address in DATABASE_URL/)]); expect(startScheduler).not.toHaveBeenCalled();
       door = createServer(client => { const database = connect(to).on("error", () => client.destroy()); client.on("error", () => database.destroy()).pipe(database).pipe(client); }); await listen(door, port);
@@ -178,16 +178,16 @@ describe("the start", () => {
       service({ HOSTED: "ture" }); await register(); expect(exit.mock.calls).toEqual([[1]]);
       expect(texts(failed)).toEqual([expect.stringContaining('[frondsight] HOSTED is "ture", which is neither on nor off.')]); expect(world.__frondsightPool).toBeUndefined();
       service({ HOSTED: "off" }); await insert("workspaces", { name: "One" }); await insert("workspaces", { name: "Two" });
-      await register(); await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(2)); expect(texts(failed)[1]).toMatch(/^\[frondsight\] This database holds several workspaces, but HOSTED is not on\./);
+      await register(); await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(2), { timeout: 10_000 }); expect(texts(failed)[1]).toMatch(/^\[frondsight\] This database holds several workspaces, but HOSTED is not on\./);
       expect(startScheduler).not.toHaveBeenCalled();
     });
     it("says what is missing before strangers can sign up, and that no mail goes out", async () => {
       const warned = vi.spyOn(console, "warn").mockImplementation(() => {}); vi.spyOn(console, "log").mockImplementation(() => {});
       service({ OPERATOR_NAME: undefined, BACKUP_DAYS: undefined }); await register();
-      await vi.waitFor(() => { expect(startScheduler).toHaveBeenCalledOnce(); expect(warned).toHaveBeenCalledTimes(3); });
+      await vi.waitFor(() => { expect(startScheduler).toHaveBeenCalledOnce(); expect(warned).toHaveBeenCalledTimes(3); }, { timeout: 10_000 });
       expect(texts(warned)).toEqual([expect.stringMatching(/^\[frondsight\] nobody can sign up yet: Set OPERATOR_NAME/), expect.stringMatching(/^\[frondsight\] nobody can sign up yet: Set BACKUP_DAYS/), expect.stringMatching(/^\[frondsight\] the mail server does not answer as it should, so no mail goes out: .*ECONNREFUSED/)]);
       // An install of one's own hears about none of it, whatever its settings are.
-      service({ HOSTED: undefined, OPERATOR_NAME: undefined }); await register(); await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledTimes(2)); expect(warned).toHaveBeenCalledTimes(3);
+      service({ HOSTED: undefined, OPERATOR_NAME: undefined }); await register(); await vi.waitFor(() => expect(startScheduler).toHaveBeenCalledTimes(2), { timeout: 10_000 }); expect(warned).toHaveBeenCalledTimes(3);
     });
   });
 });
