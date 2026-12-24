@@ -34,9 +34,18 @@ function hostnames(value: unknown): string[] {
   const kept = hosts.map(host => { const plain = domainToASCII(host); if (!/^[a-z0-9.-]+$/.test(plain)) throw new Error(`"${host}" is not a domain.`); return plain; });
   return [...new Set(kept)].slice(0, 20);
 }
-function timezone(value: unknown): string {
-  const zone = word(value, 60) || "UTC";
-  try { new Intl.DateTimeFormat("en", { timeZone: zone }); return zone; } catch { throw new Error(`"${zone}" is not a time zone. Write it like Europe/Stockholm.`); }
+/** What this runtime calls a time zone. Every name of the same one gives the same. */
+const zoneCalled = (name: string): string | undefined => { try { return new Intl.DateTimeFormat("en", { timeZone: name }).resolvedOptions().timeZone; } catch { return undefined; } };
+/**
+ * A time zone by a name that the database knows, because retention, accounts and others work out their days there. Browsers go on calling some by
+ * the old name, such as Asia/Calcutta for all of India, and the lists of many servers only have the new one, Asia/Kolkata.
+ */
+async function timezone(value: unknown): Promise<string> {
+  const zone = word(value, 60) || "UTC", called = zoneCalled(zone);
+  if (!called) throw new Error(`"${zone}" is not a time zone. Write it like Europe/Stockholm.`);
+  const known = (await sql<{ name: string }>("select name from pg_timezone_names where name !~ '^(posix|right)/' order by name")).map(({ name }) => name), found = known.includes(zone) ? zone : known.find(name => zoneCalled(name) === called);
+  if (!found) throw new Error(`The database does not know the time zone "${zone}". Choose another one with the same clock.`);
+  return found;
 }
 function currency(value: unknown): string {
   const code = word(value, 3).toUpperCase();
@@ -73,7 +82,7 @@ export async function createSite(_: unknown, form: FormData): Promise<Result<{ t
     if (twin) return { twin: { id: twin.id, name: twin.name, host: readable(hosts.find(host => twin.hostnames.includes(host))!) } };
     // The id stands on every page of the website, so with many customers it says nothing about them.
     id = hosted() ? randomId(12) : `${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "site"}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
-    const values = [id, workspace.id, name, hosts, timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", hosted() ? HISTORY_MONTHS : null];
+    const values = [id, workspace.id, name, hosts, await timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", hosted() ? HISTORY_MONTHS : null];
     await tx(async db => {
       await roomFor("sites", workspace.id, db);
       await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months) values ($1, $2, $3, $4, $5, $6, $7, $8)", values);
@@ -115,7 +124,7 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   // A site from before the install had many customers keeps what it has.
   if (hosted() && (kept ?? Infinity) > HISTORY_MONTHS && kept !== site.retention_months) throw new Error(`Visits and events are kept for at most ${HISTORY_MONTHS} months.`);
   const unit = currency(form.get("currency")), convert = form.get("convert") === "on";
-  const values = [site.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), unit, word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, hosted() || (plans ? form.get("privacy_guard") === "on" : site.privacy_guard), kept, shortDays(form.get("short_days")), readAim(form.get("aim")), convert];
+  const values = [site.id, name, hostnames(form.get("hostnames")), await timezone(form.get("timezone")), unit, word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, hosted() || (plans ? form.get("privacy_guard") === "on" : site.privacy_guard), kept, shortDays(form.get("short_days")), readAim(form.get("aim")), convert];
   const counts = await tx(async db => {
     const { rows: [was] } = await db.query("select currency, convert from frondsight.sites where id = $1 for update", [site.id]);
     await db.query("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12, aim = $13, convert = $14 where id = $1", values);

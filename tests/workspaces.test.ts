@@ -244,7 +244,7 @@ describe("the people of a workspace", () => {
     const id = await workspaceIn("active"), { ann, bo, as } = await two(id), [{ name }] = await sql("select name from frondsight.workspaces where id = $1", [id]);
     for (const own of [ann.id, ann.id.toUpperCase()]) { expect(await as.ann.run(() => removeMember(id, own))).toEqual(refused("You cannot remove yourself.")); expect(await as.bo.run(() => setRole(id, own === ann.id ? bo.id : bo.id.toUpperCase(), "viewer"))).toEqual(refused("Another admin has to change your role.")); expect(await as.ann.run(() => setRole(id, own, "viewer"))).toEqual(refused(`You own ${name}, and nobody can change the role of its owner. Make another admin the owner first.`)); }
     off(); off = () => {}; await reset(); const home = await homeWorkspace(), at = await two(home), mine = at.ann.id.toUpperCase();
-    expect([await at.as.ann.run(() => removeMember(home, mine)), await at.as.ann.run(() => setRole(home, mine, "viewer")), await at.as.ann.run(() => resetPassword(mine))]).toEqual([refused("You cannot remove yourself."), refused("You own this install, and nobody can change the role of its owner. Make another admin the owner first."), refused("Change your own password below.")]);
+    expect([await at.as.ann.run(() => removeMember(home, mine)), await at.as.ann.run(() => setRole(home, mine, "viewer")), await at.as.ann.run(() => resetPassword(mine))]).toEqual([refused("You cannot remove yourself."), refused("You own this install, and nobody can change the role of its owner. Make another admin the owner first."), refused("You change your own password under Your account.")]);
   });
   it("always keep an admin, also when two act against each other at the same moment", async () => {
     for (let round = 0; round < 6; round++) {

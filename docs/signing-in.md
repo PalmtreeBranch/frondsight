@@ -23,11 +23,13 @@ A new mail makes the one before it useless, if you asked for both in the same br
 - **Google vouches only for some addresses**: those that end with `@gmail.com`, and those of companies that have their mail at Google. For any other one we send a mail of our own first.
 - **When you are new**, you go on to name your company, and choose no password. On an install of your own nobody new comes in this way. An admin adds them first, and then they join their Google account.
 
-You can also join a Google account with another address, under **Your account**. It keeps signing you in when the address at Google changes.
+You can also join a Google account with another address, under **Your account**. It keeps signing you in when the address at Google changes. When you change the address of your account here, it stops, and you join it again.
 
 ## A password
 
 It has at least 10 characters. Set one, change it or take it away under **Your account**. When it is lost, come in with a link by mail, and choose a new one there with six digits in place of the old one. On a service, "Lost your password?" on the page to sign in on sends a mail that does the same. On an install that sends no mail, an admin gives you another first password.
+
+On an install of your own, taking the password away needs six digits by mail, unless Google signs you in there. They show that a mail reaches you, because after that it is your only way in.
 
 A new password signs out every other browser, phone and connected app. Keys of your servers go on.
 
