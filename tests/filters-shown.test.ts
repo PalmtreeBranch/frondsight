@@ -169,6 +169,10 @@ describe("a row of a report", () => {
     // The comparison below says every way at once, and a subscription belongs to an account that can have had many visits.
     expect(table(revenue.html, "Revenue under every way to give credit").map(row => row.href)).toEqual([null, null]); expect(table((await shows(Revenue, { view: "recurring", split: "whole_link", range: "30d" })).html, "Recurring revenue by whole link")).toEqual([{ says: link, href: null }]);
   });
+  it("says one customer and several companies to whoever hears the table", async () => {
+    const said = [...(await shows(Sources, { range: "30d" })).html.matchAll(/aria-label="([^"]+)\. List them"/g)].map(match => match[1]);
+    expect(said).toEqual(["1 new company from Email", "1 new customer from Email", "2 new companies from No known visit", "1 new customer from No known visit"]);
+  });
 });
 
 describe("what a server told of an account during a visit", () => {

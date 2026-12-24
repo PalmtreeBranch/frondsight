@@ -35,4 +35,4 @@ export function SourceName({ by, value, names, href, next, tick, children }: { b
 }
 
 /** A number of new accounts or customers. A click lists them. */
-export const Behind = ({ href, label, children }: { href: string | null; /** What it is about, for whoever hears the table. */ label: string; children: string }) => (href && children && children !== "0" ? <Link className={styles.number} href={href} aria-label={`${children} ${label}. List them`} title="List them">{children}</Link> : <>{children}</>);
+export const Behind = ({ href, what: [one, many], where, children }: { href: string | null; /** Whom it counts, one of them and several, for whoever hears the table. */ what: [one: string, many: string]; /** "from Google" */ where: string; children: string }) => (href && children && children !== "0" ? <Link className={styles.number} href={href} aria-label={`${children} ${children === "1" ? one : many} ${where}. List them`} title="List them">{children}</Link> : <>{children}</>);
