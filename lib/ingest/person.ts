@@ -1,10 +1,10 @@
 import type { Queryable } from "../core/db.ts";
 import { forgetSite, type Site } from "../core/sites.ts";
-import { comeForward } from "../payments/owner.ts";
+import { comeForward, giveBack } from "../payments/owner.ts";
 import { moveAccount } from "../stripe/owner.ts";
 import { grown, tallyRoom } from "../usage/meter.ts";
 import { goneAmong, type Gone } from "./erase.ts";
-import { attributeAccounts, isUnique, itself, KNOWN, looking, settle, type Known } from "./identity.ts";
+import { attributeAccounts, isUnique, itself, KNOWN, looking, ONE, settle, type Known } from "./identity.ts";
 import { NO_SOURCE } from "./origin.ts";
 import { byAnother, claimVisits, isTaken, visitOf, type Visit } from "./visit.ts";
 
@@ -68,7 +68,7 @@ export async function sortOut(db: Queryable, site: Site, all: Named[], { leads =
 export async function join(db: Queryable, siteId: string, userId: string, accountId: string, trusted: boolean): Promise<boolean> {
   const { rowCount } = await db.query(
     `select 1 from frondsight.accounts a left join frondsight.users u on u.site_id = a.site_id and u.id = a.id
-     where a.site_id = $1 and a.id = $2 and a.is_user and a.made_by is null and coalesce(u.account_id, a.id) = a.id
+     where a.site_id = $1 and a.id = $2 and ${ONE} and a.made_by is null and coalesce(u.account_id, a.id) = a.id
        ${trusted ? "" : `and a.trusted_keys = '{}' and not exists (select 1 from frondsight.users o where o.site_id = $1 and o.account_id = $2 and o.id <> $2)
        and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = $2 and e.source <> 'browser')
        and not exists (select 1 from frondsight.subscriptions p where p.site_id = $1 and p.account_id = $2) and not exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.account_id = $2)`}`, [siteId, userId]);
@@ -76,10 +76,13 @@ export async function join(db: Queryable, siteId: string, userId: string, accoun
   return !!rowCount;
 }
 
-/** The account with this number turned out not to be the user with this number. What the user did goes back to them, and the account begins anew. */
-async function part(db: Queryable, siteId: string, id: string) {
-  for (const table of ["sessions", "events", "leads"]) await db.query(`update frondsight.${table} set account_id = null where site_id = $1 and account_id = $2 and user_id = $2`, [siteId, id]);
-  await db.query("update frondsight.users set account_id = null where site_id = $1 and id = $2 and account_id = $2", [siteId, id]);
+/** The account with this number turned out not to be the user with this number. What the user did and paid goes back to them, and the account begins anew. */
+export async function part(db: Queryable, siteId: string, id: string) {
+  await giveBack(db, siteId, id);
+  // A customer that your database ties to the company stays with it, whoever paid.
+  for (const table of ["sessions", "events", "leads"]) await db.query(`update frondsight.${table} t set account_id = null where t.site_id = $1 and t.account_id = $2 and t.user_id = $2${table === "events" ? " and not exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.account_id = $2 and c.customer_id = t.props ->> 'customer')" : ""}`, [siteId, id]);
+  const { rows: [user] } = await db.query(`update frondsight.users u set account_id = null where u.site_id = $1 and u.id = $2 and u.account_id = $2 returning ${grown("users", "u", "before.id = u.id")}`, [siteId, id]);
+  if (user) tallyRoom(db, user.grown);
   const { rows } = await db.query(`update frondsight.accounts a set is_user = false, props = '{}', trusted_keys = '{}', created_at = null, first_seen_at = null, last_seen_at = null, ${NO_SOURCE}
     where a.site_id = $1 and a.id = $2 returning ${grown("accounts", "a", "before.id = a.id")}`, [siteId, id]);
   if (rows.length) tallyRoom(db, rows[0].grown);

@@ -18,8 +18,8 @@ export type Reason = "new" | "renewal" | "change" | "manual";
 export interface Whose {
   /** The provider's own number of the customer. With `customerOf` it stands for them until an account is known. */
   customer: string | null;
-  /** The account that the shop named at the checkout. */
-  account: string | null;
+  /** The account that the shop named at the checkout. `vague` when that is the reference of a checkout, which has no name: it can be the id of the user as well. */
+  account: string | null; vague?: boolean;
   /** The signed in person that the shop named at the checkout. */
   user: string | null;
   /** The shop's own id of the customer, kept beside the customer over there. Nobody says whether it is an account or a user. */

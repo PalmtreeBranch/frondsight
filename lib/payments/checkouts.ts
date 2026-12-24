@@ -28,20 +28,20 @@ export const freshCheckout = (number: string | null | undefined, at: Date, now =
 export async function keepCheckout(site: Pick<Site, "id" | "workspace_id">, number: string, visit: string): Promise<void> {
   await storing(site, async db => {
     const { rows: [first] } = await db.query(`insert into frondsight.checkouts as c (site_id, key, visit) select $1, $2, $3 where exists (select 1 from frondsight.events e where e.site_id = $1 and e.dedupe_key = 'b:' || $3)
-      on conflict (site_id, key) do update set visit = excluded.visit where c.visit is null returning c.customer_id as customer, c.user_id as "user", ${there("c")} as waits`, [site.id, mark(number), visit]);
+      on conflict (site_id, key) do update set visit = excluded.visit where c.visit is null returning c.customer_id as customer, c.user_id as "user", c.named, ${there("c")} as waits`, [site.id, mark(number), visit]);
     if (!first?.waits) return;
-    if (first.customer) await tieVisit(db, site.id, first.customer, visit, first.user);
+    if (first.customer) await tieVisit(db, site.id, first.customer, visit, first.user, first.named);
     else if (number.startsWith("cs_")) await tieGuest(db, site.id, `st:${number}`, visit, first.user);
   });
 }
 
 /** Payments with such numbers are written down. Gives back the visits that came with them, and leaves whom they named here for those that are still to come. */
-export async function visitsWith(db: Queryable, siteId: string, paid: { number: string; customer: string | null; user: string | null }[]): Promise<Map<string, string>> {
+export async function visitsWith(db: Queryable, siteId: string, paid: { number: string; customer: string | null; user: string | null; /** It names the account itself. */ named: boolean }[]): Promise<Map<string, string>> {
   const numbers = new Map(paid.map(({ number }) => [mark(number), number]));
   if (!numbers.size) return new Map();
   // In one order for all, so that no two wait for each other. A payment and its subscription have one number.
-  const { rows } = await db.query(`insert into frondsight.checkouts as c (site_id, key, customer_id, user_id) select $1, t.key, max(t.customer), max(t.person) from unnest($2::text[], $3::text[], $4::text[]) as t (key, customer, person) group by t.key order by t.key
-    on conflict (site_id, key) do update set customer_id = coalesce(c.customer_id, excluded.customer_id), user_id = coalesce(c.user_id, excluded.user_id) returning c.key, c.visit`, [siteId, paid.map(({ number }) => mark(number)), paid.map(({ customer }) => customer), paid.map(({ user }) => user)]);
+  const { rows } = await db.query(`insert into frondsight.checkouts as c (site_id, key, customer_id, user_id, named) select $1, t.key, max(t.customer), max(t.person), bool_or(t.named) from unnest($2::text[], $3::text[], $4::text[], $5::boolean[]) as t (key, customer, person, named) group by t.key order by t.key
+    on conflict (site_id, key) do update set customer_id = coalesce(c.customer_id, excluded.customer_id), user_id = coalesce(c.user_id, excluded.user_id), named = c.named or excluded.named returning c.key, c.visit`, [siteId, paid.map(({ number }) => mark(number)), paid.map(({ customer }) => customer), paid.map(({ user }) => user), paid.map(({ named }) => named)]);
   return new Map(rows.filter(row => row.visit).map(row => [numbers.get(row.key)!, row.visit as string]));
 }
 /** Somebody who was erased paid, so nobody waits for that page. */

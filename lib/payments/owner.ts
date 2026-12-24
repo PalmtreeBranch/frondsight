@@ -19,8 +19,9 @@ import { sql, type Queryable } from "../core/db.ts";
 import { sha256 } from "../core/secret.ts";
 import type { Site } from "../core/sites.ts";
 import { forget, goneAmong, type Gone } from "../ingest/erase.ts";
-import { attributeAccounts, isUnique, itself, standing, touchAccount } from "../ingest/identity.ts";
+import { attributeAccounts, BARE, isUnique, itself, ONE, settle, standing, touchAccount } from "../ingest/identity.ts";
 import { NO_SOURCE } from "../ingest/origin.ts";
+import { join, part } from "../ingest/person.ts";
 import { byAnother, claimVisits, type Visit } from "../ingest/visit.ts";
 import { linkCustomer, moveAccount } from "../stripe/owner.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
@@ -47,7 +48,7 @@ export const standsIn = (account: string | null, customer: string | null): boole
 /** What the account of a customer says, and null for one that only stands in. As long as nobody but a visit tied them, which is what `loose` means, the number of somebody else who paid in it says as little as their own. */
 const known = (account: string | null, customer: string | null, loose: boolean): string | null => (standsIn(account, customer) || (loose && (account!.startsWith("cus_") || !!whoIs(account!))) ? null : account);
 /** The account that a visit gives a customer. For one who was tied by a visit before, only a real one counts, or they would go back and forth between two numbers. Where somebody else is signed in than the payment names, the visit says nothing. */
-const seenIn = (visit: Found | null, customer: string | null, loose: boolean, user: string | null): string | null => { const account = visit && !byAnother(visit, user) ? visit.accountId ?? visit.home : null; return loose ? known(account, customer, true) : account; };
+const seenIn = (visit: Found | null, customer: string | null, loose: boolean, user: string | null): string | null => { const account = visit && !byAnother(visit, user) ? visit.accountId ?? (user && visit.others?.some(id => id !== user) ? null : visit.home) : null; return loose ? known(account, customer, true) : account; };
 
 /** SQL, for payments as `e` with their accounts as `a`: nobody knows what led to it. There is no account, or one that only stands in, and no visit is known of it. */
 export const LONE = `(a.channel is null and (e.account_id is null or e.account_id = e.props ->> 'customer' or e.account_id ~ '^buyer_[0-9a-f]{12}$'))`;
@@ -58,14 +59,16 @@ const numbered = (id: string) => `exists (select 1 from frondsight.stripe_custom
 /** Payments that never come back, under every key by which somebody can tell of them. Only a hash of each is kept. */
 export const leaveOut = (db: Queryable, siteId: string, keys: string[]) => forget(db, siteId, "payment", keys);
 
-/** `home` is for a visit that nobody signed in to: the account that the same visitor has everywhere else, when they agreed to be known again and it is only one. */
-type Found = Visit & { home: string | null };
+/** `home` is for a visit that nobody signed in to: the account that the same visitor has everywhere else, when they agreed to be known again and it is only one. `others` are the users who were signed in there: of somebody else at the same computer it says nothing. */
+type Found = Visit & { home: string | null; others: string[] | null };
 /** The visits with these keys, as far as they are here. Somebody can be signing in in one of them just now, and either sees what the other has done. */
 export async function visitsBy(db: Queryable, siteId: string, keys: string[]): Promise<Map<string, Found>> {
   if (!keys.length) return new Map();
-  const { rows } = await db.query(`select e.dedupe_key as key, s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId", e.path,
-      case when s.account_id is null and s.visitor_id ~ '^[pa]' then (select min(o.account_id) from frondsight.sessions o where o.site_id = s.site_id and o.visitor_id = s.visitor_id and (o.user_id = s.user_id) is not false having count(distinct o.account_id) = 1) end as home
-    from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id where e.site_id = $1 and e.dedupe_key = any($2) order by s.id for update of s`, [siteId, keys.map(key => `b:${key}`)]);
+  const { rows } = await db.query(`select e.dedupe_key as key, s.id as "sessionId", s.visitor_id as "visitorId", s.account_id as "accountId", s.user_id as "userId", e.path, elsewhere.home, elsewhere.others
+    from frondsight.events e join frondsight.sessions s on s.site_id = e.site_id and s.id = e.session_id left join lateral (
+      select min(o.account_id) as home, array_agg(distinct o.user_id) filter (where o.account_id is not null and o.user_id is not null) as others from frondsight.sessions o
+      where s.account_id is null and s.visitor_id ~ '^[pa]' and o.site_id = s.site_id and o.visitor_id = s.visitor_id and (o.user_id = s.user_id) is not false having count(distinct o.account_id) = 1) elsewhere on true
+    where e.site_id = $1 and e.dedupe_key = any($2) order by s.id for update of s`, [siteId, keys.map(key => `b:${key}`)]);
   return new Map(rows.map(({ key, ...visit }) => [key.slice(2), visit]));
 }
 /** Which of these visits are here at all, and whose they are so far. */
@@ -144,19 +147,25 @@ const PAID_BEFORE = `a.created_at is null and exists (select 1 from frondsight.e
  * Gives a visit to the account it led to, unless it belongs to somebody else already. The payment names it, so it counts as
  * well where nobody has said when the account began. Whoever paid there before without saying who they are turns out to be
  * this account: `gone` are the numbers that stood in for them until now. `claimed` is true when nobody had the visit yet.
- * Where somebody else is signed in, both are theirs.
+ * Where somebody else is signed in, both are theirs. And where the page knew only the user, who was an account by themself,
+ * they are in this one from now on: `joined`. That moves all of a person, so it takes a payment that names the account itself,
+ * which is what `sure` says. A customer of a company can pay while somebody else is signed in.
  */
-async function give(db: Queryable, siteId: string, visit: Visit, account: string, user: string | null): Promise<{ gone: string[]; claimed: boolean }> {
-  if (visit.accountId !== account && byAnother(visit, user)) return { gone: [], claimed: false };
+async function give(db: Queryable, siteId: string, visit: Visit, account: string, user: string | null, sure = false): Promise<{ gone: string[]; claimed: boolean; joined: string | null }> {
+  if (visit.accountId !== account && byAnother(visit, user)) return { gone: [], claimed: false, joined: null };
+  // Another user by themself is no account that this one can be in.
+  const joined = sure && visit.accountId && visit.accountId === visit.userId && visit.accountId !== account && !(await db.query("select 1 from frondsight.accounts where site_id = $1 and id = $2 and is_user", [siteId, account])).rowCount && (await join(db, siteId, visit.accountId, account, true)) ? visit.accountId : null;
+  if (joined) visit.accountId = account;
   const who = user ?? visit.userId, gone = visit.accountId !== account && !standsIn(account, null) && (visit.accountId || /^[pa]/.test(visit.visitorId)) ? await forward(db, siteId, visit, account, { who }) : [];
   if (gone.includes(visit.accountId!)) visit.accountId = account;
-  if (visit.accountId && visit.accountId !== account) return { gone, claimed: false };
-  const claimed = !visit.accountId || !!(user && !visit.userId);
+  if (visit.accountId && visit.accountId !== account) return { gone, claimed: false, joined };
+  // Whoever agreed to be known again can have been here before or since without saying who they are.
+  const claimed = !visit.accountId || !!(user && !visit.userId) || (/^[pa]/.test(visit.visitorId) && !!(await db.query("select 1 from frondsight.sessions where site_id = $1 and visitor_id = $2 and account_id is null and (user_id is null or user_id = $3) limit 1", [siteId, visit.visitorId, who])).rowCount);
   if (claimed) await claimVisits(db, siteId, visit, who, account);
   const { rowCount: older } = await db.query(`select 1 from frondsight.accounts a where a.site_id = $1 and a.id = $2 and ${PAID_BEFORE}`, [siteId, account]);
   await attributeAccounts(db, siteId, account, { named: !older });
   visit.accountId = account; visit.userId ??= user;
-  return { gone, claimed };
+  return { gone, claimed, joined };
 }
 
 /**
@@ -192,12 +201,44 @@ interface Forward { sure?: boolean; user?: boolean; who?: string | null }
 async function forward(db: Queryable, siteId: string, visit: { accountId: string | null; visitorId: string }, account: string, { sure = false, user, who = null }: Forward = {}): Promise<string[]> {
   const { rows } = await db.query(`with theirs as (select $3::text as id union select s.account_id from frondsight.sessions s where s.site_id = $1 and s.visitor_id = $4 and $4 ~ '^[pa]' and (s.user_id = $5::text) is not false)
     select t.id from theirs t where t.id <> $2 and ${standing("t.id")} and not ${numbered("$2")} order by t.id limit 20`, [siteId, account, visit.accountId, visit.visitorId, who]);
-  for (const { id } of rows) {
-    // A payment that is just written down holds the customer, and then it is here as well when this goes on.
-    await db.query("update frondsight.stripe_customers set made_by = coalesce(made_by, $3) where site_id = $1 and account_id = $2", [siteId, id, sure ? null : HEARSAY]);
-    await moveAccount(db, siteId, id, account, user);
-  }
+  for (const { id } of rows) await giveWay(db, siteId, id, account, sure, user);
   return rows.map(row => row.id as string);
+}
+/** All that stands under a number goes to the account that it stood in for. */
+async function giveWay(db: Queryable, siteId: string, number: string, account: string, sure: boolean, user?: boolean) {
+  // A payment that is just written down holds the customer, and then it is here as well when this goes on.
+  await db.query("update frondsight.stripe_customers set made_by = coalesce(made_by, $3) where site_id = $1 and account_id = $2", [siteId, number, sure ? null : HEARSAY]);
+  await moveAccount(db, siteId, number, account, user);
+}
+
+/**
+ * What these users paid while nobody knew which account they are in stands under a number. It goes along with them into the one
+ * that they are in from now on. Without `account` each of them is one by themself. `sure` is as for `comeForward`.
+ */
+export async function bringPaid(db: Queryable, siteId: string, users: string[], account: string | null = null, sure = true): Promise<void> {
+  // Of whom only a visit has spoken so far, or nobody: a payment that names one of these users says it better.
+  if (sure) for (const { customer, home } of (await db.query(`select c.customer_id as customer, min(coalesce($3, e.user_id)) as home from frondsight.events e join frondsight.stripe_customers c on c.site_id = e.site_id and c.customer_id = e.props ->> 'customer'
+    where e.site_id = $1 and e.user_id = any($2) and e.source <> 'browser' and (c.made_by = '${HEARSAY}' or c.account_id = c.customer_id) group by c.customer_id order by c.customer_id`, [siteId, users, account])).rows) await tieCustomer(db, siteId, customer, home);
+  const { rows } = await db.query(`select t.id, min(t.home) as home, bool_or(t.named) as named from (select distinct e.account_id as id, coalesce($3, e.user_id) as home, e.source <> 'browser' as named from frondsight.events e where e.site_id = $1 and e.user_id = any($2)
+      union select s.account_id, coalesce($3, s.user_id), false from frondsight.sessions s where s.site_id = $1 and s.user_id = any($2)) t
+    where t.id <> t.home and ${standing("t.id")} and not ${numbered("t.home")} group by t.id order by t.id`, [siteId, users, account]);
+  // Where no payment names the user, only the visit in which it was made says that it was them.
+  for (const { id, home, named } of rows) await giveWay(db, siteId, id, home, sure && named);
+}
+/**
+ * The other way around: a company goes by the number of a user who was an account by themself, see `part`. What the user paid
+ * stands under the number of the customer again, until somebody says which account they are in. A payment that names no user
+ * stays with the company, and so does a customer that your database ties to it.
+ */
+export async function giveBack(db: Queryable, siteId: string, id: string): Promise<void> {
+  const { rows } = await db.query(`update frondsight.stripe_customers c set account_id = c.customer_id, made_by = null where c.site_id = $1 and c.account_id = $2 and c.customer_id <> $2 and ${OURS}
+    and exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = $2 and e.user_id = $2 and e.props ->> 'customer' = c.customer_id) returning c.customer_id as customer, ${grown("stripe_customers", "c", "before.customer_id = c.customer_id")}`, [siteId, id]);
+  const customers = rows.map(row => row.customer as string).sort();
+  tallyRoom(db, rows.reduce((sum, row) => sum + row.grown, 0));
+  for (const customer of customers) await touchAccount(db, siteId, { id: customer, trusted: true });
+  if (customers.length) for (const [table, whose] of [["subscriptions", "customer_id"], ["events", "props ->> 'customer'"]]) await db.query(`update frondsight.${table} set account_id = ${whose} where site_id = $1 and account_id = $2 and ${whose} = any($3)`, [siteId, id, customers]);
+  // A guest at Stripe has no number. What went back of their payment names nobody.
+  await db.query(`update frondsight.events b set account_id = null where b.site_id = $1 and b.account_id = $2 and b.source = 'stripe' and b.user_id is null and b.props ->> 'payment' = any(array(select e.props ->> 'payment' from frondsight.events e where e.site_id = $1 and e.account_id = $2 and e.user_id = $2 and e.source = 'stripe' and e.props ->> 'customer' is null))`, [siteId, id]);
 }
 
 /**
@@ -205,14 +246,14 @@ async function forward(db: Queryable, siteId: string, visit: { accountId: string
  * that customer. It ends as if the page had been first, and `user` is whom the payment named. Everything is looked at once
  * more after it is locked, because the buyer can be signing in just now.
  */
-export async function tieVisit(db: Queryable, siteId: string, customer: string, key: string, user: string | null): Promise<void> {
+export async function tieVisit(db: Queryable, siteId: string, customer: string, key: string, user: string | null, named: boolean): Promise<void> {
   const link = (await db.query("select account_id, made_by from frondsight.stripe_customers where site_id = $1 and customer_id = $2 for update", [siteId, customer])).rows[0], tied: string | null = link?.account_id ?? null, loose = link?.made_by === HEARSAY;
   const visit = (await visitsBy(db, siteId, [key])).get(key);
   if (!visit) return;
   const account = known(tied, customer, loose) ?? seenIn(visit, customer, loose, user) ?? tied ?? customer;
   if (account !== tied) { await tieCustomer(db, siteId, customer, account); await hearsay(db, siteId, [customer]); }
   await touchAccount(db, siteId, { id: account, trusted: true });
-  await give(db, siteId, visit, account, user);
+  await give(db, siteId, visit, account, user, named && !loose && account === tied);
 }
 /**
  * The same for a guest at Stripe, who has no number. All that is known is `payment`, the key under which the money was stored.
@@ -228,7 +269,7 @@ export async function tieGuest(db: Queryable, siteId: string, payment: string, k
   if (paid.account && paid.account !== account) await moveAccount(db, siteId, paid.account, account);
   // What went back of it goes along.
   if (!paid.account) await db.query("update frondsight.events e set account_id = $4 where e.site_id = $1 and e.account_id is null and e.id = any(array(select $2::bigint union select b.id from frondsight.events b where b.site_id = $1 and b.source = 'stripe' and b.props ->> 'payment' = $3))", [siteId, paid.id, paid.number, account]);
-  await give(db, siteId, visit, account, user);
+  await give(db, siteId, visit, account, user, !!known(paid.account, null, false));
 }
 
 /** What is left of customers of Stripe whose payment turned out to be that of an order, when nothing else is here of them. `accounts` are visits that stood in for one. */
@@ -264,8 +305,11 @@ export class Owners {
   private readonly loose = new Set<string>();
   /** Which accounts are users by themselves, or are none, as far as a payment on this page says it. */
   private readonly people = new Map<string, boolean>();
-  /** Which accounts are here, and whether each is a user by themself. */
-  private accounts = new Map<string, boolean>(); private users = new Map<string, string | null>(); private visits = new Map<string, Found>();
+  /** Which accounts are here, whether each is a user by themself, and whether only payments have spoken of it. Which users are here, and the account that each is in. */
+  private accounts = new Map<string, { alone: boolean; bare: boolean }>(); private users = new Map<string, string | null>(); private visits = new Map<string, Found>();
+  /** Users of whom a payment on this page is the first word, and those of them who are still to be written down. */
+  private readonly heard = new Set<string>(); private readonly folk = new Map<string, string | null>();
+  private asked: { customers: string[]; visits: string[]; ids: string[] } = { customers: [], visits: [], ids: [] };
   /** The visits that came to the page after paying, by the number of the checkout in its address. */
   private back = new Map<string, string>();
   /** What has an account on this page, and by customer that of which nobody has named the account, see `hold`. */
@@ -283,15 +327,51 @@ export class Owners {
     owners.own = rules?.own_accounts === true; owners.fixed = rules?.accounts_fixed === true;
     // Everybody locks in this order: the number of a checkout, the customer, the visit. The number is only looked up where nothing else names a visit that is here.
     const erased = await goneAmong(db, site.id, { customer: customers, user: all.map(({ who }) => who.user) }), here = await visitsAmong(db, site.id, some(all.map(({ who }) => who.visit)));
-    owners.back = await visitsWith(db, site.id, all.flatMap(({ who, customer, checkout }) => (checkout && !(who.visit && here.has(who.visit)) && !erased("customer", customer) ? [{ number: checkout, customer, user: erased("user", who.user) ? null : who.user }] : [])));
-    if (customers.length || others.length || here.size) for (const { customer_id, account_id, loose } of (await db.query(`select customer_id, account_id, made_by is not distinct from '${HEARSAY}' as loose from frondsight.stripe_customers where site_id = $1 and customer_id = any($2) order by customer_id for update`, [site.id, some([...customers, ...others, ...here.values()])])).rows) { owners.links.set(customer_id, account_id); if (loose) owners.loose.add(customer_id); }
-    owners.visits = await visitsBy(db, site.id, [...new Set([...here.keys(), ...owners.back.values()])]);
-    if (ids.length) {
-      owners.accounts = new Map((await db.query("select id, is_user from frondsight.accounts where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => [row.id as string, row.is_user as boolean]));
-      owners.users = new Map((await db.query("select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [site.id, ids])).rows.map(row => [row.id as string, row.account_id as string | null]));
-    }
+    owners.back = await visitsWith(db, site.id, all.flatMap(({ who, customer, checkout }) => (checkout && !(who.visit && here.has(who.visit)) && !erased("customer", customer) ? [{ number: checkout, customer, user: erased("user", who.user) ? null : who.user, named: !!who.account }] : [])));
+    owners.asked = { customers: some([...customers, ...others, ...here.values()]), visits: [...new Set([...here.keys(), ...owners.back.values()])], ids };
+    await owners.look();
+    for (const paid of all) paid.who = owners.meant(paid);
     owners.gone = await goneAmong(db, site.id, { account: [...ids, ...customers, ...owners.links.values()], user: ids, customer: customers, payment: payments });
     return owners;
+  }
+
+  /** What is known of all that this page is about. */
+  private async look() {
+    const { db, siteId, links, loose, asked: { customers, visits, ids } } = this;
+    links.clear(); loose.clear();
+    if (customers.length) for (const row of (await db.query(`select customer_id, account_id, made_by is not distinct from '${HEARSAY}' as loose from frondsight.stripe_customers where site_id = $1 and customer_id = any($2) order by customer_id for update`, [siteId, customers])).rows) { links.set(row.customer_id, row.account_id); if (row.loose) loose.add(row.customer_id); }
+    this.visits = await visitsBy(db, siteId, visits);
+    if (!ids.length) return;
+    this.accounts = new Map((await db.query(`select a.id, ${ONE} as alone, ${BARE} as bare from frondsight.accounts a where a.site_id = $1 and a.id = any($2)`, [siteId, ids])).rows.map(({ id, ...row }) => [id as string, row as { alone: boolean; bare: boolean }]));
+    this.users = new Map((await db.query("select id, account_id from frondsight.users where site_id = $1 and id = any($2)", [siteId, ids])).rows.map(row => [row.id as string, row.account_id as string | null]));
+  }
+
+  /**
+   * Brings people into the accounts that payments name beside them, the newest last, before anybody is asked whose one is. It
+   * goes as if your server had said the same, see `sortOut`, but for two things. Whoever is in another account already stays
+   * there, because a subscription repeats what was true when it began. And a payment does not say that people share accounts
+   * here in general: one company takes the money for several products, and each has its own ids.
+   */
+  async seat(all: Whose[]): Promise<void> {
+    const { db, siteId, accounts, users } = this, beside = new Map<string, string>(), called = new Set<string>(), long = new Set<string>(); let news = false;
+    for (const { account, user, external } of all) {
+      for (const id of [account, external]) if (id && isUnique(id) && !this.gone("account", id)) long.add(id);
+      if (!account || this.gone("account", account)) continue;
+      const into = (isUnique(account) && !accounts.has(account) ? users.get(account) : null) ?? account;
+      called.add(account);
+      if (user && into !== user && !this.gone("user", user)) beside.set(user, into);
+    }
+    const others = new Set(beside.values());
+    for (const id of [...new Set([...called, ...long, ...beside.keys()])].sort()) {
+      const next = beside.get(id); let home = users.get(id), alone = accounts.get(id)?.alone === true && (home ?? id) === id;
+      // A company goes by the number of somebody who was an account by themself until now.
+      if (alone && home !== undefined && !isUnique(id) && (others.has(id) || (this.own && called.has(id)))) { await part(db, siteId, id); home = null; alone = false; news = true; }
+      if (next && alone) news = (await join(db, siteId, id, next, true)) || news;
+      // They are here and in no account so far. A long id that names an account is that of the user as well.
+      else if (home === null && (next || long.has(id))) { await touchAccount(db, siteId, { id: next ?? id, trusted: true, user: !next }); await settle(db, siteId, id, next ?? id); news = true; }
+    }
+    if (news) await this.look();
+    for (const [user, account] of beside) if (!this.users.has(user)) { this.users.set(user, account); this.heard.add(user); }
   }
 
   /**
@@ -299,7 +379,7 @@ export class Owners {
    * name of an account. A long one stands for the account the user is in, and a short one is what it is called.
    */
   private named({ account, user, external, hints }: Whose): string | null {
-    const inside = (id: string) => this.users.get(id) ?? (this.accounts.get(id) || (this.accounts.has(id) && isUnique(id)) ? id : null), alone = (id: string) => itself({ own_accounts: this.own, accounts_fixed: this.fixed }, id, { named: this.accounts.has(id) });
+    const inside = (id: string) => this.users.get(id) ?? (this.accounts.get(id)?.alone || (this.accounts.has(id) && isUnique(id)) ? id : null), alone = (id: string) => itself({ own_accounts: this.own, accounts_fixed: this.fixed }, id, { named: this.accounts.get(id)?.bare === false });
     const here = (id: string) => (this.accounts.has(id) ? id : this.users.get(id) === null ? alone(id) : null);
     const sure = (account && isUnique(account) && !this.accounts.has(account) ? this.users.get(account) : null) ?? account ?? (user ? inside(user) ?? alone(user) : null) ?? (external && !this.unclear(external) ? inside(external) ?? here(external) : null);
     if (user && sure && (sure === user || sure === account)) this.people.set(sure, sure === user && this.people.get(sure) !== false);
@@ -308,8 +388,14 @@ export class Owners {
     const found = new Set(hints.flatMap(hint => (isUnique(hint) ? inside(hint) : null) ?? here(hint) ?? []));
     return found.size === 1 ? [...found][0] : null;
   }
-  /** Beside a customer stands an id that is a user in some account here, and as short as it is, it can be another account as well. */
-  private unclear(id: string | null): boolean { const home = id && !isUnique(id) ? this.users.get(id) : null; return !!home && home !== id; }
+  /** Beside a customer stands an id that is a user here who is no account, and as short as it is, it can be another account as well. */
+  private unclear(id: string | null): boolean { return !!id && !isUnique(id) && this.users.has(id) && this.users.get(id) !== id && (this.users.get(id) !== null || !this.accounts.has(id)); }
+  /** An id without a name, as the reference of a checkout has none, is the user when that is who was signed in on the page. */
+  private meant(paid: Paid): Whose {
+    const { who } = paid, signedIn = this.visit(paid)?.userId;
+    if (!signedIn || (who.user ?? signedIn) !== signedIn) return who;
+    return { ...who, user: [who.vague ? who.account : null, who.external].includes(signedIn) ? signedIn : who.user, account: who.vague && who.account === signedIn ? null : who.account, external: who.external === signedIn ? null : who.external };
+  }
 
   /**
    * For `touchAccount`: whether an account is one user. It is when a payment names nobody but that user, and it is not when the
@@ -338,9 +424,9 @@ export class Owners {
     if (!this.loose.has(customer) && !standsIn(account, customer)) this.open.delete(customer);
   }
   /** What was known by a number until now belongs to this account. */
-  rename(number: string, account: string) {
+  rename(number: string, account: string, sure = false) {
     for (const thing of this.held) if (thing.account === number) thing.account = account;
-    for (const [customer, tied] of this.links) if (tied === number) { this.links.set(customer, account); this.loose.add(customer); }
+    for (const [customer, tied] of this.links) if (tied === number) { this.links.set(customer, account); if (!sure) this.loose.add(customer); }
     for (const visit of this.visits.values()) { if (visit.accountId === number) visit.accountId = account; if (visit.home === number) visit.home = account; }
   }
 
@@ -350,30 +436,35 @@ export class Owners {
    * for a list that is read from the newest to the oldest: what was said about a customer on the pages before is newer.
    */
   async find(paid: Paid, stored: string | null = null, { only = false, past = false, corrected = false }: { only?: boolean; past?: boolean; /** It is the customer itself that says so. */ corrected?: boolean } = {}): Promise<Owner | null> {
-    const { who, customer, checkout } = paid, named = this.named(who), tied = customer ? this.links.get(customer) ?? null : null, visit = this.visit(paid);
+    const { who, customer, checkout } = paid, written = this.named(who), tied = customer ? this.links.get(customer) ?? null : null, visit = this.visit(paid);
     // A number that stands in for an account says nothing, and what a visit has said about the customer is no more than that.
-    const loose = !!customer && this.loose.has(customer), firm = named ?? (loose && stored === tied ? null : known(stored, customer, loose)), theirs = known(tied, customer, loose);
+    const loose = !!customer && this.loose.has(customer), kept = loose && stored === tied ? null : known(stored, customer, loose), theirs = known(tied, customer, loose);
+    // Whoever is named by their own id can have gone over to another account since then. What they paid before stays where it was.
+    const named = written && kept && ![who.account, who.user, who.external, ...who.hints].includes(written) ? kept : written, firm = named ?? kept;
     if ([named, tied, who.external, customer].some(id => this.gone("account", id)) || this.gone("customer", customer) || (!this.own && [who.user, who.external].some(id => this.gone("user", id) || this.gone("account", id)))) { if (checkout) await forgetCheckout(this.db, this.siteId, checkout); return null; }
     const user = this.gone("user", who.user) ? null : who.user, sure = firm ?? theirs ?? seenIn(visit, customer, loose, user), said = !!(named ?? visit);
     // Without a payment there has to be somebody who can pay later on.
     if (only && !sure && !(visit && customer)) return { account: null, user, visit, said };
+    // Whoever is named as a user is written down as one, as your server would do it, so that all they paid is found once their account is known.
+    if (user && (!this.users.has(user) || this.heard.has(user))) { const home = this.users.get(user) ?? (named === user ? user : null); this.users.set(user, home); this.folk.set(user, home); this.heard.delete(user); }
     const key = this.keyOf(paid), account = sure ?? (this.unclear(who.external) ? null : who.external) ?? tied ?? customer ?? stored ?? (key ? buyerOf(key) : null);
     if (!account) return { account, user, visit, said };
     // What was here already ties nobody anew: reading the past again must not undo what a newer payment said. That one's visit says less than a name.
     if (customer && account !== tied && (!theirs || (account !== stored && !(past && !this.young.has(customer) && !(loose && named))))) await this.tie(customer, account, corrected, !firm && !!sure);
     // Until now only a page or a visit had said so.
     else if (customer && loose && named && named === tied) await this.confirm(customer, named);
-    if (visit) await this.claim(visit, account, user);
+    if (visit) await this.claim(visit, account, user, !!who.account && account === written);
     return this.hold({ account, user, visit, said }, customer);
   }
   /** The visit goes to the account that paid, with all that hangs on it. */
-  private async claim(visit: Found, account: string, user: string | null) {
+  private async claim(visit: Found, account: string, user: string | null, sure: boolean) {
     const { db, siteId } = this, theirs = [...this.visits.values()].filter(({ visitorId }) => visitorId === visit.visitorId);
     // The account has to be there to take its source from the visit.
     await touchAccount(db, siteId, { id: account, trusted: true, user: this.isUser(account) });
     // Somebody who paid in a visit of theirs can stand on this page as well, and so can the number that this account is. Both are only known as such once they are written down.
     if (theirs.some(({ accountId }) => accountId && accountId !== account && (this.fresh.has(accountId) || this.fresh.has(account)))) await this.save();
-    const { gone, claimed } = await give(db, siteId, visit, account, user);
+    const { gone, claimed, joined } = await give(db, siteId, visit, account, user, sure);
+    if (joined) { this.rename(joined, account, true); this.users.set(joined, account); this.accounts.delete(joined); this.people.set(account, false); }
     for (const number of gone) this.rename(number, account);
     // The other pages of the visit go along, and so does every visit of somebody who agreed to be known again, except for those of somebody else at the same computer.
     if (claimed) for (const other of theirs) if ((other.sessionId === visit.sessionId || /^[pa]/.test(visit.visitorId)) && (other.accountId ?? account) === account && !byAnother(other, visit.userId)) { other.accountId = account; other.userId ??= visit.userId; }
@@ -407,6 +498,15 @@ export class Owners {
     if (await tieCustomer(this.db, this.siteId, customer, account, corrected, this.isUser(account))) this.rename(before, account);
     if (heard) await hearsay(this.db, this.siteId, [customer]);
   }
+  /** Writes down the users that are new. Who came to a page in this very moment is here already, and in no account yet. */
+  private async writeFolk() {
+    const { db, siteId } = this, people = [...this.folk].sort(([a], [b]) => (a < b ? -1 : 1));
+    this.folk.clear();
+    if (!people.length) return;
+    const { rows } = await db.query(`insert into frondsight.users as u (site_id, id, account_id) select $1, t.id, t.account from unnest($2::text[], $3::text[]) as t (id, account) on conflict (site_id, id) do nothing returning u.id, ${sizeOf("users", "u")} as bytes`, [siteId, people.map(([id]) => id), people.map(([, account]) => account)]), made = new Set(rows.map(row => row.id));
+    tallyRoom(db, rows.reduce((sum, row) => sum + row.bytes, 0));
+    for (const [id, account] of people) if (account && !made.has(id)) { await touchAccount(db, siteId, { id: account, trusted: true, user: this.isUser(account) }); await settle(db, siteId, id, account); }
+  }
   /**
    * Writes down the customers that are new, before their payments are. From here on the rows are locked, so a database of the
    * shop that names an account for one of them waits. When it was faster, its word counts more than a number that stands in.
@@ -414,6 +514,7 @@ export class Owners {
   async save() {
     const { db, siteId, links } = this, news = [...this.fresh].sort().map((customer): [string, string] => [customer, links.get(customer)!]);
     this.fresh.clear();
+    await this.writeFolk();
     if (!news.length) return;
     const made = await writeDown(db, siteId, news), first = news.filter(([customer]) => made.has(customer));
     if (first.length) await claimPayments(db, siteId, first);

@@ -42,6 +42,7 @@ export function tick(): Promise<TickReport> {
 
 /** What is left of old events: payments, also those whose amount is left out because a provider tells of them too, leads, and the turns that a customer took. */
 const LASTING = `(revenue is not null or was is not null or name in ('${[LEAD, ...LIFECYCLE].join("', '")}'))`;
+const NEVER = (row: string) => `coalesce(${row}.last_seen_at, ${row}.first_seen_at) is null`;
 /** Each looks for up to $3 rows of site $1 from before $2 and takes them away. */
 const OLD: { size: number; visits?: boolean; people?: boolean; text: string }[] = [
   // A lead can become a customer long after its visit is gone, so it takes along where that visit came from, and nothing else.
@@ -55,7 +56,9 @@ const OLD: { size: number; visits?: boolean; people?: boolean; text: string }[] 
   // A lead that was tied to one of them just now is asked about it first, the next time.
   { size: 5_000, visits: true, text: `with old as (select id from frondsight.sessions s where site_id = $1 and started_at < $2 and not exists (select 1 from frondsight.leads l where l.site_id = $1 and l.session_id = s.id) limit $3), gone as (delete from frondsight.sessions t where t.site_id = $1 and t.id = any(array(select id from old)) returning 1)
     select (select count(*) from old) as found, (select count(*) from gone) as gone` },
-  { size: 5_000, people: true, text: `with old as (select id from frondsight.users u where site_id = $1 and last_seen_at < $2 and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.user_id = u.id) limit $3), gone as (delete from frondsight.users t where t.site_id = $1 and t.id = any(array(select id from old)) and t.last_seen_at < $2 returning 1)
+  // Whoever was only named by a payment was never seen. They stay for as long as there is one, or a subscription of theirs.
+  { size: 5_000, people: true, text: `with old as (select id from frondsight.users u where site_id = $1 and (last_seen_at < $2 or (${NEVER("u")} and not exists (select 1 from frondsight.subscriptions p where p.site_id = $1 and p.account_id = u.account_id))) and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.user_id = u.id) limit $3),
+      gone as (delete from frondsight.users t where t.site_id = $1 and t.id = any(array(select id from old)) and (t.last_seen_at < $2 or ${NEVER("t")}) returning 1)
     select (select count(*) from old) as found, (select count(*) from gone) as gone` },
   // What was sent stays noted for as long as it can come up again: while the account is there, and with it the event that the alert counts from.
   { size: 5_000, people: true, text: `with old as (select f.id from frondsight.alert_firings f where f.site_id = $1 and f.fired_at < $2 and not (exists (select 1 from frondsight.accounts a where a.site_id = $1 and a.id = f.account_id)

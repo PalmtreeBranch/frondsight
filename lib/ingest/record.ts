@@ -215,11 +215,13 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     let running: Running | undefined = found?.id ? found : undefined;
     let home: string | null = named ?? found?.home ?? null;
     // An account that the page names itself is one of yours, also when somebody in there goes by the same number.
-    const made = (account: string) => (!named && account === userId) || undefined;
+    let stays = false;
+    const made = (account: string) => ((!named || stays) && account === userId) || undefined;
     // Somebody who was an account by themself until now is in one from here on. That is no other person. A company can go by the very same number, and only a long id says by itself that it is them.
     if (named && userId && found.alone && (named !== userId || !isUnique(named))) {
       if (await join(db, site.id, userId, named, false)) { for (const visit of [running, theirs]) if (visit?.account_id === userId) visit.account_id = named; }
-      else home = userId;
+      // Whoever paid stays where they are, until somebody of yours says the same.
+      else { home = userId; stays = true; }
     }
     const before = running?.account_id ?? null;
     // Many pay first and sign up after that. Until then a number stands in for their account, and it gives way as soon as they say who they are. A colleague under the same id for the day has a visit of their own.

@@ -5,6 +5,7 @@ import { inherit, sourceOf, touchAccount } from "../ingest/identity.ts";
 import { forgetCheckout, freshCheckout } from "../payments/checkouts.ts";
 import { whoseOf } from "../payments/common.ts";
 import { claimPayments, DATABASE, HEARSAY, Owners, takeAlong } from "../payments/owner.ts";
+import type { Whose } from "../payments/types.ts";
 import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 
 export const idOf = (value: any): string | null => { const id = typeof value === "string" ? value : value?.id; return typeof id === "string" && /^[A-Za-z0-9_]{1,120}$/.test(id) ? id : null; };
@@ -96,10 +97,17 @@ export interface About {
   past?: boolean;
 }
 
+/** Whose it is, as far as the shop has written it on this. */
+function whoseIs(object: any, customer: string | null, guard: boolean): Whose {
+  const written = writtenOn(object), who = whoseOf(customer, written, undefined, guard);
+  return { ...who, vague: !!who.account && !whoseOf(customer, written.slice(0, -1), undefined, guard).account };
+}
+
 /** Whose this is, in the order that goes for every provider, see ../payments/owner.ts. Nothing when it belongs to somebody who was erased, or was ignored for good. */
 export async function ownerOf(db: Queryable, site: Site, object: any, { customer, at, pays, keys = [], payment = null, bill = null, past = false }: About): Promise<Owner | null> {
-  const paid = { who: whoseOf(customer, writtenOn(object), undefined, site.privacy_guard), customer, checkout: freshCheckout(idOf(object), at), at }, owners = await Owners.of(db, site, [paid], keys);
+  const paid = { who: whoseIs(object, customer, site.privacy_guard), customer, checkout: freshCheckout(idOf(object), at), at }, owners = await Owners.of(db, site, [paid], keys);
   if (keys.some(key => owners.gone("payment", key))) { if (paid.checkout) await forgetCheckout(db, site.id, paid.checkout); return null; }
+  await owners.seat([paid.who]);
   const here: { account: string; database: string | null }[] = keys.length ? (await db.query(`select account_id as account, null as database from frondsight.events where site_id = $1 and dedupe_key = any($2) and account_id is not null
     union all select account_id, case when source = 'sync' then ${DATABASE} end from frondsight.subscriptions where site_id = $1 and (id = any($2) or (id = $3 and source = 'sync')) and account_id is not null`, [site.id, keys, bill])).rows : [], stored = here.find(({ database }) => !database)?.account, told = here.flatMap(({ account, database }) => (database ? [{ customer, account, database }] : []));
   await owners.hear(told);

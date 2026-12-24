@@ -237,6 +237,7 @@ class Keeper {
     for (const item of [...subscriptions, ...people]) whose.set(item, { who: item, customer: this.customer(item), checkout: freshCheckout(item.checkout, (item as Partial<Subscribed>).startedAt ?? item.at, now), at: item.at });
     const theirs = new Map(payments.flatMap(payment => { const row = this.certain(payment); return row ? [[payment as object, row]] : []; }));
     this.owners = await Owners.of(this.db, this.site, [...whose.values()], keys, [...theirs.values()].flatMap(({ props }) => (typeof props.customer === "string" ? [props.customer] : [])));
+    await this.owners.seat([...whose].filter(([item]) => !this.owners.gone("payment", this.key((item as { id?: string }).id ?? ""))).sort(([, a], [, b]) => a.at.getTime() - b.at.getTime()).map(([, { who }]) => who));
     const known = new Map((await this.db.query("select dedupe_key as key, account_id as account from frondsight.events where site_id = $1 and dedupe_key = any($2)", [this.site.id, payments.map(({ id }) => this.key(id))])).rows.map(row => [row.key as string, row.account as string | null]));
     const inTable = new Map([...payments.map((item): [object, string | null] => [item, item.subscription]), ...subscriptions.map((item): [object, string | null] => [item, item.id])].flatMap(([item, id]) => { const told = id ? this.inTables.get(this.key(id)) : undefined; return told ? [[item, told] as const] : []; }));
     await this.owners.hear([...inTable].map(([item, told]) => ({ ...told, customer: whose.get(item)!.customer })));
