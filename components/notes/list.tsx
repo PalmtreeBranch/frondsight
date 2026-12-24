@@ -1,12 +1,11 @@
 "use client";
 import { useState } from "react";
 import { switchNewSites } from "@/app/actions/notes";
-import { useAct } from "@/components/app/act";
+import { SavedSwitch } from "@/components/app/saved-switch";
 import { ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/arc/dialog/dialog";
-import { Switch } from "@/components/arc/switch/switch";
 import type { Note } from "@/lib/notes/types.ts";
 import { NoteForm } from "./form";
 import { NoteItem } from "./note";
@@ -20,6 +19,6 @@ export function AddNote({ siteId, timezone, today }: { siteId: string; timezone:
 }
 
 export function NewSites({ siteId, on }: { siteId: string; on: boolean }) {
-  const { busy, error, act } = useAct();
-  return <><Switch label="Note when another site sends visitors for the first time" checked={on} disabled={busy} onCheckedChange={next => act(() => switchNewSites(siteId, next))} />{error && <Alert tone="danger" title={error} />}</>;
+  const [error, setError] = useState<string>();
+  return <><SavedSwitch label="Note when another site sends visitors for the first time" on={on} save={next => switchNewSites(siteId, next)} failed={setError} />{error && <Alert tone="danger" title={error} />}</>;
 }

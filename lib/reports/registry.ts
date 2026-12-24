@@ -25,7 +25,8 @@ import { blank, listRows, outcomes, type Outcome, type OutcomePoint } from "../q
 import { nobody, visitorsBy } from "../query/returning.ts";
 import { linkParts, linkText, readLink } from "../query/whole-link.ts";
 import { CLASSES } from "../bots/data.ts";
-import { idsOf, wordsIn } from "../bots/groups.ts";
+import { idsOf, nameOf, wordsIn } from "../bots/groups.ts";
+import { botSettings } from "../bots/settings.ts";
 import { botFiles, botPages, botReport, botState, errorShare, neverFetched, type BotFilters, type BotSums } from "../query/bots.ts";
 import { periodOf } from "../query/period.ts";
 import { before, BUCKETS, isoDate, RANGE_OPTIONS, resolveRange, VERSUS, wholeHours, type Range } from "../query/range.ts";
@@ -374,12 +375,12 @@ const every: Report[] = [
   },
   {
     name: "get_bots", title: "Bots", input: object({ ...BOTS, ...COMPARED }), everybody: "Bots are not visitors. Use class and bot.",
-    description: "Which assistants, search engines and other bots fetched pages of the site, by purpose and by company, with the same period before. answer means that a person asked and the bot opened the page for that, search that it builds an index, training that it collects pages for models. unconfirmed says how many more only claimed to be such a bot. connected is false when the server of the site does not report visits of bots yet. Fetches are counted by the hour.",
+    description: "Which assistants, search engines and other bots fetched pages of the site, by purpose and by company, with the same period before. answer means that a person asked and the bot opened the page for that, search that it builds an index, training that it collects pages for models. unconfirmed says how many more only claimed to be such a bot. hiddenOnPage names what people here have hidden on the page Bots, so that its sums are smaller: in here it is counted. connected is false when the server of the site does not report visits of bots yet. Fetches are counted by the hour.",
     async run(site, args) {
-      const range = await byHour(site, args), filters = botsOf(args), [report, all, state] = await Promise.all([botReport(site, range, filters), botReport(site, range, { ...filters, believed: false }), botState(site)]);
+      const range = await byHour(site, args), filters = botsOf(args), [report, all, state] = await Promise.all([botReport(site, range, filters), botReport(site, range, { ...filters, believed: false }), botState(site)]), { unseen } = botSettings(site);
       const figures = (sums: BotSums) => ({ fetches: sums.fetches, shareWithError: errorShare(sums) });
       return tidy({
-        connected: !!state.last, lastVisit: state.last, period: said(range), totals: figures(report.totals), ...held(range, { before: report.before && figures(report.before) }), unconfirmed: filters.believed ? all.totals.failed : 0, estimated: !report.exact,
+        connected: !!state.last, lastVisit: state.last, period: said(range), totals: figures(report.totals), ...held(range, { before: report.before && figures(report.before) }), unconfirmed: filters.believed ? all.totals.failed : 0, estimated: !report.exact, ...(unseen.length ? { hiddenOnPage: unseen.map(nameOf) } : {}),
         classes: report.classes.map(item => ({ class: item.id, ...figures(item), ...held(range, { before: item.before }) })),
         companies: report.companies.slice(0, 40).map(item => ({ company: item.name, ...figures(item), ...held(range, { before: item.before }), last: item.last, bots: item.bots.map(bot => ({ id: bot.id, name: bot.name, class: bot.class, ...figures(bot), ...held(range, { before: bot.before }) })) })),
         open: linkTo(site, "/bots"),
