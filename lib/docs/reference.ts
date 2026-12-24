@@ -22,9 +22,11 @@ const code = (word: string) => `\`${word}\``, codes = (words: readonly string[])
 function marked(text: string, names: readonly string[]): string {
   return text.replace(" Start here.", "").replace(", so say it that way", "").split(/(\[\{.*?\}\]|\["[^\]]*"\]|\{(?:[^{}]|\{[^{}]*\})*\}|"\w+":(?:"[^"]*"|\w+)|\w+:<[^>]+>|"[^"\s]+")/).map((part, i) => {
     if (i % 2) return code(part.replace(/^"(.*)"$/, "$1"));
-    return part.replace(/(?<=[.] )[a-z_]+(?=: )/g, code).replace(/\b(?:page|event|channel)=(?:\/[\w/]*)?/g, said => code(`filter.${said}`)).replace(/\b[a-z]+(?:_[a-z]+)+\b/g, code).replace(/(?<![`\w.])(?<!\b(?:the|an?|what|which) )([a-z]\w*)(?= (?:is|says|holds|means|lists|counts|sums|marks|has)\b)|(?<=\bvalue of )[a-z]\w*/g, word => (names.includes(word) ? code(word) : word));
+    return part.replace(/(?<=[.] )[a-z_]+(?=: )/g, code).replace(/\b(?:page|event|channel)=(?:\/[\w/]*)?/g, said => code(`filter.${said}`)).replace(/\b[a-z]+(?:_[a-z]+)+\b/g, code).replace(/(?<![`\w.])(?<!\b(?:the|an?|another|what|which) )(?!what is\b)([a-z]\w*)(?= (?:is|says|holds|means|lists|counts|sums|marks|has)\b)|(?<=\bvalue of )[a-z]\w*|(?<![`\w.])[a-z]+[A-Z]\w*|(?<=, )[a-z]+(?= that it )/g, word => (names.includes(word) ? code(word) : word));
   }).join("");
 }
+/** What can be chosen for a setting, such as `training` for the class of a bot. */
+const valuesIn = ({ properties }: Report["input"]): string[] => Object.values(properties as Record<string, Schema>).flatMap(({ enum: all }) => all ?? []);
 const namesIn = (fields: Fields): string[] => Object.entries(fields).flatMap(([name, { of }]) => [name, ...(of ? namesIn(of) : [])]);
 
 /** What stands in brackets behind a field. */
@@ -79,7 +81,7 @@ function pageOf(report: Report): ReferenceSheet {
   const { name, title } = report, { about, part, more, answer, list } = ANSWERS[name], { ask, answer: example } = EXAMPLES[name], { curl, js } = askedWith(name, ask);
   const text = `# ${title}: ${code(name)}
 
-${marked(report.description, [...namesIn(answer), ...Object.keys(report.input.properties)])}
+${marked(report.description, [...namesIn(answer), ...Object.keys(report.input.properties), ...valuesIn(report.input)])}
 
 ${more}
 

@@ -68,6 +68,12 @@ describe("the page of", () => {
   });
 });
 
+it("sets a name as code where the text of a report uses it, and leaves the same word alone elsewhere", () => {
+  const lead = (name: string) => sheets.find(({ path }) => path === `api/${name}`)!.text.split("\n")[2];
+  expect(lead("get_bots")).toMatch(/`answer` means that .*, `search` that it .*, `training` that it .*`unconfirmed` says .*`hiddenOnPage` names /); expect(lead("get_recurring")).toContain("what is known to come"); expect(lead("get_recurring")).toContain("are listed in `subscriptionDetails`.");
+  expect(lead("get_overview")).toContain("returns on another day counts again");
+});
+
 it("has requests that work in the chapter as well", async () => {
   const lines = library().all.get("api")!.blocks.flatMap(block => (block.kind === "code" ? [block] : [])); expect(lines.map(({ language }) => language)).toEqual(["bash", "js", "bash"]);
   for (const { language, code } of lines) expect((await (language === "bash" ? curl(code) : run(code))).status, code).toBe(200);
