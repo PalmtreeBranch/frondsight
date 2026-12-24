@@ -76,7 +76,8 @@ export async function follow(db: Queryable, siteId: string, payments: string[]):
   for (const lines of Map.groupBy(rows as Line[], line => line.payment).values()) {
     const paid = lines.find(line => line.name !== "refund"), back = lines.filter(line => line.name === "refund"), { customer, reason, subscription } = paid?.props ?? {};
     if (!paid || !back.length) continue;
-    let left = paid.amount + back.reduce((sum, line) => sum + (line.props.dispute ? 0 : line.amount), 0);
+    // One payment can have been for two invoices, and then it stands here twice.
+    let left = lines.reduce((sum, line) => sum + (line.props.dispute ? 0 : line.amount), 0);
     for (const line of back) {
       // Only its payment knows what it was for. And that can turn out to be something else than what was said first.
       const { reason: _reason, subscription: _subscription, ...own } = line.props, props: Props = { ...own, ...(customer ? { customer } : {}), ...(reason ? { reason } : {}), ...(subscription ? { subscription } : {}) }, taken = line.props.dispute && line.currency === paid.currency, amount = taken ? -round(Math.max(0, Math.min(-line.amount, left))) : line.amount, account = paid.account ?? line.account;
