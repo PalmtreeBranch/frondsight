@@ -60,11 +60,16 @@ export function looksPersonal(value: string, id = false): boolean {
   return !UUID.test(text) && (hasEmail(text) || looksLikePhone(text, id) || embedsPhone(text) || looksLikeAddress(text.trim(), id));
 }
 
+/** A piece of an address that is a long number in hex. The words beside it stay: "blue-rope-507f1f77bcf86cd799439011" is a page. */
+const CODE = /(?<=^|[-_.~])[0-9a-f]{16,}(?=$|[-_.~])/gi;
+
 /** An opaque path segment is one that names a single thing or grants access to it, never a page. */
 function isOpaque(segment: string): boolean {
   if (UUID.test(segment)) return true;
   if (/^\d{4,}$/.test(segment)) return !/^(?:19|20)\d\d$/.test(segment);
   if (/^[0-9a-f]{16,}$/i.test(segment)) return true;
+  // A code with a time tied to it: Shopify's links to a new account (code-time) and Django's links for a new password (time-code).
+  if (segment.search(CODE) >= 0 && !segment.split(/[-_.~]/).some(part => /^\p{L}{3,}$/u.test(part))) return true;
   if (/^(ey[A-Za-z0-9_-]+\.)/.test(segment)) return true;
   // What the script hands from one host to another. It takes it out of the address by itself.
   if (/^frondsight_id_/.test(segment)) return true;
@@ -88,7 +93,7 @@ export function scrubPath(input: string): string {
     try { segment = decodeURIComponent(raw); } catch { /* keep the raw segment */ }
     if (isOpaque(segment)) return ":id";
     if (looksPersonal(segment)) return ":redacted";
-    return cleanText(segment, 80);
+    return cleanText(segment.replace(CODE, ":id"), 80);
   });
   const cleaned = segments.join("/").replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1");
   return cleanText(cleaned.startsWith("/") ? cleaned : `/${cleaned}`, 300);

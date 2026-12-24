@@ -9,6 +9,8 @@
  */
 export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, maxWaiting = 10_000, onError = error => console.warn("[frondsight]", error.message), fetch: send = globalThis.fetch }) {
   const base = String(url || "").replace(/\/+$/, "");
+  // Node 18 has no crypto of its own around, and an id only has to be another one each time.
+  const uuid = () => globalThis.crypto?.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
   const enabled = Boolean(base && key);
   const running = new Set();
   let queue = [], waiting = 0, full = false, timer, sending = Promise.resolve();
@@ -53,7 +55,7 @@ export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, 
       try {
         const timestamp = options.timestamp instanceof Date ? options.timestamp.toISOString() : options.timestamp || new Date().toISOString();
         // Written down now, so what you change in the object afterwards does not change the event.
-        queue.push(JSON.stringify({ ...options, id: options.id ?? globalThis.crypto.randomUUID(), event, timestamp }));
+        queue.push(JSON.stringify({ ...options, id: options.id ?? uuid(), event, timestamp }));
         waiting++;
       } catch (error) { return report(error); }
       if (queue.length >= flushAt) void flush();
@@ -71,7 +73,7 @@ export function createFrondSight({ url, key, flushAt = 20, flushAfterMs = 2000, 
     lead(options) {
       if (!enabled) return Promise.resolve();
       // With an id of its own, a message that is sent twice after an error still counts once.
-      try { return watch(post("/api/v1/leads", JSON.stringify(options.id == null && !options.visit ? { ...options, id: globalThis.crypto.randomUUID() } : options))); } catch (error) { report(error); return Promise.resolve(); }
+      try { return watch(post("/api/v1/leads", JSON.stringify(options.id == null && !options.visit ? { ...options, id: uuid() } : options))); } catch (error) { report(error); return Promise.resolve(); }
     },
     flush,
   };
