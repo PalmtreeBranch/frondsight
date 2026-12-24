@@ -223,7 +223,9 @@ describe("the reports for programs", () => {
   it.each(Object.keys(TOLD))("%s says what its page says, and refuses what it cannot follow", async name => {
     const [subject, args, told, page] = TOLD[name], range = whole(); let followed = 0, refused = 0;
     for (const wanted of [[], ...some.filter((_, n) => n % 3 === 1), [{ key: "city", test: "is", values: ["SE:Stockholm:Stockholm"] } as Wanted]]) {
-      const filters = filtersOf(wanted), why = wanted.map(({ key, test }) => whyNot(subject, { key: key as FilterKey, test })).find(Boolean);
+      const filters = filtersOf(wanted), why = wanted.map(({ key, test }) => whyNot(subject, { key: key as FilterKey, test })).find(Boolean), nowhere = wanted.some(({ key, test, values }) => key === "country" && (test === "is" || test === "not") && values.some(value => !/^([A-Z]{2}|\(none\))$/.test(value)));
+      // A page finds nobody from a country that does not exist. A program hears that there is none, before anything else.
+      if (nowhere) { await expect(ask(name, { ...args, filters }), JSON.stringify(wanted)).rejects.toThrow("There is no country called"); continue; }
       if (why) { await expect(ask(name, { ...args, filters }), JSON.stringify(wanted)).rejects.toThrow(why); refused++; continue; }
       expect({ wanted, says: told(await ask(name, { ...args, filters })) }).toEqual({ wanted, says: await page(filters, range) }); followed++;
     }
