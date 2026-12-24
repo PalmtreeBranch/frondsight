@@ -223,13 +223,15 @@ The sender is the company that sends your mails. `@` is the domain itself. Some 
 
 ### The public pages
 
-Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs`, what is new under `/news` and the list of bots under `/bots`, and these are all that search engines may list, once strangers can sign up. There they are led to a demo, and need no account for it.
+Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs`, guides under `/guides`, comparisons with other tools under `/compare`, what is new under `/news` and the list of bots under `/bots`. These are all that search engines may list, once strangers can sign up. There they are led to a demo, and need no account for it.
 
 The demo stands at `/demo`: every report of a made-up company, up to this minute. It is made anew every night, nothing in it can be changed, it takes no room from anybody, and its alerts go nowhere. It is there with `DEMO=on`, which the file `.env.example` has, and goes a few minutes after you write `DEMO=off`. If you would rather show real numbers, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads there.
 
 `OPERATOR_LETTER` puts a few words of yours on the front page, under "Who makes this": who you are, why you do this, and that you answer yourself. People who find no reviews look for that. Write it in one line between double quotes, with `\n` where a new line begins and `\n\n` for a new paragraph. It is shown as it is, up to 2,000 letters. A third setting, `STATUS_URL`, is for a [page that says whether the service works](#watching-it).
 
 `EXAMPLE_LINK`, `OPERATOR_LETTER` and `STATUS_URL` can stay empty. When there is a mistake in one of them, or in `DEMO`, it does nothing, and `./service.sh ready` says so.
+
+The guides and comparisons are files in `content/`, one for each page. Each line about another tool names the page where that tool says it, and the day on which somebody looked. Half a year after that day the page stops repeating the price by itself. So look at all of these sources twice a year, for example in January and July, correct what has changed, and write the new day into the last column and above the text.
 
 FrondSight can count the visits to these pages itself. `setup` asks for that, and `./service.sh own-site` does it later: it makes a site in your own workspace, and prints the line that goes into `.env`. The privacy notice then says so by itself.
 
@@ -722,6 +724,7 @@ These can come later:
 - The cookie that remembers for a year who has signed in with a browser. It is there so that nobody can lock somebody else out, and it also shows how you came in last. Does it need consent where you are?
 - Whether Annex III should name certificates and the guarded rooms of your server company, and a contact person by name.
 - What your country wants to read about you on the pages, and whether the court that the terms name is the right one.
+- One of the comparisons under `/compare`. Whoever names a competitor may only say what can be checked and must not run them down, and the rules for that are stricter in some countries than in others.
 
 To change the words, change the files in `lib/legal`, and the date `CHANGED` in `lib/legal/texts.ts`. A test then names the new hash that has to go into `tests/legal.test.ts`. Tell all customers with `announce` at least 30 days before, and put the new version live on the day that you named, not earlier.
 

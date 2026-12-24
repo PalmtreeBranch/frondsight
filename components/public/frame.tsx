@@ -27,7 +27,7 @@ export async function PublicFrame({ children }: { children: ReactNode }) {
   // What is not there on this install is missing, and never a link that leads nowhere.
   const groups: [name: string, links: ReactNode[]][] = [
     ["FrondSight", [prices, example && <a href={example}>{shown}</a>, news, status && <a href={status} rel="noreferrer">Status</a>, door]],
-    ["Learn", [docs, link("/docs/install", "Install guides"), link("/docs/api", "API"), link("/bots", "Bots that read websites")]],
+    ["Learn", [docs, link("/guides", "Guides"), link("/compare", "Next to other tools"), link("/docs/install", "Install guides"), link("/docs/api", "API"), link("/bots", "Bots that read websites")]],
     ["Free to use", [<a href={REPOSITORY}>Source code</a>, link("/docs/hosting", "Run it yourself")]],
     ["Legal", [link("/terms", "Terms"), link("/privacy", "Privacy"), link("/dpa", "Data processing")]],
   ];

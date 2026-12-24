@@ -174,7 +174,7 @@ describe("the pages", () => {
       for (const href of new Set(attributes(html, "href"))) {
         const [to, part] = href.split("#"), file = /^https:\/\/github\.com\/PalmtreeBranch\/frondsight\/(?:blob|edit)\/main\/([^?#]+)$/.exec(to)?.[1];
         const fine = file ? there(file) : /^(https?|mailto):/.test(href) ? true : to === "" ? part === "content" || ids.get(path)!.includes(part) : to.startsWith("/docs/") && to.endsWith(".md") ? pages.has(to.slice(0, -3).replace(/\/README$/, ""))
-          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? handed && there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/bots", "/terms", "/privacy", "/dpa", "/news/feed.xml", "/account", ...["plan", "people", "data"].map(tab => `/workspace/${member.workspace}?tab=${tab}`)] : ["/", "/account"]).includes(to);
+          : pages.has(to) ? !part || ids.get(to)!.includes(part) : to.startsWith("/sdk/") ? handed && there(to.slice(1)) : /^\/s1\/(settings|sources|leads|revenue)\?/.test(to) || (service ? ["/", "/pricing", "/guides", "/compare", "/bots", "/terms", "/privacy", "/dpa", "/news/feed.xml", "/account", ...["plan", "people", "data"].map(tab => `/workspace/${member.workspace}?tab=${tab}`)] : ["/", "/account"]).includes(to);
         if (!fine) wrong.push(`${path}: ${href}`);
       }
     }

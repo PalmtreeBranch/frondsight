@@ -77,9 +77,9 @@ export function beside(one: Sheet): { before?: Sheet; after?: Sheet } {
   return { before: row[at - 1], after: row[at + 1] };
 }
 
-/** Where a link in a page leads here. `../sdk/` is handed out by the install itself, and what else the repository has stands at GitHub. */
+/** Where a link in a page leads here. `../sdk/` is handed out by the install itself, and what else the repository has stands at GitHub. The pages in `content/` name addresses of this install, which begin with a slash. */
 export function leads(to: string, from: string): string {
-  if (/^([a-z]+:|#)/.test(to)) return to;
+  if (/^([a-z]+:|#|\/)/.test(to)) return to;
   const { pathname, hash } = new URL(to, `http://repository/docs/${from}.md`), page = /^\/docs\/(.+)\.md$/.exec(pathname)?.[1];
   if (page) return `/docs${page === "README" ? "" : `/${page}`}${hash}`;
   return pathname === "/CHANGELOG.md" ? "/news" : pathname.startsWith("/sdk/") ? pathname : `${REPOSITORY}/blob/main${pathname}${hash}`;
