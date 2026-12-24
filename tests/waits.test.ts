@@ -1,10 +1,10 @@
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { signedIn } from "./signed-in.ts";
 import { POST as LEAVE } from "../app/api/app/[site]/leave/route.ts";
 import { GET as LIST } from "../app/api/app/[site]/breakdown/route.ts";
-import { sql as question } from "../lib/core/db.ts";
+import { pool, sql as question } from "../lib/core/db.ts";
 import { Busy, Gate } from "../lib/core/gate.ts";
 import { kept } from "../lib/core/kept.ts";
 import { leave, making, pagesWait, waiting, whileWaited } from "../lib/core/waits.ts";
@@ -46,6 +46,13 @@ describe("a question that nobody waits for", () => {
       expect(await Promise.all(Array.from({ length: 3 }, () => question<{ n: number }>("select pg_sleep(0.002), 2 as n")))).toHaveLength(3);
     }
   }, 60_000);
+  it("gives its connection on only when that is sure to be well", async () => {
+    const given: unknown[] = [], lend = (query: () => Promise<unknown>) => { const once = vi.spyOn(pool(), "connect").mockImplementationOnce((async () => ({ on() {}, off() {}, query, release: (error?: unknown) => given.push(error) })) as never); return () => once.mockRestore(); };
+    const fail = (error: Error) => async () => { throw error; }, late = new Error("Query read timeout"), ask = () => question("select 1", [], new AbortController().signal);
+    await question("select 1");
+    for (const query of [async () => ({ rows: [] }), fail(Object.assign(new Error("stopped"), { code: "57014" })), fail(late)]) { const back = lend(query); await ask().catch(() => {}); back(); }
+    expect(given).toEqual([undefined, undefined, late]);
+  });
   it("is one of a page, of a route or of nobody", async () => {
     await makeSite("s1"); const page = new AbortController(), own = new AbortController(); pagesWait(() => page.signal);
     expect(waiting()).toBe(page.signal); await whileWaited(own.signal, async () => { await wait(1); expect(waiting()).toBe(own.signal); }); await whileWaited(null, async () => { await wait(1); expect(waiting()).toBeNull(); });

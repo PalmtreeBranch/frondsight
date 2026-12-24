@@ -124,13 +124,17 @@ async function stop(client: pg.PoolClient): Promise<void> {
 /** A question for as long as somebody waits for the answer. A pooler gives no way to stop one, so there it runs out. */
 async function until<T>(signal: AbortSignal, text: string, values: unknown[]): Promise<T[]> {
   const client = await pool().connect();
+  if (signal.aborted) { client.release(); throw signal.reason; }
   let broken: Error | undefined, told: Promise<void> | undefined;
   const lost = (error: Error) => { broken ??= error; }, end = () => { told = stop(client); };
-  client.on("error", lost);
-  try {
-    signal.throwIfAborted(); signal.addEventListener("abort", end, { once: true });
-    return (await client.query(text, plain(values))).rows as T[];
-  } catch (error) { if (signal.aborted) throw signal.reason; return withoutRow(error); }
+  client.on("error", lost); signal.addEventListener("abort", end, { once: true });
+  try { return (await client.query(text, plain(values))).rows as T[]; }
+  catch (error) {
+    // A question that was stopped leaves the connection as it was. After anything else nobody knows, such as when no answer came in time.
+    if ((error as { code?: string }).code !== "57014") lost(error as Error);
+    if (signal.aborted) throw signal.reason;
+    return withoutRow(error);
+  }
   finally {
     signal.removeEventListener("abort", end);
     // Until the database has heard of it, the next question on this connection would be the one that is stopped.
