@@ -62,3 +62,12 @@ describe("the file .env", () => {
     expect(env()).toBe(before); expect(readdirSync(folder).sort()).toEqual([".env", ".env.example", "compose.yml", "setup.sh"]);
   });
 });
+
+describe("an answer", () => {
+  /** What each check makes of what was typed. Undefined where it asks again. */
+  const takes = (check: string, ...typed: string[]) => { const said = bash(`for name in ${typed.map((_, at) => `T${at}`).join(" ")}; do ANSWER=\${!name}; if ${check} > /dev/null; then printf '%s\\n' "=$ANSWER"; else echo -; fi; done`, Object.fromEntries(typed.map((text, at) => [`T${at}`, text]))); return said.split("\n").slice(0, -1).map(line => (line === "-" ? undefined : line.slice(1))); };
+  it("is an address on the internet only when others can reach it there", () => {
+    expect(takes("is_ip", "203.0.113.7", "8.8.8.8", "255.1.0.99")).toEqual(["203.0.113.7", "8.8.8.8", "255.1.0.99"]);
+    expect(takes("is_ip", "203.0.113.700", "999.1.1.1", "203.0.113", "203.0.113.7.1", "10.0.0.5", "192.168.1.2", "100.64.0.1", "2001:db8::7", "a.b.c.d", "203.0.113.7;id")).toEqual(Array(10).fill(undefined));
+  });
+});

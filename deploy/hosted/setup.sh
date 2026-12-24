@@ -230,8 +230,9 @@ own() {
 }
 private() { case "$1" in "" | 10.* | 127.* | 169.254.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | f[cd]*:* | fe80:*) return 0 ;; esac; return 1; }
 is_ip() {
+  local part='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
   if [ "$ANSWER" = checkip.amazonaws.com ]; then try_it ip || return 1; ANSWER=${OFFER[ip]:-}; tell "It says $ANSWER."; fi
-  if [[ ! "$ANSWER" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || private "$ANSWER"; then tell "That is not an address that others can reach. One looks like 203.0.113.7."; return 1; fi
+  if [[ ! "$ANSWER" =~ ^($part\.){3}$part$ ]] || private "$ANSWER"; then tell "That is not an address that others can reach. One looks like 203.0.113.7."; return 1; fi
 }
 
 # ---- Names of customers
