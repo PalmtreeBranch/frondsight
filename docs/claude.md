@@ -130,7 +130,7 @@ An assistant that may only read sums gets reports without customers, money and s
 | `get_overview`, `get_breakdown` | Visitors and what they brought: leads, signups, customers and revenue, over time and by page, country, region, city, device and so on. |
 | `get_live`, `get_live_history` | [Who is there now](live.md), and how many were in the last eight hours. |
 | `get_visits`, `get_visit` | Single visits under made-up names, also those of one account, user or browser, and one of them from its first page on. `text` gives it as Markdown. |
-| `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. `known` gives how many of the new accounts and customers have a visit behind them. |
+| `get_sources`, `get_revenue` | [Where customers come from](attribution.md), with any way to give credit. `known` says behind how many of the new accounts and customers there is a visit. |
 | `get_leads` | [Who asked for something, and what became of them](attribution.md#leads): signed up, customers, revenue and what a lead costs, by source, kind, status or page. |
 | `get_recurring` | [What subscriptions bring in a month](attribution.md#recurring-revenue): new, upgraded, downgraded and lost, by plan, source or anything you know about the account. |
 | `get_bots`, `get_bot_pages` | [Which assistants and search engines read your pages](bots.md), what they looked for in vain, and which pages they have never seen. |
@@ -144,7 +144,7 @@ An assistant that may only read sums gets reports without customers, money and s
 | `list_accounts`, `get_account` | Accounts, and the timeline of one, with how likely each is to pay when that is switched on. `pays` asks for customers, subscribers, trials or those who cancelled, `new` for those who signed up or paid first in the period. For one account, `user_id` narrows it to one person and `text` gives it as Markdown. |
 | `get_buyers` | What the people who pay have in common: where they come from, what they did before, when they pay, how long they take, and who may be next. |
 | `get_retention`, `get_journeys` | Who comes back, and which paths people take. |
-| `get_search_terms` | [What people typed at Google](search-console.md), once whoever connected Search Console has opened it to programs. |
+| `get_search_terms` | [What people typed at Google](search-console.md), once whoever connected Search Console has allowed that. |
 | `get_ad_costs` | [What was spent on ads](ads.md), per campaign. |
 | `list_links`, `list_exclusions` | Saved links with campaign tags, and what is left out of every report. |
 | `whoami`, `list_sites`, `get_plan`, `list_keys` | What the connection may do, its sites, and on a service the plan with what is used of it. |
