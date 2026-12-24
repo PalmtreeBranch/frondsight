@@ -35,7 +35,7 @@ Messages without the right signature are turned away. A message that comes twice
 
 A payment counts as revenue in any case. To know which visit led to it, the checkout has to carry one of these:
 
-- Your own id of the customer, as `account_id`. When that account signed up on your site, its visits are known already.
+- Your own id of the customer, as `account_id`, or as `user_id` where every person pays for themselves. When they signed up on your site, their visits are known already.
 - The visit, as `frondsight_visit`. It stands in `frondsight.visit` in the browser.
 
 If your own database keeps the id that a customer has at the provider, that does it as well. [Connect it](database.md#subscriptions) and choose that column. All earlier payments then find their customer too.
