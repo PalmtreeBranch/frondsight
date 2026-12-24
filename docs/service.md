@@ -487,6 +487,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `search-revoke` | Tells Google that a permission has ended, when somebody disconnects or leaves. | The permission stays at Google until the person takes it back. |
 | `notes-words` | Looks for the domains and names of customers on Hacker News and Bluesky, every word once an hour. | No new mentions from there. |
 | `payments` | Reads payments and subscriptions from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. | Nothing new comes in from them. It goes on where it stopped. |
+| `icon` | Fetches the picture of each site from its first domain, as a browser does for its tabs. A new site is asked every day, one without a picture once a month after that, and one with a picture every three months. | New sites show the first letter of their name. |
 | `places` | Fetches the file from which regions and cities are read, once a month, from `download.db-ip.com`. | The one from before goes on, and more and more places are wrong. A server that never had one knows only countries. |
 
 ### Something does not run
@@ -594,8 +595,9 @@ The service is away for as long as a restore takes, and page views of that time 
 | One of their customers erased | An admin can do it on the page of the workspace, with the id of the user or the account. |
 | A visitor erased, with an id from the browser | See [below](#erasing-a-visitor). |
 | A new password | The sign-in page sends a link. If no mail arrives, `link <email>` prints one that works for an hour. Send it to that same address and to no other. |
-| They have lost their mailbox | Another admin can invite the new address. If there is none, and only after you are sure who it is: they make an account with the new address, and `admin <id> <email>` gives it the workspace. |
+| They have lost their mailbox | Another admin can invite the new address. If there is none, and only after you are sure who it is: they make an account with the new address, and `admin <id> <email>` gives it the workspace. If the old address owned it, `owner <id> <email>` hands it over, and then they can remove the old one themselves. |
 | The only admin has left the company | The same. The company has to ask, not the person who wants to get in. |
+| The owner of a workspace is gone, and other admins are there | Nobody but the owner can hand it over, so ask the same questions first. `owner <id> <email>` gives it to one of the other admins. All of them get a mail that says who had it and who has it now. |
 | Mails do not arrive | Your mail company keeps a list of addresses it no longer writes to. Take theirs off it. |
 | Somebody sends rubbish or worse | `suspend <id> <reason>` locks it at once and cancels the plan. The admins read the reason. `resume <id>` takes it back, but the plan stays cancelled until they take it up again. |
 

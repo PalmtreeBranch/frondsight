@@ -99,7 +99,7 @@ export function dpa({ who, party, at, changed }: Given): Text {
         about("access", "Who gets at the data",
           "Everybody signs in with an email address and a password of at least 10 characters. The number of tries is limited, and a new password ends all other sessions.",
           "People see only the workspaces that they are in. Every page, every action and every answer checks that anew.",
-          "Admins can change things, and viewers can only read. A connected assistant can only read too, and a key for reading opens one site.",
+          "Everybody is in for all sites of a workspace, or only for those that an admin chose. Admins can change everything, editors can change sites but cannot delete what was counted there, and viewers can only read. A connected assistant can only read too, and a key for reading opens one site.",
           "The people who run the service get at the data only on the server itself. The app has no page for them that shows it.",
           "We take data over from your database as a user without rights of its own to change anything there, in transactions that can only read. At your payment providers we look up payments and subscriptions, and the code has no way to change any of them. When you connect Creem or Shopify, it adds the address to which they send their messages, and it takes that away when you disconnect."),
         about("running", `Keeping it running${who.backupDays ? ", and bringing it back" : ""}`,

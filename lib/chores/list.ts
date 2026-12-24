@@ -1,6 +1,7 @@
 import { adsChores } from "./ads.ts";
 import { alerts } from "./alerts.ts";
 import { BOT_CHORES } from "./bots.ts";
+import { icons } from "./icons.ts";
 import { imports } from "./imports.ts";
 import { messages } from "./messages.ts";
 import { mornings } from "./mornings.ts";
@@ -17,4 +18,4 @@ import { traffic } from "./traffic.ts";
 import type { Chore } from "./types.ts";
 
 /** All small work in the background. Each belongs to a part of the product, and this is the only place that knows them all. */
-export const CHORES: Chore[] = [tidy, places, messages, payments, rates, money, imports, ...noteChores, ...adsChores, ...searchChores, scores as Chore, ...BOT_CHORES, alerts, traffic as Chore, mornings, paid, names];
+export const CHORES: Chore[] = [tidy, places, messages, payments, rates, money, imports, ...noteChores, ...adsChores, ...searchChores, scores as Chore, ...BOT_CHORES, icons, alerts, traffic as Chore, mornings, paid, names];

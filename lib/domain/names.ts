@@ -47,15 +47,15 @@ export const namesOfAll = (siteIds: string[]) => sql<NameRow>(`${ROW} where n.si
 export const settledNames = (siteIds: string[]) => sql<{ site_id: string; name: string }>("select site_id, name from frondsight.site_names where site_id = any($1) and gone_at is null and state <> 'waiting' order by created_at, name", [siteIds]);
 export const nameOf = (siteId: string, name: string) => one<NameRow>(`${ROW} where n.site_id = $1 and n.name = $2 and n.gone_at is null`, [siteId, name]);
 
-/** Puts a name on the list of a site, and gives back how it is written. Throws what stands against it. */
-export async function addName(site: Site, by: string, text: string): Promise<string> {
+/** Puts a name on the list of a site, and gives back how it is written. Throws what stands against it. `all` is whether they are in for every site, because nobody else hears of another one. */
+export async function addName(site: Site, by: string, text: string, all = true): Promise<string> {
   if (!target()) throw new Error("This install does not take names of your own.");
   const name = readName(text, site.hostnames);
   await tx(async db => {
     await hold(db, name);
-    const all = await everybody(db, name), mine = all.find(row => row.site_id === site.id), others = all.filter(row => row !== mine), now = new Date();
+    const rows = await everybody(db, name), mine = rows.find(row => row.site_id === site.id), others = rows.filter(row => row !== mine), now = new Date();
     if (mine && !mine.gone_at) throw new Error(`${name} is on the list already.`);
-    if (others.some(row => row.workspace_id === site.workspace_id && !row.gone_at && !row.closed)) throw new Error(`Another site ${hosted() ? "of your workspace" : "here"} has ${name} already. Remove it there first, or take another name.`);
+    if (others.some(row => row.workspace_id === site.workspace_id && !row.gone_at && !row.closed)) throw new Error(all ? `Another site ${hosted() ? "of your workspace" : "here"} has ${name} already. Remove it there first, or take another name.` : `${name} cannot be used here. Take another name, or ask an admin.`);
     if (!mine) { await roomFor("names", site.id, db); return void await db.query("insert into frondsight.site_names (site_id, name, created_by) values ($1, $2, $3)", [site.id, name, by]); }
     // When it was taken away by mistake, all is as it was. Whoever never had it, or lost it to somebody who showed that it is theirs, begins anew.
     await put(mine, { gone_at: null, created_at: now, created_by: by, try_at: now, ...(mine.state === "waiting" ? { absent_at: null, error: null } : {}) }, db);

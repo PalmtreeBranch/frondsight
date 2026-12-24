@@ -1,11 +1,12 @@
-import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { NotAllowed } from "@/components/app/ask-admin";
 import { Alert } from "@/components/arc/alert/alert";
 import { RangePicker } from "@/components/app/controls";
 import { FunnelEditor } from "@/components/app/funnel-editor";
 import { LinkButton } from "@/components/app/link-button";
 import { Part } from "@/components/app/part";
 import { cx, Page, Section, ui } from "@/components/app/ui";
+import { can } from "@/lib/auth/roles.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { count, percent } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
@@ -41,7 +42,7 @@ function readDraft(value: string | undefined): { draft?: FunnelDraft; problem?: 
 
 export default async function NewFunnel({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, range, query } = await openPage(params, searchParams);
-  if (member.role !== "admin") redirect(`/${site.id}/funnels`);
+  if (!can(member.role, "manage")) return <NotAllowed site={site} right="manage" title="New funnel" />;
   const names = await known(site.id), nouns = plural(site.account_noun), given = text(query.draft), { draft, problem } = readDraft(given), start = names.events.find(name => name === text(query.start)), first = start ?? (names.events.includes(site.signup_event) ? site.signup_event : "");
   return <Page title="New funnel" lead={draft ? undefined : `Choose what people do first, then what should follow. You see how many ${nouns} get that far while you write it.`} back={{ href: `/${site.id}/funnels`, label: "Funnels" }} actions={<RangePicker {...rangeProps(range, site.timezone)} />}>
     {problem && <Alert tone="warning" title="This funnel could not be opened">{problem} You can write it here instead.</Alert>}

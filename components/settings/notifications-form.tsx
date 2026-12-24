@@ -1,6 +1,5 @@
 "use client";
-import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { saveDelivery, sendTest } from "@/app/actions/delivery";
 import { useAct } from "@/components/app/act";
 import { TestResult } from "@/components/app/test-result";
@@ -16,20 +15,21 @@ import styles from "./notifications-form.module.css";
 import { SaveForm } from "./save-form";
 
 interface Props {
-  siteId: string; emails: string[]; weekly: boolean; monthly: boolean; emailReady: boolean;
+  siteId: string; weekly: boolean; monthly: boolean; emailReady: boolean;
   /** Since when no summary goes out, because nothing came in. */ ended: string | null;
   /** Who stopped which mails on their own. Nobody can undo that for them. */ stopped: { address: string; text: string }[];
   /** Why nothing goes out as it is saved now. */ silent?: string;
-  /** On a service: who can be chosen, and in which workspace. */ people?: Reader[]; workspace?: string;
+  /** On a service: who can be chosen, and how somebody else gets in. */ people?: Reader[]; invite?: ReactNode;
+  /** On an install of one's own: every address that gets them, whoever it belongs to. */ emails?: string[];
 }
-export function DeliveryForm({ siteId, emails, weekly, monthly, emailReady, ended, stopped, silent, people, workspace }: Props) {
+export function DeliveryForm({ siteId, emails = [], weekly, monthly, emailReady, ended, stopped, silent, people, invite }: Props) {
   const { busy, act } = useAct(), [sent, setSent] = useState<Tried[]>(), [problem, setProblem] = useState<string>(), [dirty, setDirty] = useState(false);
   const clear = () => { setSent(undefined); setProblem(undefined); }, send = () => { clear(); if (dirty) setProblem("Save your changes first. The summary goes to whoever is saved."); else act(() => sendTest(siteId), result => setSent(result.sent), setProblem); };
   return <SaveForm action={form => saveDelivery(siteId, form)} done="Notifications saved" onDirty={next => { setDirty(next); clear(); }} extra={<Button variant="secondary" loading={busy} onClick={send}>Send last week&apos;s summary now</Button>}>
     {silent && <Alert tone="info" title={silent} />}
     {people ? <fieldset className={styles.part}><legend>By mail to</legend>
       <div className={styles.readers}>{people.map(({ id, email, on }) => <Checkbox key={id} name="reader" value={id} label={email} description={stopped.find(one => one.address === email)?.text} defaultChecked={on} />)}</div>
-      <p className={ui.hint}>Only people who may see this site can get them. <Link className={ui.link} href={`/workspace/${workspace}?tab=people`}>Invite somebody as a viewer</Link></p>
+      <p className={ui.hint}>Only people who may open this site can get them. {invite}</p>
     </fieldset> : <div className={styles.part}><Input label="Email addresses" name="emails" defaultValue={emails.join(", ")} placeholder="you@acme.com, team@acme.com" description={emailReady ? "Separate several with a comma." : "Email needs SMTP_URL and MAIL_FROM on the server first."} />
       {stopped.map(({ address, text }) => <p key={address} className={ui.hint}>{address}: {text}</p>)}</div>}
     <fieldset className={styles.part}><legend>Summaries</legend>

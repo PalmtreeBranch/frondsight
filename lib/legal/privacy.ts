@@ -44,7 +44,7 @@ export function privacy({ who, changed }: Given): Text {
 
       part("account", "If you have an account",
         kept(
-          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role in each and since when, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, whether you get alerts and summaries, and at what hour and about which sites you want the numbers of the day before.",
+          "Your email address, your password as a hash from which nobody can read it, when you made the account, your workspaces with your role and your sites in each and since when, which of them you own, the order that you gave your sites and which one you opened last, which apps you connected and which keys you made, when those were last used, which payment providers you connected, which history you brought along, which notes you wrote, which sources of notes you added, which links to the numbers of a site you made, which addresses for messages you added, whether you get alerts and summaries, and at what hour and about which sites you want the numbers of the day before.",
           "To sign you in, to show you what you may see, and to write to you about your workspace. Alerts and summaries can be switched off on the page of your account.",
           `The contract, when you use the service for a business of your own ${CONTRACT}. When you use it for the company you work for, our legitimate interest and that of your company in letting its people in ${INTEREST}.`,
           `Until you delete your account. When you are in no workspace any more, we delete it after ${many(ALONE_DAYS, "day")}.${paid ? " When we delete your only workspace because it has no plan, your account goes with it." : ""}`),
@@ -55,11 +55,11 @@ export function privacy({ who, changed }: Given): Text {
         "Your browser also keeps the sums of the overview that you opened last, for when there is no network, and which address for messages it was given. Both go when you sign out, and we do not see them.",
         "If you connect Google Search Console by signing in with Google, we keep the permission that Google gives us, encrypted, and read the search terms of the property you chose for your workspace. We use nothing else of your Google account, and what we do with it follows the Google API Services User Data Policy, including its Limited Use requirements. The permission ends when you disconnect, and when you leave the workspace.",
         !!target() && "If you enter a name of your own for a site, such as stats.example.com, we keep the name and that you entered it, for as long as the site has it and a week longer. We get a certificate for that name from Let's Encrypt. Everybody can look up which names have a certificate, so choose one that gives nothing away.",
-        "The people in your workspace see your email address and your role. Whoever you invite reads your address in the invitation."),
+        "The admins of your workspace see your email address, your role and which sites you are in for. Editors choose who gets the messages of a site, and for that they see the address of everybody who may open it. On a site, whoever is in for every site reads your address next to what you wrote or made there, and an editor of that site reads it next to what you connected. If you own the workspace, everybody in it reads your address when they are told whom to ask. Whoever you invite reads it in the invitation."),
 
       part("invited", "If somebody invites you",
         kept(
-          "Your email address, the workspace, the role you would have, and who invites you.",
+          "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you.",
           "To send you the invitation, and to let you in.",
           `Our legitimate interest and that of whoever invites you in working together ${INTEREST}.`,
           `${many(INVITE_DAYS, "day")}, or until you answer. If you accept, it becomes your account.`,

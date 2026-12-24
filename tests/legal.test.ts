@@ -267,9 +267,9 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   mornings: ["privacy", "at what hour and about which sites you want the numbers of the day before", "member_id hour timezone sites way next_at sent_at last_error"],
   shares: ["privacy", "which links to the numbers of a site you made", "id site_id kind name shows settings password_hash expires_at created_by created_at seen_at views"],
   hooks: ["privacy", "which addresses for messages you added", "id site_id name url_enc secret_enc enabled failing_since last_at last_error created_by created_at erased"],
-  members: ["privacy", "Your email address, your password as a hash", "id email password_hash role session_epoch created_at alone_since"],
-  workspace_members: ["privacy", "your workspaces with your role in each and since when", "workspace_id member_id role created_at"],
-  api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash created_at last_used_at created_by"],
+  members: ["privacy", "Your email address, your password as a hash", "id email password_hash role session_epoch created_at alone_since prefs"],
+  workspace_members: ["privacy", "your workspaces with your role and your sites in each and since when", "workspace_id member_id role only_sites created_at"],
+  api_keys: ["privacy", "which keys you made, when those were last used", "id site_id workspace_id name kind prefix hash expires_at made_with created_at last_used_at created_by rights sites"],
   oauth_grants: ["privacy", "which apps you connected", "id client_id member_id site_id workspace_id code_hash code_expires_at code_challenge redirect_uri access_hash access_expires_at refresh_hash refresh_expires_at old_refresh_hash created_at last_used_at turn turned_at used"],
   payment_connections: ["privacy", "which payment providers you connected", "id site_id provider name key_enc key_end key_until secret_enc settings test connected_at asked_at ok_at error without stage after_id since counts heard_at heard full_at created_by"],
   outside_answers: ["dpa", "how often Google showed your site and how often it was clicked", "site_id service question answer at"],
@@ -280,18 +280,18 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
   sites: ["privacy", "whether you get alerts and summaries", "left_out score own_accounts id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
-  invitations: ["privacy", "Your email address, the workspace, the role you would have, and who invites you", "id workspace_id email role token_hash invited_by created_at expires_at"],
+  invitations: ["privacy", "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you", "id workspace_id email role only_sites token_hash invited_by created_at expires_at opens"],
   agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
   trials: ["privacy", "For the trial we also keep a hash of your email address", "address_hash used_at"],
   billing: ["privacy", "the number under which Stripe knows you", "workspace_id customer_id subscription_id checkout_id plan interval events status period_end cancel_at past_due_since checked_at"],
-  workspaces: ["privacy", "If we suspend a workspace, the reason is kept with it", "id name created_at trial_ends_at gift_plan gift_until lifted_until suspended_at suspended_for ended_at closed_at delete_after"],
+  workspaces: ["privacy", "If we suspend a workspace, the reason is kept with it", "id name created_at trial_ends_at gift_plan gift_until lifted_until suspended_at suspended_for ended_at closed_at delete_after owner_id"],
   operator_notes: ["privacy", "It can name a workspace or an email address", "key text noted_at sent_at"],
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
-const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates skipped source_cursors sources stripe_connections usage".split(" ");
+const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls former_sources funnels leases links migrations notices rates site_icons skipped source_cursors sources stripe_connections usage".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region alert_firings.about alert_firings.sent api_keys.rights api_keys.sites events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.single_visits spend.was workspace_members.only_sites workspaces.owner_id".split(" ");
+const NOT_YET = "accounts.browser accounts.country accounts.device accounts.hostname accounts.os accounts.region alert_firings.about alert_firings.sent events.was mail_links.about oauth_grants.rights oauth_grants.sites sessions.click_ids sites.convert sites.joined sites.keep_click_ids sites.keep_totals sites.single_visits spend.was".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();
@@ -394,6 +394,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("87cdcbec50daa5180aa5d8a36e2f65a127cf8dd4caa76f9b30dc12698c7e58cd");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("da62b8725965d61b78b38a1285d9a1629f1dc93da6a1267840ac5a7a7f24321a");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

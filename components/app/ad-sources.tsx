@@ -62,7 +62,8 @@ function MetaToken({ siteId, again, onDone }: { siteId: string; again?: boolean;
     <div><Button type="submit" loading={busy}>{again ? "Use this token" : "Connect Meta"}</Button></div>
   </form>;
 }
-export function MetaAds({ siteId, row }: { siteId: string; row: MetaRow }) {
+/** `ask` says who chooses the ad accounts, for somebody who does not. */
+export function MetaAds({ siteId, row, ask }: { siteId: string; row: MetaRow; ask: ReactNode }) {
   const [ids, setIds] = useState(row.accounts.filter(({ chosen }) => chosen).map(({ id }) => id)), [amounts, setAmounts] = useState(false), [anew, setAnew] = useState(false), [leaving, setLeaving] = useState(false), { busy, error, act } = useAct(), toast = useToast();
   const left = row.accounts.some(({ id, chosen, last }) => chosen && last && !ids.includes(id));
   useRefresh(row.reading ? 5_000 : null);
@@ -73,17 +74,18 @@ export function MetaAds({ siteId, row }: { siteId: string; row: MetaRow }) {
     {row.problem && <Alert tone="warning" title={row.problem} />}
     {row.rest && <p className={ui.hint}>{row.rest}</p>}
     {row.doubled.length > 0 && <Alert tone="warning" title="These costs are saved in another way as well, and both count"><ul className={ui.bullets}>{row.doubled.map(text => <li key={text}>{text}</li>)}</ul>Remove those from the file under Saved.</Alert>}
-    {row.accounts.map(({ id, name, currency, last }) => <Checkbox key={id} label={name || id} description={[id, currency, last && `costs until ${last}`].filter(Boolean).join(", ")} checked={ids.includes(id)} onCheckedChange={on => setIds(on === true ? [...ids, id] : ids.filter(one => one !== id))} />)}
+    {ask ? <>{row.accounts.map(({ id, name, currency, last }) => <div key={id} className={ui.itemText}><strong>{name || id}</strong><span className={ui.hint}>{[id, currency, last && `costs until ${last}`].filter(Boolean).join(", ")}</span></div>)}<p className={ui.hint}>{ask}</p></>
+      : row.accounts.map(({ id, name, currency, last }) => <Checkbox key={id} label={name || id} description={[id, currency, last && `costs until ${last}`].filter(Boolean).join(", ")} checked={ids.includes(id)} onCheckedChange={on => setIds(on === true ? [...ids, id] : ids.filter(one => one !== id))} />)}
     {left && <Checkbox label="Also delete the amounts that came from the accounts I left out" checked={amounts} onCheckedChange={on => setAmounts(on === true)} />}
     {error && <Alert tone="danger" title={error} />}
     <div className={ui.row}>
-      <Button loading={busy} disabled={!ids.length} onClick={() => act(() => chooseMetaAds(siteId, ids, amounts && left), () => toast("Saved"))}>Save accounts</Button>
-      <Button variant="secondary" disabled={busy} onClick={() => act(() => readMetaAds(siteId, ""), () => toast("Reading again", "The costs come within a few minutes."))}>Read again now</Button>
+      {!ask && <Button loading={busy} disabled={!ids.length} onClick={() => act(() => chooseMetaAds(siteId, ids, amounts && left), () => toast("Saved"))}>Save accounts</Button>}
+      <Button variant="secondary" loading={!!ask && busy} disabled={busy} onClick={() => act(() => readMetaAds(siteId, ""), () => toast("Reading again", "The costs come within a few minutes."))}>Read again now</Button>
       <Button variant="ghost" disabled={busy} onClick={() => setAnew(!anew)}>New token</Button>
       <Button variant="ghost" disabled={busy} onClick={() => { setAmounts(false); setLeaving(true); }}>Disconnect</Button>
     </div>
     {anew && <>{steps}<MetaToken siteId={siteId} again onDone={() => setAnew(false)} /></>}
-    <ConfirmDialog open={leaving} onOpenChange={setLeaving} title="Disconnect Meta?" text="The token is deleted, and no more costs come. The ads themselves run on." confirm="Disconnect" done="Meta is disconnected" action={() => endMetaAds(siteId, amounts)}>
+    <ConfirmDialog open={leaving} onOpenChange={setLeaving} title="Disconnect Meta?" text="The token is deleted, and no more costs come. The ads themselves run on." confirm="Disconnect" action={async () => { const result = await endMetaAds(siteId, amounts); if (result.ok) toast("Meta is disconnected", result.told); return result; }}>
       {row.costs > 0 && <Checkbox label={`Also delete the ${count(row.costs)} ${row.costs === 1 ? "amount" : "amounts"} that came from Meta`} checked={amounts} onCheckedChange={on => setAmounts(on === true)} />}
     </ConfirmDialog>
   </>;

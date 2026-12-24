@@ -1054,4 +1054,27 @@ create unique index site_names_owner on frondsight.site_names (name) where state
 create index site_names_asked on frondsight.site_names (asked_at) where asked_at is not null;
 `,
   },
+  {
+    id: "017_roles",
+    sql: /* sql */ `
+-- Where an invitation leads to: a path of ours that begins with a site it opens.
+alter table frondsight.invitations add column opens text;
+-- The picture of a site, from its own domain. In a table of its own, so that no question for a site carries it. host: where it was asked for. Without a body there was none.
+create table frondsight.site_icons (
+  site_id text primary key references frondsight.sites(id) on delete cascade,
+  host text not null, type text, body bytea, asked_at timestamptz not null default now(), check ((type is null) = (body is null))
+);
+-- Keys do no more than whoever made them may do now. Those of people who left or were lowered before that go on as they did, so nobody is written down as their maker.
+update frondsight.api_keys k set created_by = null where created_by is not null and site_id is not null and not exists (
+  select 1 from frondsight.sites s join frondsight.workspace_members p on p.workspace_id = s.workspace_id where s.id = k.site_id and p.member_id = k.created_by and (p.role = 'admin' or k.kind = 'read')
+);
+-- A workspace that was made since there are owners has none yet, and one belongs to somebody who is no admin there any more.
+update frondsight.workspaces w set owner_id = (select p.member_id from frondsight.workspace_members p where p.workspace_id = w.id and p.role = 'admin' order by p.created_at, p.member_id limit 1)
+  where not exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.member_id = w.owner_id and p.role = 'admin');
+-- What somebody's Google account shows at a site goes by the domains that the site has today. One that is added from now on waits for whoever connected it.
+update frondsight.outside o set settings = o.settings || jsonb_build_object('hosts', to_jsonb(s.hostnames)) from frondsight.sites s where s.id = o.site_id and o.service = 'google_search';
+-- What somebody made is asked for by its sites. It comes last, because no key can be noted as used until all of this is through.
+create index api_keys_site on frondsight.api_keys (site_id) where site_id is not null;
+`,
+  },
 ];

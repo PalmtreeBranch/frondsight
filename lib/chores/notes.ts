@@ -40,10 +40,10 @@ const fewAtGitLab = () => (holder.__frondsightGitLab ??= new Limiter(40 / 60, 10
 /** Whoever does not answer is asked after twice as long each time, and once a day at least. */
 const feedIsDue = ({ settings, state, asked_at }: SourceRow, now: Date) => !asked_at || now.getTime() - asked_at.getTime() >= Math.min(DAY, (SELDOM.test(settings.url!) ? DAY : HOUR) * 2 ** Math.min(state.failed ?? 0, 10)) - ALMOST;
 async function followFeed(site: Site, row: SourceRow, now: Date, signal: AbortSignal) {
-  const { settings: { url, as }, state } = row, kind = as === "release" ? "release" : "mention";
+  const { settings: { url, as, outside }, state } = row, kind = as === "release" ? "release" : "mention";
   // It stays due, so an hour later is its turn.
   if (url!.startsWith(GITLAB) && !fewAtGitLab()) return;
-  const got = await fetchFeed(url!, { own: kind === "release", version: state.version, signal }).catch(theirs);
+  const got = await fetchFeed(url!, { own: kind === "release", outside, version: state.version, signal }).catch(theirs);
   if (got instanceof Error) return signal.aborted ? undefined : heardFrom(row.id, { error: got.message, state: { failed: (state.failed ?? 0) + 1 } });
   // What was there before somebody followed it has a day of its own as well, and is news to nobody.
   if (got !== "same") await saveFound(site, row, foundIn(got.feed.entries, kind), { now, past: !row.ok_at });

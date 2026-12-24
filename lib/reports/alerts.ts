@@ -3,7 +3,7 @@ import { kindsOf } from "../alerts/form.ts";
 import { previewRule } from "../alerts/preview.ts";
 import { countMatches, describeRule, getRule, listRules, nameIn, looksAtAccounts, matches, titlesOf, waitingRules, type Rule } from "../alerts/rules.ts";
 import { readRule, removeRule, saveRule, switchRule, tallies, type Given, type Read } from "../alerts/save.ts";
-import { askedOf, listSent, OTHERS, RESULTS } from "../alerts/sent.ts";
+import { askedOf, listSent, OTHERS, RESULTS, unnamed } from "../alerts/sent.ts";
 import { dropUnwanted } from "../alerts/tell.ts";
 import { ticked, waysOf, type Way } from "../alerts/where.ts";
 import { isUuid, one, pool } from "../core/db.ts";
@@ -78,7 +78,6 @@ const naming = async (site: Site) => ({ titles: await titlesOf(site.id), currenc
 
 /** Whose mails or phone it is stays inside, because whoever asks may be somebody who does not see the addresses of others. */
 const placeOf = (place: string, ways: Way[]) => { const way = ways.find(one => one.place === place)!; return { place, kind: way.kind, ...(way.kind === "hook" ? { name: way.name } : {}) }; };
-const unnamed = (why: string) => { const said = why.replace(/[^\s"<>()]+@[^\s"<>()]+[^\s"<>().,;:]/g, "this address"); return said[0].toUpperCase() + said.slice(1); };
 
 export const getAlerts: Report = {
   name: "get_alerts", title: "Alerts", right: "read", input: object({}),

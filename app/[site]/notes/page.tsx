@@ -9,6 +9,7 @@ import { CodeBlock } from "@/components/arc/code-block/code-block";
 import { Icon } from "@/components/arc/lib/icons";
 import { AddNote, NewSites, NoteList } from "@/components/notes/list";
 import { NoteSources } from "@/components/notes/sources";
+import { can } from "@/lib/auth/roles.ts";
 import { ago, several } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
 import type { Site } from "@/lib/core/sites.ts";
@@ -36,8 +37,8 @@ function told(site: Site, source: SourceView, now: number): string {
 }
 
 export default async function Notes({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
-  const { site, member, query } = await openPage(params, searchParams), editable = member.role === "admin", path = `/${site.id}/notes`, given = text(query.kind) ?? "all", show = Object.hasOwn(SHOWN, given) ? given : "all", asked = text(query.q)?.slice(0, 200).trim(), after = text(query.after);
-  const [counted, { notes, next }, sources, origin] = await Promise.all([countNotes(site), listNotes(site, { kinds: SHOWN[show].kinds, hidden: show === "hidden", text: asked, after: isPlace(after) ? after : undefined, limit: EACH }, memberView(member.role)), listSources(site), requestOrigin()]);
+  const { site, member, query } = await openPage(params, searchParams), editable = can(member.role, "notes"), connects = can(member.role, "share"), path = `/${site.id}/notes`, given = text(query.kind) ?? "all", show = Object.hasOwn(SHOWN, given) ? given : "all", asked = text(query.q)?.slice(0, 200).trim(), after = text(query.after);
+  const [counted, { notes, next }, sources, origin] = await Promise.all([countNotes(site), listNotes(site, { kinds: SHOWN[show].kinds, hidden: show === "hidden", text: asked, after: isPlace(after) ? after : undefined, limit: EACH }, memberView(member.role, member.all)), listSources(site), requestOrigin()]);
   const { hidden, ...rest } = counted, all = Object.values(rest).reduce((sum, n) => sum + n, hidden), now = Date.now(), today = isoDate(new Date(now), site.timezone), place = { siteId: site.id, timezone: site.timezone, currency: site.currency, editable };
   return <Page title="Notes" lead={LEAD} actions={editable ? <AddNote siteId={site.id} timezone={site.timezone} today={today} /> : undefined}>
     {!all ? <EmptyState icon={<Icon icon={Note01Icon} size={20} />} title="No notes yet" description="Write down a new price, a launch or a post. Or let GitHub, a feed or a build do it." /> : <>
@@ -47,9 +48,9 @@ export default async function Notes({ params, searchParams }: { params: Promise<
         {(next || after) && <p className={ui.row}>{after && <Link className={ui.link} href={withQuery(path, query, { after: null })}>Back to the latest</Link>}{next && <Link className={ui.link} href={withQuery(path, query, { after: next })}>Show older ones</Link>}</p>}
       </Section></>}
     <Section title="Where notes come from by themselves" hint="Releases, commits and what others write about you, without anybody having to think of it.">
-      {!editable && !sources.length ? <p className={ui.muted}>Nothing is connected. An admin can do that.</p> : <NoteSources siteId={site.id} sources={sources.map(source => ({ ...source, said: told(site, source, now) }))} domain={domainsOf(site, "bluesky")[0] ?? "your site"} editable={editable} />}
-      {editable && <NewSites siteId={site.id} on={site.new_sites} />}
+      {!connects && !sources.length ? <p className={ui.muted}>Nothing is connected. An editor or an admin can do that.</p> : <NoteSources siteId={site.id} sources={sources.map(source => ({ ...source, said: told(site, source, now) }))} domain={domainsOf(site, "bluesky")[0] ?? "your site"} editable={connects} />}
+      {can(member.role, "manage") && <NewSites siteId={site.id} on={site.new_sites} />}
     </Section>
-    {editable && <Section title="From a build or a script" hint="With the key of your server, the one for events."><CodeBlock language="bash" filename="terminal" code={`curl ${origin}/api/v1/notes \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"text": "Version 2.4", "kind": "release", "link": "https://example.com/changelog"}'`} /></Section>}
+    {connects && <Section title="From a build or a script" hint="With the key of your server, the one for events."><CodeBlock language="bash" filename="terminal" code={`curl ${origin}/api/v1/notes \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"text": "Version 2.4", "kind": "release", "link": "https://example.com/changelog"}'`} /></Section>}
   </Page>;
 }

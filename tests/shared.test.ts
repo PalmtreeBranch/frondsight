@@ -31,13 +31,13 @@ describe("what a role may do", () => {
   it("has nothing that deletes in a ready set, but in the one that says so, and the bill in none", () => {
     for (const [name, set] of Object.entries(KEY_SETS)) { expect(set.rights.every(isRight), name).toBe(true); expect(set.rights, name).not.toContain("plan"); if (name !== "everything") for (const right of ["delete", "people", "keys", "export"] as Right[]) expect(set.rights, name).not.toContain(right); }
     expect(KEY_SETS.plugin.rights).not.toContain("erase");
-    expect(OLD_KEYS).toEqual({ read: ["read", "visits", "money"], write: ["send", "spend", "erase"] });
+    expect(OLD_KEYS).toEqual({ read: ["read", "visits", "money"], write: ["send", "bots", "spend", "notes", "erase"] });
   });
   it("is told in words that a page can show", () => { for (const { label, hint } of [...Object.values(RIGHTS), ...Object.values(ROLES), ...Object.values(KEY_SETS)]) { expect(label).toMatch(/^[A-Z][a-z ]+$/); expect(hint).toMatch(/^[A-Z].*\.$/); } });
 });
 
 it("knows who looks: only a member and a key that may read money see single accounts, and a link never does", () => {
-  expect(memberView("viewer")).toEqual({ kind: "member", role: "viewer", money: true, visits: true, accounts: true });
+  expect(memberView("viewer")).toEqual({ kind: "member", role: "viewer", money: true, visits: true, accounts: true, people: false }); expect(memberView("viewer", true)).toMatchObject({ people: true });
   expect(keyView(["read"])).toEqual({ kind: "key", role: null, money: false, visits: false, accounts: false });
   expect(keyView(["read", "money"])).toMatchObject({ money: true, visits: false, accounts: true });
   expect(keyView(["read", "visits"])).toMatchObject({ money: false, visits: true, accounts: false });

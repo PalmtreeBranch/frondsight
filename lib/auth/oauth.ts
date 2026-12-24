@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hmac, randomToken, safeEqual, sha256 } from "../core/secret.ts";
 import { hosted } from "../core/env.ts";
-import { siteById, sitesOf, type Site } from "../core/sites.ts";
+import { sitesOf, type Site } from "../core/sites.ts";
 import { lockedText, standing } from "../workspace/standing.ts";
 import { siteForKey } from "./keys.ts";
-import { siteFor, workspaceFor } from "./rights.ts";
+import { REACHES, siteFor, sitesFor, workspaceFor } from "./rights.ts";
 
 /**
  * Sign-in for apps such as claude.ai: OAuth with PKCE, the way the MCP specification asks for it.
@@ -63,6 +63,8 @@ export function receiver(redirect: string): { host: string; /** Whether it is a 
   const url = new URL(redirect);
   return url.protocol === "https:" ? { host: url.host, local: false } : { host: url.protocol === "http:" ? url.hostname : url.protocol.slice(0, -1), local: true };
 }
+/** What an app is called on our pages: by the address that gets the answers, because what it calls itself proves nothing. Only a program on somebody's own computer has no more than that. */
+export const calledApp = (name: string, redirect: string): string => { const { host, local } = receiver(redirect); return local ? name || "An app on a computer" : host; };
 
 /** No line breaks, and nothing invisible that could turn the text on the page around. */
 const clean = (value: unknown) => (typeof value === "string" ? [...value.slice(0, 1_000).normalize("NFKC").replace(/[\p{C}\p{Z}\s]+/gu, " ").trim()].slice(0, 80).join("") : "");
@@ -104,7 +106,7 @@ export async function readAsk(query: Record<string, unknown>, origin: string): P
   return { ask: { app: app.id, name: app.name, redirect, state, challenge: word("code_challenge")! }, back: answerAt(redirect, origin, state, { error: "access_denied", error_description: "The person said no." }) };
 }
 
-/** What an app is let in to: one site, or every site of a workspace, also those that come later. */
+/** What an app is let in to: one site, or every site of a workspace that whoever lets it in may see, also those that come later. */
 export type Reach = { site: string } | { workspace: string };
 
 /** Somebody said yes. The address that comes back takes a code to the app, good for five minutes and for one use. Throws text for the reader when what they chose is not theirs to open. */
@@ -173,15 +175,19 @@ export const endByToken = (token: string, app: string) => sql("delete from frond
 
 /* Reading */
 
-export interface Reader { /** What the limit on questions counts by. */ key: string; sites: Site[]; /** Let in to every site, so each question has to say which one it is about. */ every: boolean; /** Why the reports cannot be read right now, as the answer to every question. */ locked?: string }
+export interface Reader { /** What the limit on questions counts by. */ key: string; sites: Site[]; /** Let in to every site, so each question has to say which one it is about. */ every: boolean; /** That is every site they are in for, and not every one there is. */ part?: boolean; /** Why the reports cannot be read right now, as the answer to every question. */ locked?: string }
 
 /** `key` counts for a self-hosted install. On a service all readers of a workspace share one limit, or a second key would double it. */
-async function reader(workspaceId: string, key: string, sites: Site[], every: boolean): Promise<Reader | undefined> {
+async function reader(workspaceId: string, key: string, sites: Site[], every: boolean, part = false): Promise<Reader | undefined> {
   const now = await standing(workspaceId);
-  return now.state === "closed" ? undefined : { key: hosted() ? workspaceId : key, sites, every, ...(now.reports ? {} : { locked: lockedText(now) }) };
+  return now.state === "closed" ? undefined : { key: hosted() ? workspaceId : key, sites, every, ...(part ? { part } : {}), ...(now.reports ? {} : { locked: lockedText(now) }) };
 }
 
-/** Who may read the reports: a read key opens its own site, a connected app what somebody chose for it. That whoever chose is still in the workspace is seen to by the database, which ends their connections with their place. */
+/**
+ * Who may read the reports: a read key opens its own site, a connected app what somebody chose for it, as far as they may see
+ * it themselves at this moment. The database ends their connections with their place in the workspace, and a site that was
+ * taken from them is asked about here.
+ */
 export async function readerFor(headers: Headers): Promise<Reader | undefined> {
   const token = /^Bearer\s+(fs_app_\S+)$/i.exec(headers.get("authorization") || "")?.[1];
   const own = (site: Site | undefined) => site && reader(site.workspace_id, site.id, [site], false);
@@ -189,7 +195,9 @@ export async function readerFor(headers: Headers): Promise<Reader | undefined> {
   const grant = await one<{ id: string; site_id: string | null; workspace_id: string; member_id: string; stale: boolean }>("select id, site_id, workspace_id, member_id, (not used or last_used_at is null or last_used_at < now() - interval '1 minute') as stale from frondsight.oauth_grants where access_hash = $1 and access_expires_at > now()", [sha256(token)]);
   if (!grant) return undefined;
   if (grant.stale) await sql("update frondsight.oauth_grants set last_used_at = now(), used = true where id = $1", [grant.id]);
-  return grant.site_id ? own(await siteById(grant.site_id)) : reader(grant.workspace_id, grant.member_id, await sitesOf(grant.workspace_id), true);
+  if (grant.site_id) return own((await siteFor(grant.member_id, grant.site_id))?.site);
+  const [place, all, theirs] = await Promise.all([workspaceFor(grant.member_id, grant.workspace_id), sitesOf(grant.workspace_id), sitesFor(grant.member_id)]), seen = new Set(theirs.map(({ id }) => id));
+  return place && reader(grant.workspace_id, grant.member_id, all.filter(({ id }) => seen.has(id)), true, !place.all);
 }
 
 /* Looking after */
@@ -198,7 +206,7 @@ export interface App { id: string; name: string; redirect_uri: string; site_id: 
 /** The apps that can read this site now. */
 export const listApps = (siteId: string) => sql<App>(`select g.id, c.name, g.redirect_uri, g.site_id, g.member_id, m.email, g.created_at, g.last_used_at from frondsight.sites s
   join frondsight.oauth_grants g on g.workspace_id = s.workspace_id and (g.site_id = s.id or g.site_id is null) join frondsight.oauth_clients c on c.id = g.client_id
-  join frondsight.members m on m.id = g.member_id where s.id = $1 and g.turn > 0 and g.refresh_expires_at > now() order by g.created_at desc, g.id`, [siteId]);
+  join frondsight.workspace_members p on p.workspace_id = g.workspace_id and p.member_id = g.member_id and ${REACHES} join frondsight.members m on m.id = g.member_id where s.id = $1 and g.turn > 0 and g.refresh_expires_at > now() order by g.created_at desc, g.id`, [siteId]);
 
 /** Forgets codes that nobody used, connections that ran out, and apps that nobody let in. */
 export async function dropOldApps() {
