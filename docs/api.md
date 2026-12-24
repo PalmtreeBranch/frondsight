@@ -13,6 +13,8 @@ A key opens one site. There are two kinds:
 | `fs_read_` | Asks for reports and changes nothing. An admin makes one under **Settings → Claude**. |
 | `fs_write_` | Sends data and [changes alerts](alerts.md#from-a-program), and reads no figures. An admin makes one under **Settings → Tracking**. |
 
+For [visits of bots](bots.md) and [ad costs](ads.md), FrondSight makes a sending key that does nothing else. An editor can make those as well.
+
 A key is shown once, so copy it to where your server keeps its secrets. Never put one into a page, or into an app that others install: whoever looks inside could use it. The script on your pages works without a key.
 
 The same places say when each key was last used. Revoke one there and it opens nothing from then on.
@@ -93,7 +95,7 @@ An answer that is an error has `error`, a sentence that says what is wrong and m
 | Status | What it means |
 | --- | --- |
 | 400 | A setting or a field is wrong, or there is nothing under the id you asked for. When you sent a list and nothing of it could be stored, `errors` has a line for each entry that was wrong. |
-| 401 | The key is missing, revoked, or of the other kind. |
+| 401 | The key is missing, revoked, of the other kind, or only for something else. Or whoever made it [may not do this any more](people.md#change-or-remove-somebody). |
 | 402 | A service answers this when a plan has ended or a month is full. |
 | 404 | There is no report of that name. The answer lists all reports with their settings. |
 | 413 | The body is too large. Send it in parts. |

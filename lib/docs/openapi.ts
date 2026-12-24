@@ -58,7 +58,7 @@ export function openapi(address: string): Json {
       securitySchemes: { readKey: { type: "http", scheme: "bearer", description: "Begins with `fs_read_`. Made under Settings, Claude." }, writeKey: { type: "http", scheme: "bearer", description: "Begins with `fs_write_`. Made under Settings, Tracking. It must never stand in a page." } },
       parameters: { filters: FILTERS },
       responses: {
-        400: refused("A setting or a field is wrong. Nothing was stored.", false, { errors: { type: "array", description: "What was wrong with each entry of a list.", items: { type: "object" } } }), 401: refused("The key is missing, revoked, or of the other kind."), 402: refused("Only on a service: a plan has ended, or a month is full."),
+        400: refused("A setting or a field is wrong. Nothing was stored.", false, { errors: { type: "array", description: "What was wrong with each entry of a list.", items: { type: "object" } } }), 401: refused("The key is missing, revoked, of the other kind, or only for something else. Or whoever made it may not do this any more."), 402: refused("Only on a service: a plan has ended, or a month is full."),
         413: refused("The body is too large. Send it in parts."), 429: refused("Too many requests.", true), 500: refused("Something broke in FrondSight. The same request can work later. This answer can come without a body."), 503: refused("Busy. Ask again.", true),
       },
     },
