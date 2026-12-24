@@ -101,6 +101,12 @@ describe("get_payment_connections", () => {
     expect((await change("disconnect_payments", { provider })).did).toContain(`${PROVIDERS[provider]} is disconnected. 3 payments stay.`); expect(await row(provider)).toMatchObject({ state: "not_connected", says: "Not connected any more. 3 payments from before are still here.", key: null, payments: 3 }); expect(await status()).toEqual([]);
   });
 
+  it("calls nothing a webhook that waits over there until it is fetched", async () => {
+    const fake = await only(new FAKES.creem(false)); await change("connect_payments", { provider: "creem", ...fake.given as Record<string, string> }); expect((await row("creem")).webhook).toEqual({ state: "quiet", lastMessageAt: null });
+    // An install that nobody can reach from outside.
+    await sql(`update frondsight.payment_connections set settings = settings || '{"queue": "wh_1"}'`); expect((await row("creem")).webhook).toEqual({ state: "none", lastMessageAt: null });
+  });
+
   it("waits with the workspace, and says so", async () => {
     await sells(); await connectStripe("s1", KEY); await sql("update frondsight.workspaces set suspended_at = now(), suspended_for = 'a private note'"); const { forgetStanding } = await import("../lib/workspace/standing.ts"); forgetStanding(workspace);
     const waits = await row("stripe"); expect(waits.state).toBe("waiting"); expect(waits.says).not.toContain("private"); expect(waits.says.length).toBeGreaterThan(20);

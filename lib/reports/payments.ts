@@ -85,7 +85,8 @@ function otherRow(site: Site, state: ProviderState, now: number): Row {
       ...(state.until && state.until.getTime() - now < 2 * WEEK ? [`${endWords(state.until, site.timezone, new Date(now))}.`] : []), ...chosenOf(site, PROVIDERS[state.provider], state.choice, now), ...state.without,
     ],
     key: { endsWith: state.key ?? "", endsAt: state.until, sandbox: state.test }, askedAt: state.asked, readUntil: state.ok,
-    webhook: { state: state.hook === "none" || state.hook === "broken" ? state.hook : heard && now - heard.getTime() < WEEK ? "works" : "quiet", lastMessageAt: heard }, subscriptions: providerBy(state.provider)?.subscriptions === false ? null : { running: state.subscriptions, ended: state.ended },
+    // What waits over there until it is fetched is no webhook: nothing comes in by itself, and that is no sign that something is wrong.
+    webhook: { state: state.hook === "broken" ? "broken" : state.hook === "none" || state.hook === "waits" ? "none" : heard && now - heard.getTime() < WEEK ? "works" : "quiet", lastMessageAt: heard }, subscriptions: providerBy(state.provider)?.subscriptions === false ? null : { running: state.subscriptions, ended: state.ended },
   };
 }
 

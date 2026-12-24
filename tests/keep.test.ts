@@ -60,9 +60,15 @@ describe("the first payment of a subscription", () => {
     // The key is connected after that, and brings what was before.
     await read({ payments: [paid("x1", 300, { customer: "c2", subscription: "old", reason: "new" }), paid("x9", 5, { customer: "c2", subscription: "old", reason: "renewal" })] }); expect(await words()).toEqual(["x1 49 new", "o1 49 new", "x9 49 renewal"]);
   });
+  it("is a renewal by a message when the first period is over, because nobody told of the one before", async () => {
+    await hear({ subscriptions: [plan("sub", 40)], payments: [paid("o2", 8, { subscription: "sub", reason: "renewal" })] }); expect(await words()).toEqual(["o2 49 renewal"]);
+    await hear({ payments: [paid("o1", 40, { subscription: "sub", reason: "renewal" })] }); expect(await words()).toEqual(["o1 49 new", "o2 49 renewal"]);
+  });
   it("is a renewal when the subscription moved here from another provider", async () => {
     await read({ subscriptions: [plan("sub", 60, { startedAt: ago(400), before: { id: "old_1", at: ago(60) } })], payments: [paid("o1", 60, { subscription: "sub", reason: "new" }), paid("o2", 30, { subscription: "sub", reason: "renewal" })] });
     expect(await words()).toEqual(["o1 49 renewal", "o2 49 renewal"]);
+    // Here it begins on the day it moved. What it was worth before that, whoever had it then can tell.
+    expect(await sql("select started_at from frondsight.subscriptions")).toEqual([{ started_at: ago(60) }]);
   });
   it("is worked out from the periods where the provider says nothing", async () => {
     const period = (from: number, to: number) => ({ from: ago(from), to: ago(to) });
@@ -109,6 +115,13 @@ describe("what goes back", () => {
     // One more refund that was on its way, and the bank took less than was thought.
     await hear({ refunds: [back("r2", "o1", 19, 9)] }); expect(await words()).toEqual(["o1 49", "o2 49", "r1 -20", "d1:dispute -20 bank", "r2 -9"]);
     await hear({ disputes: [bank("d1", "o1", 20, 49, "won")] }); expect(await words()).toEqual(["o1 49", "o2 49", "r1 -20", "r2 -9"]);
+    // A second one is lost after the first was won, and somebody tells of the first once more.
+    await hear({ disputes: [bank("d2", "o1", 5, 20)] }); await hear({ disputes: [bank("d1", "o1", 20, 49, "won")] }); expect(await words()).toEqual(["o1 49", "o2 49", "r1 -20", "r2 -9", "d2:dispute -20 bank"]);
+  });
+  it("goes when its payment does not name it any more, and stays when it came in while that was asked", async () => {
+    await hear({ payments: [paid("o1", 9)], refunds: [back("r1", "o1", 1, 10)] }); const named = { payments: [paid("o1", 9, { back: [] })] };
+    await read(named, { asked: new Date(0) }); expect(await words()).toEqual(["o1 49", "r1 -10"]);
+    await read(named, { asked: new Date("2100-01-01") }); expect(await words()).toEqual(["o1 49"]);
   });
   it("is nothing any more when all of it had gone back before the bank asked", async () => {
     await hear({ payments: [paid("o1", 30)], disputes: [bank("d1", "o1", 20, 49)] }); expect(await words()).toEqual(["o1 49", "d1:dispute -49 bank"]);
@@ -133,6 +146,10 @@ describe("what a subscription was worth", () => {
   it("stays as it is when an older message about it comes late", async () => {
     await hear({ subscriptions: [plan("sub", 40)] }); await hear({ subscriptions: [plan("sub", 40, { at: ago(2), status: "ended", endedAt: ago(2) })] }); await hear({ subscriptions: [plan("sub", 40, { at: ago(9), monthly: 99 })] });
     expect(await sql("select status, monthly, ended_at from frondsight.subscriptions")).toEqual([{ status: "ended", monthly: 49, ended_at: ago(2) }]);
+  });
+  it("begins anew in another currency, because nobody can say whether that is more or less", async () => {
+    await read({ subscriptions: [plan("sub", 50)] }); await read({ subscriptions: [plan("sub", 10, { startedAt: ago(50), currency: "SEK", monthly: 490 })] });
+    expect(await sql("select monthly, currency from frondsight.subscriptions")).toEqual([{ monthly: 490, currency: "SEK" }]); expect(await worth()).toEqual(["50 490 Pro start"]); expect((await sql("select name from frondsight.events")).map(row => row.name)).toEqual(["subscription_started"]);
   });
   it("ends when it moves to a product that does not count here", async () => {
     await read({ subscriptions: [plan("sub", 50)] }); await read({ subscriptions: [plan("sub", 10, { startedAt: ago(50), products: [{ id: "other", name: "Other" }] })] }, { only: { products: ["p1"], nameless: true } });
