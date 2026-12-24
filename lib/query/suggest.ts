@@ -21,7 +21,9 @@ export function usualOrder(rows: First[], start: string, end?: string, most = 5)
   const chain: { name: string; people: Map<string, number> }[] = [{ name: start, people: begun }];
   const least = Math.max(3, begun.size * .02), goal = end === undefined ? undefined : first.get(end);
   const leads = (people: Map<string, number>) => { let both = 0, before = 0; for (const [account, at] of goal!) { const was = people.get(account); if (was !== undefined) { both++; if (was < at) before++; } } return both >= goal!.size * .5 && before >= both * .7; };
-  const rest = [...first].filter(([name, people]) => name !== start && name !== end && people.size >= least && (!goal || leads(people))).sort((a, b) => b[1].size - a[1].size);
+  // Where equally many did two things, the one that usually came sooner goes first. The database gives them in any order, and the later one first would push the other out.
+  const wait = (people: Map<string, number>) => { const spans = [...people].map(([account, at]) => at - (begun.get(account) ?? at)).sort((a, b) => a - b); return spans[spans.length >> 1]; };
+  const rest = [...first].filter(([name, people]) => name !== start && name !== end && people.size >= least && (!goal || leads(people))).sort((a, b) => b[1].size - a[1].size || wait(a[1]) - wait(b[1]) || (a[0] < b[0] ? -1 : 1));
   if (goal && goal.size >= least) rest.push([end!, goal]);
   for (const [name, people] of rest) {
     const last = chain[chain.length - 1].people, went = new Map<string, number>();
@@ -53,7 +55,8 @@ export async function suggestFunnels(site: Site, known: Known): Promise<Suggesti
     ask<{ name: string }>(site.id, "select name from frondsight.events where site_id = $1 and revenue > 0 and account_id is not null group by 1 order by count(distinct account_id) desc limit 1", [site.id]),
   ]);
   const reach = new Map<string, number>();
-  for (const row of rows) reach.set(row.name, (reach.get(row.name) ?? 0) + 1);
+  // From the earliest on, so that of two things that equally many did, the one that came first is the start.
+  for (const row of [...rows].sort((a, b) => a.at - b.at || (a.name < b.name ? -1 : 1))) reach.set(row.name, (reach.get(row.name) ?? 0) + 1);
   const start = reach.has(site.signup_event) ? site.signup_event : [...reach].sort((a, b) => b[1] - a[1])[0]?.[0], signup = start === site.signup_event ? start : undefined;
   const found: Suggestion[] = [], nouns = plural(site.account_noun), label = (event: string) => conditionLabel({ event }).toLowerCase();
   const paying = start && paid && paid.name !== start ? usualOrder(rows, start, paid.name) : undefined, whole = !!paying && paying.events.length > 2 && paying.events.at(-1) === paid.name;

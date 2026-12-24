@@ -183,6 +183,13 @@ describe("suggested funnels", () => {
     expect(usualOrder(rows, "signup").events).toEqual(["signup", "setup", "paid", "monthly_report", "export"]);
     expect(usualOrder(rows, "signup", "paid").events).toEqual(["signup", "setup", "paid"]);
   });
+  it("are the same in whatever order the database gives what it found, also where equally many did two things", () => {
+    const rows = first(["signup", "setup", "invite", "paid"], 5, [1, 1, 1, .8]), usual = ["signup", "setup", "invite", "paid"];
+    const by = (sort: (a: First, b: First) => number) => usualOrder([...rows].sort(sort), "signup").events, backwards = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+    expect([by(() => 0), by((a, b) => b.at - a.at), by((a, b) => backwards(a.name, b.name)), by((a, b) => backwards(b.name, a.name))]).toEqual([usual, usual, usual, usual]);
+    // At the same moment nothing came first, so their names decide.
+    const twins = [...first(["signup"], 5, [1]), ...["b", "a"].flatMap(name => first(["", name], 5, [0, 1]))]; expect([usualOrder(twins, "signup").events, usualOrder(twins.reverse(), "signup").events]).toEqual([["signup", "a"], ["signup", "a"]]);
+  });
   it("are drawn with an axis that fits", async () => {
     const { niceScale } = await import("../components/arc-pro/analytics/chart.tsx"), ticks = (min: number, max: number, unit: "count" | "percent" | "seconds" | "money") => niceScale(min, max, unit).ticks.map(tick => Math.round(tick * 1000) / 1000);
     for (const [most, marks] of [[0, [0, 1]], [1, [0, 1]], [2, [0, 1, 2]], [3, [0, 1, 2, 3]]] as const) expect(ticks(0, most, "count")).toEqual(marks);
@@ -209,6 +216,11 @@ describe("suggested funnels", () => {
     const asked = await reportByName("suggest_funnels")!.run(site, {}) as any[];
     expect(asked[0]).toMatchObject({ reached: [{ count: 12 }, { count: 9 }, { count: 5 }] });
     expect(parseFunnel(JSON.parse(new URL(asked[0].open, "https://x.se").searchParams.get("draft")!)).steps).toHaveLength(3);
+  });
+  it("begin with what came first where nobody signs up", async () => {
+    const site = await makeSite(), names = ["uploaded", "shared", "invited", "exported"];
+    for (let i = 0; i < 4; i++) await recordServerEvents(site, names.map((event, n) => ({ event, accountId: `org${i}`, timestamp: new Date(Date.now() - (90 - n * 5) * HOUR).toISOString() })).reverse());
+    expect((await suggestFunnels(site, await known(site.id)))[0].draft).toMatchObject({ name: "Uploaded to exported", steps: names.map(event => ({ event })) });
   });
 });
 
