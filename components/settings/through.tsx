@@ -17,10 +17,10 @@ interface Way { siteId: string; /** Our address with the key of the site. Only t
 /** Asks the site itself, and says what came of it. */
 function Test({ siteId, address, guide }: Pick<Way, "siteId" | "address"> & { guide: PathGuide }) {
   const [text, setText] = useState(address), [tried, setTried] = useState<Tried>(), { busy, error, act } = useAct();
-  return <form className={ui.stack} onSubmit={event => { event.preventDefault(); act(() => testPath(siteId, guide.key, text), result => setTried(result.tried)); }}>
+  return <form className={ui.stack} onSubmit={event => { event.preventDefault(); setTried(undefined); act(() => testPath(siteId, guide.key, text), result => setTried(result.tried)); }}>
     <Input label="Address of your site" value={text} onChange={event => setText(event.target.value)} description="FrondSight loads the script from there, and sends a visit that is not counted." error={error} inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
     <div><Button type="submit" variant="secondary" loading={busy}>Test</Button></div>
-    <div role="status" className={ui.stack}>{tried && !busy && <>
+    <div role="status" className={ui.stack}>{tried && <>
       <Alert tone={tried.tone} title={tried.title}>{tried.text}</Alert>
       <ul className={cx(ui.plainList, ui.hint)}>{tried.steps.map(step => <li key={step.asked}><span className={ui.code}>{step.asked}</span><span style={{ flex: "none" }}>{step.said}</span></li>)}</ul></>}</div>
   </form>;
