@@ -92,8 +92,9 @@ export async function howMany(site: Pick<Site, "id">, want: Want): Promise<HowMa
     return { n: n + trials, events: null, said };
   }
   if (want.kind === "visits") {
+    // `offset 0` holds Postgres to the index of the visit. Right after a flood it does not know yet how much there is, and would read all events of the site again for every visit.
     const row = (await askOne<{ n: number; events: number }>(site.id, `with v as materialized (select s.id from frondsight.sessions s where ${visitsWhere(params, site.id, want)} limit ${MOST + 1})
-      select (select count(*) from v)::int as n, (select count(*) from v join frondsight.events e on e.session_id = v.id and e.site_id = $1 and e.source = 'browser' and e.name <> '${LEAD}')::int as events`, params.values))!;
+      select (select count(*) from v)::int as n, (select count(*) from v cross join lateral (select e.site_id, e.source, e.name from frondsight.events e where e.session_id = v.id offset 0) e where e.site_id = $1 and e.source = 'browser' and e.name <> '${LEAD}')::int as events`, params.values))!;
     if (!row.n) throw new Error("No visit fits all of this.");
     return row.n > MOST ? { n: null, events: null, said: `More than ${most} visits` } : { ...row, said: `${several(row.n, "visit")} with ${several(row.events, "event")}` };
   }

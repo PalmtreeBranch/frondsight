@@ -37,6 +37,8 @@ describe("removing visits", () => {
     expect(await removalOf("s1")).toMatchObject({ of: 3, done: 3, over: expect.any(String), what: "Visits, 2026-05-04, source spam.example" }); expect(await removalOf("s1", new Date(Date.now() + 25 * 3_600_000))).toBeNull();
   });
   it("goes in steps, one removal at a time, and what is stopped goes no further", async () => {
+    // So much came since Postgres last counted how much there is, as after a flood.
+    for (const table of ["events", "sessions"]) await sql(`vacuum analyze frondsight.${table}`);
     await visits(1, 12_000); await startRemoval(await site(), await spam()); await expect(startRemoval(await site(), await spam())).rejects.toThrow("being removed already");
     expect(await removeSome("s1", signal, 0)).toBe(true); expect(await many("sessions")).toBe(12_000); await removeSome("s1", signal, 1); expect(await many("sessions")).toBe(7_000); expect(await removalOf("s1")).toMatchObject({ done: 5_000, of: 12_000 });
     await stopRemoval("s1"); expect(await removeSome("s1", signal)).toBe(false); expect(await many("sessions")).toBe(7_000); expect(await removalOf("s1")).toMatchObject({ done: 5_000, stopped: true });
