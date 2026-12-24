@@ -19,6 +19,8 @@ export function percent(share: number, digits = 0): string {
   if (share < 1 && share >= .9995) return ">99.9%";
   return `${(share * 100).toFixed(((share > 0 && share < .1) || (share >= .995 && share < 1)) && digits === 0 ? 1 : digits)}%`;
 }
+/** What came back for what was spent, as "1.42x". */
+export const times = (value: number) => `${(Math.abs(value) < .005 ? 0 : value).toLocaleString("en", value >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}x`;
 /** How much something went up or down, for behind a plus or a minus. It is no share of anything, so nearly twice as much is "100%". */
 export const moved = (part: number) => (part < .0005 ? `${Math.max(.01, part * 100).toFixed(2)}%` : part < 1 && part >= .9995 ? "100%" : percent(part));
 /** Whole amounts are written without decimals, and nothing is never written as minus nothing. */

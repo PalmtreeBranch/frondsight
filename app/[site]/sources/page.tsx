@@ -33,7 +33,7 @@ import { sortingText } from "@/lib/core/rules.ts";
 import { ask, askOne } from "@/lib/query/ask.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
-import { count, money, part, percent, pointLabels, several } from "@/lib/format.ts";
+import { count, money, part, percent, pointLabels, several, times } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import { listCampaigns, numberIn } from "@/lib/ingest/campaign.ts";
 import { CHANNELS } from "@/lib/ingest/channel.ts";
@@ -43,10 +43,11 @@ import { narrow, rowAlone, rowFilters } from "@/lib/narrow.ts";
 import { nextPost } from "@/lib/next-post.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { narrowed, openPage, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
+import { adsUnsplit } from "@/lib/meanings.ts";
 import { isModel, MODELS, UNKNOWN } from "@/lib/query/attribution-math.ts";
-import { isSourceBy, LINES, SOURCE_BY, sourceReport, type Followed, type SourceFigures } from "@/lib/query/attribution.ts";
+import { costsCannot, isSourceBy, LINES, SOURCE_BY, sourceReport, spendIn, type Followed, type SourceFigures } from "@/lib/query/attribution.ts";
 import { eventTitle } from "@/lib/query/conditions.ts";
-import { DIMENSIONS, type Filters } from "@/lib/query/filters.ts";
+import { DIMENSIONS, filterLabel, type Filters } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
 import type { New } from "@/lib/query/newcomers.ts";
 import { before, isoDate, isRunning, type Range } from "@/lib/query/range.ts";
@@ -90,6 +91,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
   // Without a column of their own the rows are in the order of what they brought.
   const sorted = DRAWN[text(query.sort) ?? ""], of = sorted && able[sorted] ? sorted : (["revenue", "customers", "signups"] as const).find(key => able[key]) ?? "visitors", ticked = [...new Set([query.line ?? []].flat())].filter(value => !value.includes("\0")).slice(0, 20);
   const renewals = withRenewals(query), wanted = { by, model, goal, filters, renewals }, [report, earlier] = await Promise.all([sourceReport(site, range, { ...wanted, known: true, lines: { of, values: ticked } }), sourceReport(site, before(range), wanted)]);
+  const cannot = costsCannot(filters), unsplit = cannot && has!.money && await spendIn(site, range, "channel") ? cannot : null;
   const { totals } = report, past = earlier.totals, write = (value: number) => money(value, site.currency), nouns = plural(site.account_noun), linkNames = Object.fromEntries(links.map(link => [link.id, link.name])), spent = report.rows.some(row => row.cost);
 
   const whole = (value: number | null) => (value === null ? "" : write(Math.round(value))), rate = (value: number | null) => (value === null ? "" : percent(value)), figure = (key: "leads" | "goals" | "signups" | "customers", label: string): Column<SourceFigures> => ({ key, label, cell: row => part(row[key]), value: row => row[key] });
@@ -102,7 +104,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
     ...(paying ? [figure("customers", "New paying"), { key: "paid", label: "Paid", cell: (row: SourceFigures) => rate(paid(row)), value: paid, of: (row: SourceFigures) => row.visitors }] : []),
     ...(has!.money ? [{ key: "payments", label: "Payments", cell: (row: SourceFigures) => part(row.payments), value: (row: SourceFigures) => row.payments }, { key: "revenue", label: "Revenue", cell: (row: SourceFigures) => write(row.revenue), value: (row: SourceFigures) => row.revenue }, { key: "each", label: "Per visitor", cell: (row: SourceFigures) => { const amount = each(row); return amount === null ? "" : write(Math.round(amount * 100) / 100); }, value: each, of: (row: SourceFigures) => row.visitors }] : []),
     ...(has!.recurring ? [{ key: "recurring", label: "New recurring", cell: (row: SourceFigures) => whole(row.recurring || null), value: (row: SourceFigures) => row.recurring }] : []),
-    ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: SourceFigures) => whole(row.cost || null), value: (row: SourceFigures) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: SourceFigures) => whole(perNew(row)), value: perNew }, { key: "return", label: "Return", cell: (row: SourceFigures) => rate(back(row)), value: back }] : []),
+    ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: SourceFigures) => whole(row.cost || null), value: (row: SourceFigures) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: SourceFigures) => whole(perNew(row)), value: perNew }, { key: "return", label: "Return", cell: (row: SourceFigures) => { const amount = back(row); return amount === null ? "" : times(amount); }, value: back }] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 200), head: Head[] = [{ label: SOURCE_BY[by].label }, ...headings(columns, sort, "sources", path, query)];
   const every = { saved: links, whole: by === "whole_link" ? report.rows.flatMap(row => readLink(row.value) ?? []) : [] }, into = (value: string) => { const step = narrow(by, value, filters, every); return step && withQuery(path, query, { ...step, line: null }); };
@@ -124,7 +126,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
       {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={past.customers} format={part} />} />}
       {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta range={range} value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
       {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta range={range} value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
-      {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
+      {report.ads && <Stat label="Return on ad spend" value={times(report.ads.earned / report.ads.spent)} delta={earlier.ads && <Delta range={range} value={report.ads.earned / report.ads.spent} previous={earlier.ads.earned / earlier.ads.spent} format={times} />} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
     </Stats>}
     {has!.money && <MoneyApart site={site} range={range} member={member} filtered={Object.keys(filters).length > 0} />}
     <Section title="From visit to customer" hint={has!.accounts || paying || goal ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "sources", view: null })} />}>
@@ -146,6 +148,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
         </Table>
       </LineTicks>}
       {has!.leads && shown.some(row => row.leads >= .05) && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/leads`, query, { by, credit: text(query.credit) })}>What became of the leads</Link>, and what one costs.</p>}
+      {unsplit && <p className={ui.hint}>{adsUnsplit(filterLabel(unsplit, site.account_noun))}</p>}
       {has!.recurring && shown.some(row => row.recurring) && <p className={ui.hint}>New recurring is what the new customers pay a month. <Link className={ui.link} href={carry(`/${site.id}/revenue`, query, { view: "recurring", split: by, credit: text(query.credit) })}>See what became of all customers from a source</Link>.</p>}
       {rows.length > shown.length && <p className={ui.hint}>The first {shown.length} of {count(rows.length)} are shown. The download has all of them.</p>}
       {by === "utm_campaign" && shown.some(row => numberIn(row.value)) && <p className={ui.hint}>An ad that says only the number of its campaign is listed by that number. <Link className={ui.link} href={`${carry(path, query, { view: "links" })}#campaigns`}>Give it a name</Link>, or bring in what the ads cost with the column Campaign ID.</p>}

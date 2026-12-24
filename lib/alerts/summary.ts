@@ -2,7 +2,7 @@ import { aimEvent, mainResult, resultsOf, type Result } from "../aim.ts";
 import { publicUrl } from "../core/env.ts";
 import { plural, type Site } from "../core/sites.ts";
 import { titles } from "../event-names.ts";
-import { count, duration, money, percent, several } from "../format.ts";
+import { count, duration, money, percent, several, times } from "../format.ts";
 import { withQuery } from "../href.ts";
 import { valueLabel } from "../labels.ts";
 import type { Line, Message } from "../mail.ts";
@@ -106,7 +106,7 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
   const spent = await part("ad costs", async () => { const [here, there] = await Promise.all([range, was].map(one => spendIn(site, one, "channel").then(costs => (costs ? sourceReport(site, one).then(report => report.ads) : null)))); return here || there ? { here, there } : null; });
   if (spent) {
     add({ key: "adSpend", label: "Ad spend", now: spent.here?.spent ?? 0, before: spent.there?.spent ?? 0, write: whole, say: value => `${value} spent on ads` });
-    if (has.paid) add({ key: "adReturn", label: "Return on ad spend", now: spent.here && spent.here.earned / spent.here.spent, before: spent.there && spent.there.earned / spent.there.spent, write: percent, say: value => `${value} of the ad spend came back` });
+    if (has.paid) add({ key: "adReturn", label: "Return on ad spend", now: spent.here && spent.here.earned / spent.here.spent, before: spent.there && spent.there.earned / spent.there.spent, write: times, say: value => `${value} of the ad spend came back` });
   }
 
   const told = figures.filter(({ now: value }) => value !== null), columns = span === "week" ? ["", "Last week", "Week before"] : ["", monthName(range.from, zone), monthName(was.from, zone)];

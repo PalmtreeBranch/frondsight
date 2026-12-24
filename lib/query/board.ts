@@ -15,10 +15,13 @@ const values = (point?: SeriesPoint): Record<string, number> => ({ ...Object.fro
 /** Page views for each visitor, and 0 when nobody came. */
 export const perVisitor = (point?: Pick<SeriesPoint, "pageviews" | "visitors">) => (point?.visitors ? point.pageviews / point.visitors : 0);
 
+/** What ads cost and earned, for the return on them. Nothing where no cost is known, because a return without a cost is no number. */
+const adsAt = (ads?: { spent: number; earned: number } | null): Record<string, number> => (ads && ads.spent > 0 ? { adSpent: ads.spent, adEarned: ads.earned } : {});
 /** What the chart draws: visits, and what came of them, in this period and in the one before. */
 export function boardOf(range: Range, web: Awaited<ReturnType<typeof webOverview>>, came: Outcomes | null, past: Outcomes | null, parts: { came?: Rated | null; past?: Rated | null } = {}) {
+  const spent = parts.came ? parts.came.ads : came?.ads, spentBefore = parts.past ? parts.past.ads : past?.ads;
   return {
-    totals: { ...values(web.totals as unknown as SeriesPoint), ...came?.totals, ...rated(parts.came?.totals) } as Record<string, number>, previousTotals: { ...values(web.previous as unknown as SeriesPoint), ...past?.totals, ...rated(parts.past?.totals) } as Record<string, number>,
-    points: web.series.map((point, i) => { const was = web.previousSeries[i]; return { ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { ...values(point), ...came?.points[i], ...rated(parts.came?.points[i]) } as Record<string, number>, previous: was ? ({ ...values(was), ...past?.points[i], ...rated(parts.past?.points[i]) } as Record<string, number>) : ({} as Record<string, number>) }; }),
+    totals: { ...values(web.totals as unknown as SeriesPoint), ...came?.totals, ...rated(parts.came?.totals), ...adsAt(spent) } as Record<string, number>, previousTotals: { ...values(web.previous as unknown as SeriesPoint), ...past?.totals, ...rated(parts.past?.totals), ...adsAt(spentBefore) } as Record<string, number>,
+    points: web.series.map((point, i) => { const was = web.previousSeries[i]; return { ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { ...values(point), ...came?.points[i], ...rated(parts.came?.points[i]), ...adsAt(spent?.points?.[i]) } as Record<string, number>, previous: was ? ({ ...values(was), ...past?.points[i], ...rated(parts.past?.points[i]), ...adsAt(spentBefore?.points?.[i]) } as Record<string, number>) : ({} as Record<string, number>) }; }),
   };
 }

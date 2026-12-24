@@ -15,7 +15,7 @@ import type { Role } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
-import { dateTime, money, part, percent } from "@/lib/format.ts";
+import { dateTime, money, part, percent, times } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
 import type { Tag } from "@/lib/links.ts";
 import { accountName } from "@/lib/names.ts";
@@ -48,15 +48,15 @@ export async function Payments({ site, range, query, filters, member }: { site: 
   const options = [...Object.entries(SOURCE_BY).map(([value, { label }]) => ({ value, label })), ...keys.map(key => ({ value: `prop:${key}`, label: key }))], by = (options.find(option => option.value === text(query.by))?.value ?? "channel") as MoneyBy, model = isModel(query.credit) ? query.credit : "first", owned = by.startsWith("prop:"), renewals = withRenewals(query), asks = text(query.for), only = isListed(asks) ? asks : undefined;
   const [report, twice, called] = await Promise.all([moneyReport(site, range, { by, model, filters, renewals, only, latest: 50 }), doubled(site.id), titles(site.id)]), hidden = notSingly(filters), { totals, previous, timing } = report, latest = await withPayers(site.id, report.recent.map(row => ({ ...row, whose: row.props, props: { customer: row.customer, payment: row.payment } }))), paged = latest.some(row => row.payer), write = (value: number) => money(Math.round(value), site.currency);
   // The same figures as on the overview, so the two pages never say something else about the same days.
-  const asked = { filters, model, renewals }, earlier = before(range), rated = async (range: Range) => { const came = await outcomes(site, range, asked); return { came, part: await ratedOf(site, range, asked, came) }; };
+  const asked = { filters, model, renewals }, earlier = before(range), rated = async (range: Range) => { const came = await outcomes(site, range, { ...asked, ads: true }); return { came, part: await ratedOf(site, range, asked, came) }; };
   const [web, now, past] = await Promise.all([webOverview(site, range, filters), rated(range), range.versus === "none" ? null : rated(earlier)]), visited = web.totals.visitors > 0 || web.previous.visitors > 0;
-  const results = resultsOf({ account: false, lead: null, paid: true, recurring: false }, nouns, null).reverse(), board = boardOf(range, web, now.came, past?.came ?? null, { came: now.part, past: past?.part });
+  const results = resultsOf({ account: false, lead: null, paid: true, recurring: false }, nouns, null).reverse(), board = boardOf(range, web, { ...now.came, ads: null }, past && { ...past.came, ads: null }, { came: now.part, past: past?.part });
   const positive = report.rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0), names = Object.keys(MODELS) as Model[], spent = report.rows.some(row => row.cost);
   type Row = (typeof report.rows)[number];
   const some = (value: number | null, text: (value: number) => string) => (value === null ? "" : text(value)), perNew = (row: Row) => (row.cost && row.customers >= .05 ? row.cost / row.customers : null), back = (row: Row) => (row.cost ? row.revenue / row.cost : null);
   const columns: Column<Row>[] = [
     { key: "revenue", label: "Revenue", cell: row => write(row.revenue), value: row => row.revenue }, { key: "share", label: "Share", cell: row => (positive && row.revenue > 0 ? percent(row.revenue / positive) : ""), value: row => row.revenue }, { key: "customers", label: `New paying ${nouns}`, cell: row => (row.customers ? part(row.customers) : ""), value: row => row.customers },
-    ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: Row) => some(row.cost || null, write), value: (row: Row) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: Row) => some(perNew(row), write), value: perNew }, { key: "return", label: "Return", cell: (row: Row) => some(back(row), percent), value: back }] : []),
+    ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: Row) => some(row.cost || null, write), value: (row: Row) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: Row) => some(perNew(row), write), value: perNew }, { key: "return", label: "Return", cell: (row: Row) => some(back(row), times), value: back }] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 100), head: Head[] = [{ label: options.find(option => option.value === by)!.label }, ...headings(columns, sort, "revenue", path, query)];
   const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, { saved: links, whole: by === "whole_link" ? report.rows.flatMap(row => readLink(row.value) ?? []) : [] }) : null; return step && withQuery(path, query, step); };
@@ -70,7 +70,7 @@ export async function Payments({ site, range, query, filters, member }: { site: 
       {!visited && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={previous.customers} format={part} />} />}
       <Stat label={`Paying ${nouns}`} value={part(totals.payers)} delta={<Delta range={range} value={totals.payers} previous={previous.payers} format={part} />} />
       {renewals && <Stat label={`Per paying ${noun}`} value={totals.payers >= .05 ? write((totals.revenue - totals.unlinked) / totals.payers) : "None"} />}
-      {report.ads && <Stat label="Return on ad spend" value={percent(report.ads.earned / report.ads.spent)} note={`${write(report.ads.earned)} from ${write(report.ads.spent)}`} />}
+      {report.ads && <Stat label="Return on ad spend" value={times(report.ads.earned / report.ads.spent)} delta={past?.came.ads && <Delta range={range} value={report.ads.earned / report.ads.spent} previous={past.came.ads.earned / past.came.ads.spent} format={times} />} note={`${write(report.ads.earned)} from ${write(report.ads.spent)}`} />}
     </Stats></>}
     <MoneyApart site={site} range={range} member={member} filtered={Object.keys(filters).length > 0} asks />
     <Section title="Where the money comes from" hint={owned ? `By what each ${noun} has as its ${by.slice(5)} now.` : MODELS[model].hint} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "revenue" })} />}>

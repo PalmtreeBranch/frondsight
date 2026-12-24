@@ -9,7 +9,7 @@ import { Wrong } from "./wrong.ts";
  * and `leftOut` in the answer says so. A report that does not stand in here is only for those who may read everything.
  */
 interface Asks { wants?: readonly Right[]; money?: readonly string[]; visits?: readonly string[] }
-const PAID = ["customers", "recurring", "payments", "revenue", "conversionRate", "revenuePerVisitor", "refunds", "firstPayments", "laterPayments", "paying", "newCustomers", "ads", "cost", "renewals", "upgrades", "otherPayments", "notCounted", "notCountedWhy", "leftOutUnlinked"];
+const PAID = ["customers", "recurring", "payments", "revenue", "conversionRate", "revenuePerVisitor", "refunds", "firstPayments", "laterPayments", "paying", "newCustomers", "ads", "adsBefore", "cost", "renewals", "upgrades", "otherPayments", "notCounted", "notCountedWhy", "leftOutUnlinked"];
 const SUMS: Asks = {}, PEOPLE: Asks = { wants: ["read", "money"] };
 export const ASKS: Record<string, Asks> = {
   get_overview: { money: PAID }, get_breakdown: { money: PAID }, get_sources: { money: PAID }, get_event: { money: ["revenue", "most", "latest"], visits: ["latest"] },

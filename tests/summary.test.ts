@@ -115,7 +115,7 @@ describe("what a summary says", () => {
     await recordServerEvents(site, [{ event: "demo_booked", accountId: "ann", timestamp: noon(18).toISOString() }], MONDAY);
     await insert("spend", { site_id: "s1", first_day: "2026-12-14", last_day: "2026-12-20", channel: "Paid search", auto_channel: "Paid search", utm_source: "google", amount: 150 });
     for (const [body, day, hidden] of [["Version 2", 16, false], ["New prices", 14, false], ["Nobody sees this", 15, true], ["Later", 21, false]] as const) await insert("notes", { site_id: "s1", kind: "note", day: `2026-12-${day}`, body, made_by: "person", hidden });
-    const all = texts(await said(site)).map(text => text.replace(/\s/g, " ")); expect(all).toEqual(expect.arrayContaining(["Demo booked: 1, 0 the week before", "SEK 150 spent on ads, SEK 0 the week before", "200% of the ad spend came back", "14 December: New prices", "16 December: Version 2"]));
+    const all = texts(await said(site)).map(text => text.replace(/\s/g, " ")); expect(all).toEqual(expect.arrayContaining(["Demo booked: 1, 0 the week before", "SEK 150 spent on ads, SEK 0 the week before", "2.00x of the ad spend came back", "14 December: New prices", "16 December: Version 2"]));
     expect(all.join()).not.toMatch(/Nobody sees|Later/); expect(all.indexOf("14 December: New prices")).toBeLessThan(all.indexOf("16 December: Version 2")); expect(all.some(text => text.startsWith("Channels: Paid search (1 visitor, Demo booked: 1)"))).toBe(true);
   });
   it("leads from a funnel and from subscriptions to the same days, where the same numbers stand", async () => {

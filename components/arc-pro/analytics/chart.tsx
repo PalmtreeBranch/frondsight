@@ -11,7 +11,7 @@ import type { Mark } from "@/components/app/series-math.ts";
 import styles from "./analytics.module.css";
 
 /** How a metric is named and written. The screens supply these, so the chart knows nothing about the data. */
-export interface Metric { key: string; label: string; unit: "count" | "number" | "percent" | "seconds" | "money"; lowerIsBetter?: boolean; format: (value: number) => string; axis: (value: number) => string }
+export interface Metric { key: string; label: string; unit: "count" | "number" | "percent" | "seconds" | "money" | "times"; lowerIsBetter?: boolean; format: (value: number) => string; axis: (value: number) => string }
 
 export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(" ");
 export const instant = { duration: 0 } as const;

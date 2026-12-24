@@ -3,7 +3,7 @@ import { hiddenEvents } from "../event-names.ts";
 import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
-import { answers, asideOf, load, NONE, pathOf, UNKNOWN, wayTo, type Step, type StepBy } from "./attribution.ts";
+import { answers, asideOf, load, NONE, paidPart, pathOf, spendByDay, UNKNOWN, wayTo, type Ads, type Step, type StepBy } from "./attribution.ts";
 import { besides, namedIn, meanwhile, wantsVisit, type Filters } from "./filters.ts";
 import { slotAt, type Range } from "./range.ts";
 import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
@@ -26,6 +26,8 @@ export interface Outcomes {
   paying?: number;
   /** As in `MoneyTotals`. */
   aside: number;
+  /** What went to ads, and what the channels earned that it went to, when somebody asked for that. Null when no cost is known. Hours have no points, because costs are known for whole days. */
+  ads?: Ads & { points: Ads[] | null } | null;
   truncated: boolean;
 }
 
@@ -49,32 +51,34 @@ export function broughtBy(site: Site, range: Range, options: Asked = {}): { figu
 }
 
 /** The part of what came that a rate may hold against visitors. `since` is the first visit of all, and null when there was none. */
-export interface Rated { since: Date | null; totals: OutcomePoint; points: OutcomePoint[] }
+export interface Rated { since: Date | null; totals: OutcomePoint; points: OutcomePoint[]; ads?: Outcomes["ads"] }
 /** The index by time has it at once, so nobody keeps it. */
 const firstVisit = async (siteId: string) => (await ask<{ at: Date | null }>(siteId, "select min(started_at) as at from frondsight.sessions where site_id = $1", [siteId]))[0].at;
 /**
  * A rate counts only the days of which both sides are known. Sales of three years against the visitors since this morning would
  * say nothing, so what came before the first visit stays out of it. Null when that is nothing, because the period began later.
  */
-export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "filters" | "goal" | "model" | "renewals">, came: Outcomes): Promise<Rated | null> {
+export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "filters" | "goal" | "model" | "renewals" | "ads">, came: Outcomes): Promise<Rated | null> {
   const since = await firstVisit(site.id);
   if (since && since <= range.from) return null;
   const none = came.points.map(blank);
-  if (!since || since >= range.to) return { since, totals: blank(), points: none };
+  if (!since || since >= range.to) return { since, totals: blank(), points: none, ads: null };
   // The points end with the period, and those before the first visit have nothing.
-  const { totals, points } = await outcomes(site, { ...range, from: since }, options);
-  return { since, totals, points: [...none.slice(points.length), ...points] };
+  const { totals, points, ads } = await outcomes(site, { ...range, from: since }, options);
+  return { since, totals, points: [...none.slice(points.length), ...points], ads: ads && { ...ads, points: ads.points && [...none.slice(points.length).map(() => ({ spent: 0, earned: 0 })), ...ads.points] } };
 }
 
 /** The day from which on rates count, for a box that has one. Nothing where they count the whole period, or where nobody came. */
 export const sinceText = (part: Rated | null | undefined, visitors: number, timeZone: string) => (part?.since && visitors > 0 ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone }).format(part.since) : undefined);
 
-interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model; payers?: boolean; /** Whether renewals count, see `moneyOf`. */ renewals?: boolean }
+interface Asked { by?: readonly BreakdownKey[]; filters?: Filters; goal?: string | null; model?: Model; payers?: boolean; /** Whether renewals count, see `moneyOf`. */ renewals?: boolean; /** Also what ads cost and earned. */ ads?: boolean }
 /** `whole` fills in the lists of pages and events, which are empty until then. */
 async function bring(site: Site, range: Range, options: Asked): Promise<{ made: Outcomes; whole: () => Promise<void> }> {
   const { by = [], filters = {}, goal = null, model = "first", renewals = true } = options, narrowed = wantsVisit(filters);
   const plain = by.filter((key): key is Exclude<BreakdownKey, "page" | "event"> => key !== "page" && key !== "event") satisfies StepBy[], deep = by.filter(key => key === "page" || key === "event");
-  const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0, renewals });
+  // Which channel earned something is only known of those who are followed, so the costs come first.
+  const costs = options.ads ? await spendByDay(site, range, filters) : [];
+  const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0, ways: costs.length > 0, renewals });
 
   const totals = blank(), points = slots.map(blank), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>();
   const payers = options.payers ? new Map(by.map(key => [key, new Map<string, Set<string>>()])) : undefined, paidIn = new Map<string, Set<string>>(), paying = new Set<string>(), some = () => new Set<string>();
@@ -102,13 +106,20 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
   // A payment counts for the way that made its payer a customer, whenever it comes in.
   for (const { who, won, slot, revenue, gross, fresh, renewed, changed, other, refunds, count } of payments) if (gross || refunds) give({ revenue, fresh, renewed, changed, other, repeat: gross - fresh, refunds, payments: count }, won === null ? [] : way(who, won), slot, who ?? "");
 
+  const spent = costs.reduce((sum, { amount }) => sum + amount, 0), ads: Outcomes["ads"] = spent > 0 ? { spent, earned: 0, points: range.bucket === "hour" || range.bucket === "minute" ? null : slots.map(() => ({ spent: 0, earned: 0 })) } : null;
+  if (ads) {
+    const paid = new Map(costs.map(({ channel, amount }) => [channel, amount]));
+    for (const { noon, amount } of costs) { const point = ads.points?.[when(noon)]; if (point) point.spent += amount; }
+    for (const { who, won, slot, revenue } of payments) { const earned = revenue * paidPart(won === null ? [] : way(who, won), model, paid), point = ads.points?.[slot]; ads.earned += earned; if (point) point.earned += earned; }
+  }
+
   const whole = async () => { if (visits.size) await Promise.all(deep.map(async key => {
     const rows = lists.get(key)!, seen = await ask<{ id: string; value: string }>(site.id,
       `select distinct e.session_id::text as id, ${key === "page" ? "e.path" : "e.name"} as value from frondsight.events e where e.site_id = $1 and e.session_id = any($2::uuid[]) and e.name ${key === "page" ? "=" : "<>"} '$pageview'${key === "page" ? "" : `
        union select v.id::text, e.name from frondsight.sessions v join frondsight.events e on ${meanwhile("e", "v")} where v.site_id = $1 and v.id = any($2::uuid[]) and e.site_id = $1 and e.name <> '$pageview'`}`, [site.id, [...visits.keys()]]);
     for (const { id, value } of seen) if (value !== null) { const row = of(rows, value, nothing), brought = visits.get(id)!; for (const figure of FIGURES) row[figure] += brought[figure]; if (payers) for (const who of paidIn.get(id) ?? []) of(payers.get(key)!, value, some).add(who); }
   })); };
-  return { made: { totals, points, by: lists, ...(payers ? { payers, paying: paying.size } : {}), aside: asideOf(payments, narrowed), truncated }, whole };
+  return { made: { totals, points, by: lists, ...(payers ? { payers, paying: paying.size } : {}), aside: asideOf(payments, narrowed), ...(options.ads ? { ads } : {}), truncated }, whole };
 }
 
 export interface ListRow extends BreakdownRow { brought?: Outcome; /** What the row is called, for somebody who is not told what the other events of the site are called. */ called?: string }

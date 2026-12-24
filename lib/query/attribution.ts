@@ -2,7 +2,7 @@ import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
 import { ask } from "./ask.ts";
 import { collapse, credit, median, MODELS, TELLS, UNKNOWN, type Model } from "./attribution-math.ts";
-import { asksVisit, columnOf, fieldOf, isDimension, isPeople, NONE, notExcluded, passes, peopleTests, rowPasses, sessionWhere, testsOf, visitTests, wantsVisit, type Dimension, type Filters, type Kind } from "./filters.ts";
+import { asksVisit, columnOf, fieldOf, isDimension, isPeople, NONE, notExcluded, passes, peopleTests, rowPasses, sessionWhere, testsOf, visitTests, wantsVisit, type Dimension, type Filters, type FilterTest, type Kind } from "./filters.ts";
 import { kindSql, LISTED, moneyOf, newSql, REVENUE_PARTS, type Listed, type PaidFor } from "./money.ts";
 import { asNumber, eventPersonSql, personSql, visitorsOf, visitorsPer } from "./people.ts";
 import { byTheClock, isoDate, slotAt, slotsOf, slotSql, startsOf, type Range } from "./range.ts";
@@ -73,7 +73,7 @@ export interface Lead { id: string; at: number; who: string | null; own: Step | 
 /** One way to split a report, or several visits' values at once. */
 type Asked = MoneyBy | readonly StepBy[];
 const stepsBy = (by: Asked) => (typeof by !== "string" ? by : by.startsWith("prop:") ? [] : [by as SourceBy]).flatMap(partsOf);
-interface Question { by: Asked; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean; /** Whether the steps have to say which visit they were. */ visits?: boolean; /** Puts the payments into the 42 blocks of a week in place of the points of the chart, see `weekSql`. */ week?: boolean; /** Whether renewals count, see `moneyOf`. */ renewals?: boolean }
+interface Question { by: Asked; filters?: Filters; goal?: string | null; signups?: boolean; leads?: boolean; /** Whether the steps have to say which visit they were. */ visits?: boolean; /** The way everybody took is wanted, although nothing is split by it. */ ways?: boolean; /** Puts the payments into the 42 blocks of a week in place of the points of the chart, see `weekSql`. */ week?: boolean; /** Whether renewals count, see `moneyOf`. */ renewals?: boolean }
 /** The number of a block of four hours, from Monday at midnight on, by the clocks of the place that the parameter `zone` names. */
 const weekSql = (time: string, zone: string) => `((extract(isodow from ${time} at time zone ${zone}) - 1) * 6 + div(extract(hour from ${time} at time zone ${zone})::numeric, 4))::int`;
 interface Loaded { people: Map<string, Person>; payments: Payment[]; customers: Customer[]; /** Accounts that signed up, and when. */ signups: Map<string, number>; goals: Map<string, number>; leads: Lead[]; truncated: boolean; /** Where the points of a chart of this period begin. */ slots: ReturnType<typeof slotsOf> }
@@ -171,7 +171,7 @@ export function wayTo(lead: Lead, people: Map<string, Person>): Step[] {
 }
 
 /** Everything that happened in a period to the people whom the filters let through, and the way everybody took who had a part in it. When nothing is asked about the way, nobody is followed. */
-export async function load(site: Site, range: Range, { by, filters = {}, goal, signups, leads: withLeads, visits = false, week = false, renewals = true }: Question): Promise<Loaded> {
+export async function load(site: Site, range: Range, { by, filters = {}, goal, signups, leads: withLeads, visits = false, ways = false, week = false, renewals = true }: Question): Promise<Loaded> {
   /** One of the questions below, with its values, and what the filters ask about the person of it. */
   const about = (values: unknown[], person: string) => { const params = new Params(); for (const value of values) params.add(value); const tests = peopleTests(params, site.id, filters, person); return { and: tests.map(test => ` and ${test}`).join(""), values: params.values }; };
   const money = moneySql(site, { split: !renewals }), values = [site.id, range.from, range.to, site.currency], slots = slotsOf(range, site.timezone), paid = about([...values, week ? site.timezone : startsOf(slots)], "m.who"), won = about(values, "w.who"), born = about([site.id, range.from, range.to], "'a:' || a.id"), done = about([site.id, range.from, range.to, goal], eventPersonSql("e"));
@@ -199,7 +199,7 @@ export async function load(site: Site, range: Range, { by, filters = {}, goal, s
   for (const row of created) reach(`a:${row.id}`, row.at);
   for (const row of goals) reach(row.who, row.at);
   for (const lead of leads) if (lead.who) reach(lead.who, lead.at);
-  const alone = !by.length && !visits && !asksVisit(filters), { people, truncated } = alone ? { people: new Map<string, Person>(), truncated: created.length > MAX_PEOPLE || goals.length > MAX_PEOPLE } : await follow(site, until, by, filters, visits);
+  const alone = !by.length && !visits && !ways && !asksVisit(filters), { people, truncated } = alone ? { people: new Map<string, Person>(), truncated: created.length > MAX_PEOPLE || goals.length > MAX_PEOPLE } : await follow(site, until, by, filters, visits);
   return { people, payments, customers, signups: new Map(created.map(row => [`a:${row.id}`, row.at] as const).filter(([who]) => alone || people.has(who))), goals: new Map(goals.map(row => [row.who, row.at])), leads: leads.slice(0, MAX_PEOPLE), truncated: truncated || leads.length > MAX_PEOPLE, slots };
 }
 
@@ -307,16 +307,28 @@ export type Seen = (typeof SEEN)[number];
 export const seenOf = (person: Person | undefined, path: Step[]): Seen => (!path.length ? "never" : path.some(step => step.visit !== null) || path[0] === person?.stored ? (path.every(step => step.direct) ? "direct" : "visit") : "told");
 const nobody = (): Record<Seen, number> => ({ visit: 0, direct: 0, told: 0, never: 0 });
 
+/** What an ad account says about a cost. */
+const KNOWN: string[] = ["channel", "service", "utm_source", "utm_campaign"] satisfies Dimension[];
+/** The filter that costs cannot follow, or null. An ad account knows its campaigns, and nothing about who came over them. */
+export const costsCannot = (filters: Filters): FilterTest["key"] | null => testsOf(filters).find(({ key }) => !KNOWN.includes(key))?.key ?? null;
+const costTests = (params: Params, filters: Filters) => testsOf(filters).map(item => ` and ${rowPasses(params, "c", { ...item, key: item.key as Dimension }, "cost")}`).join("");
 /** What was spent in the range, per value. A row that covers more days than the range counts for its part of them, and of a part of a day nobody knows it. */
 export async function spendIn(site: Site, range: Range, by: MoneyBy, filters: Filters = {}): Promise<Map<string, number> | null> {
-  const known: string[] = ["channel", "service", "utm_source", "utm_campaign"] satisfies Dimension[];
-  if (byTheClock(range) || !known.includes(by) || testsOf(filters).some(({ key }) => !known.includes(key))) return null;
+  if (byTheClock(range) || !KNOWN.includes(by) || costsCannot(filters)) return null;
   const params = new Params(), siteId = params.add(site.id), first = params.add(isoDate(range.from, site.timezone)), last = params.add(isoDate(new Date(range.to.getTime() - 1000), site.timezone));
-  const tests = testsOf(filters).map(item => ` and ${rowPasses(params, "c", { ...item, key: item.key as Dimension }, "cost")}`).join("");
-  const rows = await ask<{ value: string | null; amount: number }>(site.id,
+  const tests = costTests(params, filters), rows = await ask<{ value: string | null; amount: number }>(site.id,
     `select ${fieldOf(params, by as Dimension, "c", "cost")} as value, sum(c.amount * (least(c.last_day, ${last}::date) - greatest(c.first_day, ${first}::date) + 1) / (c.last_day - c.first_day + 1))::float8 as amount
      from frondsight.spend c where c.site_id = ${siteId} and c.first_day <= ${last}::date and c.last_day >= ${first}::date${tests} group by 1`, params.values);
   return rows.length ? new Map(rows.map(row => [row.value ?? NONE, row.amount])) : null;
+}
+
+/** What was spent on each day of the range, per channel. `noon` is a moment on that day, to find its place in a chart. */
+export async function spendByDay(site: Site, range: Range, filters: Filters = {}): Promise<{ channel: string; noon: number; amount: number }[]> {
+  if (byTheClock(range) || costsCannot(filters)) return [];
+  const params = new Params(), siteId = params.add(site.id), first = params.add(isoDate(range.from, site.timezone)), last = params.add(isoDate(new Date(range.to.getTime() - 1000), site.timezone)), zone = params.add(site.timezone);
+  return ask(site.id, `select coalesce(${fieldOf(params, "channel", "c", "cost")}, '${NONE}') as channel, (extract(epoch from (d + interval '12 hours') at time zone ${zone}) * 1000)::float8 as noon, sum(c.amount / (c.last_day - c.first_day + 1))::float8 as amount
+     from frondsight.spend c cross join lateral generate_series(greatest(c.first_day, ${first}::date)::timestamp, least(c.last_day, ${last}::date)::timestamp, interval '1 day') d
+     where c.site_id = ${siteId} and c.first_day <= ${last}::date and c.last_day >= ${first}::date${costTests(params, filters)} group by 1, 2`, params.values);
 }
 
 /** What went to ads in the period, and the revenue credited to the channels it went to. */

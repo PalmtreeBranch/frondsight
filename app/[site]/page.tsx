@@ -20,8 +20,10 @@ import { plural } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
 import { count, money } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
+import { adsUnsplit } from "@/lib/meanings.ts";
 import { NEXT_PLACES } from "@/lib/next-post.ts";
 import { later, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
+import { costsCannot, spendIn } from "@/lib/query/attribution.ts";
 import { accountTotals, allSilent, productTotals, silentAccounts } from "@/lib/query/accounts.ts";
 import { filterLabel } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
@@ -62,17 +64,17 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const [{ filters, bar, viewer, any: only }, own] = await Promise.all([narrowed(site, member, query, "money"), narrowed(site, member, query, "accounts")]), stands = any.account && !own.left.length, silent = only && stands ? await silentAccounts(site, own.filters) : null, unsaid = allSilent(silent);
   // The list of the open tab comes with the page: the first one, or what somebody had open the last time. The others are asked for when somebody opens them.
   const cards = cardsOf(!!credit).map(card => ({ ...card, open: (card.tabs.find(({ key }) => key === view.tabs?.[card.name]) ?? card.tabs[0]).key })), open = cards.map(card => card.open);
-  const write = (value: number) => money(Math.round(value), site.currency), renewals = withRenewals(query), brought = results.length ? broughtBy(site, range, { by: seen ? open : [], filters, goal, renewals }) : null;
-  const none = [null, null] as const, figures = Promise.all([
-    webOverview(site, range, filters), brought?.figures.then(async came => [came, await ratedOf(site, range, { filters, goal, renewals }, came)] as const) ?? none, results.length && held ? outcomes(site, before(range), { filters, goal, renewals }).then(async came => [came, await ratedOf(site, before(range), { filters, goal, renewals }, came)] as const) : none,
+  const write = (value: number) => money(Math.round(value), site.currency), renewals = withRenewals(query), brought = results.length ? broughtBy(site, range, { by: seen ? open : [], filters, goal, renewals, ads: any.paid }) : null;
+  const cannot = costsCannot(filters), none = [null, null] as const, figures = Promise.all([
+    webOverview(site, range, filters), brought?.figures.then(async came => [came, await ratedOf(site, range, { filters, goal, renewals, ads: any.paid }, came)] as const) ?? none, results.length && held ? outcomes(site, before(range), { filters, goal, renewals, ads: any.paid }).then(async came => [came, await ratedOf(site, before(range), { filters, goal, renewals, ads: any.paid }, came)] as const) : none,
     only ? stands ? accountTotals(site, range.from, range.to, own.filters) : null : productTotals(site, range.from, range.to), only ? stands ? accountTotals(site, range.previousFrom, range.previousTo, own.filters) : null : productTotals(site, range.previousFrom, range.previousTo),
-    any.recurring && stands ? recurringTotals(site, range, own.filters) : null, known(site.id), whoCounted(site, range), marks(site, range, viewer),
+    any.recurring && stands ? recurringTotals(site, range, own.filters) : null, known(site.id), whoCounted(site, range), marks(site, range, viewer), cannot && any.paid ? spendIn(site, range, "channel") : null,
   ]);
   // On a large site looking for unusual days can take longer than the figures, and then their marks come afterwards.
   const strange = seen && !only ? unusualDays(site, range).catch(() => []) : [];
   // The lists take longest. They wait in line behind the figures, and each comes into its card when it is there.
   const lists = seen ? open.map(key => later(page, choiceRows(site, range, key, { filters, limit: 11, results: results.length > 0, goal, renewals, brought: brought?.lists, viewer }))) : [];
-  const [web, [came, part], [past, pastPart], product, earlier, recurring, names, counted, noted] = await figures, there = await Promise.race([strange, null]);
+  const [web, [came, part], [past, pastPart], product, earlier, recurring, names, counted, noted, costs] = await figures, there = await Promise.race([strange, null]);
   const board = {
     ...boardOf(range, web, came, past, { came: part, past: pastPart }), since: sinceText(part, web.totals.visitors, site.timezone), period: chartPeriod(range, site.timezone), currency: site.currency,
     tools: <>{any.paid && (!renewals || !!came?.totals.repeat || !!past?.totals.repeat) && <WithoutRenewals on={!renewals} />}{names.events.length > 0 && <GoalPicker events={names.events} goal={goal} first={aimEvent(site.aim)} />}</>,
@@ -93,6 +95,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
         <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} remembers />
         {counted.length > 0 && web.totals.imported > 0 && <p className={ui.hint}>{counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as sums of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as sums of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.</p>}
+        {cannot && costs && <p className={ui.hint}>{adsUnsplit(filterLabel(cannot, site.account_noun))}</p>}
         {any.paid && <MoneyApart site={site} range={range} member={member} filtered={only} />}
       </Section>
       <BreakdownGrid>

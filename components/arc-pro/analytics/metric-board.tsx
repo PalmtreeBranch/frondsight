@@ -13,8 +13,8 @@ import type { Changes } from "@/components/app/use-query.ts";
 import { useKeep, useView } from "@/components/app/use-view";
 import type { Mark } from "@/components/app/series-math.ts";
 import type { Result } from "@/lib/aim.ts";
-import { count, duration, money, moved, percent, short } from "@/lib/format.ts";
-import { conversionMeans, eachMeans } from "@/lib/meanings.ts";
+import { count, duration, money, moved, percent, short, times } from "@/lib/format.ts";
+import { AD_RETURN, conversionMeans, eachMeans } from "@/lib/meanings.ts";
 import { BUCKETS, VERSUS, written, type Bucket, type ChartPeriod } from "@/lib/query/range.ts";
 import { MainChart, useEdgeFade, type ChartBars, type Fact, type Metric } from "./chart";
 import styles from "./analytics.module.css";
@@ -27,6 +27,7 @@ function write(unit: Metric["unit"], currency: string) {
   if (unit === "percent") return { format: (v: number) => percent(v, 1), axis: (v: number) => `${Math.round(v * 100)}%` };
   if (unit === "seconds") return { format: duration, axis: (v: number) => (v >= 3600 && v % 3600 === 0 ? `${v / 3600}h` : v >= 60 && v % 60 === 0 ? `${v / 60}m` : duration(v)) };
   if (unit === "money") return { format: (v: number) => money(v, currency), axis: short };
+  if (unit === "times") return { format: times, axis: (v: number) => `${oneDecimal(v)}x` };
   if (unit === "number") return { format: oneDecimal, axis: oneDecimal };
   return { format: count, axis: short };
 }
@@ -37,9 +38,9 @@ const onTile = (unit: Metric["unit"], value: number) => (unit === "money" && Mat
 /** With few cases, and beyond ten times as much, a change is written as a number and not as a percentage. */
 export function Change({ value, previous, unit, currency, lowerIsBetter }: { value: number; previous: number; unit: Metric["unit"]; currency: string; lowerIsBetter?: boolean }) {
   const difference = value - previous;
-  if (Math.abs(difference) < (unit === "seconds" ? .5 : unit === "number" ? .05 : .0005)) return <span className={styles.delta}>No change</span>;
+  if (Math.abs(difference) < (unit === "seconds" ? .5 : unit === "number" ? .05 : unit === "times" ? .005 : .0005)) return <span className={styles.delta}>No change</span>;
   const good = difference > 0 !== !!lowerIsBetter;
-  const text = unit === "percent" ? `${Math.abs(difference * 100).toFixed(1)} points` : unit === "seconds" ? duration(Math.abs(difference)) : unit !== "number" && previous >= 30 && Math.abs(difference) < previous * 10 ? moved(Math.abs(difference) / previous) : write(unit, currency).format(Math.abs(difference));
+  const text = unit === "percent" ? `${Math.abs(difference * 100).toFixed(1)} points` : unit === "seconds" ? duration(Math.abs(difference)) : unit !== "number" && unit !== "times" && previous >= 30 && Math.abs(difference) < previous * 10 ? moved(Math.abs(difference) / previous) : write(unit, currency).format(Math.abs(difference));
   return <span className={styles.delta} data-good={good ? "" : undefined} data-bad={good ? undefined : ""}>{difference > 0 ? "+" : "−"}{text}</span>;
 }
 
@@ -82,8 +83,11 @@ export function ratesOf(results: Result[], drawn?: Result): (BoardMetric & { of:
   const by = (unit: Result["unit"], keys: string[]) => (drawn?.unit === unit ? drawn : keys.flatMap(key => results.find(result => result.key === key) ?? [])[0]), count = by("count", ["customers", "signups", "goals", "leads"]), amount = by("money", ["revenue", "recurring"]);
   return [...(count ? [{ key: "conversion", label: "Conversion", unit: "percent", hint: conversionMeans(count.label), of: count } as const] : []), ...(amount ? [{ key: "each", label: "Per visitor", unit: "money", hint: eachMeans(amount.label), of: amount } as const] : [])];
 }
+/** A rate, and the result that it holds against the visitors. The return on ads holds what they earned against what they cost, and needs no visitors. */
+type Rate = BoardMetric & { of?: Result };
+const RETURN: Rate = { key: "return", label: "Return on ad spend", unit: "times", hint: AD_RETURN };
 /** With two decimals, because most visitors are worth less than a coin. */
-const rated = (rate: BoardMetric & { of: Result }, values: Record<string, number>) => { const value = rateOf(rate.of, values); return value === null ? undefined : rate.unit === "money" ? Math.round(value * 100) / 100 : value; };
+const rated = (rate: Rate, values: Record<string, number>) => { if (!rate.of) return values.adSpent > 0 ? values.adEarned / values.adSpent : undefined; const value = rateOf(rate.of, values); return value === null ? undefined : rate.unit === "money" ? Math.round(value * 100) / 100 : value; };
 
 /**
  * Figures on top, one of them drawn below. Dragging across the chart narrows the period of the whole page. `results` are
@@ -97,7 +101,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, apart = 
 }) {
   const uid = useId(), { search, set } = useQuery(), keep = useKeep(), shown = useAim(results, aim), [here, setHere] = useState<string>(), [result, choose] = apart ? [results.find(({ key }) => key === here) ?? results[0], setHere] : shown;
   const [outside, setOutside] = useState<Changes | null>(null), [figure, setFigure] = useView("figure"), [own, setOwn] = useState<string>(), [kept, setCompare] = useView("compare"), compare = kept === true, was = (remembers ? figure : own) ?? metrics[0].key, setChosen = remembers ? (key: string) => setFigure(key === metrics[0].key ? null : key) : setOwn;
-  const rates = useMemo(() => ratesOf(results, result), [results, result]), lines = useMemo(() => [...metrics, ...rates], [metrics, rates]);
+  const ads = "adSpent" in totals || "adSpent" in previousTotals, rates = useMemo<Rate[]>(() => [...ratesOf(results, result), ...(ads ? [RETURN] : [])], [results, result, ads]), lines = useMemo(() => [...metrics, ...rates], [metrics, rates]);
   // There was one rate once, of whatever was drawn, and somebody may have left the page with it.
   const chosen = was === "rate" ? (result?.unit === "money" ? "each" : "conversion") : was, base = lines.find(item => item.key === chosen) ?? lines[0];
   // Without anything before it, a period did not go up or down.
@@ -106,7 +110,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, apart = 
   const metric = useMemo<Metric>(() => ({ ...base, ...write(base.unit, currency) }), [base, currency]);
   const line = useMemo(() => {
     const rate = rates.find(({ key }) => key === base.key), of = (values: Record<string, number>) => (rate ? Math.max(0, rated(rate, values) ?? 0) : values[base.key]);
-    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, unknown: !!rate && rated(rate, point.values) === undefined, previous: (rate?.of ?? base).key in point.previous ? of(point.previous) : undefined }));
+    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, unknown: !!rate && rated(rate, point.values) === undefined, previous: (rate ? rate.of?.key ?? "adSpent" : base.key) in point.previous ? of(point.previous) : undefined }));
   }, [points, base.key, rates]);
   const bars = useMemo<ChartBars | undefined>(() => result && {
     label: result.label, unit: result.unit, ...write(result.unit, currency), parts: result.parts?.map(part => part.label) ?? [result.label],

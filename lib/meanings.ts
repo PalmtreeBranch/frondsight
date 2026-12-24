@@ -22,6 +22,10 @@ export const RESULT_MEANINGS = {
 /** The two rates, for the result that each goes by. */
 export const conversionMeans = (label: string) => `Out of every hundred visitors, how many count under ${label}.`;
 export const eachMeans = (label: string) => `${label}, divided by visitors.`;
+/** What ads brought, out of what they cost. */
+export const AD_RETURN = "What the channels that you paid for earned, divided by what the ads cost. At 1.42x, every 1.00 that you spent brought 1.42 back.";
+/** Why the return is not there, when somebody filters by what no ad account knows. */
+export const adsUnsplit = (label: string) => `What ads cost cannot be split by “${label}”, so it is left out.`;
 /** Rows of lists that are no source, page or country, but the lack of one. */
 export const DIRECT = "Visits that came without a link: somebody typed the address, used a bookmark, or came from an app that does not say so.";
 export const NO_VISIT = "What came from people without a recorded visit, such as customers from before the script was on the site.";
