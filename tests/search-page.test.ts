@@ -6,13 +6,17 @@ import { hostedOn, insert, makeMember, makeSite, reset, sql, stop } from "./help
 import Sources from "../app/[site]/sources/page.tsx";
 import { removePerson } from "../lib/accounts/people.ts";
 import { deleteAccount } from "../lib/accounts/account.ts";
-import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, searchChoices } from "../app/actions/search.ts";
+import { checkSearchNow, chooseSearch, connectSearchWithKey, endSearchConsole, letSearchOut, searchChoices } from "../app/actions/search.ts";
 import { deleteSite } from "../app/actions/site.ts";
 import { GET as back } from "../app/api/google/search/callback/route.ts";
 import { GET as connect } from "../app/api/app/[site]/search/connect/route.ts";
 import { runChores } from "../lib/chores/run.ts";
 import { searchChores } from "../lib/chores/search.ts";
 import type { Outside } from "../lib/core/outside.ts";
+import { siteById } from "../lib/core/sites.ts";
+import { ANSWERS } from "../lib/docs/answers.ts";
+import { reportByName } from "../lib/reports/registry.ts";
+import { odd } from "./docs-fits.ts";
 
 const world = globalThis as unknown as { __frondsightOutside?: Outside; __frondsightKept?: unknown; __frondsightGoogle?: unknown };
 const CLIENT = "1234-abc.apps.example", SECRET = ["GOCSPX", "made-up-for-tests"].join("-"), DOMAIN = "sc-domain:example.com", ROBOT = "frondsight@example-project.iam.gserviceaccount.com";
@@ -67,6 +71,16 @@ describe("the page for search terms", () => {
     // Four, one and two of seven clicks on the page that brought 700 euros.
     const shown = await page(); for (const word of ["Estimated revenue", "EUR 400", "EUR 100", "EUR 200", "Google tells nobody who typed what"]) expect(shown, word).toContain(word);
     const pages = await page(ann, { by: "page" }); expect(pages).toContain("EUR 700"); expect(pages).not.toContain("Estimated revenue");
+  });
+
+  it("gives the terms to programs only once whoever connected it says so", async () => {
+    await signIn(); const site = (await siteById("s1", true))!, asks = (args: object = {}) => reportByName("get_search_terms")!.run(site, args as never) as Promise<any>, seen = new Set<string>();
+    expect(await page()).toContain("Programs and assistants may read the terms"); await expect(asks()).rejects.toThrow("not open to programs"); expect(await vic.run(() => letSearchOut("s1", true))).toMatchObject({ ok: false }); await expect(asks()).rejects.toThrow("not open to programs");
+    // Another admin did not sign in at Google, so it is not for them to give it away.
+    const bea = await signedIn(await makeMember("bea@example.com", "admin", (await sql("select workspace_id from frondsight.sites where id = 's1'"))[0].workspace_id)); expect(await bea.run(() => letSearchOut("s1", true))).toMatchObject({ ok: false }); await expect(asks()).rejects.toThrow("not open to programs");
+    expect(await ann.run(() => letSearchOut("s1", true))).toMatchObject({ ok: true }); const all = JSON.parse(JSON.stringify(await asks())); expect(all).toMatchObject({ by: "query", total: { clicks: 7 }, rows: [{ value: "acme pricing", clicks: 4 }, { value: "<b>x</b>", clicks: 2 }, { value: "acme cost", clicks: 1 }], unclicked: [{ value: "how to plan", shown: 90 }] });
+    for (const args of [{}, { by: "page", term: "acme pricing" }, { by: "device" }, { filters: { channel: "Email" } }]) expect(odd(JSON.parse(JSON.stringify(await asks(args))), ANSWERS.get_search_terms.answer, "get_search_terms", seen)).toEqual([]);
+    expect((await asks({ filters: { channel: "Email" } })).left).toEqual(["channel"]); await ann.run(() => letSearchOut("s1", false)); await expect(asks()).rejects.toThrow("not open to programs");
   });
 
   it("takes the sentence for a no from its own list, and never from the address", async () => {
