@@ -14,11 +14,12 @@ const n = (value: number) => value.toFixed(1), sum = (values: (number | null | u
 /** All parts of a slot together, or null when none of them can be said. */
 export const together = (values: (number | null)[] | undefined, shown: number[]): number | null => (values && shown.some(k => values[k] != null) ? sum(shown.map(k => values[k])) : null);
 
-/** One scale for everything that is shown. Bars stand on nothing, so theirs always has it. Of three scales with more or fewer steps it takes the one that leaves the least room empty. */
-export function scaleOf(kind: "lines" | "bars", points: SeriesPoint[], shown: number[], unit: Unit): Scale {
+/** One scale for everything that is shown, and for a line across when there is one (`limit`). Bars stand on nothing, so theirs always has it. Of three scales with more or fewer steps it takes the one that leaves the least room empty. */
+export function scaleOf(kind: "lines" | "bars", points: SeriesPoint[], shown: number[], unit: Unit, limit?: number): Scale {
   const all = kind === "bars" ? points.flatMap(({ values, before }) => { const some = shown.map(k => values[k] ?? 0); return [0, sum(some.map(value => Math.max(0, value))), sum(some.map(value => Math.min(0, value))), together(before, shown) ?? 0]; })
     : points.flatMap(({ values, before }) => shown.flatMap(k => [values[k], before?.[k]])).filter((value): value is number => value != null);
   if (!all.some(Boolean)) return { min: 0, max: 1, ticks: [0] };
+  if (limit !== undefined) all.push(limit);
   return [3, 4, 5].map(steps => niceScale(Math.min(...all), Math.max(...all), unit === "number" ? "money" : unit, steps)).reduce((best, next) => (next.max - next.min < (best.max - best.min) * .999 ? next : best));
 }
 

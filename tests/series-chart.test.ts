@@ -23,7 +23,10 @@ describe("the scale", () => {
     expect(scaleOf("lines", [{ ...slots([10])[0], before: [90] }], [0], "count").max).toBeGreaterThanOrEqual(90);
     expect(scaleOf("bars", slots([.9], [.8]), [0], "percent").min).toBe(0);
   });
-  it("is empty when there is nothing", () => { expect(scaleOf("lines", slots([null], [0]), [0], "money").ticks).toEqual([0]); expect(scaleOf("bars", [], [], "count").ticks).toEqual([0]); });
+  it("reaches up to a line across, and shows a line far below it as what it is", () => {
+    expect(scaleOf("lines", slots([10], [40]), [0], "count", 100)).toMatchObject({ min: 0, max: 100 }); expect(scaleOf("lines", slots([10], [400]), [0], "count", 100)).toEqual(scaleOf("lines", slots([10], [400]), [0], "count"));
+  });
+  it("is empty when there is nothing", () => { expect(scaleOf("lines", slots([0]), [0], "count", 100).ticks).toEqual([0]); expect(scaleOf("lines", slots([null], [0]), [0], "money").ticks).toEqual([0]); expect(scaleOf("bars", [], [], "count").ticks).toEqual([0]); });
 });
 
 describe("lines", () => {
@@ -87,6 +90,15 @@ describe("the chart as a page", () => {
   it("is a table as well, with what nobody knows as a dash and never as nothing", () => {
     const html = renderToStaticMarkup(createElement(SeriesChart, { kind: "lines", table: true, ...props, points: slots([1, null], [2, 0]) }));
     expect(html).toContain("<th scope=\"col\">When</th>"); expect(html.match(/<tr/g)).toHaveLength(3); expect(html).toContain("–"); expect(html).toContain("EUR 0"); expect(html).not.toContain('role="img"');
+  });
+  it("draws a line across with its name, says it to whoever hears the chart, and leaves it out where nothing is drawn", () => {
+    const more = { label: "Events in March", unit: "count" as const, series: [{ key: "sum", name: "Since the 1st" }], limit: { value: 500_000, text: "Your plan: 500,000" } }, html = renderToStaticMarkup(createElement(SeriesChart, { kind: "lines", ...more, points: slots([100_000], [250_000]) }));
+    expect(html).toContain("Events in March over time. Your plan: 500,000. The arrow keys read out one point after the other."); expect(html).toMatch(/style="top:0%" aria-hidden="true"><span>Your plan: 500,000<\/span>/);
+    expect(renderToStaticMarkup(createElement(SeriesChart, { kind: "lines", ...more, points: slots([0], [0]) }))).not.toContain("<span>Your plan: 500,000</span>");
+  });
+  it("tells what is there, what is not over yet and what is only expected, with another number beside each", () => {
+    const html = renderToStaticMarkup(createElement(SeriesChart, { kind: "lines", table: true, label: "Events", unit: "count", series: [{ key: "sum", name: "Since the 1st" }], points: slots([10], [25], [40]), openFrom: 1, expectedFrom: 2, aside: { name: "That day", values: [10, 15, null] } }));
+    expect(html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|")).toContain("|When|Since the 1st|That day|Day 1|10|10|Day 2, not over yet|25|15|Day 3, expected|40|–|");
   });
   it("says so when there is nothing", () => { expect(renderToStaticMarkup(createElement(SeriesChart, { kind: "bars", ...props, points: slots([0, 0]) }))).toContain("Nothing in this period"); });
   it("writes each unit as people read it", () => {

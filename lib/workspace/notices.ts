@@ -9,9 +9,12 @@ import { clock, count, several } from "../format.ts";
 import { sendMail, type Mail } from "../mail.ts";
 import { printable, tellOperator } from "../operator-notes.ts";
 import { billingReady, operator, supportEmail } from "../operator.ts";
+import { dayOf, daysOf, fillsOf, type Fills } from "../usage/breakdown.ts";
 import { launchWaits } from "../usage/launch.ts";
 import { EVENT_BYTES, usageOf, type Usage } from "../usage/meter.ts";
+import { monthly, mostly, weight } from "../usage/pace.ts";
 import { ceilingIn, launchRoom, standingOf, WORKSPACE, type Standing, type WorkspaceRow } from "./standing.ts";
+import { seenIn, seenText } from "./trial.ts";
 import { adminsOf } from "./workspaces.ts";
 
 /**
@@ -24,6 +27,8 @@ interface About {
   /** As if it were not suspended. What a suspension means is said besides. */ stands: Standing;
   usage?: Usage; /** How many events a month may have by itself in a launch, when there can be one this month. */ launch?: number;
   /** How often bots came this month. */ bots?: number;
+  /** What came in this month, by site and by event. */ fills?: Fills;
+  /** What a trial has seen, and which size would do. `site` is the first one, or null without one. */ trial?: { said: string; site?: string | null };
 }
 interface Line { text: string; url?: string }
 interface Words { subject: string; intro: string; lines: (string | Line | false | null | undefined)[]; /** The tab where something can be done about it, and what. */ go?: [tab: "plan" | "people" | "data", label: string] }
@@ -64,11 +69,21 @@ const wayOut = ({ row, stands, usage, now }: About, browser: boolean) => {
 };
 const backups = (at: Date) => { const days = operator()?.backupDays; return days ? `Copies in our backups are gone ${days} days after that at the latest, on ${day(later(at, days))}.` : undefined; };
 
+/** For whoever has made a workspace and gone no further. The first two show something at once, so they come before the script. */
+const doors = (workspaceId: string, site: string | null): Line[] => (site === null ? [{ text: "Add your site. That takes a minute.", url: `${publicUrl()}/new?workspace=${workspaceId}` }] : [
+  { text: "Connect your payments. That takes 5 minutes, and you see everything since your first sale.", url: `${publicUrl()}/${site}/settings?tab=stripe` },
+  { text: "Bring your history from another tool or from a file. That takes 5 minutes, and the rest happens in the background.", url: `${publicUrl()}/${site}/import` },
+  { text: "Put the script on your site. That takes 10 minutes, and you see visits from then on.", url: `${publicUrl()}/${site}/settings?tab=install` },
+]);
+
 const WORDS: Record<string, (about: About) => Words> = {
-  "trial-ending": ({ row, stands: { until }, now }) => ({
-    subject: `The trial of ${named(row.name)} ends on ${day(until!)}`, intro: `Choose a plan before ${day(until!)}, and everything goes on as it is. Without one nobody can read the reports from then on.`,
-    lines: without(standingOf({ ...row, suspended_at: null, ended_at: null }, row, true, until!), now), go: ["plan", "Choose a plan"],
-  }),
+  "trial-ending": ({ row, stands: { until }, now, trial }) => {
+    const choose = `Choose a plan before ${day(until!)}, and everything goes on as it is. Without one nobody can read the reports from then on.`, then = without(standingOf({ ...row, suspended_at: null, ended_at: null }, row, true, until!), now);
+    return {
+      subject: `The trial of ${named(row.name)} ends on ${day(until!)}`, intro: trial?.said || choose,
+      lines: trial?.site === undefined ? [trial?.said && choose, ...then] : [...doors(row.id, trial.site), `To go on after ${day(until!)}, choose a plan. Without one nobody can read the reports from then on.`, ...then], go: ["plan", "Choose a plan"],
+    };
+  },
   "gift-ending": ({ row, stands: { limit, until }, now }) => {
     const then = standingOf({ ...row, suspended_at: null, ended_at: null }, row, true, until!), first = `${named(row.name)} has ${thePlan(limit)} a month for free until ${day(until!)}.`, choose = " Choose a plan before then, and everything goes on as it is.";
     return {
@@ -105,48 +120,48 @@ const WORDS: Record<string, (about: About) => Words> = {
       ], go: held ? ["data", "Download the data"] : ["plan", "Choose a plan"],
     };
   },
-  "usage-80": ({ row, stands, usage, launch, now }) => {
+  "usage-80": ({ row, stands, usage, launch, now, fills }) => {
     const { events } = usage!, limit = stands.limit!, ceiling = ceilingIn(stands, row, usage!.month)!, more = larger(stands, events);
     return {
       subject: `${named(row.name)} has used ${Math.floor((events / limit) * 100)}% of its events for this month`, intro: `Since the month began it has taken in ${count(events)} events, and ${holder(stands)} holds ${count(limit)}.`,
       lines: [
-        ceiling > limit ? `Nothing stops when there are more. We keep counting, and there is never a bill for extra use. Only at ${count(ceiling)} events collecting stops until ${nextMonth(now)}.${beyond(launch)}` : `At ${count(ceiling)} events visits are turned away until ${nextMonth(now)}.`,
+        fills && mostly(fills), ceiling > limit ? `Nothing stops when there are more. We keep counting, and there is never a bill for extra use. Only at ${count(ceiling)} events collecting stops until ${nextMonth(now)}.${beyond(launch)}` : `At ${count(ceiling)} events visits are turned away until ${nextMonth(now)}.`,
         more && `If there are going to be more every month, choose ${thePlan(more.events)}. ${price(more)}`, outside(),
       ], go: ["plan", "See your plan"],
     };
   },
-  "usage-100": ({ row, stands, usage, launch, now }) => {
+  "usage-100": ({ row, stands, usage, launch, now, fills }) => {
     const { events } = usage!, more = larger(stands, events);
     return {
       subject: `${named(row.name)} has used up the events of its ${over(stands)}`, intro: `Since the month began it has taken in ${count(events)} events, and ${holder(stands)} holds ${count(stands.limit!)}. We keep counting, and there is never a bill for extra use.`,
       lines: [
-        more ? `Please choose ${thePlan(more.events)}. ${price(more)}` : ask(),
+        fills && mostly(fills), more ? `Please choose ${thePlan(more.events)}. ${price(more)}` : ask(),
         `At ${count(ceilingIn(stands, row, usage!.month)!)} events collecting stops until ${nextMonth(now)}. That is a guard against loops and abuse.${beyond(launch)}`, outside(),
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
   "usage-full": about => {
-    const { row, stands, usage, now } = about, more = wayOut(about, true);
+    const { row, stands, usage, now, fills } = about, more = wayOut(about, true);
     const { month, events, bytes: size } = usage!, ceiling = ceilingIn(stands, row, month, true)!, others = ceilingIn(stands, row, month)!, { servers } = filled(usage!), next = nextMonth(now);
     return {
       subject: `${named(row.name)} takes in no more visits until ${next}`,
       intro: events >= ceiling ? `Since the month began it has taken in ${count(events)} events. At ${count(ceiling)} collecting stops, as a guard against loops and abuse.`
         : `Since the month began it has taken in ${count(events)} events that take up ${megabytes(size)}. At ${megabytes(ceiling * EVENT_BYTES)} collecting stops, as a guard against loops and abuse. That is ${EVENT_BYTES / 1_000} kB for each of ${count(ceiling)} events.`,
       lines: [
-        `Visits, and everything else that browsers send, are turned away until ${next}. They will be missing from the reports.`,
+        fills && mostly(fills), `Visits, and everything else that browsers send, are turned away until ${next}. They will be missing from the reports.`,
         servers >= others ? "So is what your servers send with a key, and what is read from your databases." : `What your servers send with a key and what is read from your databases still comes in, until it is ${others === ceiling ? "that much" : `${count(others)} events`} by itself.`,
         more ? `As soon as you choose ${thePlan(more.events)}, collecting goes on. ${price(more)}` : ask(), outside(),
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
   },
   /** Room was made for a launch, and nobody had to do anything for it. */
-  "usage-launch": ({ row, stands, usage, now }) => {
+  "usage-launch": ({ row, stands, usage, now, fills }) => {
     const { month, events, bytes: size } = usage!, most = ceilingIn(stands, row, month, true)!, others = ceilingIn(stands, row, month)!, more = larger(stands, filled(usage!).all), next = nextMonth(now), large = events < others;
     return {
       subject: `${named(row.name)} went far beyond its plan, and we go on counting`,
       intro: `Since the month began it has taken in ${count(events)} events${large ? ` that take up ${megabytes(size)}` : ""}, and the plan holds ${count(stands.limit!)}. At ${count(others)} collecting would have stopped, so we made room: visits are counted up to ${count(most)} events until ${next}.`,
       lines: [
-        "This happens by itself once a year, so that a good launch is not cut off. It costs nothing extra.", `What your servers send with a key and what is read from your databases still stops at ${count(others)} events, counted by itself.`,
+        fills && mostly(fills), "This happens by itself once a year, so that a good launch is not cut off. It costs nothing extra.", `What your servers send with a key and what is read from your databases still stops at ${count(others)} events, counted by itself.`,
         more ? `If there are going to be as many every month, choose ${thePlan(more.events)}. ${price(more)}` : ask(), outside(),
       ], go: ["plan", more ? "Choose a larger plan" : "See your plan"],
     };
@@ -252,6 +267,15 @@ async function deliver(to: { email: string }[], mail: Mail, what: string, taken?
   return sent ? "sent" : "refused";
 }
 
+/** What a mail can do without. When it cannot be found out, the mail goes out all the same. */
+const ifKnown = async <T>(what: string, row: WorkspaceRow, look: () => Promise<T>): Promise<T | undefined> => { try { return await look(); } catch (error) { console.error(`[frondsight] ${what} of workspace ${row.id} is not in its mail:`, reason(error)); } };
+/** What a trial has seen, what a month of that would cost, and where to begin when nothing has arrived. */
+async function trialOf({ id }: WorkspaceRow, now: Date): Promise<NonNullable<About["trial"]>> {
+  const seen = await seenIn(id, now);
+  if (!seen) return { said: "Nothing has arrived yet, so there is nothing to show you.", site: (await one<{ id: string }>("select id from frondsight.sites where workspace_id = $1 and closed_at is null order by created_at, id limit 1", [id]))?.id ?? null };
+  return { said: [seenText(seen), monthly(await daysOf(id, now), dayOf(now), weight(await usageOf(id, now)))].filter(Boolean).join(" ") };
+}
+
 /**
  * Writes to every admin. With a `period` it goes out once for what it is about: its row in `notices` is written when the mail
  * server has taken the first one, and only one process at a time looks for it. After a crash in between it goes out again,
@@ -261,7 +285,8 @@ export async function tell(row: WorkspaceRow, kind: string, { facts = {}, period
   const what = `"${kind}" for workspace ${row.id}`;
   const send = async (taken?: () => Promise<unknown>) => {
     const stands = standingOf({ ...row, suspended_at: null }, row, billingReady(), now), usage = kind.startsWith("usage-") ? await usageOf(row.id, now) : undefined;
-    const mail = compose(kind, { row, now, facts, stands, usage, launch: usage && (await launchWaits(row, stands, now)) ? launchRoom(stands.limit!) : undefined, bots: kind === "bots-full" ? (await botMonth(row.id, now)).used : undefined });
+    const mail = compose(kind, { row, now, facts, stands, usage, launch: usage && (await launchWaits(row, stands, now)) ? launchRoom(stands.limit!) : undefined,
+      fills: usage && kind !== "usage-servers" ? await ifKnown("what filled the month", row, () => fillsOf(row.id, usage.month, now)) : undefined, trial: kind === "trial-ending" ? await ifKnown("what the trial has seen", row, () => trialOf(row, now)) : undefined, bots: kind === "bots-full" ? (await botMonth(row.id, now)).used : undefined });
     const outcome = await deliver(await adminsOf(row.id), mail, what, taken);
     if (outcome !== "sent" && !period) await tellOperator(`untold ${kind} ${row.id}`, `Nobody could be told by mail: ${mail.subject}. Write to the admins yourself. The command workspace ${row.id} shows who they are.`);
     return outcome;

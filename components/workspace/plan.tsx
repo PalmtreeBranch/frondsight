@@ -8,14 +8,16 @@ import { inDollars, UNTRIED } from "@/lib/billing/dollars.ts";
 import { paymentsOf, planView, type Payments } from "@/lib/billing/plan-view.ts";
 import { money } from "@/lib/format.ts";
 import { facts as claims } from "@/lib/legal/facts.ts";
+import { text } from "@/lib/page.ts";
 import { BackFromStripe, PayLink, PlanOffers, PlanSteps } from "./plan-acts";
+import { PlanFills } from "./plan-fills";
 import { Price } from "./plan-price";
 import type { TabProps } from "./tab.ts";
 
 type Asked = { payments: Promise<Payments | undefined> };
 
 /** The plan of a workspace, what it has used, and how to change it. Every word about money and dates comes from `lib/billing/plan-view.ts`, and this gives each its place. */
-export async function PlanSection({ workspace: { id }, member: { role } }: TabProps) {
+export async function PlanSection({ workspace: { id }, member: { role }, standing, query }: TabProps) {
   const { state, title, facts, month, offers, steps } = await planView(id, role), runs = may(role, "plan"), payments = runs ? paymentsOf(id) : Promise.resolve(undefined);
   const can = (does: string) => steps.some(step => step.does === does), now = offers.find(offer => offer.current), { vat, yearly } = claims(), needed = !!month && (month.over || month.full || month.stopped);
   // What Stripe says comes later than the page. With a new key it does not hold up what has just been changed, or stand there with the words of before.
@@ -39,6 +41,7 @@ export async function PlanSection({ workspace: { id }, member: { role } }: TabPr
     <PlanOffers workspaceId={id} offers={offers} needed={needed} costs={now && <Suspense key={`costs ${turn}`} fallback={<div style={{ visibility: "hidden" }}><Price text={money(now.price, "EUR")} /></div>}><Costs payments={payments} price={`${money(now.price, "EUR")} a ${now.interval}`} /></Suspense>}>
       <p className={ui.hint}>{[offers.some(offer => offer.does === "write") && UNTRIED, vat, yearly, await inDollars()].filter(Boolean).join(" ")}</p>
     </PlanOffers>
+    {runs && standing.state !== "suspended" && <PlanFills workspaceId={id} standing={standing} chosen={text(query.month)} />}
   </>;
 }
 

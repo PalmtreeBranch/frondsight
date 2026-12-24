@@ -1,0 +1,6 @@
+/* Two beside each other where there is room. With several sites the first is a pile of two, so nothing leaves a hole. */
+.parts { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; }
+.parts > * { min-width: 0; }
+.name { margin: 0; font-size: var(--text-sm); font-weight: 500; }
+.much { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.much > span { margin-right: 8px; color: var(--text-secondary); font-weight: 400; }

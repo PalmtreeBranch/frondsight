@@ -27,6 +27,9 @@
 .line { fill: none; stroke: var(--mine); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .line[data-open] { stroke-dasharray: .1 5; }
 .line[data-before] { opacity: .6; stroke-width: 1.5px; stroke-dasharray: 4 5; stroke-linecap: butt; }
+/* Its name stands on it at the left, where a month that has just begun leaves room. */
+.limit { position: absolute; right: 0; left: 0; height: 0; border-top: 1px solid var(--text-secondary); pointer-events: none; }
+.limit span { position: absolute; bottom: 2px; left: 0; padding-right: 6px; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.35; white-space: nowrap; }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); font-size: var(--text-sm); }
 .slot { position: absolute; top: 0; bottom: 0; background: color-mix(in oklab, var(--foreground) 5%, transparent); }
 .hair { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-strong); transform: translateX(-.5px); pointer-events: none; }

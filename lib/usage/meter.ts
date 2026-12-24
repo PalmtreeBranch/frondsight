@@ -152,8 +152,8 @@ export interface Usage { /** Such as "2026-12". */ month: string; events: number
 
 /** A day can stand below zero for a moment, when something is taken off that is not written down yet. */
 const total = (column: string, when = "true") => `greatest(0, coalesce(sum(u.${column}) filter (where ${when}), 0))`;
-/** The day on which the workspace was made. What happened before it uses up no month. */
-const MADE = "(w.created_at at time zone 'UTC')::date";
+/** The day on which the workspace was made, for a question in which `w` is the workspace. What happened before it uses up no month. */
+export const MADE = "(w.created_at at time zone 'UTC')::date";
 
 /** Asked anew every time, for screens and messages. */
 export async function usageOf(workspaceId: string, now = new Date()): Promise<Usage> {

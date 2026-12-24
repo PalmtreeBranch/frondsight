@@ -481,6 +481,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `ads-meta` | Asks Meta what ads cost, in the night after each day. | No new costs from Meta. |
 | `ads-quiet` | Notices once a day that a script which sent costs every night has stopped. | Nobody hears of it. |
 | `search` | Deletes search terms from Google that are older than a day, and sign-ins that nobody finished. | They stay longer than you promise. |
+| `usage` | Counts once an hour what filled the month of each workspace: every day that is over by site, by kind and by the name of the event, for the tab "Plan" and the mails about usage. | The parts of the last days are missing there. What a plan has used is counted elsewhere, and stays right. |
 | `rates` | Fetches the rates of the European Central Bank, once on each of its working days. It is a public list, and nothing about anybody goes there. | Payments in other currencies wait, and are counted once the rates are here. |
 | `money` | Counts the amounts of a site again after its currency or the switch for other currencies was changed, and those that waited for a rate. | Sums stay in what was counted before. |
 | `scores` | Learns at night from the accounts of each site that has it switched on who is likely to pay, and rates the others. | The steps of the accounts stay as they were. |

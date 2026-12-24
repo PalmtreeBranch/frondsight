@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer, type AddressInfo } from "node:net";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -112,23 +113,43 @@ async function dying(n: number, work: () => Promise<unknown>): Promise<boolean> 
 
 describe("a message to the admins", () => {
   /** What one admin reads, taken apart: the subject, the first paragraph, the points, and where the link goes. Every one of them stands in the HTML too, and the ending is always the same. */
-  async function read(id: string, kind: string, facts?: Record<string, string>) {
-    await join(id); expect(await writeToAdmins(id, kind, facts, undefined, NOW)).toBe(true);
-    return letter(id);
-  }
+  async function read(id: string, kind: string, facts?: Record<string, string>) { await join(id); return again(id, kind, facts); }
+  /** The same person reads one more. */
+  async function again(id: string, kind: string, facts?: Record<string, string>) { expect(await writeToAdmins(id, kind, facts, undefined, NOW)).toBe(true); return letter(id); }
   function letter(id: string, are = "are") {
     const [{ headers, text, html, to }] = box.letters.splice(0), [said, end] = text.split(/\n+--\n/), [, intro, rest = ""] = /^([^]*?)\n\n([^]*)$/.exec(said) ?? [, said], points = rest.split("\n").filter(line => line.startsWith("- ")).map(line => line.slice(2)), link = /^(.+): https:\/\/stats\.example\.com\/workspace\/(\S+)\?tab=(\w+)$/m.exec(rest);
     expect(to).toEqual(["jo@example.com"]); expect(headers["reply-to"]).toBe("support@example.com"); if (link) expect(link[2]).toBe(id);
     expect(end.trimEnd()).toBe(`You get this because you ${are} an admin of the workspace "Acme". Acme AB, Example Street 1, 111 22 Stockholm, Sweden\nPrivacy: https://stats.example.com/privacy`);
-    for (const part of [headers.subject, intro, ...points, link?.[1] ?? ""]) expect(html).toContain(part!.replace(/"/g, "&quot;"));
+    for (const part of [headers.subject, intro, ...points.flatMap(point => point.split(/ \((https:.+)\)$/)), link?.[1] ?? ""]) expect(html).toContain(part!.replace(/"/g, "&quot;"));
     return [headers.subject, intro, points, link ? `${link[1]} (${link[3]})` : undefined];
   }
   const TAKEN = (until: string) => `Visits and events are still taken in until ${until}, so nothing is missing if you choose a plan before then.`, KEPT = (until: string) => [`The data is kept until ${until}. Then it is deleted.`, "Until then you can download it on the Data tab."];
   const OUTSIDE = "If these events are not yours, write to support@example.com. The id of a site can be read by everybody, so somebody else may be sending them.";
 
   it("says when the trial ends and what comes after it", async () => {
-    expect(await read(await workspaceIn("trial", { trial_ends_at: after(3) }), "trial-ending")).toEqual([
-      'The trial of "Acme" ends on 8 March 2027', "Choose a plan before 8 March 2027, and everything goes on as it is. Without one nobody can read the reports from then on.", [TAKEN("22 March 2027"), ...KEPT("7 May 2027")], "Choose a plan (plan)"]);
+    const id = await workspaceIn("trial", { trial_ends_at: after(3), created_at: before(11) }), site = await makeSite("s1", { workspace_id: id, currency: "EUR", timezone: "America/Los_Angeles" }), CHOOSE = "Choose a plan before 8 March 2027, and everything goes on as it is. Without one nobody can read the reports from then on.", rest = [CHOOSE, TAKEN("22 March 2027"), ...KEPT("7 May 2027")], subject = 'The trial of "Acme" ends on 8 March 2027';
+    await makeSite("s2", { workspace_id: id, currency: "SEK" }); await makeSite("s3", { workspace_id: id }); await sql("update frondsight.sites set closed_at = now() where id = 's3'");
+    const paid = (site_id: string, account_id: string, days: number, revenue: number, currency: string) => insert("events", { site_id, ts: before(days), name: "payment", source: "stripe", account_id, revenue, currency }); await insert("accounts", { site_id: "s1", id: "a", created_at: before(5), first_seen_at: before(5) });
+    for (const [i, days] of [.1, 1, 1, 9].entries()) await insert("sessions", { id: randomUUID(), site_id: "s1", visitor_id: `v${i}`, started_at: before(days), last_at: before(days), pageviews: 1 }); await insert("sessions", { id: randomUUID(), site_id: "s3", visitor_id: "v", started_at: before(1), last_at: before(1), pageviews: 1 });
+    await paid("s1", "a", 2, 1_200, "EUR"); await paid("s1", "a", 1, 40, "EUR"); await paid("s2", "b", 1, 90.5, "SEK"); await paid("s1", "old", 40, 5_000, "EUR"); for (let days = 0; days <= 11; days++) await insert("usage", { workspace_id: id, day: day(before(days)), events: 3_150 });
+    const PACE = "At this pace you have about 95,000 events a month. The plan with 100,000 events holds that, and costs €5 a month, without VAT."; expect(site).toBeTruthy();
+    expect(await read(id, "trial-ending")).toEqual([subject, `In 11 days FrondSight saw 4 visits, 1 new account, 2 new customers and EUR 1,240 and SEK 90.50 in revenue. ${PACE}`, rest, "Choose a plan (plan)"]);
+    // What is nothing is left out, and so is a size as long as nobody can tell which one fits.
+    await sql("delete from frondsight.events"); await sql("delete from frondsight.accounts"); await sql("delete from frondsight.sessions where site_id = 's1' and started_at < $1", [before(2)]); await sql("delete from frondsight.usage where day < $1", [day(before(1))]);
+    expect((await again(id, "trial-ending"))[1]).toBe("In one day FrondSight saw 3 visits."); await sql("delete from frondsight.sessions"); expect((await again(id, "trial-ending"))[1]).toBe("In one day FrondSight saw 6,300 events.");
+    await sql("delete from frondsight.usage"); for (let days = 0; days <= 11; days++) await insert("usage", { workspace_id: id, day: day(before(days)), events: 1_000_000 }); expect((await again(id, "trial-ending"))[1]).toBe("In 11 days FrondSight saw 12,000,000 events. At this pace you have about 30,000,000 events a month. We have no price for that yet, so write to support@example.com.");
+  });
+  it("says where to begin when a trial has seen nothing", async () => {
+    const id = await workspaceIn("trial", { trial_ends_at: after(3) }), subject = 'The trial of "Acme" ends on 8 March 2027', nothing = "Nothing has arrived yet, so there is nothing to show you.", rest = ["To go on after 8 March 2027, choose a plan. Without one nobody can read the reports from then on.", TAKEN("22 March 2027"), ...KEPT("7 May 2027")];
+    expect(await read(id, "trial-ending")).toEqual([subject, nothing, [`Add your site. That takes a minute. (https://stats.example.com/new?workspace=${id})`, ...rest], "Choose a plan (plan)"]);
+    await makeSite("late", { workspace_id: id, created_at: before(1) }); await makeSite("first", { workspace_id: id, created_at: before(2) }); await makeSite("gone", { workspace_id: id, created_at: before(3) }); await sql("update frondsight.sites set closed_at = now() where id = 'gone'");
+    expect(await again(id, "trial-ending")).toEqual([subject, nothing, [
+      "Connect your payments. That takes 5 minutes, and you see everything since your first sale. (https://stats.example.com/first/settings?tab=stripe)", "Bring your history from another tool or from a file. That takes 5 minutes, and the rest happens in the background. (https://stats.example.com/first/import)",
+      "Put the script on your site. That takes 10 minutes, and you see visits from then on. (https://stats.example.com/first/settings?tab=install)", ...rest], "Choose a plan (plan)"]);
+  });
+  it("goes out without what cannot be found out", async () => {
+    const id = await workspaceIn("trial", { trial_ends_at: after(3), created_at: before(11) }); await insert("usage", { workspace_id: id, day: day(before(1)), events: 5 }); await makeSite("s1", { workspace_id: id, timezone: "Nowhere/None" });
+    expect((await read(id, "trial-ending")).slice(1, 3)).toEqual(["Choose a plan before 8 March 2027, and everything goes on as it is. Without one nobody can read the reports from then on.", [TAKEN("22 March 2027"), ...KEPT("7 May 2027")]]); expect(vi.mocked(console.error).mock.calls.map(([first]) => first)).toEqual([`[frondsight] what the trial has seen of workspace ${id} is not in its mail:`]); vi.mocked(console.error).mockClear();
   });
   it("names days as they are in UTC, wherever the server stands", async () => {
     vi.stubEnv("TZ", "Pacific/Kiritimati"); expect(new Date("2027-03-08T12:00:00Z").getDate()).toBe(9);
@@ -162,6 +183,15 @@ describe("a message to the admins", () => {
     // A suspended one cannot buy anything.
     expect(await read(await workspaceIn("suspended", { ...old, ended_at: before(46) }), "deleting")).toEqual(['The data of "Acme" will be deleted on 19 March 2027', intro("The trial ended on 18 January 2027, and there has been no plan since.", "19 March 2027"),
       points("To keep it, write to support@example.com before then. The workspace is suspended, so no plan can be chosen.", "23 April 2027"), "Download the data (data)"]);
+  });
+  it("says what filled the month in each mail about a month that fills up", async () => {
+    const starter = { plan: "starter", events: 100_000 }, said: Record<string, string[]> = {};
+    for (const [kind, extra, times] of [["usage-80", {}, 1], ["usage-100", {}, 1.2], ["usage-full", {}, 4], ["usage-launch", { self_lifted_at: NOW }, 4]] as const) {
+      const id = await workspaceIn("active", { ...old, ...extra }, starter), [a, b] = [`a-${kind}`, `b-${kind}`]; await makeSite(a, { workspace_id: id, name: "example.com" }); await makeSite(b, { workspace_id: id, name: "shop.example.com" });
+      await insert("usage", { workspace_id: id, day: "2027-03-02", events: 82_000 * times, browser: 82_000 * times, bytes: 1_000 }); for (const [site_id, kinds, names] of [[a, { views: 30_000 * times, browser: 40_000 * times }, { scroll_50: 39_000 * times, cta: 1_000 * times }], [b, { views: 12_000 * times }, {}]] as const) await insert("usage_sites", { site_id, day: "2027-03-02", kinds, names });
+      said[kind] = ((await read(id, kind))[2] as string[]).filter(line => line.includes("came from"));
+    }
+    const line = 'Most of them came from example.com (85%), and most of those were "scroll_50" (56%).'; expect(said).toEqual({ "usage-80": [line], "usage-100": [line], "usage-full": [line], "usage-launch": [line] });
   });
   it("says how much of a month is used up, where it stops, and which plan holds more", async () => {
     const using = async (events: number, plan: Record<string, unknown> | null, extra: Record<string, unknown> = {}, bytes = 0, browser = events) => { const id = await workspaceIn(plan ? "active" : "trial", { ...old, ...(plan ? {} : { trial_ends_at: after(3) }), ...extra }, plan ?? {}); await insert("usage", { workspace_id: id, day: "2027-03-02", events, browser, bytes, browser_bytes: browser ? bytes : 0 }); await insert("usage", { workspace_id: id, day: "2027-02-28", events: 5_000_000 }); return id; };
