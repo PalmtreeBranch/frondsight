@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
 import { cx } from "@/components/app/ui";
+import { Answer, Answers } from "@/components/public/answers";
 import { publicMetadata } from "@/components/public/metadata.ts";
 import { Figures, Offer, Start } from "@/components/public/offer";
 import page from "@/components/public/page.module.css";
@@ -58,31 +58,25 @@ export default function Pricing() {
       </ol>
     </section>}
 
-    <section className={cx(page.inside, styles.answers)} aria-labelledby="answers">
-      <h2 id="answers">{paid ? "Trying, paying and leaving" : "What you get"}</h2>
-      <div className={styles.list}>
-        {paid && <>
-          <Answer to="What can I try, and for how long?"><p>{fact.trial} {fact.trialRoom}</p><p>{fact.trialOnce}</p></Answer>
-          <Answer to="What happens after the trial?"><p>{fact.trialEnds}</p><p>{fact.ended}</p></Answer>
-          <Answer to="When do I pay, and to whom?"><p>{fact.trialPlan}</p><p>{fact.renews}</p>{fact.seller && <p>{fact.seller}</p>}</Answer>
-          <Answer to="Where do I find my invoices?"><p>{fact.invoices}</p></Answer>
-          <Answer to="Can I change my plan?"><p>{fact.change}</p></Answer>
-          <Answer to="Can I cancel?"><p>{fact.cancel}</p><p>{fact.refund}</p></Answer>
-          <Answer to="What if a payment fails?"><p>{fact.failed}</p></Answer>
-          {email && <Answer to={`What if I have more than ${count(most.events)} events a month?`}><p>Write to <a href={`mailto:${email}`}>{email}</a>, and say how many events you have.</p></Answer>}
-        </>}
-        <Answer to="How many sites and people can I have?"><p>{fact.room} {fact.people}</p></Answer>
-        <Answer to="How far back do my reports go?"><p>{fact.history}</p>{fact.past && <p>{fact.past}</p>}</Answer>
-        <Answer to="What happens to my data when I leave?"><p>{fact.leave}</p><p>{fact.export}</p></Answer>
-        <Answer to="Who can sign up?"><p>{fact.business}</p><p>{fact.alone}</p></Answer>
-        <Answer to="Can I read how it works first?"><p>Yes. The <a href="/docs">docs</a> explain every page, every setting and the API, and you need no account to read them.</p></Answer>
-        {fact.support && <Answer to="Who helps when I am stuck?"><p>{fact.support}</p></Answer>}
-        <p>The <a href="/terms">terms</a> say all of this in full. They are what counts.</p>
-        {email && <p>Something is missing? <a href={`mailto:${email}`}>Write to us</a>.</p>}
-      </div>
-      {paid && <div className={styles.again}><Start /></div>}
-    </section>
+    <Answers id="answers" title={paid ? "Trying, paying and leaving" : "What you get"} beside={paid && <Start />}>
+      {paid && <>
+        <Answer to="What can I try, and for how long?"><p>{fact.trial} {fact.trialRoom}</p><p>{fact.trialOnce}</p></Answer>
+        <Answer to="What happens after the trial?"><p>{fact.trialEnds}</p><p>{fact.ended}</p></Answer>
+        <Answer to="When do I pay, and to whom?"><p>{fact.trialPlan}</p><p>{fact.renews}</p>{fact.seller && <p>{fact.seller}</p>}</Answer>
+        <Answer to="Where do I find my invoices?"><p>{fact.invoices}</p></Answer>
+        <Answer to="Can I change my plan?"><p>{fact.change}</p></Answer>
+        <Answer to="Can I cancel?"><p>{fact.cancel}</p><p>{fact.refund}</p></Answer>
+        <Answer to="What if a payment fails?"><p>{fact.failed}</p></Answer>
+        {email && <Answer to={`What if I have more than ${count(most.events)} events a month?`}><p>Write to <a href={`mailto:${email}`}>{email}</a>, and say how many events you have.</p></Answer>}
+      </>}
+      <Answer to="How many sites and people can I have?"><p>{fact.room} {fact.people}</p></Answer>
+      <Answer to="How far back do my reports go?"><p>{fact.history}</p>{fact.past && <p>{fact.past}</p>}</Answer>
+      <Answer to="What happens to my data when I leave?"><p>{fact.leave}</p><p>{fact.export}</p></Answer>
+      <Answer to="Who can sign up?"><p>{fact.business}</p><p>{fact.alone}</p></Answer>
+      <Answer to="Can I read how it works first?"><p>Yes. The <a href="/docs">docs</a> explain every page, every setting and the API, and you need no account to read them.</p></Answer>
+      {fact.support && <Answer to="Who helps when I am stuck?"><p>{fact.support}</p></Answer>}
+      <p>The <a href="/terms">terms</a> say all of this in full. They are what counts.</p>
+      {email && <p>Something is missing? <a href={`mailto:${email}`}>Write to us</a>.</p>}
+    </Answers>
   </div>;
 }
-
-const Answer = ({ to, children }: { to: string; children: ReactNode }) => <div><h3>{to}</h3><div>{children}</div></div>;

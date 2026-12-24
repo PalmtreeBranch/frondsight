@@ -4,7 +4,7 @@ import { Mark } from "@/components/app/mark";
 import { cx, ui } from "@/components/app/ui";
 import { signInPath } from "@/lib/auth/rules.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { operator, ownSite, supportEmail } from "@/lib/operator.ts";
+import { exampleLink, operator, ownSite, statusPage, supportEmail } from "@/lib/operator.ts";
 import { REPOSITORY } from "@/lib/repository.ts";
 import styles from "./frame.module.css";
 import { signedIn } from "./signed-in.ts";
@@ -22,23 +22,31 @@ export async function PublicFrame({ children }: { children: ReactNode }) {
   const docs = link("/docs", "Docs"), news = link("/news", "What is new"), door = !service ? <a href="/">Back to FrondSight</a> : inside ? <a href="/">Open FrondSight</a>
     // Whoever signs in while they read on goes on reading there, with the lines for their own site.
     : /^\/(docs|news)(\/|$)/.test(here ?? "") ? <a href={signInPath(head.get("x-path"))} rel="nofollow">Sign in</a> : link("/login", "Sign in");
+  const example = exampleLink(), status = statusPage(), prices = link("/pricing", "Pricing"), live = example && <a href={example} className={styles.spare}>Live example</a>;
+  // What is not there on this install is missing, and never a link that leads nowhere.
+  const groups: [name: string, links: ReactNode[]][] = [
+    ["FrondSight", [prices, example && <a href={example}>Live example</a>, news, status && <a href={status} rel="noreferrer">Status</a>, door]],
+    ["Learn", [docs, link("/docs/install", "Install guides"), link("/docs/api", "API"), link("/bots", "Bots that read websites")]],
+    ["Free to use", [<a href={REPOSITORY}>Source code</a>, link("/docs/hosting", "Run it yourself")]],
+    ["Legal", [link("/terms", "Terms"), link("/privacy", "Privacy"), link("/dpa", "Data processing")]],
+  ];
   return <div className={styles.page}>
     <a className={cx(ui.skip, styles.skip)} href="#content">Skip to the content</a>
     <header className={styles.top} data-arc-density="comfortable">
       <Shut />
       <div className={styles.bar}>
         <a href="/" className={styles.brand}><Mark field size={28} />FrondSight</a>
-        <nav className={cx(styles.nav, inside && styles.inside)} aria-label="Main">{docs}{service ? <>{link("/pricing", "Pricing")}<a href={REPOSITORY} className={styles.spare}>Source code</a></> : news}{door}</nav>
+        <nav className={cx(styles.nav, inside && styles.inside)} aria-label="Main">{docs}{service ? <>{prices}{live}</> : news}{door}</nav>
       </div>
     </header>
     <main id="content" tabIndex={-1} className={styles.main}>{children}</main>
     {service && <footer className={styles.foot} data-arc-density="comfortable">
       <div className={styles.bottom}>
         <Imprint />
-        <nav aria-label="All pages"><ul className={styles.links}>
-          <li>{link("/pricing", "Pricing")}</li><li>{link("/terms", "Terms")}</li><li>{docs}</li><li>{link("/privacy", "Privacy")}</li>
-          <li>{news}</li><li>{link("/dpa", "Data processing")}</li><li>{link("/bots", "Bots")}</li><li><a href={REPOSITORY}>Source code</a></li><li>{door}</li>
-        </ul></nav>
+        <nav className={styles.groups} aria-label="All pages">{groups.map(([name, links], i) => <div key={name}>
+          <h2 id={`foot-${i}`}>{name}</h2>
+          <ul aria-labelledby={`foot-${i}`}>{links.map((one, j) => one && <li key={j}>{one}</li>)}</ul>
+        </div>)}</nav>
       </div>
     </footer>}
     {site && <script defer src="/f.js" data-site={site} nonce={head.get("x-nonce") ?? undefined} suppressHydrationWarning />}

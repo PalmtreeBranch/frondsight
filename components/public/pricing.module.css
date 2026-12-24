@@ -14,21 +14,8 @@
 .line li:is(:first-child, :last-child)::after { background: var(--background); }
 .line p { max-width: 52ch; color: var(--text-secondary); }
 
-.answers { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); grid-template-rows: auto 1fr; gap: 32px clamp(24px, 6vw, 80px); padding-block: clamp(72px, 9vw, 128px); }
-.list { grid-column: 2; grid-row: 1 / -1; }
-.list > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 6px 24px; padding-block: 20px; border-bottom: 1px solid var(--border); }
-.list > div:first-child { padding-top: 0; }
-.list > div > div { display: grid; gap: 10px; }
-.list h3 { font-family: var(--font-body); font-size: var(--text-lg); letter-spacing: 0; line-height: 1.4; }
-.list p { color: var(--text-secondary); }
-.list > p { margin-top: 20px; }
-/* Stays in sight next to the answers. */
-.again { position: sticky; top: 32px; align-self: start; }
-
 @media (max-width: 60rem) {
-  .events, .answers { grid-template-columns: minmax(0, 1fr); }
-  .list { grid-column: 1; grid-row: auto; }
-  .again { position: static; }
+  .events { grid-template-columns: minmax(0, 1fr); }
   .line { grid-template-columns: minmax(0, 1fr); }
   .line li { padding: 0 0 40px clamp(28px, 4vw, 56px); }
   .line li::before { top: 0; right: auto; bottom: 0; left: calc((var(--dot) - var(--stem)) / 2); width: var(--stem); height: auto; }
@@ -37,6 +24,3 @@
   .line li:nth-child(n + 3)::before { background: repeating-linear-gradient(var(--border-strong) 0 var(--stem), transparent 0 10px); }
   .line li::after { top: calc(.65 * var(--text-xl) - var(--dot) / 2); }
 }
-@media (max-width: 40rem) { .list > div { grid-template-columns: minmax(0, 1fr); } }
-/* The answers are longer than a page. They begin on a new one, and break between two of them. */
-@media print { .answers { break-before: page; break-inside: auto; padding-bottom: 0; } }

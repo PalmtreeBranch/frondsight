@@ -10,7 +10,7 @@ import { leadsHere, mailLines } from "../lib/launch/names.ts";
 import { tryStorage } from "../lib/launch/storage.ts";
 import { tryStripe } from "../lib/launch/stripe.ts";
 import { printable } from "../lib/operator-notes.ts";
-import { hostedProblems } from "../lib/operator.ts";
+import { hostedProblems, pageProblems } from "../lib/operator.ts";
 
 /**
  * Tries the settings of a service, one part at a time. deploy/hosted/service.sh asks the questions, writes the answers into .env
@@ -50,6 +50,8 @@ const CHECKS: Record<string, (words: string[]) => Promise<Found & { offers?: [st
   google: () => tryGoogle(),
   /** What still keeps customers out. */
   async missing() { const text = hostedProblems(); return { fine: !text.length, text }; },
+  /** What the public pages leave out, because there is a mistake in it. */
+  async pages() { const text = pageProblems(); return { fine: !text.length, text }; },
 };
 
 const [name, ...words] = process.argv.slice(2), check = CHECKS[name];

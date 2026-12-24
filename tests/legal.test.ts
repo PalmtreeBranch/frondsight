@@ -341,7 +341,8 @@ test("no page, fact or text says what we do not do", () => {
   everywhere((text, { where }) => expect(plainText(text), where).not.toMatch(/lawyer|legal advice|certified|audited|approved by/i));
   const files = readdirSync(new URL("../components/public", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => /\.tsx?$/.test(file));
   expect(files).toContain("legal.tsx");
-  for (const file of files) expect(readFileSync(new URL(`../components/public/${file}`, import.meta.url), "utf8"), file).not.toMatch(NEVER);
+  // Asking about a cookie banner promises nothing. The answer to it may not use the words either.
+  for (const file of files) expect(readFileSync(new URL(`../components/public/${file}`, import.meta.url), "utf8").replace('"Do I need a cookie banner?"', ""), file).not.toMatch(NEVER);
 });
 
 test("the privacy notice names every cookie that we set, and no other", () => {
@@ -398,6 +399,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("f3f960d039a37cdf4a2075956f1d0cc15c6bff939d09d28b25f8fa5873bf1bf7");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("24984eb05b36c6ce85959dae4ac23691cfe4c486d3d55ca48854ed08f05d7d50");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

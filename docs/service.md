@@ -223,7 +223,11 @@ The sender is the company that sends your mails. `@` is the domain itself. Some 
 
 ### The public pages
 
-Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs`, what is new under `/news` and the list of bots under `/bots`, and these are all that search engines may list, once strangers can sign up. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads to it as a live example.
+Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs`, what is new under `/news` and the list of bots under `/bots`, and these are all that search engines may list, once strangers can sign up. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The public pages then lead to it as a live example.
+
+`OPERATOR_LETTER` puts a few words of yours on the front page, under "Who makes this": who you are, why you do this, and that you answer yourself. People who find no reviews look for that. Write it in one line between double quotes, with `\n` where a new line begins and `\n\n` for a new paragraph. It is shown as it is, up to 2,000 letters. A third setting, `STATUS_URL`, is for a [page that says whether the service works](#watching-it).
+
+All three can stay empty. When there is a mistake in one of them it does nothing, and `./service.sh ready` says so.
 
 FrondSight can count the visits to these pages itself. `setup` asks for that, and `./service.sh own-site` does it later: it makes a site in your own workspace, and prints the line that goes into `.env`. The privacy notice then says so by itself.
 
@@ -466,6 +470,8 @@ It cannot tell you that it is gone. Let another service ask for these two addres
 
 - `https://stats.example.com/api/health`: the app and its database answer. The front page is no such sign, because it needs no database.
 - `https://stats.example.com/api/health?work`: the background work goes round, which reads databases and Stripe, sends alerts and looks after the workspaces. It answers 503 when a part of it is more than 30 minutes late.
+
+Many of these services also have a page that shows everybody what they have found. Put its address into `STATUS_URL`, and the foot of the public pages leads there. It has to start with `https://` and stand under another name than your service, because people need it when yours does not answer.
 
 `./service.sh status` shows what runs, how much memory it takes, the backups, the disk, and what the service has told you lately.
 

@@ -7,7 +7,7 @@ Put the script in the head of every page. **Settings → Tracking** has it with 
 <script async src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 ```
 
-The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is about 3 kB, sets no cookies and stores nothing on the device. Nothing on your page waits for it, also when FrondSight does not answer.
+The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is about 3 kB, sets no cookies and stores nothing on the device. Your page opens and works without it, also when FrondSight does not answer. Only code that waits for the window's `load` event waits for every script on the page, so for this one too.
 
 ## Say who is signed in
 

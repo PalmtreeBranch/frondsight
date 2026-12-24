@@ -7,7 +7,7 @@ FrondSight counts a website with two lines in the head of every page:
 <script async src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 ```
 
-The first line keeps what your own code reports until the script is there. The second one loads the script. It is under 4 KB and comes beside the page, so it holds up nothing on your site, not even when FrondSight does not answer. It sets no cookies. It stores nothing on the device either, unless your page [asks for consent](tracking.md#returning-visitors) and gets it.
+The first line keeps what your own code reports until the script is there. The second one loads the script. It is under 4 KB and comes beside the page, so it [holds up nothing on your site](tracking.md), not even when FrondSight does not answer. It sets no cookies. It stores nothing on the device either, unless your page [asks for consent](tracking.md#returning-visitors) and gets it.
 
 Where the lines go depends on what your site is made with. In FrondSight, **Settings → Tracking** has them with your address and your site in them, and a prompt for coding assistants that does the whole setup.
 
