@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { plural } from "@/lib/core/sites.ts";
 import { count } from "@/lib/format.ts";
 import { valueLabel } from "@/lib/labels.ts";
 import { isTold, UNKNOWN } from "@/lib/query/attribution-math.ts";
-import { SOURCE_BY, type Seen, type SourceBy, type SourceReport } from "@/lib/query/attribution.ts";
+import { SEEN, SOURCE_BY, type Seen, type SourceBy, type SourceReport } from "@/lib/query/attribution.ts";
 import type { New } from "@/lib/query/newcomers.ts";
 import { Explain } from "./explain";
 import { ui } from "./ui";
@@ -19,21 +20,22 @@ const Helps = ({ script }: { script: string }) => <ul className={ui.bullets}>
   <li>Ask visitors whether they may be recognised for longer than a day, and call <span className={ui.code}>{'frondsight("consent", true)'}</span> after a yes. Until then, whoever comes back tomorrow counts as somebody new.</li>
 </ul>;
 
+/** What became of those that are known in this way, for one of them and for several. */
+const BECAME: Record<Seen, (one: boolean) => string> = {
+  visit: () => "came from somewhere we can name", direct: () => "came directly", told: one => `${one ? "has" : "have"} no visit, but their signup or a lead says where they came from`, never: one => `${one ? "was" : "were"} never seen`,
+};
 /**
  * How complete a report about sources is: of how many new accounts and customers a visit is known, and what became of the
  * others. Every number leads to its accounts. `to` is the address of that list.
  */
-export function SeenBefore({ script, known, nouns, accounts, paying, to }: { script: string; known: NonNullable<SourceReport["known"]>; nouns: string; accounts: boolean; paying: boolean; to: (what: New, seen: Seen[] | null) => string }) {
-  const lines = ([["signed_up", known.signups, `new ${nouns}`, accounts], ["paid", known.customers, "new customers", paying]] as const).filter(([, counts, , on]) => on && total(counts));
+export function SeenBefore({ script, known, noun, accounts, paying, to }: { script: string; known: NonNullable<SourceReport["known"]>; noun: string; accounts: boolean; paying: boolean; to: (what: New, seen: Seen[] | null) => string }) {
+  const lines = ([["signed_up", known.signups, `new ${noun}`, `new ${plural(noun)}`, accounts], ["paid", known.customers, "new customer", "new customers", paying]] as const).filter(([, counts, , , on]) => on && total(counts));
   if (!lines.length) return null;
   const link = (what: New, which: Seen[] | null, number: number): ReactNode => (number ? <Link className={ui.link} href={to(what, which)}>{count(number)}</Link> : count(number)), missing = lines.some(([, counts]) => seen(counts) < total(counts));
   return <div>
-    <p>We know the visit behind {lines.map(([what, counts, words], i) => <span key={what}>{i > 0 && " and "}{seen(counts) === total(counts) ? <>all {link(what, null, total(counts))}</> : <>{link(what, ["visit", "direct"], seen(counts))} of {link(what, null, total(counts))}</>} {words}</span>)}.</p>
+    <p>We know the visit behind {lines.map(([what, counts, one, many], i) => { const all = total(counts); return <span key={what}>{i > 0 && " and "}{seen(counts) === all ? <>{all === 1 ? "the" : "all"} {link(what, null, all)} {all === 1 ? one : many}</> : <>{link(what, ["visit", "direct"], seen(counts))} of {link(what, null, all)} {many}</>}</span>; })}.</p>
     <details><summary className={ui.link}>{missing ? "Why not all?" : "What is known of them"}</summary><div className={ui.stack} style={{ gap: 8 }}>
-      {lines.map(([what, counts, words]) => <p key={what} className={ui.hint}>Of the {count(total(counts))} {words}, {[
-        counts.visit > 0 && <span key="visit">{link(what, ["visit"], counts.visit)} came from somewhere we can name</span>, counts.direct > 0 && <span key="direct">{link(what, ["direct"], counts.direct)} came directly</span>,
-        counts.told > 0 && <span key="told">{link(what, ["told"], counts.told)} have no visit, but their signup or a lead says where they came from</span>, counts.never > 0 && <span key="never">{link(what, ["never"], counts.never)} {counts.never === 1 ? "was" : "were"} never seen</span>,
-      ].filter(Boolean).map((words, i, all) => <span key={i}>{i > 0 && (i === all.length - 1 ? " and " : ", ")}{words}</span>)}.</p>)}
+      {lines.map(([what, counts, one, many]) => { const all = total(counts); return <p key={what} className={ui.hint}>{all === 1 ? "The " : `Of the ${count(all)} ${many}, `}{SEEN.filter(kind => counts[kind]).map((kind, i, kinds) => <span key={kind}>{i > 0 && (i === kinds.length - 1 ? " and " : ", ")}{link(what, [kind], counts[kind])} {all === 1 && `${one} `}{BECAME[kind](counts[kind] === 1)}</span>)}.</p>; })}
       {missing && <><p className={ui.hint}>Never seen: {NEVER.charAt(0).toLowerCase() + NEVER.slice(1)} What helps:</p><Helps script={script} /></>}
     </div></details>
   </div>;

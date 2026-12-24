@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
@@ -16,6 +18,7 @@ import Visits from "../app/[site]/visits/page.tsx";
 import { GET as LIST } from "../app/api/app/[site]/breakdown/route.ts";
 import { GET as TABLE } from "../app/api/app/[site]/export/route.ts";
 import { applied, asTyped } from "../components/app/filter-editor.tsx";
+import { SeenBefore } from "../components/app/seen-before.tsx";
 import { changed } from "../components/app/use-query.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { filterWords, loose } from "../lib/labels.ts";
@@ -50,7 +53,7 @@ describe("a page where nothing fits", () => {
     expect((await shows(Events, { channel: "Podcast" })).text).toContain("Nothing that happened in this period fits “Channel is Podcast”. Without it there are 7 events."); expect((await shows(OneEvent, { channel: "Podcast" }, { name: "looked" })).text).toContain("Without it there are 4 events.");
   });
   it("does not blame a filter when somebody fits and only did nothing of this kind", async () => {
-    expect((await shows(Leads, { city: "Stockholm" })).text).toContain("No leads in this period. That is among the 1 visitor that fit your filters.");
+    expect((await shows(Leads, { city: "Stockholm" })).text).toContain("No leads in this period. 1 visitor fits your filters.");
   });
   it("does not blame a filter either when there is nothing at all", async () => {
     const early = { from: "2020-01-01", to: "2020-01-31", country: "SE" };
@@ -168,6 +171,13 @@ describe("a row of a report", () => {
     expect(table(revenue.html, "Revenue by source")).toEqual([{ says: link, href: "/s1/revenue?range=30d&entry=%2F&by=country" }, nobody]); expect((await shows(Revenue, { range: "30d", entry: "/", by: "country" })).text).toContain("Sweden SEK 100 100%");
     // The comparison below says every way at once, and a subscription belongs to an account that can have had many visits.
     expect(table(revenue.html, "Revenue under every way to give credit").map(row => row.href)).toEqual([null, null]); expect(table((await shows(Revenue, { view: "recurring", split: "whole_link", range: "30d" })).html, "Recurring revenue by whole link")).toEqual([{ says: link, href: null }]);
+  });
+  it("is told how complete it is, for one and for several", async () => {
+    const all = await shows(Sources, { range: "30d" }); expect(all.text).toContain("We know the visit behind 1 of 3 new companies and 1 of 2 new customers .");
+    expect(all.text).toContain("Of the 3 new companies, 1 came from somewhere we can name and 2 were never seen ."); expect(all.text).toContain("Of the 2 new customers, 1 came from somewhere we can name and 1 was never seen .");
+    const nobody = { visit: 0, direct: 0, told: 0, never: 0 }, says = (signups: object, customers: object) => plain(renderToStaticMarkup(createElement(SeenBefore, { script: "/s1/settings", noun: "company", accounts: true, paying: true, to: () => "/s1/accounts", known: { signups: { ...nobody, ...signups }, customers: { ...nobody, ...customers } } })));
+    expect(says({ direct: 1 }, { told: 1 })).toMatch(/We know the visit behind the 1 new company and 0 of 1 new customers \. .* The 1 new company came directly \. The 1 new customer has no visit, but their signup or a lead says where they came from \./);
+    expect(says({ visit: 5 }, {})).toMatch(/We know the visit behind all 5 new companies \. What is known of them Of the 5 new companies, 5 came from somewhere we can name \./);
   });
   it("says one customer and several companies to whoever hears the table", async () => {
     const said = [...(await shows(Sources, { range: "30d" })).html.matchAll(/aria-label="([^"]+)\. List them"/g)].map(match => match[1]);
