@@ -85,6 +85,8 @@ export async function signInWithDigits(given: { digits: unknown; browser?: strin
 
 /** From now on this Google account opens the account, and one that was joined before no longer does. False when it did already. */
 export async function joinGoogle(db: Queryable, memberId: string, subject: string): Promise<boolean> {
+  // Held, so that two different ones at the same moment do not both stay.
+  await db.query("select 1 from frondsight.members where id = $1 for no key update", [memberId]);
   const made = (await db.query("insert into frondsight.member_logins (provider, subject, member_id) values ('google', $1, $2) on conflict (provider, subject) do nothing returning 1", [subject, memberId])).rows.length > 0;
   if (!made && !(await db.query("select 1 from frondsight.member_logins where provider = 'google' and subject = $1 and member_id = $2", [subject, memberId])).rows.length) throw new Error(GOOGLE_SAID.other);
   if (made) await db.query("delete from frondsight.member_logins where provider = 'google' and member_id = $1 and subject <> $2", [memberId, subject]);

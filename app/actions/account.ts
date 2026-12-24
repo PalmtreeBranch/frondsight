@@ -8,7 +8,7 @@ import { askForAddress, confirmAddress } from "@/lib/accounts/address.ts";
 import { accept, decline } from "@/lib/accounts/invitations.ts";
 import { wayIn } from "@/lib/accounts/people.ts";
 import { newWorkspace } from "@/lib/accounts/signup.ts";
-import { takeAway, waysOf, whyStay, type Taken } from "@/lib/accounts/ways.ts";
+import { mustReach, takeAway, waysOf, whyStay, type Taken } from "@/lib/accounts/ways.ts";
 import { onlyHosted } from "@/lib/auth/access.ts";
 import { drop, keep } from "@/lib/auth/browser.ts";
 import { googleReady, toGoogle } from "@/lib/auth/google.ts";
@@ -32,9 +32,9 @@ export const changePassword = async (form: FormData) => run(async () => {
   await startSession((await setPassword(me.id, next))!); refresh();
 });
 const take = (what: Taken) => async (form: FormData) => run(async () => {
-  const me = await requireMember(), why = whyStay(await waysOf(me.id), what);
+  const me = await requireMember(), ways = await waysOf(me.id), why = whyStay(ways, what);
   if (why) throw new Error(why);
-  await prove(me.id, what, form.get("current"));
+  await prove(me.id, what, form.get("current"), mustReach(ways, what));
   await startSession(await takeAway(me.id, what)); refresh();
 });
 export const dropPassword = take("password");

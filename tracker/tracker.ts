@@ -48,7 +48,8 @@ export const count = (script: Tag | null) => {
 
   /** The site that linked here, and the campaign in the address. */
   const arrival = () => {
-    const query = new URLSearchParams(at!.search), tag = (key: string) => query.get(key) || undefined;
+    // An app can have moved on, or tidied up its address, before this script was there. The browser still knows where the visitor arrived.
+    const query = new URLSearchParams((at === location ? tried(() => new URL(performance.getEntriesByType("navigation")[0].name).search) : undefined) ?? at!.search), tag = (key: string) => query.get(key) || undefined;
     // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
     const mark = [...query.keys()].filter(key => /^((g|y|tt|tw|fb)clid|[gw]braid|gad_source|msclkid|li_fat_id|rdt_cid|sccid|epik)$/i.test(key)).pop();
     return {

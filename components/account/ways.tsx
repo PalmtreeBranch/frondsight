@@ -15,13 +15,13 @@ import { Proof } from "./proof";
 
 const Row = ({ name, text, children }: { name: string; text: string; children?: ReactNode }) => <div className={ui.item}><div className={ui.itemText}><strong>{name}</strong><span className={ui.hint}>{text}</span></div>{children && <div className={ui.itemActions}>{children}</div>}</div>;
 
-interface Way<T extends object> { /** What the button says, and what it is called where nobody sees the row around it. */ label: string; about: string; title: string; text: string; submit: string; danger?: boolean; step: Step; action: (form: FormData) => Promise<Result<T>>; /** Said in a toast once it is done. */ done?: string; then?: (result: T) => void; children?: ReactNode }
+interface Way<T extends object> { /** What the button says, and what it is called where nobody sees the row around it. */ label: string; about: string; title: string; text: string; submit: string; danger?: boolean; step: Step; /** Only the digits of a mail count. */ reach?: boolean; action: (form: FormData) => Promise<Result<T>>; /** Said in a toast once it is done. */ done?: string; then?: (result: T) => void; children?: ReactNode }
 /** A button that asks who they are before it changes how somebody gets in. */
-function WayButton<T extends object>({ label, about, step, done, action, children, ...dialog }: Way<T>) {
+function WayButton<T extends object>({ label, about, step, reach, done, action, children, ...dialog }: Way<T>) {
   const [open, setOpen] = useState(false), toast = useToast();
   return <FormDialog {...dialog} open={open} onOpenChange={setOpen} leaves={label !== "Change"} action={async form => { const result = await action(form); if (result.ok && done) toast(done); return result; }}
     trigger={<DialogTrigger asChild><Button variant="secondary" size="sm" aria-label={about}>{label}</Button></DialogTrigger>}>
-    <Proof step={step} />{children}
+    <Proof step={step} reach={reach} />{children}
   </FormDialog>;
 }
 
@@ -30,13 +30,13 @@ const OUT = "Your other devices are signed out, and the apps you connected have 
  * The ways in that somebody has. Each can be taken away, unless `stay` says why it has to stay. What this install cannot do is
  * left out: without Google and without mail there is a password, and nothing to choose.
  */
-export function SignInWays({ google, offers, byMail, stay }: { /** The day since which a Google account opens this one. */ google?: string; /** This install lets people in with Google. */ offers: boolean; /** And with a link by mail. */ byMail: boolean; stay: { password?: string; google?: string } }) {
+export function SignInWays({ google, offers, byMail, reach, stay }: { /** The day since which a Google account opens this one. */ google?: string; /** This install lets people in with Google. */ offers: boolean; /** And with a link by mail. */ byMail: boolean; /** Without a password only that would be left, and nobody knows yet whether a mail arrives. */ reach?: boolean; stay: { password?: string; google?: string } }) {
   const { email, password } = useMe(), instead = [google && offers && "Google", byMail && "a link by mail"].filter(Boolean).join(" or ");
   const said = (text: string, why?: string) => [text, why].filter(Boolean).join(" ");
   return <div className={ui.group}>
     {password ? <Row name="Password" text={said("You have one.", stay.password)}>
       <WayButton label="Change" about="Change your password" title="Change your password" text={OUT} submit="Change password" step="password" action={changePassword} done="Password changed"><NewPassword name="next" label="New password" /></WayButton>
-      {!stay.password && <WayButton label="Take away" about="Take your password away" title="Take your password away?" text={`From then on you sign in with ${instead}. ${OUT}`} submit="Take it away" danger step="password" action={dropPassword} done="Password taken away" />}
+      {!stay.password && <WayButton label="Take away" about="Take your password away" title="Take your password away?" text={`From then on you sign in with ${instead}. ${OUT}`} submit="Take it away" danger step="password" reach={reach} action={dropPassword} done="Password taken away" />}
     </Row> : <Row name="Password" text="You have none.">
       <WayButton label="Set one" about="Set a password" title="Set a password" text={`From then on you can also sign in with it. ${OUT}`} submit="Set password" step="password" action={changePassword} done="Password set"><NewPassword name="next" label="New password" /></WayButton>
     </Row>}

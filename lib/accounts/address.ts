@@ -32,11 +32,14 @@ export interface ConfirmPage {
   email: string;
   /** Only whoever asked can confirm. For anybody else the page says to sign in, or to sign in with the account that asked, and not which one that is. */
   step: "confirm" | "sign-in" | "sign-out";
+  /** A Google account signs them in today, and it stops with the old address. */
+  google?: boolean;
 }
 /** What the link shows, without using it up. Undefined when it no longer works. */
 export async function confirmPage(token: unknown, memberId?: string): Promise<ConfirmPage | undefined> {
   const link = await lookAt("email", token);
-  return link && { email: link.email, step: !memberId ? "sign-in" : memberId === link.member_id ? "confirm" : "sign-out" };
+  if (link && memberId && memberId === link.member_id) return { email: link.email, step: "confirm", google: !!(await one("select 1 from frondsight.member_logins where member_id = $1", [memberId])) || undefined };
+  return link && { email: link.email, step: memberId ? "sign-out" : "sign-in" };
 }
 
 /** Changes the address everywhere the old one counts, and tells the old one. */

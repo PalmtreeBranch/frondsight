@@ -26,9 +26,12 @@ interface Kept { ask: Ask; away: Away; back: Back; known: Known }
 const WHERE: Record<keyof Kept, [name: string, seconds: number]> = {
   ask: ["frondsight_ask", CODE_MINUTES * 60], away: ["frondsight_google", GOOGLE_MINUTES * 60], back: ["frondsight_google", GOOGLE_MINUTES * 60], known: ["frondsight_known", Math.round((KNOWN_MONTHS * 365) / 12) * 86_400],
 };
+/** What a browser takes for a name with its value. A longer one it drops without a word, and nobody would come in. */
+const LONGEST = 4_096;
 export async function keep<K extends keyof Kept>(what: K, value: Kept[K]): Promise<void> {
-  const [name, seconds] = WHERE[what];
-  (await cookies()).set(name, seal(what, { ...value, x: Date.now() + seconds * 1_000 }), cookieOf(await headers(), publicUrl(), seconds));
+  const [name, seconds] = WHERE[what], x = Date.now() + seconds * 1_000, all = seal(what, { ...value, x });
+  // Only the page that they wanted can be that long, such as one with many filters. Then they come in without it, and land on the first one.
+  (await cookies()).set(name, name.length + all.length <= LONGEST ? all : seal(what, { ...value, next: undefined, x }), cookieOf(await headers(), publicUrl(), seconds));
 }
 export async function kept<K extends keyof Kept>(what: K): Promise<Kept[K] | undefined> {
   const found = unseal<Kept[K] & { x: number }>(what, (await cookies()).get(WHERE[what][0])?.value);

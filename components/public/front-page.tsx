@@ -107,7 +107,7 @@ export function FrontPage() {
         <div className={styles.begin}><h2 id="connect">Start with one script tag. Connect the rest when you like</h2><Start /></div>
         <dl>
           <div><dt>Your website</dt><dd><p>The script is about 3 kB. It counts visits and where they came from. {fact.ties}</p><Websites /></dd></div>
-          <div><dt>Your payments</dt><dd><p>{tried}, and as test versions {untried}. We have not tried those with a real account yet.</p><p>Paste a key that can only read. Payments, refunds and subscriptions come in, also the ones from before you came to us. <a href="/docs/payments">What each provider needs</a></p></dd></div>
+          <div><dt>Your payments</dt><dd><p>{tried}, and as test versions {untried}. We have not tried those with a real account yet.</p><p>Paste a key that can read your payments and change none of them. Payments, refunds and subscriptions come in, also the ones from before you came to us. <a href="/docs/payments">What each provider needs</a></p></dd></div>
           <div><dt>Your own Postgres</dt><dd><p>Pick the tables on a screen: customers, subscriptions, leads, and what people do. We only read, over an encrypted connection. <a href="/docs/database">How the tables are read</a></p></dd></div>
           <div><dt>Your server</dt><dd><p>A small JavaScript client, or plain HTTP, for payments that go through none of these, and everything else that happens in your product. <a href="/docs/server">How to send events</a></p></dd></div>
           <div><dt>Assistants</dt><dd><p>Claude, ChatGPT, Cursor and others. Ask about your numbers in your own words. They see the same reports as you do, and they can change nothing. <a href="/docs/claude">How to connect one</a></p></dd></div>

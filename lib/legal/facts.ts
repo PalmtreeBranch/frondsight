@@ -84,7 +84,7 @@ export function facts() {
     agreement: "The data processing agreement is part of signing up. It holds the standard contractual clauses of the European Commission, word for word.",
     address: "An IP address is used, in memory, to work out the place and an id for one day, and to leave out visits that you do not want counted. It is not stored with your data.",
     mistakes: "Emails and phone numbers that arrive by mistake are dropped where we recognise them. That is a safety net, not a guarantee.",
-    pages: `These pages set no cookies and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
+    pages: `These pages set no cookies unless you sign up or sign in, and load nothing from other companies.${ownSite() ? " We count the visits to them with FrondSight itself." : ""}`,
 
     // What reaches you without looking.
     alerts: "Say once what counts as stuck and what as quiet, and FrondSight tells you by email, in a chat or on your phone when an account gets there. You are told once, and not again every morning.",

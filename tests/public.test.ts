@@ -16,6 +16,7 @@ import { opening } from "../lib/docs/read.ts";
 import { GUIDES } from "../lib/install.ts";
 import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
 import { exampleLink, LETTER, makersLetter, pageProblems, signupOpen, statusPage } from "../lib/operator.ts";
+import { PAYMENT_PROVIDERS } from "../lib/payments/all.ts";
 import { PROVIDERS, TRIED } from "../lib/payments/names.ts";
 import config from "../next.config.ts";
 import { proxy } from "../proxy.ts";
@@ -277,6 +278,15 @@ describe("what somebody finds out before they sign up", () => {
     for (const { key, label } of GUIDES) { expect(html).toContain(`<a href="/docs/install/${key}">${key === "html" ? "Anything else that can load a script" : label.replaceAll("&", "&amp;")}</a>`); expect(opening(`install/${key}`), key).toBeDefined(); }
     const [tried, untried] = /<p>([^<]*), and as test versions ([^<]*)\. We have not tried those with a real account yet\.<\/p>/.exec(html)!.slice(1).map(names => names.split(/, | and /));
     expect([...tried, ...untried].sort()).toEqual(Object.values(PROVIDERS).sort()); expect(tried).toEqual(TRIED.map(key => PROVIDERS[key]));
+  });
+  it("promises no less rights for a key, and no other yes of a visitor, than there are", async () => {
+    service();
+    const html = await show("/"), more = PAYMENT_PROVIDERS.filter(({ rights }) => rights.some(right => /write/.test(right)));
+    // Creem lets nobody hear of a payment at once whose key may not set up a webhook.
+    expect(more.map(({ id }) => id)).toEqual(["creem"]); for (const { rights } of more) expect(rights.filter(right => /write/.test(right) && !/^webhooks/.test(right))).toEqual([]);
+    expect(words(part(html, "connect"))).not.toMatch(/key that can only read|only reads? key/); expect(words(part(html, "connect"))).toContain("a key that can read your payments and change none of them");
+    // The site says that somebody agreed, by a word on the tag or in its code. The visitor never tells the script.
+    expect(words(part(html, "questions"))).toContain("until you tell it that they agreed");
   });
   it("has an answer for each question, in the words of the contract where it is about that", async () => {
     service();
