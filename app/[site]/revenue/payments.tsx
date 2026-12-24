@@ -80,7 +80,7 @@ export async function Payments({ site, range, query, filters }: { site: Site; ra
       </div>}
     </Section>}
     {hidden && report.recent.length > 0 && <Section title="Latest payments"><p className={ui.card}>{hidden}</p></Section>}
-    {!hidden && report.recent.length > 0 && <Section title="Latest payments"><Table label="Latest payments" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }]}>
+    {!hidden && report.recent.length > 0 && <Section title="Latest payments"><Table label="Payments, the latest first" head={[{ label: "When" }, { label: noun.charAt(0).toUpperCase() + noun.slice(1) }, { label: "Event" }, { label: "Channel" }, { label: "Amount", num: true }]}>
       {report.recent.map(row => <tr key={row.id}><td className={ui.nowrap}>{dateTime(row.ts, site.timezone)}</td><td>{row.account_id ? <Link className={ui.rowLink} href={carry(`/${site.id}/accounts/${encodeURIComponent(row.account_id)}`, query)}>{accountName(site, row.account_id, row.props)}</Link> : <span className={ui.muted}>Not linked</span>}</td><td>{eventTitle(row.name, called)}</td><td>{row.channel ?? <span className={ui.muted}>Unknown</span>}</td><td className={ui.num}>{money(row.revenue, site.currency)}</td></tr>)}
     </Table></Section>}
   </>;

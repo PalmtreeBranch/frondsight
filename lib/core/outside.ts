@@ -52,7 +52,7 @@ export interface Outside {
 }
 const outside = (): Outside => (globalThis as unknown as { __frondsightOutside?: Outside }).__frondsightOutside ?? {};
 /** CALL_INSTEAD, for trying out a whole install with made-up services: https://api.example.com=http://127.0.0.1:4000, with commas between several. */
-function insteadOf(url: URL): URL {
+export function insteadOf(url: URL): URL {
   const pairs = (process.env.CALL_INSTEAD ?? "").split(",").map(pair => pair.trim().split("="));
   const other = outside().instead?.(url) ?? pairs.find(([from]) => from === url.origin)?.[1];
   return other ? new URL(`${other.replace(/\/$/, "")}${url.pathname}${url.search}`) : url;

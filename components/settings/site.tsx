@@ -4,6 +4,7 @@ import { deleteSite, saveSite } from "@/app/actions/site";
 import { useAct } from "@/components/app/act";
 import { useTitles } from "@/components/app/event-titles";
 import { useService } from "@/components/app/providers";
+import { TimeZone } from "@/components/app/time-zone";
 import { ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -27,7 +28,7 @@ export function SiteForm({ site, nouns, events, most, counting, ask }: { /** Who
   return <SaveForm action={form => saveSite(site.id, form)} done="Site saved">
     <div className={ui.fields}>
       <Input label="Name" name="name" defaultValue={site.name} maxLength={60} required /><Input label="Domains" name="hostnames" defaultValue={site.hostnames.join(", ")} description="Separate several with a comma. Subdomains are included. Visits from other domains are ignored, and an empty field accepts any." autoCapitalize="none" />
-      <Input label="Time zone" name="timezone" defaultValue={site.timezone} required /><Input label="Currency" name="currency" defaultValue={site.currency} maxLength={3} required />
+      <TimeZone value={site.timezone} /><Input label="Currency" name="currency" defaultValue={site.currency} maxLength={3} required />
       <Input label="What is a customer called?" name="account_noun" defaultValue={site.account_noun} maxLength={24} required /><Input label="Signup event" name="signup_event" defaultValue={site.signup_event} list="events" description="Links a new customer to the visit it came from." autoCapitalize="none" required />
       <Input label="Property shown with the id" name="account_label_prop" defaultValue={site.account_label_prop ?? ""} placeholder="plan" description="Such as the plan or the country. Not a name." autoCapitalize="none" />
       <Input label="Link to a customer in your app" name="account_link_template" type="url" defaultValue={site.account_link_template ?? ""} placeholder="https://admin.acme.com/orgs/{id}" />

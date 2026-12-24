@@ -34,7 +34,7 @@ Open these in this order. The company for the mails and Stripe look at every new
 The domain costs some euros a year. Each of the others costs a few euros a month, and the server the most. Stripe takes a part of every payment instead.
 
 - **The domain** can hardly change later, because it stands in the script on every site of your customers. Let it renew by itself, and pay for some years ahead. Whoever got hold of it after it ran out could put a script of their own on all of these sites.
-- **The server** has 4 cores, 8 GB of memory, a fast disk of 80 GB or more, an IPv4 address, and Debian 12, Debian 13 or Ubuntu 24.04. An event takes about 700 bytes, so 100 million of them take 70 GB. The file that knows regions and cities takes 130 MB, and 250 MB more for a moment once a month.
+- **The server** has 4 cores, 8 GB of memory, a fast disk of 80 GB or more, an IPv4 address, and Debian 12, Debian 13 or Ubuntu 24.04. An event takes about 730 bytes with its share of the visits and of the indexes, so 100 million of them take 73 GB. [Hosting](hosting.md#how-much-room-it-takes) has a table. The file that knows regions and cities takes 130 MB, and 250 MB more for a moment once a month.
 - **The storage** best belongs to another company than the server, so that one closed account does not take both. Make one bucket there that is private, and a key that opens this bucket and nothing else.
 - **Each company** that handles data of your customers stands in the agreement with them, with the country where it keeps that data. Inside the European Economic Area nothing more is needed. For any other country the law wants a ground for handing data there, and your contract with the company names it. With each of them you also need an agreement on data processing. At some it is part of the contract, at others you conclude it in your account.
 - **A second factor** for signing in belongs on all of these accounts, and most of all on those of the domain and the server. Whoever gets in there has the service.
@@ -223,7 +223,11 @@ The sender is the company that sends your mails. `@` is the domain itself. Some 
 
 ### The public pages
 
-Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs` and what is new under `/news`, and these are all that search engines may list, once strangers can sign up. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The front page then leads to it as a live example.
+Whoever is not signed in sees a front page. It is public like `/pricing`, `/terms`, `/privacy`, `/dpa`, the documentation under `/docs`, what is new under `/news` and the list of bots under `/bots`, and these are all that search engines may list, once strangers can sign up. To let them look around first, share a page of your own site under **Settings → Sharing** without a password and without an end, and put its address into `EXAMPLE_LINK`. The public pages then lead to it as a live example.
+
+`OPERATOR_LETTER` puts a few words of yours on the front page, under "Who makes this": who you are, why you do this, and that you answer yourself. People who find no reviews look for that. Write it in one line between double quotes, with `\n` where a new line begins and `\n\n` for a new paragraph. It is shown as it is, up to 2,000 letters. A third setting, `STATUS_URL`, is for a [page that says whether the service works](#watching-it).
+
+All three can stay empty. When there is a mistake in one of them it does nothing, and `./service.sh ready` says so.
 
 FrondSight can count the visits to these pages itself. `setup` asks for that, and `./service.sh own-site` does it later: it makes a site in your own workspace, and prints the line that goes into `.env`. The privacy notice then says so by itself.
 
@@ -272,6 +276,18 @@ People who signed up while there were no plans have no date on which their trial
 Once a month, save the invoices and the report on payouts from the Dashboard for your books.
 
 A customer who needs more than the largest plan gets a price of their own: in the Dashboard, make another price for the product of the largest plan, and write `plan`, `interval` and `events` into its metadata, as the other prices have them, with a larger number of `events`. Let them buy the largest plan here first, as everybody does, and then put that subscription on the new price. The limit follows that number, and their page says what they pay. Do not make a second subscription: they would pay for both, and it does not know its workspace. If there is one, you get a note that says what to do.
+
+## Signing in with Google
+
+People can come in with their Google account once the service has a client there. Until then no page offers it, and nothing waits for it.
+
+```bash
+./service.sh setup google
+```
+
+This says which address to enter at Google, asks for the ID and the secret of the client, and tries them. [Signing in](signing-in.md#for-whoever-runs-frondsight-signing-in-with-google) goes through the pages there. Then sign in once with a Google account of your own, because only that shows whether Google lets people come back. The privacy notice names Google by itself as soon as both are set.
+
+With `off` as the ID it ends again. Whoever has no password then comes in with a link by mail.
 
 ## What to leave switched off
 
@@ -455,6 +471,8 @@ It cannot tell you that it is gone. Let another service ask for these two addres
 - `https://stats.example.com/api/health`: the app and its database answer. The front page is no such sign, because it needs no database.
 - `https://stats.example.com/api/health?work`: the background work goes round, which reads databases and Stripe, sends alerts and looks after the workspaces. It answers 503 when a part of it is more than 30 minutes late.
 
+Many of these services also have a page that shows everybody what they have found. Put its address into `STATUS_URL`, and the foot of the public pages leads there. It has to start with `https://` and stand under another name than your service, because people need it when yours does not answer.
+
 `./service.sh status` shows what runs, how much memory it takes, the backups, the disk, and what the service has told you lately.
 
 ### Small work in the background
@@ -481,6 +499,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `ads-meta` | Asks Meta what ads cost, in the night after each day. | No new costs from Meta. |
 | `ads-quiet` | Notices once a day that a script which sent costs every night has stopped. | Nobody hears of it. |
 | `search` | Deletes search terms from Google that are older than a day, and sign-ins that nobody finished. | They stay longer than you promise. |
+| `usage` | Counts once an hour what filled the month of each workspace: every day that is over by site, by kind and by the name of the event, for the tab "Plan" and the mails about usage. | The parts of the last days are missing there. What a plan has used is counted elsewhere, and stays right. |
 | `rates` | Fetches the rates of the European Central Bank, once on each of its working days. It is a public list, and nothing about anybody goes there. | Payments in other currencies wait, and are counted once the rates are here. |
 | `money` | Counts the amounts of a site again after its currency or the switch for other currencies was changed, and those that waited for a rate. | Sums stay in what was counted before. |
 | `scores` | Learns at night from the accounts of each site that has it switched on who is likely to pay, and rates the others. | The steps of the accounts stay as they were. |
@@ -530,6 +549,25 @@ How long a whole backup and a restore take depends on the disk and on the way to
 When a whole backup takes longer than two hours, a message says once a week that the last one is older than 26 hours. It stops when the backup is through.
 
 Reports get slow before anything else does, because the events of all customers lie in one table. Then it helps to split `events` and `sessions` by site. Every question that the app asks already names the site. In short: a unique index on `(site_id, id)` as the replica identity, a second pair of tables made with `partition by hash (site_id)`, logical replication from the old ones into the new ones, and the change of names while `web` is stopped and Caddy holds the page views. In a trial, 6 million events moved into 64 parts in about two minutes while 200 new ones came in every second. A terabyte takes about 15 hours that way, and the service goes on meanwhile. This needs somebody who knows Postgres, and it is tried on a copy first.
+
+### Selling a larger size
+
+A size is only for sale once it has been tried under full load. Until then the page with the prices shows it with "Write to us" beside it. To try one, rent a server like yours for a day, with a disk that has [room for it](hosting.md#how-much-room-it-takes). Make it ready with `cloud-init.yml` as you did with the first one, and leave out `./service.sh setup`. Then, on that server:
+
+```bash
+cd /opt/frondsight/deploy/hosted
+./try-size.sh 2000000 --yes
+```
+
+It makes a customer with so many events a month for 24 months, and a hundred small ones. It opens every page of the large one, looks whether the small ones have to wait for them, and sends page views while ten people read. That takes hours, most of them for making the events. In the end it takes everything away again and says "Passed" when all of this is true:
+
+- The overview is complete within 5 seconds for 30 days, and within 20 for 12 months. No other page takes longer than 20.
+- The pages of a small customer take at most a quarter longer than without the large one, or less than 0.3 seconds longer.
+- At 6,000 page views a minute, not one is missing. For 10,000, the rate of a launch, it says how many were stored.
+
+On a server with more memory, put the values of [the table above](#a-larger-service) in front, such as `WEB_MEMORY=3g DB_MEMORY=9g DB_BUFFERS=3GB DB_CACHE=7GB ./try-size.sh 5000000 --yes`. The command refuses to run where the service itself is, because all customers would feel it.
+
+After "Passed", give that server back. In `lib/billing/plans.ts`, move the line of that size from `LARGER` up to `plans`. Then `./service.sh update` puts it on the page, and `./service.sh billing setup` makes its two prices at Stripe. A size that has not passed on a server like yours can pass on a larger one, and then it can be sold after a [move](#another-server) to such a server.
 
 ## Changing something later
 
@@ -586,8 +624,8 @@ The service is away for as long as a restore takes, and page views of that time 
 | --- | --- |
 | Numbers look wrong, nothing arrives | `workspace <id>` shows the last event of each site and the errors of its databases. **Settings → Tracking** tells them the same. |
 | More time to try it | `trial <id> <days>` counts from today and never makes it shorter. |
-| It for nothing | `gift <id> <plan> [months]`. Without months it has no end. Your own workspace needs none. |
-| They are over their plan because of a mistake or a robot | `lift <id>` lets in ten times the plan until the end of the month. |
+| It for nothing | `gift <id> <events> [months]`, such as `gift <id> 500000 12`. Without months it has no end. Your own workspace needs none. |
+| They are over their plan because of a mistake or a robot | `lift <id>` lets in ten times the plan until the end of the month. For a good launch this happens [by itself](#the-day-of-a-launch). |
 | Their money back | See [below](#paying-somebody-back). |
 | An invoice | Stripe sends it by mail. All of them are in the portal, which the page of their plan leads to. |
 | To cancel | They can do it themselves, on the page of their plan. It goes on until the end of the time that is paid. |
@@ -605,6 +643,12 @@ The service is away for as long as a restore takes, and page views of that time 
 | Somebody sends rubbish or worse | `suspend <id> <reason>` locks it at once and cancels the plan. The admins read the reason. `resume <id>` takes it back, but the plan stays cancelled until they take it up again. |
 
 Write in short words what you did and when. A list of who asked for what, and how you made sure who it was, is what a customer or an authority will want to see one day.
+
+### The day of a launch
+
+Collecting stops at three times a plan, until the next month begins. For a customer who pays, it goes on by itself once in twelve months: what browsers send is then taken in up to ten times the plan, though not beyond 10 million events in that month, and at 10,000 page views a minute instead of 6,000. Nobody has to press anything, because on such a day nobody reads mails. All admins get a mail, you get a note, and `workspace <id>` shows the day on which it happened.
+
+What comes with a key, from a database or from a payment provider keeps three times the plan. There is no more room either in a trial, with a plan as a gift, while a payment is open, for the largest sizes, or while a disk of the server is 70% full. A second time within the year is up to you, with `lift <id>`.
 
 ### Paying somebody back
 
@@ -671,6 +715,7 @@ These can come later:
 - People who join a workspace never accept the terms. The admin answers for them.
 - What the Digital Services Act of the European Union asks of a service of this kind and size.
 - Handing the contract to another company, events that nobody can help, and a price that stays while a plan runs. The terms say nothing about the first two.
+- The cookie that remembers for a year who has signed in with a browser. It is there so that nobody can lock somebody else out, and it also shows how you came in last. Does it need consent where you are?
 - Whether Annex III should name certificates and the guarded rooms of your server company, and a contact person by name.
 - What your country wants to read about you on the pages, and whether the court that the terms name is the right one.
 

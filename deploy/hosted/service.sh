@@ -11,7 +11,7 @@ export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
 HELP='The service on this server:
   setup [part]                Asks for what the service needs, one thing after the other, tries each answer at once, and starts it.
-                              A part is address, names, storage, mail, company or stripe.
+                              A part is address, names, storage, mail, company, stripe or google.
   setup --check               Tries everything that is set, and changes nothing. This is for when something does not work.
   ready [--check]             What is still missing before the first customer, and what to do about it.
   signup on|off               Lets strangers sign up, or keeps them out. Whoever has an account gets in either way.

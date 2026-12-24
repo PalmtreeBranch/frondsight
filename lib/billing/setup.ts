@@ -1,6 +1,6 @@
 import { sql } from "../core/db.ts";
 import { publicUrl } from "../core/env.ts";
-import { several } from "../format.ts";
+import { count, several } from "../format.ts";
 import { billingSettings } from "../operator.ts";
 import { adopt, EVENTS, isOurs, isPlan, lives, refreshSubscription, taxed } from "./billing.ts";
 import { plans, type Interval } from "./plans.ts";
@@ -58,7 +58,7 @@ async function goThrough(say: Say, repairs: boolean): Promise<number> {
   };
 
   for (const plan of plans) {
-    const id = productId(plan), product = await stripe.get(`/v1/products/${id}`).catch(error => { if (!isMissing(error)) throw error; }), wanted = { name: `FrondSight ${plan.name}`, tax_code: TAX_CODE, active: true };
+    const id = productId(plan), product = await stripe.get(`/v1/products/${id}`).catch(error => { if (!isMissing(error)) throw error; }), wanted = { name: `FrondSight, ${count(plan.events)} events a month`, tax_code: TAX_CODE, active: true };
     // Stripe gives the code back in two places, and says of neither that it is always there.
     await look(`Product ${wanted.name}`, product && unlike({ ...product, tax_code: product.tax_code ?? product.tax_details?.tax_code }, wanted), () => (product ? stripe.post(`/v1/products/${id}`, wanted) : stripe.post("/v1/products", { id, ...wanted })));
     for (const interval of ["month", "year"] satisfies Interval[]) {
@@ -66,7 +66,7 @@ async function goThrough(say: Say, repairs: boolean): Promise<number> {
       // Nobody can buy a price that is not active, and it can be made active again. Everything else needs a new one, and whoever pays the old one goes on with it.
       if (price && !problems.length && !price.active) await look(`Price ${key}`, ["it is not active"], () => stripe.post(`/v1/prices/${price.id}`, { active: true }));
       else await look(`Price ${key}`, problems, () => stripe.post("/v1/prices", {
-        product: id, currency: "eur", unit_amount: cents(plan, interval), recurring: { interval }, tax_behavior: "exclusive", nickname: `${plan.name} by ${interval}`, lookup_key: key, transfer_lookup_key: true, metadata: { plan: plan.id, interval, events: String(plan.events) },
+        product: id, currency: "eur", unit_amount: cents(plan, interval), recurring: { interval }, tax_behavior: "exclusive", nickname: `${count(plan.events)} events, by the ${interval}`, lookup_key: key, transfer_lookup_key: true, metadata: { plan: plan.id, interval, events: String(plan.events) },
       }));
     }
   }

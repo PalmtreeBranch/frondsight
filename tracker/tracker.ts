@@ -15,8 +15,11 @@ type Api = ((command: string, ...args: any[]) => any) & { q?: IArguments[]; load
 /** Set by scripts/build-tracker.mjs. True in the file for sites that pass the script on by themselves: it holds both, because they pass on only one. */
 declare const WHOLE: boolean;
 
-(() => {
-  const w = window as any, old = w.frondsight || {}, script = document.currentScript as HTMLScriptElement | null;
+/** Where the settings stand: the tag on the page. */
+export type Tag = { src: string; dataset: Record<string, string | undefined> };
+
+export const count = (script: Tag | null) => {
+  const w = window as any, old = w.frondsight || {};
   if (!script || old.loaded) return;
   const data = script.dataset, beside = (file: string) => new URL(file, script.src).href, nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const tried = <T>(what: () => T): T | undefined => { try { return what(); } catch { /* there is none then */ } };
@@ -45,7 +48,8 @@ declare const WHOLE: boolean;
 
   /** The site that linked here, and the campaign in the address. */
   const arrival = () => {
-    const query = new URLSearchParams(at!.search), tag = (key: string) => query.get(key) || undefined;
+    // An app can have moved on, or tidied up its address, before this script was there. The browser still knows where the visitor arrived.
+    const query = new URLSearchParams((at === location ? tried(() => new URL(performance.getEntriesByType("navigation")[0].name).search) : undefined) ?? at!.search), tag = (key: string) => query.get(key) || undefined;
     // The mark of an ad platform. Only its name is sent. The last one in the address was added by the place the visitor came from.
     const mark = [...query.keys()].filter(key => /^((g|y|tt|tw|fb)clid|[gw]braid|gad_source|msclkid|li_fat_id|rdt_cid|sccid|epik)$/i.test(key)).pop();
     return {
@@ -232,4 +236,4 @@ declare const WHOLE: boolean;
   if (handed || local || own || !data.site || /"(hosts|clickI|debug)|"all"|seen|down|forms/.test(asks)) load();
   // The first page view waits only where the second file has to look at the address before, and never longer than a second.
   if (!WHOLE && (handed || /"debug|"all".*}#./.test(asks))) { asking!.then(start); setTimeout(start, 1_000); } else start();
-})();
+};

@@ -55,6 +55,14 @@ describe("ready", () => {
     for (const secret of ["secretOfTheStorage", "secretOfTheMail", "a".repeat(64), "b".repeat(64), "c".repeat(64)]) for (const text of [first.said, second.said, third.said, changed.said, pad.programs().join("\n"), readFileSync(noted, "utf8")]) expect(text).not.toContain(secret);
   });
 
+  it("says when something for the public pages does nothing, and nothing about what nobody has filled in", async () => {
+    await pad.run(["start"]); const about = "[ ] Something for the public pages stands in .env and does nothing:\n", heard = async () => (await pad.run(["ready", "--check"])).said;
+    expect(await heard()).not.toContain(about);
+    write({ EXAMPLE_LINK: "https://stats.example.com/share/abcDEF123456", STATUS_URL: "https://status.example.net", OPERATOR_LETTER: "I'm Jo.\\n\\nIt costs \\$5." }); expect(await heard()).not.toContain(about);
+    write({ EXAMPLE_LINK: "https://stats.example.com/share/abcDEF123456", STATUS_URL: "https://stats.example.com/status" });
+    const wrong = await heard(); expect(wrong).toContain(`${about}STATUS_URL is left out. `); expect(wrong).not.toContain("EXAMPLE_LINK"); expect(wrong).toContain("[x] Every setting is there.\n");
+  });
+
   it("sees a server that is open, and backups that have stopped", async () => {
     await pad.run(["start"]); const age = Math.floor(before(3).getTime() / 1000); pad.rig.backups = [age - 86_400, age]; pad.rig.published = "0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp\n127.0.0.1:3100->3000/tcp\n0.0.0.0:6379->6379/tcp, [::]:6379->6379/tcp";
     pad.says("sshd", "port 22\npasswordauthentication yes\nkbdinteractiveauthentication no"); pad.says("apt-config", ""); pad.says("free", "Mem: 1 1 1\nSwap: 0 0 0");

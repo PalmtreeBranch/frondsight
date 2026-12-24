@@ -1,6 +1,7 @@
 /**
  * A service with customers in it, to click through on your own machine: a workspace in every state, people to sign in as, every
- * mail that goes out, a made-up Stripe where plans are paid, and what a customer connects: a database and a Stripe account.
+ * mail that goes out, a made-up Stripe where plans are paid, a made-up Google to sign in with, and what a customer connects:
+ * a database and a Stripe account.
  * Nothing in it is real, and nothing leaves this machine.
  *
  *   npm run build && node tests/play.ts 4200    the app on port 4200. The page on port 4201 has everything else on it
@@ -20,6 +21,7 @@ import pg from "pg";
 import { MadeUpCaddy } from "./caddy.ts";
 import { FakeBilling } from "./fake-billing.ts";
 import type { FakeStripe } from "./fake-stripe.ts";
+import { GoogleDoor } from "./google-door.ts";
 import { openMailbox, type Letter } from "./mailbox.ts";
 import { NameServer } from "./name-server.ts";
 import { front, leave } from "./strangers.ts";
@@ -37,7 +39,9 @@ if (!/^[a-z0-9_]*(play|test)[a-z0-9_]*$/.test(name) || name.length > 50) fail("T
 process.env.TEST_DATABASE_URL = DATABASE.href;
 
 const APP = `http://localhost:${PORT}`, HERE = `http://localhost:${PORT + 1}`;
-const mailbox = await openMailbox(), billing = new FakeBilling(), way = await front();
+const mailbox = await openMailbox(), billing = new FakeBilling(), way = await front(), google = new GoogleDoor();
+const CLIENT = { GOOGLE_CLIENT_ID: "1-play.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "made-up" };
+google.clients.set(CLIENT.GOOGLE_CLIENT_ID, { secret: CLIENT.GOOGLE_CLIENT_SECRET, back: `${APP}/api/google/signin/callback` });
 /** What a customer finds who wants a name of their own. The record for one with "stats" comes while they wait, as if they had just made it. */
 const TARGET = "names.example.net", names = await NameServer.open({ [TARGET]: { a: ["203.0.113.11"], caa: [["issue", "letsencrypt.org"]] }, "acme.com": { ns: ["ada.ns.cloudflare.com"] }, "example.com": { ns: ["ns1.example.net"] }, "visits.acme.com": { cname: TARGET }, "shop.acme.com": { cname: "shops.example.org" }, "shops.example.org": { a: ["198.51.100.7"] }, "cloud.acme.com": { a: ["104.16.1.1"] } });
 const making = setInterval(() => { for (const name of new Set(names.asked.splice(0).flatMap(asked => /^cname (stats\..+)$/.exec(asked)?.[1] ?? []))) setTimeout(() => names.set(name, { cname: TARGET }), 15_000).unref(); }, 1000);
@@ -48,7 +52,7 @@ const SETTINGS: Record<string, string> = {
   SMTP_URL: mailbox.url, MAIL_FROM: "FrondSight <stats@example.com>", SUPPORT_EMAIL: "support@example.com",
   OPERATOR_NAME: "Acme AB", OPERATOR_ADDRESS: "Example Street 1, 111 22 Stockholm, Sweden", OPERATOR_NUMBER: "556000-0000, Swedish Companies Registration Office", OPERATOR_VAT: "SE556000000001", OPERATOR_LAW: "Sweden",
   DATA_REGION: "Germany", SUBPROCESSORS: "Example Hosting GmbH | Germany | Servers and backups; Example Mail Inc. | United States | Sending email | EU-US Data Privacy Framework", BACKUP_DAYS: "35", OUTGOING_IP: "203.0.113.10",
-  BILLING_STRIPE_KEY: billing.key, BILLING_STRIPE_WEBHOOK_SECRET: billing.secret, BILLING_STRIPE_ADDRESS: await billing.start(PORT + 2), STRIPE_API_URL: `http://127.0.0.1:${PORT + 3}`,
+  BILLING_STRIPE_KEY: billing.key, BILLING_STRIPE_WEBHOOK_SECRET: billing.secret, BILLING_STRIPE_ADDRESS: await billing.start(PORT + 2), STRIPE_API_URL: `http://127.0.0.1:${PORT + 3}`, ...CLIENT,
 };
 // The parts of the product that are used in here read them too.
 Object.assign(process.env, SETTINGS);
@@ -64,8 +68,8 @@ const DOOR = `data:text/javascript,${encodeURIComponent(`import { connect } from
 const nobody = async () => { throw Object.assign(new Error("There is no internet in here."), { fault: true, code: "unknown" }); }, really = globalThis.fetch, near = /^(localhost|127\\.0\\.0\\.1)$/;
 globalThis.__frondsightNetwork = { find: async host => (host === "db.example.com" ? ["8.8.8.8"] : nobody()), open: ip => connect({ host: "127.0.0.1", port: ip === "8.8.8.8" ? ${way} : 1 }) };
 // The addresses that messages go to. Whatever is sent there stands on the page next to the app, and one that ends in /500 or /410 answers so.
-const chats = /^(hooks\\.slack\\.com|discord\\.com|[a-z0-9.-]+\\.webhook\\.office\\.com|hooks\\.example\\.com)$/;
-globalThis.__frondsightOutside = { find: nobody, instead: url => (chats.test(url.hostname) ? "http://127.0.0.1:${PORT + 1}/slack" : undefined) };
+const chats = /^(hooks\\.slack\\.com|discord\\.com|[a-z0-9.-]+\\.webhook\\.office\\.com|hooks\\.example\\.com)$/, google = /^(accounts\\.google\\.com|oauth2\\.googleapis\\.com|www\\.googleapis\\.com)$/;
+globalThis.__frondsightOutside = { find: nobody, instead: url => (chats.test(url.hostname) ? "http://127.0.0.1:${PORT + 1}/slack" : google.test(url.hostname) ? "${HERE}/google" : undefined) };
 globalThis.__frondsightNames = ${JSON.stringify({ dns: names.address, caddy: { host: "127.0.0.1", port: caddy.port }, ca: caddy.authority.cert })};
 globalThis.fetch = async (to, how) => { const { hostname } = new URL(to.url ?? to); return near.test(hostname) ? really(to, how) : hostname === "hooks.slack.com" ? really("http://127.0.0.1:${PORT + 1}/slack", { method: "POST", body: how.body }) : nobody(); };`)}`;
 await import(DOOR);
@@ -116,6 +120,7 @@ async function answer(request: IncomingMessage, response: ServerResponse) {
   if (url.pathname === "/list.json") return json({ app: APP, password: PASSWORD, connect: CONNECT, workspaces: await look() });
   if (url.pathname === "/mails.json") return json(letters(url.searchParams.get("to")));
   if (url.pathname === "/slack.json") return json(said.toReversed());
+  if (url.pathname.startsWith("/google/")) return google.answer(request, response, url);
   if (/^\/slack(\/|$)/.test(url.pathname) && request.method === "POST") {
     const text = await readAll(request), status = Number(/\/([45]\d\d)$/.exec(url.pathname)?.[1] ?? 200);
     if (status === 200) said.push({ at: new Date(), text });

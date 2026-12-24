@@ -132,7 +132,7 @@ describe("the link for signing up", () => {
   it("makes the account, its workspace with a trial, and the agreement, and signs in", async () => {
     const token = await signupLink("jo@example.com"), { member: signed, workspace } = await signUp({ token, password: PASSWORD, ...COMPANY, headers });
     const [row] = await sql("select id, email, password_hash, session_epoch from frondsight.members");
-    expect(row).toMatchObject({ email: "jo@example.com", ...signed });
+    expect(row).toMatchObject(signed); expect(signed.email).toBe("jo@example.com");
     expect(await verifyPassword(PASSWORD, row.password_hash)).toBe(true);
     expect(await workspacesFor(signed.id)).toMatchObject([{ id: workspace, name: "Acme AB", role: "admin", sites: 0 }]);
     expect((await standing(workspace)).state).toBe("trial");
@@ -155,7 +155,7 @@ describe("the link for signing up", () => {
   });
   it("lets one of two through who press at the same moment, with the same link or with two", async () => {
     const first = await signupLink("jo@example.com"), second = await signupLink("jo@example.com"), press = (token: string) => signUp({ token, password: PASSWORD, ...COMPANY, headers });
-    expect((await together(press(first), press(first), press(second), press(second))).sort()).toEqual(["There is an account for jo@example.com already. Sign in with its password.", "There is an account for jo@example.com already. Sign in with its password.", "There is an account for jo@example.com already. Sign in with its password.", "done"]);
+    expect((await together(press(first), press(first), press(second), press(second))).sort()).toEqual(["There is an account for jo@example.com already. Sign in with it.", "There is an account for jo@example.com already. Sign in with it.", "There is an account for jo@example.com already. Sign in with it.", "done"]);
     expect([await count("members"), await count("workspaces"), await count("agreements"), await count("trials"), await count("mail_links")]).toEqual([1, 1, 1, 1, 0]);
   });
   it("leads to signing in when the address has an account by now, and changes nothing", async () => {
@@ -163,7 +163,7 @@ describe("the link for signing up", () => {
     await member("jo@example.com");
     const before = await everything();
     expect(await welcomePage(token)).toMatchObject({ email: "jo@example.com", taken: true });
-    await expect(signUp({ token, password: "something else entirely", ...COMPANY, headers })).rejects.toThrow("There is an account for jo@example.com already. Sign in with its password.");
+    await expect(signUp({ token, password: "something else entirely", ...COMPANY, headers })).rejects.toThrow("There is an account for jo@example.com already. Sign in with it.");
     expect(await everything()).toEqual(before);
   });
   it("counts whoever presses again and again, as every other link does", async () => {
@@ -196,7 +196,7 @@ describe("the trial", () => {
   });
   it("does not come back with another address", async () => {
     const { id } = await begin("jo@example.com");
-    await askForAddress(id, { email: "new@example.com", password: PASSWORD }, later); await answered();
+    await askForAddress(id, { email: "new@example.com", proof: PASSWORD }, later); await answered();
     await confirmAddress(id, { token: linkTo("new@example.com"), headers }, later);
     expect(await newWorkspacePage(id)).toMatchObject({ begins: "plan" });
   });
@@ -236,9 +236,9 @@ describe("a new password", () => {
   it("signs in, and ends every other session, connection and link", async () => {
     const jo = await member(), site = await makeSite("s1", { workspace_id: jo.workspace }), first = await resetFor("jo@example.com"), second = await resetFor("jo@example.com");
     await connection(jo, site.id);
-    await askForAddress(jo.id, { email: "new@example.com", password: PASSWORD }, later); await answered();
-    expect(await resetPage(first)).toEqual({ email: "jo@example.com", first: false });
-    expect(await newPassword({ token: first, password: "another long password", headers })).toEqual({ id: jo.id, session_epoch: jo.session_epoch + 1 });
+    await askForAddress(jo.id, { email: "new@example.com", proof: PASSWORD }, later); await answered();
+    expect(await resetPage(first)).toEqual({ email: "jo@example.com", first: false, google: false });
+    expect(await newPassword({ token: first, password: "another long password", headers })).toEqual({ id: jo.id, email: "jo@example.com", session_epoch: jo.session_epoch + 1 });
     const [row] = await sql("select password_hash from frondsight.members");
     expect([await verifyPassword("another long password", row.password_hash), await verifyPassword(PASSWORD, row.password_hash)]).toEqual([true, false]);
     expect([await count("mail_links"), await count("oauth_grants")]).toEqual([0, 0]);
@@ -260,7 +260,7 @@ describe("a new password", () => {
   });
   it("can be set with the link of the operator, and not with one that is for something else", async () => {
     const jo = await member(), token = (await resetLink(" Jo@example.com "))!.split("https://stats.example.com/reset?token=")[1];
-    for (const other of [await signupLink("new@example.com"), await askForAddress(jo.id, { email: "other@example.com", password: PASSWORD }, later).then(answered).then(() => linkTo("other@example.com"))]) await expect(newPassword({ token: other, password: PASSWORD, headers })).rejects.toThrow(DEAD.reset);
+    for (const other of [await signupLink("new@example.com"), await askForAddress(jo.id, { email: "other@example.com", proof: PASSWORD }, later).then(answered).then(() => linkTo("other@example.com"))]) await expect(newPassword({ token: other, password: PASSWORD, headers })).rejects.toThrow(DEAD.reset);
     expect(await newPassword({ token, password: "another long password", headers })).toMatchObject({ id: jo.id });
   });
   it("is refused to everybody alike while no mail can go out", () => {
@@ -270,17 +270,17 @@ describe("a new password", () => {
 });
 
 describe("another address", () => {
-  const ask = async (id: string, email: string) => { const answer = await askForAddress(id, { email, password: PASSWORD }, later); await answered(); return answer; };
+  const ask = async (id: string, email: string) => { const answer = await askForAddress(id, { email, proof: PASSWORD }, later); await answered(); return answer; };
   it("is asked for with the password of today, never the one that is there already", async () => {
     const jo = await member();
-    await expect(askForAddress(jo.id, { email: "new@example.com", password: "not my password" }, later)).rejects.toThrow("The current password is wrong.");
-    await expect(askForAddress(jo.id, { email: " JO@example.com", password: PASSWORD }, later)).rejects.toThrow("This is your address already.");
-    await expect(askForAddress(jo.id, { email: "new", password: PASSWORD }, later)).rejects.toThrow("Write a complete email address.");
+    await expect(askForAddress(jo.id, { email: "new@example.com", proof: "not my password" }, later)).rejects.toThrow("The current password is wrong.");
+    await expect(askForAddress(jo.id, { email: " JO@example.com", proof: PASSWORD }, later)).rejects.toThrow("This is your address already.");
+    await expect(askForAddress(jo.id, { email: "new", proof: PASSWORD }, later)).rejects.toThrow("Write a complete email address.");
     expect(waiting).toEqual([]);
   });
   it("gets the same answer with the same work when somebody else has it, who hears of it", async () => {
     const jo = await member(), sam = await member("sam@example.com"), before = await everything(), asked = vi.spyOn(pool(), "query"), work: number[] = [];
-    for (const email of ["sam@example.com", "new@example.com"]) { asked.mockClear(); expect(await askForAddress(jo.id, { email, password: PASSWORD }, later)).toBe(email); work.push(asked.mock.calls.length); }
+    for (const email of ["sam@example.com", "new@example.com"]) { asked.mockClear(); expect(await askForAddress(jo.id, { email, proof: PASSWORD }, later)).toBe(email); work.push(asked.mock.calls.length); }
     expect([work[0], box.letters.length]).toEqual([work[1], 0]);
     await waiting.shift()!();
     expect(mailTo("sam@example.com").map(letter => letter.headers.subject)).toEqual(["This address already has a FrondSight account"]);
@@ -351,10 +351,10 @@ describe("another address", () => {
   });
   it("cannot be used to write to one stranger after the other, or to one again and again", async () => {
     const jo = await member(), sam = await member("sam@example.com");
-    for (let n = 0; n < 5; n++) await askForAddress(jo.id, { email: `n${n}@example.com`, password: PASSWORD }, later);
-    await expect(askForAddress(jo.id, { email: "n6@example.com", password: PASSWORD }, later)).rejects.toThrow("You asked for several addresses today. Try again tomorrow, or write to support@example.com.");
+    for (let n = 0; n < 5; n++) await askForAddress(jo.id, { email: `n${n}@example.com`, proof: PASSWORD }, later);
+    await expect(askForAddress(jo.id, { email: "n6@example.com", proof: PASSWORD }, later)).rejects.toThrow("You asked for several addresses today. Try again tomorrow, or write to support@example.com.");
     for (let n = 0; n < 5; n++) askToSignUp({ email: "new@example.com", headers }, later);
-    await expect(askForAddress(sam.id, { email: "new@example.com", password: PASSWORD }, later)).rejects.toThrow("Several mails to new@example.com were asked for today. Look in the spam folder, try again tomorrow, or write to support@example.com.");
+    await expect(askForAddress(sam.id, { email: "new@example.com", proof: PASSWORD }, later)).rejects.toThrow("Several mails to new@example.com were asked for today. Look in the spam folder, try again tomorrow, or write to support@example.com.");
   });
 });
 
@@ -404,7 +404,7 @@ describe("deleting an account", () => {
     await connection(jo, "s1");
     const key = await insert("api_keys", { site_id: site.id, name: "Server", kind: "write", hash: "k", prefix: "fs_live_abc", created_by: id });
     await insert("invitations", { workspace_id: elsewhere.workspace, email: "jo@example.com", role: "viewer", token_hash: "a", invited_by: elsewhere.id, expires_at: inDays(7) }); await insert("invitations", { workspace_id: workspace, email: "new@example.com", role: "viewer", token_hash: "b", invited_by: id, expires_at: inDays(7) });
-    await askForAddress(id, { email: "next@example.com", password: PASSWORD }, later); await answered(); await insert("mail_links", { kind: "signup", email: "jo@example.com", token_hash: "c", expires_at: inDays(1) });
+    await askForAddress(id, { email: "next@example.com", proof: PASSWORD }, later); await answered(); await insert("mail_links", { kind: "signup", email: "jo@example.com", token_hash: "c", expires_at: inDays(1) });
     await deleteAccount(id, PASSWORD);
     const left = await everything();
     expect(Object.entries(left).filter(([, rows]) => rows.some(row => row.includes("jo@example.com"))).map(([table]) => table)).toEqual(["agreements"]);
@@ -429,7 +429,7 @@ describe("deleting an account", () => {
     for (const press of tabs) {
       await reset();
       const boss = await makeMember("boss@example.com"), jo = await member("jo@example.com", "viewer", null), asked = await insert("invitations", { workspace_id: boss.workspace, email: "jo@example.com", role: "admin", token_hash: sha256(token), invited_by: boss.id, expires_at: inDays(7) });
-      await askForAddress(jo.id, { email: "new@example.com", password: PASSWORD }, later); await answered();
+      await askForAddress(jo.id, { email: "new@example.com", proof: PASSWORD }, later); await answered();
       expect(await whileItWaits(() => press(jo.id, asked.id), `frondsight.members where id = '${jo.id}'`, `delete from frondsight.members where id = '${jo.id}'`)).toBe("Sign in again.");
       expect([await count("members"), await count("workspaces"), await count("workspace_members")]).toEqual([1, 1, 1]);
     }
@@ -447,7 +447,7 @@ describe("the mails, as they arrive", () => {
   it("say at once what they are and what to do, and end with why they came", async () => {
     const jo = await member();
     askToSignUp({ email: "new@example.com", headers }, later); askToSignUp({ email: "jo@example.com", headers }, later); askForPassword({ email: "jo@example.com", headers }, later); await answered();
-    await member("sam@example.com"); await askForAddress(jo.id, { email: "sam@example.com", password: PASSWORD }, later); await askForAddress(jo.id, { email: "next@example.com", password: PASSWORD }, later); await answered();
+    await member("sam@example.com"); await askForAddress(jo.id, { email: "sam@example.com", proof: PASSWORD }, later); await askForAddress(jo.id, { email: "next@example.com", proof: PASSWORD }, later); await answered();
     await confirmAddress(jo.id, { token: linkTo("next@example.com"), headers }, later); await answered();
     const home = "https://stats.example.com";
     const wanted: [to: string, subject: string, begins: string, links: string[], ends: string][] = [
@@ -488,7 +488,7 @@ describe("what can go wrong around it", () => {
     await makeSite("s1", { workspace_id: workspace, alert_emails: ["jo@example.com"] }); await makeMember("sam@example.com", "admin", workspace);
     askForPassword({ email: "jo@example.com", headers }, later); await answered();
     await survives(() => newPassword({ token: linkTo("jo@example.com"), password: PASSWORD, headers }));
-    await askForAddress(id, { email: "new@example.com", password: PASSWORD }, later); await answered();
+    await askForAddress(id, { email: "new@example.com", proof: PASSWORD }, later); await answered();
     await survives(() => confirmAddress(id, { token: linkTo("new@example.com"), headers }, later));
     await survives(() => newWorkspace(id, { ...COMPANY, headers })); await sql("update frondsight.workspaces set closed_at = now() where id <> $1", [workspace]);
     await survives(() => deleteAccount(id, PASSWORD));
@@ -502,9 +502,9 @@ describe("what can go wrong around it", () => {
     // The database leaves the zero byte out and finds Jo. The mail server might not read on after it, and the link for Jo's account would be with somebody else.
     for (const email of ["jo@example.co\0m", "\u202aJo\u200b@exam\u00adple.com\u202c "]) {
       expect([askToSignUp({ email, headers }, later), askForPassword({ email, headers }, later), (await invite(boss.id, workspace, { email, role: "viewer", sites: null })).email]).toEqual(["jo@example.com", "jo@example.com", "jo@example.com"]);
-      await expect(askForAddress(jo.id, { email, password: PASSWORD }, later)).rejects.toThrow("This is your address already.");
+      await expect(askForAddress(jo.id, { email, proof: PASSWORD }, later)).rejects.toThrow("This is your address already.");
     }
-    expect(await askForAddress(jo.id, { email: "next@example.co\0m", password: PASSWORD }, later)).toBe("next@example.com");
+    expect(await askForAddress(jo.id, { email: "next@example.co\0m", proof: PASSWORD }, later)).toBe("next@example.com");
     await answered();
     expect(box.letters.map(letter => [letter.to, letter.headers.to]).sort()).toEqual([...Array(6).fill([["jo@example.com"], "jo@example.com"]), [["next@example.com"], "next@example.com"]]);
     // A gap that somebody could see is a mistake to look at, and nothing to guess about.
@@ -526,7 +526,7 @@ describe("what can go wrong around it", () => {
     const before = await everything(), given = { token, password: PASSWORD, ...COMPANY, headers };
     for (const refused of [
       () => askToSignUp({ email: "new@example.com", headers }, later), () => signUp(given), () => newWorkspacePage(jo.id), () => newWorkspace(jo.id, { ...COMPANY, headers }), () => askForPassword({ email: "jo@example.com", headers }, later), () => newPassword({ ...given, token: reset }),
-      () => askForAddress(jo.id, { email: "next@example.com", password: PASSWORD }, later), () => confirmAddress(jo.id, { token, headers }, later), () => accountPage(jo.id), () => deleteAccount(jo.id, PASSWORD),
+      () => askForAddress(jo.id, { email: "next@example.com", proof: PASSWORD }, later), () => confirmAddress(jo.id, { token, headers }, later), () => accountPage(jo.id), () => deleteAccount(jo.id, PASSWORD),
     ]) await expect((async () => refused())()).rejects.toThrow(NOT_OFFERED);
     expect([await welcomePage(token), await resetPage(reset), await confirmPage(token, jo.id), await resetLink("jo@example.com")]).toEqual([undefined, undefined, undefined, undefined]);
     expect([await everything(), waiting]).toEqual([before, []]);

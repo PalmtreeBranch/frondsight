@@ -2,10 +2,11 @@ import { parse } from "../api/http.ts";
 import { hosted } from "../core/env.ts";
 import { isBusy } from "../core/gate.ts";
 import { forgetSite, siteById } from "../core/sites.ts";
+import { launching } from "../usage/launch.ts";
 import { clientIp } from "./client.ts";
 import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
 import type { BrowserHit } from "./names.ts";
-import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
+import { addressGroup, hitLimit, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { isApp, recordBrowserHit, whoSends, type HitAnswer, type HitResult } from "./record.ts";
 
 /**
@@ -42,7 +43,8 @@ export async function takeList(text: string, headers: Headers): Promise<ListAnsw
 async function take(list: Message[], headers: Headers, now: Date, patient: Patience = once): Promise<ListAnswer> {
   const site = await patient(() => siteById(list[0].s));
   if (!site) return { answer: "unknown-site" };
-  if (!limits.siteHits.allow(limitKey(site), list.length)) { warnFull(site.id); return { answer: "site-full" }; }
+  const launch = await patient(() => launching(site.workspace_id, now));
+  if (!hitLimit(launch).allow(limitKey(site), list.length)) { warnFull(site.id, now.getTime(), launch); return { answer: "site-full" }; }
   const answers: NonNullable<ListAnswer["answers"]> = [], age = (hit: Message) => (typeof hit.ago === "number" ? hit.ago : 0);
   try {
     // The oldest first, because a visit grows with every page.

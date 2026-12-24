@@ -1,5 +1,6 @@
 import { evaluateAlerts } from "../alerts/rules.ts";
 import { sendWeeklyIfDue } from "../alerts/weekly.ts";
+import { dropOldLinks } from "../accounts/links.ts";
 import { dropOldApps } from "../auth/oauth.ts";
 import { runChores } from "../chores/run.ts";
 import { keptSince } from "../ingest/event.ts";
@@ -123,6 +124,7 @@ async function work(): Promise<TickReport> {
   await dropOldSalts();
   await dropOldSignals();
   await dropOldApps();
+  await dropOldLinks();
   for (const site of sites) {
     const entry = entryOf(site);
     report.sites.push(entry);

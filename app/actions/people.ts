@@ -42,7 +42,7 @@ export const addMember = async (given: PlaceForm) => run(async () => {
 /** A new password for somebody who lost theirs. Their devices are signed out, and their apps disconnected. Not for the owner: with it any admin could sign in as them, and hand everything over to themselves. */
 export const resetPassword = async (id: string) => run(async () => {
   onlySelfHosted(); const { member: me, workspace } = await atHome(), whom = idOf(id);
-  if (me.id === whom) throw new Error("Change your own password below.");
+  if (me.id === whom) throw new Error("You change your own password under Your account.");
   const owner = await ownerOf(workspace.id);
   if (owner?.id === whom) throw new Error(`${owner.email} owns this install, so only they can change their password. If they are locked out, set a new one on the server: node scripts/frondsight.ts password ${owner.email}`);
   const password = randomToken(12), inside = await one<{ member_id: string }>("select member_id from frondsight.workspace_members where workspace_id = $1 and member_id = $2", [workspace.id, whom]), member = inside && (await setPassword(inside.member_id, password));
@@ -57,7 +57,8 @@ const inside = (workspaceId: string, right?: Right) => openWorkspace(workspaceId
 /** `keep`: the ids of what goes on in one's own name, of the things that the question listed. */
 export const removeMember = async (workspaceId: string, id: string, keep: string[]) => run(async () => { const { member, workspace } = await inside(workspaceId, "people"); return drawn(removePerson(member.id, workspace.id, id, keep)); });
 export const changeMember = async (workspaceId: string, id: string, place: Omit<PlaceForm, "email" | "opens">, keep: string[]) => run(async () => { const { member, workspace } = await inside(workspaceId, "people"); return drawn(changePlace(member.id, workspace.id, id, { role: place?.role, sites: place?.sites, keep })); });
-export const giveOwnership = async (workspaceId: string, id: string, password: string) => run(async () => { const { member, workspace } = await inside(workspaceId, "people"); return drawn(makeOwner(member.id, workspace.id, id, password, after)); });
+/** `proof`: their password, or the digits of a mail when they have none. */
+export const giveOwnership = async (workspaceId: string, id: string, proof: string) => run(async () => { const { member, workspace } = await inside(workspaceId, "people"); return drawn(makeOwner(member.id, workspace.id, id, proof, after)); });
 export const invite = async (workspaceId: string, given: PlaceForm) => run(async () => {
   onlyHosted(); const { member, workspace } = await inside(workspaceId, "people");
   return drawn(invitations.invite(member.id, workspace.id, { email: given?.email, role: given?.role, sites: given?.sites, opens: given?.opens }));

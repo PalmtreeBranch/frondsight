@@ -70,7 +70,8 @@ const bought = { plan: "growth", interval: "month", events: 500_000, period_end:
 const STATES: Record<State, [daysOld: number, workspace: Record<string, unknown>, subscription?: Record<string, unknown>]> = {
   open: [40, {}],
   trial: [4, { trial_ends_at: inDays(10) }],
-  active: [40, { trial_ends_at: inDays(-26) }, { ...bought, status: "active" }],
+  // It has had its launch of this year already, so a month that is full stays full, however much room there is on the disk of whoever runs the tests.
+  active: [40, { trial_ends_at: inDays(-26), self_lifted_at: inDays(-39) }, { ...bought, status: "active" }],
   past_due: [40, { trial_ends_at: inDays(-26) }, { ...bought, status: "past_due", past_due_since: inDays(-3) }],
   ended: [40, { trial_ends_at: inDays(-26), ended_at: inDays(-3) }],
   new: [1, { trial_ends_at: inDays(-1), ended_at: inDays(-1) }],

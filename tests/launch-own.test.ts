@@ -35,7 +35,7 @@ describe("the account of whoever runs the service", () => {
     expect(await refused("account")).toBe("jo@example.com has an account, and nobody has chosen a password for it yet. This prints a link for that: account jo@example.com");
     // Nobody can sign in, so the sign-in page still says how it is done.
     expect([await isEmpty(), await hasCustomers()]).toEqual([true, false]);
-    expect(await resetPage(tokenOf(lines))).toEqual({ email: "jo@example.com", first: true });
+    expect(await resetPage(tokenOf(lines))).toEqual({ email: "jo@example.com", first: true, google: false });
     const signed = await newPassword({ token: tokenOf(lines), password: PASSWORD, headers });
     expect(signed.id).toBe((await sql("select id from frondsight.members"))[0].id);
     expect(await run("account")).toEqual(["jo@example.com can sign in to FrondSight, your own workspace."]); expect(await isEmpty()).toBe(false);
@@ -54,7 +54,7 @@ describe("the account of whoever runs the service", () => {
     await newPassword({ token: tokenOf(await run("account", "jo@example.com")), password: PASSWORD, headers });
     const again = await run("account", "jo@example.com");
     expect([again[1], again[3]]).toEqual(["For a new password here. The link works once, for 1 hour:", "Whoever opens it gets in as jo@example.com. Until then the password of before counts."]);
-    expect(await resetPage(tokenOf(again))).toEqual({ email: "jo@example.com", first: false });
+    expect(await resetPage(tokenOf(again))).toEqual({ email: "jo@example.com", first: false, google: false });
   });
   it("puts right an address that was typed wrong, as long as nobody has signed in with it", async () => {
     await run("account", "jo@exampel.example"); await run("own-site"); const wrong = tokenOf(await run("account", "jo@exampel.example")), { id } = (await ownWorkspace())!;

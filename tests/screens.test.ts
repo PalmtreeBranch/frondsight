@@ -19,7 +19,7 @@ import { Providers } from "../components/app/providers.tsx";
 import { SiteSwitcher, type ListedSite, type SwitcherLink } from "../components/app/site-switcher.tsx";
 import { setTheme } from "../components/app/theme.ts";
 import { Dialog } from "../components/arc/dialog/dialog.tsx";
-import { Foot } from "../components/workspace/people-dialogs.tsx";
+import { Foot } from "../components/app/form-dialog.tsx";
 import { PlaceFields } from "../components/workspace/people-place.tsx";
 import { createKey } from "../lib/auth/keys.ts";
 import { orderSites } from "../lib/auth/prefs.ts";
@@ -104,7 +104,7 @@ describe("the page of a workspace", () => {
     off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); expect(words(await page(ann, id))).toContain("The trial has ended");
     // Stripe takes its time, and the page waits for it.
     const asked = vi.spyOn(billing, "refreshForPage").mockImplementation(async () => { await new Promise(done => setTimeout(done, 200)); await insert("billing", { workspace_id: id, plan: "growth", interval: "month", events: 500_000, status: "active", period_end: inDays(30) }); });
-    expect(words(await page(ann, id, { from: "stripe" }))).toContain("The plan Growth is paid by the month."); expect(asked.mock.calls).toEqual([[id, "stripe"]]);
+    expect(words(await page(ann, id, { from: "stripe" }))).toContain("The plan with 500,000 events is paid by the month."); expect(asked.mock.calls).toEqual([[id, "stripe"]]);
   });
 });
 
@@ -153,7 +153,7 @@ describe("the menu of a site", () => {
   });
   it("stays what it was on an install of one's own", async () => {
     await makeSite("shop", { name: "Shop", hostnames: ["shop.example"] }); const ann = await signedIn(await makeMember()), shown = await open(ann, "shop"); expect(shown).toContain("On the site now"); expect(shown).not.toMatch(/workspace/i);
-    expect(labels(shell.account.menu)).toEqual(["Your password", "Help", "What is new", "Dark theme", "Sign out"]); expect(list()).toEqual({ sites: [["Shop", ["shop.example"], undefined]], ways: ["/shop"], siteId: "shop", after: [["Add a site", "/new"]] });
+    expect(labels(shell.account.menu)).toEqual(["Your account", "Help", "What is new", "Dark theme", "Sign out"]); expect(list()).toEqual({ sites: [["Shop", ["shop.example"], undefined]], ways: ["/shop"], siteId: "shop", after: [["Add a site", "/new"]] });
   });
 });
 
@@ -186,7 +186,7 @@ it("shows which sites somebody is in for before the others, when there are too m
 });
 
 it("says why nothing was saved in the part of a long dialog that stays in sight", () => {
-  const html = renderToStaticMarkup(createElement(Dialog, { open: true }, createElement(Foot, { submit: "Save", busy: false, error: "The server did not answer." }))), css = readFileSync(new URL("../components/workspace/people-place.module.css", import.meta.url), "utf8"), foot = /^<div class="([^"]*)">/.exec(html)![1];
+  const html = renderToStaticMarkup(createElement(Dialog, { open: true }, createElement(Foot, { submit: "Save", busy: false, error: "The server did not answer." }))), css = readFileSync(new URL("../components/app/form-dialog.module.css", import.meta.url), "utf8"), foot = /^<div class="([^"]*)">/.exec(html)![1];
   expect(foot).toContain("foot"); expect(/\n\.foot \{[^}]*\}/.exec(css)![0]).toMatch(/position: sticky;.* bottom: 0;/); expect(words(html)).toBe("The server did not answer. Save Cancel");
 });
 

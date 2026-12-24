@@ -47,7 +47,7 @@ describe("The tab for a domain of one's own", () => {
     const waiting = await read(ann, "domain"); expect(waiting).toContain("There is no record for stats.acme.com yet."); expect(waiting).toContain("Your domain is managed at Cloudflare. Create this record there:"); expect(waiting).toContain('Set the proxy status to "DNS only".'); expect(waiting).toMatch(new RegExp(`Type CNAME Name stats .*Target ${GOAL.replaceAll(".", "\\.")}`));
     // The record is made, and nobody presses anything.
     dns.set("stats.acme.com", { cname: GOAL }); await sql("update frondsight.site_names set checked_at = now() - interval '9 seconds'"); const { at, names } = await watch(ann); expect(at).toBeGreaterThan(Date.now() - 60_000); expect(names).toMatchObject([{ name: "stats.acme.com", stage: "ready", used: false }]);
-    expect(await read(ann, "domain")).toContain('<script defer src="https://stats.acme.com/f.js" data-site="shop" crossorigin="anonymous"></script>');
+    expect(await read(ann, "domain")).toContain('<script async src="https://stats.acme.com/f.js" data-site="shop" crossorigin="anonymous"></script>');
     const guides = await read(ann, "install"); expect(guides).toContain('src="https://stats.acme.com/f.js" data-site="shop" crossorigin="anonymous"'); expect(guides).not.toContain('src="https://stats.example.com/f.js"');
     // What a server of theirs needs stays where it was.
     expect(await read(ann, "install")).toContain("Copy https://stats.example.com/sdk/frondsight.mjs");
@@ -158,7 +158,7 @@ describe("A tag that loads from a name of one's own", () => {
     const tag = "https://stats.acme.com", all = GUIDES.map(guide => [guide.key, guide.code(tag, "shop", { own: true, leads: true })] as const);
     for (const [key, code] of all) { if (!code.includes("data-site") && !code.includes("dataset")) continue; expect(code, key).toMatch(["next", "router", "gatsby"].includes(key) ? /crossOrigin="anonymous"/ : /crossorigin/i); expect(code.match(/crossorigin/gi), key).toHaveLength(1); }
     for (const guide of GUIDES) expect(guide.code("https://stats.example.com", "shop", {}), guide.key).not.toMatch(/crossorigin/i);
-    expect(LEAD_TAGS.map(item => item.code("Demo", tag, "shop", true)).filter(code => code.includes("/f.js"))).toEqual(['<script defer src="https://stats.acme.com/f.js" data-site="shop" data-track="leads" crossorigin="anonymous"></script>']);
+    expect(LEAD_TAGS.map(item => item.code("Demo", tag, "shop", true)).filter(code => code.includes("/f.js"))).toEqual(['<script async src="https://stats.acme.com/f.js" data-site="shop" data-track="leads" crossorigin="anonymous"></script>']);
   });
   it("stands in the prompt for an assistant, and the address for servers stays", () => {
     const prompt = assistantPrompt({ origin: "https://stats.example.com", tag: "https://stats.acme.com", siteId: "shop", noun: "team", signup: "signup", extras: { own: true } });
