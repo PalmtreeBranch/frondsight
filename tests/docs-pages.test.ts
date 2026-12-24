@@ -206,6 +206,18 @@ describe("the examples", () => {
     expect(looked).toBeGreaterThan(100);
     const html = await open("/docs/own-domain", browser); expect(html).toContain("<code>stats.<wbr/>example.<wbr/>com.<wbr/>example.<wbr/>com</code>"); expect(html).toContain("<code>names.example.net.</code>");
   });
+  it("tear neither an option of a command nor a cell of two or three words", async () => {
+    off = hostedOn(); const browser = await signedIn(), html = await open("/docs/service", browser), whole = (option: string) => new RegExp(`<span class="[^"]*whole[^"]*">${option}</span>`);
+    expect(html).toMatch(new RegExp(`<code>docker compose logs ${whole("--tail").source} 50 caddy</code>`)); expect(html).toMatch(new RegExp(`<code>${whole("--dry").source}</code>`));
+    // What is longer than a line of a narrow table has to break somewhere, and a hyphen inside of a word is no option.
+    expect(html).toContain("<code>pg_dump --exclude-table-data=frondsight.daily_salts</code>"); expect(html).toContain("<code>cloud-init.yml</code>");
+    const kinds = { brief: 0, long: 0 };
+    for (const path of library().all.keys()) for (const [, tag, said] of (await open(`/docs/${path}`, browser)).matchAll(/<(?:td|th)\b(?![^>]*scope="col")([^>]*)>(.*?)<\/t[hd]>/gs)) {
+      const words = said.replace(/<[^>]+>/g, "").replace(/&(?:amp|lt|gt|quot|#x27);/g, "_"); if (/short/.test(tag) || !words) continue;
+      const brief = /class="[^"]*brief/.test(tag); expect(brief, `${path}: ${words}`).toBe(words.length <= 20); kinds[brief ? "brief" : "long"]++;
+    }
+    expect(Math.min(kinds.brief, kinds.long)).toBeGreaterThan(50);
+  });
   it("are for the site somebody chose, and for none that is not theirs", async () => {
     off = hostedOn(); await reset(); const member = await makeMember(), other = await makeMember("ann@example.com"), browser = await signedIn(member), stranger = await signedIn();
     await makeSite("one1", { workspace_id: member.workspace, name: "One <b>" }); await makeSite("theirs1", { workspace_id: other.workspace, name: "Theirs" });

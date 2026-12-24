@@ -80,6 +80,8 @@
 .text :is(th, td) { min-width: 7rem; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); font-weight: 400; text-align: left; vertical-align: top; }
 @media (max-width: 40rem) { .text :is(th, td) { min-width: 6rem; padding-inline: 10px; } }
 .text .short { min-width: 0; white-space: nowrap; }
+.text .whole { white-space: nowrap; }
+@media (min-width: 40rem) { .text .brief { white-space: nowrap; } }
 .text thead :is(th, td) { border-bottom-color: var(--border); color: var(--text-secondary); vertical-align: bottom; }
 .text tbody tr:last-child :is(th, td) { border-bottom: 0; }
 /* A name stays in one piece where there is room for it. */
@@ -152,7 +154,8 @@
   .side .fold { display: none; }
   /* Only the chapters scroll, so what was found is not cut off, and the field stays where it is. */
   .side { position: sticky; top: 24px; align-self: start; z-index: 2; }
-  .tree { position: relative; display: block; max-height: calc(100dvh - 48px - 64px); margin-top: 20px; overflow-y: auto; overscroll-behavior-y: contain; font-size: var(--text-sm); }
+  /* The room at the end is as high as what stands above the list before somebody scrolls. So the last chapters come up into the window then too. */
+  .tree { position: relative; display: block; max-height: calc(100dvh - 48px - 64px); margin-top: 20px; padding-bottom: 120px; overflow-y: auto; overscroll-behavior-y: contain; font-size: var(--text-sm); }
 }
 @media (min-width: 1160px) {
   .docs { grid-template-columns: 232px minmax(0, 1fr) 208px; }
