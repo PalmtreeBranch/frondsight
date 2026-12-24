@@ -24,7 +24,7 @@ export const getLive: Report = {
     visitors: { type: "integer", description: "Visitors in the last five minutes." }, minutes: { type: "array", description: "Visitors in each of the last 30 minutes, the oldest first." },
     pages: counts("pages, by the one that somebody is on"), sources: counts("sites and campaigns that they came from"), channels: counts("channels"), countries: counts("countries, by their two letters"), devices: counts("kinds of device"), browsers: counts("browsers"),
     places: { type: "array", description: "Where they are, with the largest places first. Without lat and lon only the country is known." },
-    people: { type: "array", description: "Up to a hundred visitors, the latest first: the id of the visit, a made-up name, the account if they are signed in, and what is known of the visit. Null where visits may not be looked at one by one, and with a filter for a place where few people live." },
+    people: { type: "array", description: "Up to a hundred visitors, the latest first: the id of the visit, a made-up name, the account if they are signed in, and what is known of the visit. chance is there where something is known about how likely they are to pay. Null where visits may not be looked at one by one, and with a filter for a place where few people live." },
     events: { type: "array", description: "The latest 40 events, from the website, from servers, from a database and from payments, with their properties. Null in the same cases." },
   },
   async run(site, args, viewer) {

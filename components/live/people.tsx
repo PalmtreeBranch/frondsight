@@ -5,8 +5,9 @@ import { useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Face } from "@/components/app/face";
 import { ui, cx } from "@/components/app/ui";
-import { clock, count, dateTime, flag, several } from "@/lib/format.ts";
+import { clock, count, dateTime, flag, money, several } from "@/lib/format.ts";
 import { carry } from "@/lib/href.ts";
+import { about } from "@/lib/insights/about.ts";
 import type { LivePerson } from "@/lib/query/live.ts";
 import styles from "./live.module.css";
 import { nobody, since } from "./words.ts";
@@ -16,13 +17,14 @@ const uses = (person: LivePerson) => [person.device, person.browser].filter(Bool
 const cameFrom = ({ source, channel }: LivePerson) => (source ? `From ${source}` : channel);
 
 /** Everybody who is here. Who has signed in goes by the name of the account, and all others by a made-up one. */
-export function People({ people, visitors, at, narrowed, onPick }: { people: LivePerson[]; visitors: number; at: string; narrowed: boolean; onPick: (visit: string) => void }) {
-  const [all, setAll] = useState(false), shown = all ? people : people.slice(0, FIRST);
+export function People({ people, visitors, at, narrowed, currency, onPick }: { people: LivePerson[]; currency: string; visitors: number; at: string; narrowed: boolean; onPick: (visit: string) => void }) {
+  const [all, setAll] = useState(false), shown = all ? people : people.slice(0, FIRST), known = people.flatMap(person => (person.chance?.couldBring ? [person.chance.couldBring] : []));
   return <section className={cx(ui.card, ui.stack)} aria-label="Who is here">
     <h2 className={ui.cardTitle}>Who is here</h2>
+    {known.length > 0 && <p className={ui.hint}>{known.length === 1 ? "One of them" : `${count(known.length)} of them`} could bring about {money(about(known.reduce((sum, one) => sum + one, 0)), currency)} in a year, by what others like them did. The rest have paid already, or nothing can be said of them.</p>}
     {!people.length ? <p className={ui.hint}>{nobody(narrowed)}</p> : <ul className={styles.people}>{shown.map(person => <li key={person.id}><button type="button" className={styles.person} onClick={() => onPick(person.id)}>
       <Face look={person.look} size={32} />
-      <span><b>{person.account?.name ?? person.name}</b><span>{person.country && flag(person.country)} {person.place}</span></span>
+      <span><b>{person.account?.name ?? person.name}</b><span>{person.country && flag(person.country)} {person.place}{person.chance && `, ${person.chance.score === 3 ? "may pay" : `${person.chance.name.toLowerCase()} to pay`}`}</span></span>
       <span><b title={person.page ?? undefined}>{person.page ?? "No page"}</b><span>{cameFrom(person)}</span></span>
       <span><b>{since(person.since, at)}</b><span>{uses(person)}</span></span>
     </button></li>)}</ul>}
@@ -32,10 +34,11 @@ export function People({ people, visitors, at, narrowed, onPick }: { people: Liv
 }
 
 /** One visitor, for as long as the page is narrowed to them. */
-export function Person({ siteId, person, at, timezone, noun, onBack }: { siteId: string; person: LivePerson; at: string; timezone: string; noun: string; onBack: () => void }) {
+export function Person({ siteId, person, at, timezone, noun, currency, onBack }: { siteId: string; currency: string; person: LivePerson; at: string; timezone: string; noun: string; onBack: () => void }) {
   const search = useSearchParams(), here = Date.parse(at) - Date.parse(person.last) < 5 * 60_000, facts: [string, string][] = [
     [here ? "On" : "Left from", person.page ?? "No page"], ["Came", `${clock(person.since, timezone)}, ${cameFrom(person).toLowerCase()}`], ["Is in", person.place], ["Uses", [uses(person), person.os].filter(Boolean).join(", ")],
     ["Pages", count(person.pages)], ["Events", count(person.events)], ...(here ? [] : [["Last seen", dateTime(person.last, timezone)] as [string, string]]),
+    ...(person.chance ? [["To pay", `${person.chance.name}${person.chance.couldBring === null ? "" : `, could bring about ${money(person.chance.couldBring, currency)}`}`] as [string, string]] : []),
   ];
   return <section className={cx(ui.card, ui.stack, ui.aside)} aria-label="Visitor">
     <div className={styles.alone}><Face look={person.look} size={48} /><div className={ui.headText}><h2 className={ui.cardTitle}>{person.account?.name ?? person.name}</h2><span className={ui.hint}>{here ? `Here for ${since(person.since, at) === "Just came" ? "less than a minute" : since(person.since, at)}` : "This visit is over"}</span></div></div>

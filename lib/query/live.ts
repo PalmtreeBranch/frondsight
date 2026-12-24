@@ -1,3 +1,4 @@
+import { chancesOf, type Chance } from "../insights/chances.ts";
 import { goalIn, resultsOf, type Result } from "../aim.ts";
 import { Params } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
@@ -37,6 +38,7 @@ export interface LivePerson {
   name: string; look: Look; /** They agreed to be recognised, so the name stays the same tomorrow. */ lasting: boolean;
   account: { id: string; name: string } | null; page: string | null; source: string | null; channel: string; country: string | null; place: string;
   device: string | null; browser: string | null; os: string | null; since: string; last: string; pages: number; /** What they did besides opening pages. */ events: number;
+  /** How likely they are to pay. Only where something is known about it, and only in lists that look it up. */ chance?: Chance;
 }
 export interface LiveEvent {
   id: number; ts: string; name: string; source: string; path: string | null; country: string | null; device: string | null;
@@ -144,10 +146,12 @@ export const liveNow = (site: Site, viewer: Viewer, given: LiveOnly = {}): Promi
   ]);
   const each = Array.from({ length: 30 }, () => 0);
   for (const row of bars) if (row.ago >= 0 && row.ago < 30) each[29 - row.ago] = row.n;
+  const people = now!.people?.map(row => toPerson(site, viewer, row)) ?? null, alone = picked ? toPerson(site, viewer, picked) : null, chances = await chancesOf(site, viewer, [...people ?? [], ...(alone ? [alone] : [])]);
+  for (const somebody of [...people ?? [], ...(alone ? [alone] : [])]) { const chance = chances.get(somebody.id); if (chance) somebody.chance = chance; }
   return {
     at: iso(now!.at as unknown as string), visitors: now!.visitors, lists: lists(now!.counts), places: places(now!.spots), minutes: each,
-    people: now!.people?.map(row => toPerson(site, viewer, row)) ?? null, events: latest?.map(row => toEvent(site, viewer, row)) ?? null,
-    ...(only.visit && follow ? { visit: picked ? toPerson(site, viewer, picked) : null } : {}), ...(may && !follow ? { few: true as const } : {}),
+    people, events: latest?.map(row => toEvent(site, viewer, row)) ?? null,
+    ...(only.visit && follow ? { visit: alone } : {}), ...(may && !follow ? { few: true as const } : {}),
   };
 });
 
