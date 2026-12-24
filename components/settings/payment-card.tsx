@@ -95,8 +95,9 @@ export function PaymentCard({ siteId, row, editable, locked, first }: { siteId: 
       {editable && (locked ? <Button variant="secondary" size="sm" aria-label={`Disconnect ${name}`} onClick={() => setLeaving(true)}>Disconnect</Button>
         : <Button ref={button} variant="secondary" size="sm" aria-label={`${open ? "Close" : row.connected ? "Manage" : "Connect"} ${name}`} aria-expanded={open} aria-controls={open ? panel : undefined} onClick={() => { setOpen(!open); setChanging(false); }}>{open ? "Close" : row.connected ? "Manage" : "Connect"}</Button>)}
     </div>
-    {(row.said || row.notes.length > 0) && <div className={styles.text}>{row.said && <p>{row.said}</p>}{row.notes.map((note, index) => <div key={index}>{note}</div>)}</div>}
+    {row.said && <p className={styles.text}>{row.said}</p>}
     {row.helps.length > 0 && <div className={styles.helps}>{row.helps.map(({ title, text, bad }) => <Alert key={title} tone={bad ? "danger" : "warning"} title={title}>{text}</Alert>)}</div>}
+    {row.notes.length > 0 && <div className={styles.text}>{row.notes.map((note, index) => <div key={index}>{note}</div>)}</div>}
     {open && <div id={panel} className={styles.panel}>
       {!key ? <KeyForm siteId={siteId} guide={row.guide} onDone={() => {}} /> : <>
         <div className={ui.row}>

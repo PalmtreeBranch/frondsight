@@ -111,7 +111,7 @@ describe("the row of a payment provider", () => {
 
   it("puts those that are connected first, and says what is good to know about each", async () => {
     const { tab } = await siteIn("active"); await other({ name: "Acme", key_until: inDays(3), without: ["The key may not read disputes, so lost ones are not taken off."] }); await paid("polar", 2); await paid("woocommerce", 9);
-    const { words } = await tab("payments"); expect(words).toMatch(/Polar ?, Acme Ends soon Test version .*1 payment\. Asked 4 min ago, with the key that ends in x9Qz\..*may not read disputes.*The key ends on .*Make a new one, and paste it under Use another key\..*Stripe Not connected.*Paddle Not connected.*WooCommerce Not connected.*1 payment from before is still here\..*Another one/);
+    const { words } = await tab("payments"); expect(words).toMatch(/Polar ?, Acme Ends soon Test version .*1 payment\. Asked 4 min ago, with the key that ends in x9Qz\..*The key ends on .*Make a new one, and paste it under Use another key\..*may not read disputes.*Stripe Not connected.*Paddle Not connected.*WooCommerce Not connected.*1 payment from before is still here\..*Another one/);
     expect(words.match(/Polar/g)!.length).toBeLessThan(6);
   });
 
