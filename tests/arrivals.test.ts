@@ -376,6 +376,24 @@ describe("who somebody is", () => {
     await recordIdentify(site, { accountId: "7", userId: "12" }, LATER); expect(await visits()).toEqual([["12", "7"], ["12", "7"]]);
   });
 
+  // Where every signup makes a company of its own, user 12 is in company 12 as a rule, and nobody has to guess when the page names both.
+  it.each([["with the user", false], ["a moment after the user", true]])("leaves a company all it has when somebody in there goes by the same number, and the page names it %s", async (_, before) => {
+    const site = await makeSite(), laptop = browser(site), both = { uid: "12", aid: "12" };
+    await laptop("10:00", "$pageview", AD); if (before) { await laptop("10:04", "$identify", { uid: "12" }); expect(await accounts()).toEqual(["12 (user)"]); }
+    await laptop("10:05", "$identify", both); await laptop("10:06", SIGNUP, both); await laptop("10:07", "$pageview", both); expect(await accounts()).toEqual(["12"]);
+    await recordServerEvents(site, [{ event: "seat_added", accountId: "12", timestamp: "2026-12-01T11:00:00Z" }], LATER); await recordIdentify(site, { accountId: 12, accountProps: { plan: "pro" } }, LATER); await recordLeads(site, [{ kind: "Demo request", accountId: "12", timestamp: "2026-12-01T12:00:00Z" }], LATER);
+    expect(await account("12")).toMatchObject({ is_user: false, created_at: at("2026-12-01T10:06:00Z"), channel: "Paid search", utm_campaign: "spring", props: { plan: "pro" } }); expect(await visits()).toEqual([["12", "12"]]);
+    // It is no news yet that people share accounts. A colleague is.
+    expect(await shares()).toBe(false); await recordServerEvents(site, [{ event: "project_created", accountId: "12", userId: "13" }], LATER); expect(await shares()).toBe(true);
+    expect(await account("12")).toMatchObject({ created_at: at("2026-12-01T10:06:00Z"), channel: "Paid search" }); expect(await userOf("12")).toMatchObject({ account_id: "12" });
+  });
+
+  it("is not taken out of an account by a page once something in there came from a server", async () => {
+    const site = await makeSite(), laptop = browser(site), both = { uid: "12", aid: "12" };
+    await laptop("10:05", "$identify", { uid: "12" }); await recordIdentify(site, { userId: "12", accountProps: { plan: "pro" } }, LATER); await laptop("10:06", "$identify", both);
+    expect(await accounts()).toEqual(["12 (user)"]);
+  });
+
   it("goes by one id when a server calls its users accounts", async () => {
     const id = "0b5c1f0e-user", other = "7d1e9a22-user", site = await makeSite(), laptop = browser(site), phone = browser(site, { ip: "5.6.7.8" });
     // The page was first, so nothing says yet that people share accounts.

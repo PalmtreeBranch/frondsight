@@ -7,7 +7,7 @@ import { forget } from "./erase.ts";
 import { dedupeId, dropEvents, inOrder, readTime, tallyEvents, tallyStored, toCount } from "./event.ts";
 import { attributeAccounts, creditAnew, touchAccount, touchUser } from "./identity.ts";
 import { NO_SOURCE, ORIGIN, originOf, visitOrigin, type Attribution, type Origin } from "./origin.ts";
-import { accountFrom, madeOf, nowShares, sortOut, type People } from "./person.ts";
+import { accountFrom, nowShares, sortOut, type People } from "./person.ts";
 import { cleanName, cleanProps, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
 import { skip } from "./skipped.ts";
 import { claimVisits, isTaken, visitKey, visitNow, visitOf } from "./visit.ts";
@@ -112,7 +112,7 @@ export async function saveLead(db: Queryable, site: Site, told: ToldLead, now: D
   await mirror(db, site.id, id);
 
   if (known?.account_id && known.account_id !== accountId) await letGo(db, site.id, known.account_id, known);
-  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database, user: madeOf(told.accountId, accountId, told.userId) });
+  if (accountId) await touchAccount(db, site.id, { id: accountId, trusted: true, database: told.database, user: who.made(told.accountId, accountId, told.userId) });
   if (told.userId) await touchUser(db, site.id, { id: told.userId, accountId, first: at, trusted: true });
   if (visit && own && (accountId || userId)) await claimVisits(db, site.id, visit, userId, accountId);
   return { added: !known, accountId };

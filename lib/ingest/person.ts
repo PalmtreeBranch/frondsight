@@ -7,8 +7,6 @@ import { attributeAccounts, isUnique, itself, KNOWN, looking, settle, type Known
 import { NO_SOURCE } from "./origin.ts";
 import { claimVisits, isTaken, visitOf, type Visit } from "./visit.ts";
 
-/** For `touchAccount`: whether an account is made of a user. One that your server or your database named itself is not. */
-export const madeOf = (named: string | null | undefined, accountId: string | null, userId: string | null | undefined) => (named ? false : (accountId && accountId === userId) || undefined);
 /** The account that a page named in a visit, unless that was somebody else's. */
 export const accountFrom = (visit: Visit | null | undefined, userId: string | null | undefined) => (visit && (!userId || !visit.userId || visit.userId === userId) ? visit.accountId : null);
 
@@ -19,6 +17,8 @@ export interface People {
   /** Whoever something is about was erased, so nothing of it may come back. */
   erased(account: string | null | undefined, user: string | null | undefined): boolean;
   gone: Gone;
+  /** For `touchAccount`: whether an account is made of a user. One that was named itself is not, unless a table of people names it. */
+  made(named: string | null | undefined, accountId: string | null, userId: string | null | undefined): boolean | undefined;
   /** That people share accounts here is news, for `nowShares`. */
   news: boolean;
 }
@@ -27,17 +27,18 @@ export const nowShares = (site: Site) => { site.own_accounts = true; forgetSite(
 
 /**
  * Sorts out who is who among all that a server or a database names in one message or page, and brings together what belongs
- * together. `leads` are the ids of leads, which can be erased too. `people` says that the accounts come from a table of
- * people, so each of them is a user.
+ * together. `leads` are the ids of leads, which can be erased too. `people` says that the accounts of this database come from
+ * a table of people, so each that it names is a user.
  */
 export async function sortOut(db: Queryable, site: Site, all: Named[], { leads = [], people = false }: { leads?: (string | null)[]; people?: boolean } = {}): Promise<People> {
   const gone = await goneAmong(db, site.id, { account: all.flatMap(({ account, user }) => [account, user]), user: all.map(({ user }) => user), lead: leads });
   const named = all.filter(({ account }) => !gone("account", account)).map(({ account, user }) => ({ account, user: gone("user", user) ? null : user }));
   const users = new Set(named.flatMap(({ user }) => user ?? [])), ids = [...new Set([...users, ...named.flatMap(({ account }) => account ?? [])])].sort();
   const known = new Map(ids.length ? (await db.query(`select w.id, ${KNOWN} from unnest($2::text[]) as w (id) ${looking("w.id")}`, [site.id, ids])).rows.map(({ id, ...row }) => [id as string, row as Known]) : []);
-  // Somebody is in an account that goes by another id, or an account is named that is nobody here.
+  // Somebody is in an account that goes by another id, or an account is named that is nobody here. A short id is only that of a user when a page has named the account too.
   const others = new Set(people ? [] : named.flatMap(({ account, user }) => (account && account !== user ? account : [])));
-  const sure = named.some(({ account, user }) => account && others.has(account) && account !== user && (user || !isUnique(account) || !(users.has(account) || known.get(account)!.person)));
+  const isTheirs = (id: string) => { const { person, alone, home } = known.get(id)!; return isUnique(id) ? users.has(id) || person : home === id && !alone; };
+  const sure = named.some(({ account, user }) => account && others.has(account) && account !== user && (user || !isTheirs(account)));
   const shared = site.own_accounts || (sure && !site.accounts_fixed), home = new Map<string, string>(), told = new Map(named.flatMap(({ account, user }) => (account && user ? [[user, account] as const] : [])));
   if (shared && !site.own_accounts) await db.query("update frondsight.sites set own_accounts = true where id = $1 and not own_accounts and not accounts_fixed", [site.id]);
   for (const id of ids) {
@@ -54,12 +55,14 @@ export async function sortOut(db: Queryable, site: Site, all: Named[], { leads =
   return {
     of: (account, user, besides) => account ?? (user ? home.get(user) : null) ?? besides ?? (user && !lost(user) ? alone(user) : null),
     erased: (account, user) => (account ? gone("account", account) : !!user && (gone("user", user) || lost(user))), gone, news: shared && !site.own_accounts,
+    made: (account, id, user) => (account ? people : (!!id && id === user) || undefined),
   };
 }
 
 /**
  * A user who was an account by themself is in this one from here on, and all they did and paid goes along. Without `trusted` a
- * browser says so. It is believed as long as nothing in there came from your server or a payment.
+ * browser says so. It is believed as long as nothing in there came from your server or a payment. An account under the very
+ * same id has all of it already, and is just no longer taken for the user.
  */
 export async function join(db: Queryable, siteId: string, userId: string, accountId: string, trusted: boolean): Promise<boolean> {
   const { rowCount } = await db.query(
@@ -68,7 +71,7 @@ export async function join(db: Queryable, siteId: string, userId: string, accoun
        ${trusted ? "" : `and a.trusted_keys = '{}' and not exists (select 1 from frondsight.users o where o.site_id = $1 and o.account_id = $2 and o.id <> $2)
        and not exists (select 1 from frondsight.events e where e.site_id = $1 and e.account_id = $2 and e.source <> 'browser')
        and not exists (select 1 from frondsight.subscriptions p where p.site_id = $1 and p.account_id = $2) and not exists (select 1 from frondsight.stripe_customers c where c.site_id = $1 and c.account_id = $2)`}`, [siteId, userId]);
-  if (rowCount) await moveAccount(db, siteId, userId, accountId);
+  if (rowCount) await (userId === accountId ? db.query("update frondsight.accounts set is_user = false where site_id = $1 and id = $2", [siteId, userId]) : moveAccount(db, siteId, userId, accountId));
   return !!rowCount;
 }
 

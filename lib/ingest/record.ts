@@ -13,11 +13,11 @@ import { countryOfZone } from "../places/names.ts";
 import { clientIp, isBot, parseUa } from "./client.ts";
 import { goneAmong, mark } from "./erase.ts";
 import { dedupeId, inOrder, insertEvent, readTime, tallyStored, tooOld, type StoredEvent } from "./event.ts";
-import { attributeAccounts, creditFirst, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
+import { attributeAccounts, creditFirst, isUnique, itself, KNOWN, looking, markCreated, touchAccount, Touches, touchUser, visitorIds } from "./identity.ts";
 import { LEAD, saveLead, savePageLead } from "./leads.ts";
 import { inHitLine, inTurn, isGone, once, type Patience } from "./lines.ts";
 import { hostAllowed, isOwn, LOCAL, setAttribution, staysHere, type Attribution } from "./origin.ts";
-import { accountFrom, creditVisit, join, madeOf, nowShares, sortOut, type Credited } from "./person.ts";
+import { accountFrom, creditVisit, join, nowShares, sortOut, type Credited } from "./person.ts";
 import { cleanCampaign, cleanId, cleanName, cleanProps, hostOf, idsOf, scrubPath, type NamesIds, type Props } from "./privacy.ts";
 import { addressGroup, limitKey, limits, warnFull } from "./ratelimit.ts";
 import { noteAddress } from "./shared.ts";
@@ -223,9 +223,9 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     else if (theirs?.ended && name !== "$ping" && !CAME.some(column => running![column])) { await goOn(db, site.id, running!.id, theirs.id); running = theirs; }
 
     let accountId: string | null = named ?? found?.home ?? null;
-    // Somebody who was an account by themself until now is in one from here on. That is no other person.
+    // Somebody who was an account by themself until now is in one from here on. That is no other person. A company can go by the very same number, and only a long id says by itself that it is them.
     const single: string | null = userId ? (found.alone ? userId : null) : running?.account_id ?? null;
-    if (named && single && named !== single) {
+    if (named && single && (named !== single || (userId && !isUnique(named)))) {
       if (!(await join(db, site.id, single, named, false))) { if (userId) accountId = single; }
       else if (running?.account_id === single) running.account_id = named;
     }
@@ -283,7 +283,8 @@ async function storeHit(site: Site, hit: BrowserHit, headers: Headers, { name, h
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
 
     if (userId || accountId) {
-      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? own : {}), ...props } : {}, trusted: false, user: madeOf(null, accountId, userId) });
+      // An account that the page names itself is one of yours, also when somebody in there goes by the same number.
+      if (accountId) await touchAccount(db, site.id, { id: accountId, first: now, props: isIdentify ? { ...(accountId === userId ? own : {}), ...props } : {}, trusted: false, user: (!named && accountId === userId) || undefined });
       if (userId) await touchUser(db, site.id, { id: userId, accountId, first: now, props: own, trusted: false });
       if (!session?.account_id || !session.user_id) await claimVisits(db, site.id, { sessionId, visitorId }, userId, accountId);
     }
@@ -367,7 +368,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       accepted++;
       if (lead) { accountId = saved.accountId; if (accountId) leads.set(accountId, leads.get(accountId) || !!event.visit); }
       else if (visit && sent) credits.push([event.visit!, accountId, userId, event.revenue !== null]);
-      if (sent) touches.add(accountId, userId, event.ts, madeOf(event.accountId, accountId, userId));
+      if (sent) touches.add(accountId, userId, event.ts, who.made(event.accountId, accountId, userId));
       // Who is behind the visit was said by a browser, so this ties nobody to an account.
       else { touches.add(accountId, null, event.ts); touches.add(null, userId, event.ts); }
       if (accountId && event.name === site.signup_event) { const known = created.get(accountId); created.set(accountId, known && known < event.ts ? known : event.ts); }
@@ -409,7 +410,7 @@ export async function recordIdentify(site: Site, input: IdentifyInput, now = new
     let created = false; news = who.news;
     if (accountId) {
       // Whoever is an account by themself is described by both.
-      created = await touchAccount(db, site.id, { id: accountId, props: accountId === userId ? { ...u.props, ...a.props } : a.props, createdAt, trusted: true, user: madeOf(account.id, accountId, userId) });
+      created = await touchAccount(db, site.id, { id: accountId, props: accountId === userId ? { ...u.props, ...a.props } : a.props, createdAt, trusted: true, user: who.made(account.id, accountId, userId) });
       if (input.attribution && typeof input.attribution === "object") await setAttribution(db, site, accountId, input.attribution as Attribution, "api");
       else if (createdAt) await attributeAccounts(db, site.id, accountId);
     }

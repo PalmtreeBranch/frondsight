@@ -7,7 +7,7 @@ import { siteById, type Site } from "../core/sites.ts";
 import { dedupeId, tallyEvents, toCount } from "../ingest/event.ts";
 import { attributeAccounts, markCreated, touchAccount, Touches } from "../ingest/identity.ts";
 import { LEAD, saveLead, saysWhence } from "../ingest/leads.ts";
-import { madeOf, nowShares, sortOut, type People } from "../ingest/person.ts";
+import { nowShares, sortOut, type People } from "../ingest/person.ts";
 import { LIFECYCLE } from "../ingest/lifecycle.ts";
 import { setAttribution } from "../ingest/origin.ts";
 import { storing } from "../usage/meter.ts";
@@ -170,7 +170,7 @@ async function syncEvents(reading: Reading, line: Line<"events">) {
         if (who.erased(event.account, event.user) || (!user && !account)) continue;
         if (turnedAway.has(event.key)) { leave(event.at, event.id); continue; }
         kept.push({ ...event, user, account });
-        touches.add(account, user, event.at, madeOf(event.account, account, user));
+        touches.add(account, user, event.at, who.made(event.account, account, user));
         if (account && event.name === site.signup_event) { const known = created.get(account); created.set(account, known && known < event.at ? known : event.at); }
       }
       let fresh = 0;
