@@ -222,7 +222,8 @@ describe("a round over the sites of a hosted install", () => {
       most = Math.max(most, ++going); await slow[n++].work(); going--; return nothing;
     });
     const all = round();
-    await until(() => done.length === 5); expect([going, most]).toEqual([1, 1]);
+    // Both may be the later one, so it waits for both.
+    await until(() => done.length === 5 && going > 0); expect([going, most]).toEqual([1, 1]);
     for (const { end } of slow) end();
     expect(await all).toHaveLength(10); expect(most).toBe(1);
   });
