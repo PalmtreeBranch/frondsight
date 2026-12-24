@@ -56,6 +56,6 @@ export const FIELDS: Record<keyof BrowserHit, string> = {
   ui: "The number of the campaign.",
   ids: "What the marks of an ad say, by their names, and only from a visitor who agreed: with the page they arrived on, or with the message in which they agree there. It is kept when the site is set to it.",
   ago: "Only from an app: how many milliseconds ago it happened, 48 hours at most, because a phone is often without a network.",
-  co: "The number of the checkout, on the page that a buyer comes back to, as its address has it.",
+  co: "The number of the checkout, on the page that a buyer comes back to. The name that it has in the address may stand before it, as in checkout_id=...",
   yes: "Only from an app: 1 when the visitor agreed to be recognised. Without it, vid is an id that the app keeps in memory and makes anew at every start.",
 };

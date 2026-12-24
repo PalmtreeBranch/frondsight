@@ -91,8 +91,8 @@ declare const WHOLE: boolean;
     const key = id();
     // Names this page view. Send it along with a signup or a payment, and the visit behind it is credited.
     api.visit = visit = `fs_visit_${key}`;
-    // The number of the checkout that somebody comes back from. Nothing else looks like one of these three, and whatever else stands there stays here.
-    entry.co = tried(() => /(checkout_id=[\da-f]{8}-|_ptxn=txn_|=cs_(live|test)_)[\w-]+/.exec(at!.href)![0].split("=")[1]);
+    // The number of the checkout that somebody comes back from. Nothing else looks like one of these three, and whatever else stands there stays here. The server takes the name off.
+    entry.co = (/(checkout_id=[\da-f]{8}-|_ptxn=txn_|=cs_(live|test)_)[\w-]+/.exec(at!.href) || "")[0];
     send("$pageview", undefined, key);
     over = entry.co = undefined;
     more(Tell.View);

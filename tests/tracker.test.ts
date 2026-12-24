@@ -3,6 +3,7 @@ import { brotliCompressSync } from "node:zlib";
 import { buildSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 import { AGAIN, CLICK_IDS, FIELDS } from "../lib/ingest/names.ts";
+import { checkoutNumber } from "../lib/payments/checkouts.ts";
 import { LEAD_TAGS, leadTrail } from "../lib/lead-tags.ts";
 import { QUEUE } from "../lib/snippet.ts";
 import config from "../next.config.ts";
@@ -245,14 +246,16 @@ describe("the script on a website", () => {
   });
   it("says which checkout somebody comes back from, and nothing else that stands in the address", () => {
     const LIVE = `cs_live_${"a1B2".repeat(12)}`, TEST = `cs_test_${"c3D4".repeat(12)}`, UUID = "3f2b8c1e-1111-4222-8333-abcdefabcdef", TXN = `txn_${"01h8bxryvn6x".repeat(2)}ab`, back = (address: string) => open(`https://shop.example${address}`).sent[0].co;
-    expect([back(`/thanks?session_id=${LIVE}`), back(`/thanks?plan=pro&session_id=${TEST}#top`), back(`/thanks?checkout_session=${LIVE}`), back(`/thanks?checkout_id=${UUID}&customer_session_token=x`), back(`/pay?_ptxn=${TXN}`)]).toEqual([LIVE, TEST, LIVE, UUID, TXN]);
+    const said = [back(`/thanks?session_id=${LIVE}`), back(`/thanks?plan=pro&session_id=${TEST}#top`), back(`/thanks?checkout_session=${LIVE}`), back(`/thanks?checkout_id=${UUID}&customer_session_token=x`), back(`/pay?_ptxn=${TXN}`)];
+    // Some of the name in the address comes along, and the server knows that.
+    expect(said).toEqual([`=${LIVE}`, `=${TEST}`, `=${LIVE}`, `checkout_id=${UUID}`, `_ptxn=${TXN}`]); expect(said.map(checkoutNumber)).toEqual([LIVE, TEST, LIVE, UUID, TXN]);
     // An app that has its pages behind #.
-    expect(back(`/#/thanks?session_id=${LIVE}`)).toBe(LIVE); expect(back(`/?session_id=${LIVE}#/thanks`)).toBe(LIVE);
+    expect(back(`/#/thanks?session_id=${LIVE}`)).toBe(`=${LIVE}`); expect(back(`/?session_id=${LIVE}#/thanks`)).toBe(`=${LIVE}`);
     const SECRET = `cs_${"9f8e7d6c".repeat(5)}`;
     for (const address of ["/thanks?session_id=abc", "/thanks?checkout_id=123", `/?session_id=${UUID}`, "/?lang=cs_CZ", `/?consumer_secret=${SECRET}`, "/?id=txn_1", `/?payment=${TXN}`, "/?session_id={CHECKOUT_SESSION_ID}", "/?checkout_id=", `/${LIVE}`, "/"]) { const { sent } = open(`https://shop.example${address}`); expect(sent[0].co, address).toBeUndefined(); expect(JSON.stringify({ ...sent[0], k: "" }), address).not.toMatch(/abc"|123"|cs_|txn_|3f2b8c1e/); expect(sent).toHaveLength(1); }
     // With the page view, and with nothing that comes after it.
-    const page = open(`https://shop.example/thanks?session_id=${LIVE}`); page.api("track", "asked"); page.go("/thanks?tab=2"); page.go("/orders"); page.pass(0); expect(page.sent.map(message => [message.n, message.co])).toEqual([["$pageview", LIVE], ["asked", undefined], ["$pageview", undefined]]);
-    const app = open("https://shop.example/"); app.go(`/done?checkout_id=${UUID}`); app.pass(0); expect(app.sent.map(message => message.co)).toEqual([undefined, UUID]);
+    const page = open(`https://shop.example/thanks?session_id=${LIVE}`); page.api("track", "asked"); page.go("/thanks?tab=2"); page.go("/orders"); page.pass(0); expect(page.sent.map(message => [message.n, message.co])).toEqual([["$pageview", `=${LIVE}`], ["asked", undefined], ["$pageview", undefined]]);
+    const app = open("https://shop.example/"); app.go(`/done?checkout_id=${UUID}`); app.pass(0); expect(app.sent.map(message => message.co)).toEqual([undefined, `checkout_id=${UUID}`]);
     // Nothing leaves a page that said so, and a page that gave another address is counted without it.
     expect(open(`https://shop.example/thanks?session_id=${LIVE}`, { before: `${QUEUE};frondsight("page", null)` }).sent).toEqual([]); expect(JSON.stringify(open(`https://shop.example/thanks?session_id=${LIVE}`, { before: `${QUEUE};frondsight("page", "/thanks")` }).sent)).not.toContain("cs_live_");
   });

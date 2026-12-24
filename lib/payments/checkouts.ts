@@ -15,8 +15,9 @@ import { holdPayers, tieGuest, tieVisit } from "./owner.ts";
 const DAY = 86_400_000;
 /** What the numbers of the three look like. Nothing else that stands in an address does, so what a page calls "session_id" or "checkout_id" for reasons of its own is none. */
 const LOOKS = [/^cs_(?:live|test)_[A-Za-z0-9]{10,200}$/, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, /^txn_[0-9a-z]{20,40}$/];
+/** The script brings it with the name that it has in the address, as in checkout_id=..., because that keeps the script small. One that a browser kept for a day brings the number alone. */
 export function checkoutNumber(value: unknown): string | null {
-  const number = typeof value !== "string" ? "" : value.startsWith("cs_") ? value : value.toLowerCase();
+  const said = typeof value === "string" ? value.slice(value.indexOf("=") + 1) : "", number = said.startsWith("cs_") ? said : said.toLowerCase();
   return LOOKS.some(look => look.test(number)) ? number : null;
 }
 const mark = (number: string) => sha256(`checkout ${number}`);

@@ -57,7 +57,8 @@ const paid = (more: Partial<Payment>): Payment => ({ ...nobody, id: "one", at: a
 describe("the number in the address", () => {
   it.each([NUMBER, NUMBER.replace("live", "test"), POLAR, PADDLE])("%s is one", number => expect(checkoutNumber(number)).toBe(number));
   it("is the same however a provider writes it", () => expect(checkoutNumber(POLAR.toUpperCase())).toBe(POLAR));
-  it.each(["abc", "123", "", "cs_live_", "cs_live_a b", "cs_other_a1B2c3D4e5F6", `${NUMBER}'; drop`, `cs_live_${"a".repeat(300)}`, "txn_1", POLAR.slice(1), `${POLAR}\n`, "ann@example.com", null, undefined, 7, {}, [NUMBER]])("%j is something of the page's own", value => expect(checkoutNumber(value)).toBeNull());
+  it.each([["=", NUMBER], ["session_id=", NUMBER], ["checkout_id=", POLAR], ["_ptxn=", PADDLE]])("comes with its name in the address, %s", (name, number) => expect(checkoutNumber(name + number)).toBe(number));
+  it.each(["abc", "123", "", "cs_live_", "cs_live_a b", "cs_other_a1B2c3D4e5F6", `${NUMBER}'; drop`, `cs_live_${"a".repeat(300)}`, "txn_1", POLAR.slice(1), `${POLAR}\n`, "ann@example.com", "checkout_id=", "checkout_id=abc", `checkout_id=x=${POLAR}`, null, undefined, 7, {}, [NUMBER]])("%j is something of the page's own", value => expect(checkoutNumber(value)).toBeNull());
   it("leaves nothing here when it is none, and never stands anywhere as it was", async () => {
     for (const co of ["abc", 123, { a: 1 }, null]) await look(0, { co }); expect(await kept()).toEqual([]);
     await look(1, { co: NUMBER }); expect((await kept())[0].key).toMatch(/^[0-9a-f]{64}$/); expect(JSON.stringify([await sql("select * from frondsight.events"), await sql("select * from frondsight.sessions"), await kept()])).not.toContain(NUMBER.slice(8));
