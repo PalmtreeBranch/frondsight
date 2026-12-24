@@ -12,7 +12,9 @@ import { forgetKept } from "../lib/core/kept.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
 import { colorsOf, drawnOf, type EventLine } from "../lib/event-lines.ts";
 import { hiddenEvents, MOST_NAMES, nameEvent, nameOfEvent, titles } from "../lib/event-names.ts";
+import { likelyOf, type Rating } from "../lib/insights/shown.ts";
 import { filterWords } from "../lib/labels.ts";
+import { boughtIn, doneBefore } from "../lib/query/buyers.ts";
 import { runFunnel } from "../lib/query/funnels.ts";
 import { choiceRows } from "../lib/query/outcomes.ts";
 import { doneAfter } from "../lib/query/funnel-insights.ts";
@@ -21,9 +23,12 @@ import { suggestFunnels } from "../lib/query/suggest.ts";
 import { eventProps, everybody, inOrderOfTime, shareOf } from "../lib/query/events.ts";
 import { known } from "../lib/query/known.ts";
 import { resolveRange } from "../lib/query/range.ts";
+import { accountWay } from "../lib/query/timeline.ts";
 import { valuesOf } from "../lib/query/values.ts";
+import { listVisits } from "../lib/query/visits.ts";
 import { runChange, changeByName } from "../lib/reports/changes.ts";
 import { reportByName } from "../lib/reports/registry.ts";
+import { keyView } from "../lib/share/view.ts";
 
 let site: Site;
 const HOUR = 3_600_000, ago = (ms: number) => new Date(Date.now() - ms), month = () => resolveRange({}, "Europe/Stockholm"), run = (name: string, args: object = {}): Promise<any> => reportByName(name)!.run(site, args);
@@ -66,15 +71,31 @@ describe("the name of an event", () => {
   });
 });
 
-it("leaves a hidden event out of suggestions, of what people did next and of journeys, unless somebody begins there", async () => {
+it("leaves a hidden event out of suggestions, of what people did next and of journeys, unless somebody begins or ends there", async () => {
   for (let i = 0; i < 12; i++) { const account_id = `a${i}`; await insert("accounts", { site_id: "s1", id: account_id, created_at: ago(9 * HOUR), last_seen_at: ago(HOUR) }); for (const [n, name] of ["signup_completed", "scrolled", "first_report"].entries()) await put(name, (8 - n) * HOUR, { account_id }); }
   const start = { entity: "account" as const, window_hours: 24, steps: [{ event: "signup_completed" }] }, all = async () => {
-    const made = await suggestFunnels(site, await known("s1")), next = await doneAfter(site, start, [{ entity: "a1", at: Date.now() - 8 * HOUR }]), way = (start?: string) => journeys(site, month(), { unit: "account", show: "events", depth: 4, start }), { paths, starts } = await way();
-    return { made: made.find(one => one.key === "usual")?.draft.steps.map(step => step.event), next: next.map(one => one.step.event), way: paths.map(path => path.steps), menu: starts.map(one => one.value).sort(), from: (await way("scrolled")).paths.map(path => path.steps) };
+    const made = await suggestFunnels(site, await known("s1")), next = await doneAfter(site, start, [{ entity: "a1", at: Date.now() - 8 * HOUR }]), way = (start?: string, end?: string) => journeys(site, month(), { unit: "account", show: "events", depth: 4, start, end }), { paths, starts } = await way();
+    return { made: made.find(one => one.key === "usual")?.draft.steps.map(step => step.event), next: next.map(one => one.step.event), way: paths.map(path => path.steps), menu: starts.map(one => one.value).sort(), from: (await way("scrolled")).paths.map(path => path.steps), to: (await way(undefined, "scrolled")).paths.map(path => path.steps) };
   };
-  expect(await all()).toEqual({ made: ["signup_completed", "scrolled", "first_report"], next: ["first_report", "scrolled"], way: [["Signup completed", "Scrolled", "First report"]], menu: ["first_report", "scrolled", "signup_completed"], from: [["Scrolled", "First report"]] });
+  expect(await all()).toEqual({ made: ["signup_completed", "scrolled", "first_report"], next: ["first_report", "scrolled"], way: [["Signup completed", "Scrolled", "First report"]], menu: ["first_report", "scrolled", "signup_completed"], from: [["Scrolled", "First report"]], to: [["Signup completed", "Scrolled"]] });
   await nameEvent(site, "scrolled", { hidden: true });
-  expect(await all()).toEqual({ made: ["signup_completed", "first_report"], next: ["first_report"], way: [["Signup completed", "First report"]], menu: ["first_report", "signup_completed"], from: [["Scrolled", "First report"]] });
+  expect(await all()).toEqual({ made: ["signup_completed", "first_report"], next: ["first_report"], way: [["Signup completed", "First report"]], menu: ["first_report", "signup_completed"], from: [["Scrolled", "First report"]], to: [["Signup completed", "Scrolled"]] });
+});
+
+it("stands among what speaks for an account that is likely to pay", async () => {
+  await put("report_exported"); await nameEvent(site, "report_exported", { title: "Took it along" }); const rating = { known: { chances: [], usual: 0, signs: [{ id: "step:0", kind: "step", step: { event: "report_exported" }, paid: 71, others: 12, has: 1, lacks: -1 }] }, day: null, text: "" } as unknown as Rating;
+  expect((await likelyOf(site, rating, { score: 5, score_why: ["step:0"] }))?.signs[0].text).toBe("Took it along, as 71 of 100 who paid did and 12 of 100 others.");
+});
+
+const SEEN = "00000000-0000-4000-8000-000000000001";
+it("stands on the way of an account, in its visits and among what buyers did before", async () => {
+  await insert("accounts", { site_id: "s1", id: "acme", created_at: ago(9 * HOUR), last_seen_at: ago(HOUR) }); await insert("sessions", { id: SEEN, site_id: "s1", visitor_id: "v1", account_id: "acme", started_at: ago(2 * HOUR), last_at: ago(1.9 * HOUR), channel: "Direct" });
+  await put("report_exported", 1.8 * HOUR, { account_id: "acme", session_id: SEEN }); await put("scrolled", 1.7 * HOUR, { account_id: "acme" }); await put("invoice_paid", HOUR, { account_id: "acme", revenue: 9, currency: "SEK", source: "server" });
+  const told = async () => ({ way: (await accountWay(site, "acme", { hidePages: true })).steps.map(step => step.title), visit: (await listVisits(site, keyView(["read", "visits", "money"]), month())).visits?.[0].did, before: (await doneBefore(site, month(), (await boughtIn(site, month())).buyers)).rows.map(row => row.label) });
+  expect(await told()).toEqual({ way: ["Invoice paid", "Scrolled", "Report exported"], visit: ["Report exported"], before: ["Report exported", "Scrolled"] });
+  await nameEvent(site, "report_exported", { title: "Took it along" }); await nameEvent(site, "scrolled", { hidden: true });
+  // What one account did is shown whole. Only the list of what many did leaves the hidden one out.
+  expect(await told()).toEqual({ way: ["Invoice paid", "Scrolled", "Took it along"], visit: ["Took it along"], before: ["Took it along"] });
 });
 
 describe("lines", () => {

@@ -4,9 +4,8 @@ import { plural, type Site } from "../core/sites.ts";
 import { count, date } from "../format.ts";
 import { ask, askOne, patiently, step as inStep } from "../query/ask.ts";
 import { boughtBy, wonBefore } from "../query/attribution.ts";
-import { conditionSql, type Step } from "../query/conditions.ts";
+import { conditionSql, stepLabel, type Step, type Titles } from "../query/conditions.ts";
 import { isActivity } from "../query/filters.ts";
-import { stepLabel } from "../query/funnels.ts";
 import { isoDate } from "../query/range.ts";
 import { chanceOf, learn, lookAt, LOOKS, Looks, MOST_STEPS, NEEDS, sayOf, signsBefore, stepAt, STEPS_FROM, sumOf, WATCHED, type Counted, type Diary, type Learned, type Sign, type Weights } from "./learn.ts";
 
@@ -149,12 +148,12 @@ const sides: Record<Exclude<Sign["kind"], "step" | "channel">, (n: number) => [h
   prices: n => (n === 1 ? ["Looked at the prices", "Has not looked at the prices"] : [`Looked at the prices on ${n} days or more`, `Looked at the prices on fewer than ${n} days`]),
 };
 /** The signs from `score_why` in words, and whether each speaks for paying. They say what goes together with paying, never that it is the reason. */
-export function signsOf(weights: Pick<Weights, "signs">, ids: string[] | null): { text: string; up: boolean }[] {
+export function signsOf(weights: Pick<Weights, "signs">, ids: string[] | null, called?: Titles): { text: string; up: boolean }[] {
   return (ids ?? []).flatMap(id => {
     const lacks = id.startsWith("-"), sign = weights.signs.find(one => one.id === (lacks ? id.slice(1) : id));
     // The signs can have been learned anew since this account was looked at.
     if (!sign) return [];
-    const [has, not] = sign.kind === "step" ? [stepLabel(sign.step!), `Not yet: ${stepLabel(sign.step!)}`] : sign.kind === "channel" ? [`Came by ${sign.channel}`, ""] : sides[sign.kind](sign.least!);
+    const [has, not] = sign.kind === "step" ? [stepLabel(sign.step!, called), `Not yet: ${stepLabel(sign.step!, called)}`] : sign.kind === "channel" ? [`Came by ${sign.channel}`, ""] : sides[sign.kind](sign.least!);
     return [{ text: lacks ? `${not}, as ${100 - sign.paid} of 100 who paid and ${100 - sign.others} of 100 others.` : `${has}, as ${sign.paid} of 100 who paid did and ${sign.others} of 100 others.`, up: (lacks ? sign.lacks : sign.has) > 0 }];
   });
 }
