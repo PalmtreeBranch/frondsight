@@ -213,7 +213,8 @@ describe("the same on the service, where every row counts", () => {
     await sql("delete from frondsight.signals"); await fill(); await recordStripe(site, world(20).bill("in1", 5_000)); expect(await refused()).toBe(7); await fill(-1e9);
   }, 60_000);
   it("counts in the currency of the site, and never takes euros for the same amount in kronor", async () => {
-    forgetRates(); await sql("insert into frondsight.rates (day, currency, rate) values ($1, 'SEK', 11)", [iso(AT - 2 * DAY).slice(0, 10)]); await sql("update frondsight.sites set convert = true where id = 'h1'"); forgetSite("h1"); site = (await siteById("h1"))!;
+    // One for each day, because the bank tells none on a weekend, and three days ago can be a Monday.
+    forgetRates(); await sql("insert into frondsight.rates (day, currency, rate) select day, 'SEK', 11 from generate_series($1::date - 9, $1::date, interval '1 day') day", [iso(AT).slice(0, 10)]); await sql("update frondsight.sites set convert = true where id = 'h1'"); forgetSite("h1"); site = (await siteById("h1"))!;
     const it = world(1), euros = (message: any) => { message.data.object.currency = "eur"; return message; };
     for (const message of [euros(it.pi("a", 5_000)), it.bill("in1", 5_000), it.pi("b", 5_000), euros(it.bill("in2", 5_000)), it.back("b", 5_000), euros(it.back("a", 5_000))]) await recordStripe(site, message);
     expect((await sql("select props ->> 'payment' as payment, name, revenue::float8, currency, was::float8, was_currency from frondsight.events order by 1, 2"))).toEqual([
