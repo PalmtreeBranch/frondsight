@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { gatherStatistics, pool } from "./db.ts";
+import { withLease } from "./lease.ts";
 
 /**
  * Indexes on the tables that every visit is written to. Inside of a migration they would hold up all visits until they are
@@ -23,13 +24,19 @@ const LOCK = 718203992, HOURS = 6 * 60 * 60_000;
  * calls it, after the tables are there. One process does it, and the others go on without waiting.
  */
 export async function makeIndexes(): Promise<boolean> {
-  const client = await pool().connect(), pooler = (globalThis as { __frondsightPooler?: boolean }).__frondsightPooler;
+  // A pooler hands every statement to another connection, so nothing can be held there or set beforehand.
+  const pooler = (globalThis as { __frondsightPooler?: boolean }).__frondsightPooler;
+  return pooler ? (await withLease("indexes", () => make(true))) ?? false : make(false);
+}
+async function make(pooler: boolean): Promise<boolean> {
+  const client = await pool().connect();
   let mine = false, broken: Error | undefined;
   const run = async (text: string) => { await client.query({ text, query_timeout: HOURS } as pg.QueryConfig); };
   try {
-    // A pooler hands every statement to another connection, so nothing can be held there or set beforehand.
     if (!pooler && !(mine = (await client.query("select pg_try_advisory_lock($1) as mine", [LOCK])).rows[0].mine)) return false;
     if (!pooler) await run("set statement_timeout = 0");
+    // Postgres finishes what it has begun, also when the one who asked for it is gone or was put to sleep.
+    if ((await client.query("select 1 from pg_stat_progress_create_index p join pg_class c on c.oid = p.relid join pg_namespace n on n.oid = c.relnamespace where p.datname = current_database() and n.nspname = 'frondsight'")).rowCount) return false;
     const names = INDEXES.flatMap(({ name, instead }) => (instead ? [name, instead] : [name]));
     const there = new Map((await client.query(`select c.relname as name, i.indisvalid as valid from pg_index i join pg_class c on c.oid = i.indexrelid join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'frondsight' and c.relname = any($1)`, [names])).rows.map(row => [row.name as string, row.valid as boolean]));
@@ -52,3 +59,6 @@ export async function makeIndexes(): Promise<boolean> {
     client.release(broken);
   }
 }
+
+/** The same for whoever has something else to do: an index that could not be made costs speed, and nothing else. */
+export const tryIndexes = () => makeIndexes().then(made => { if (made) console.log("[frondsight] new indexes are ready"); }, error => console.warn("[frondsight] an index could not be made, so some pages are slower. It is tried again later:", error instanceof Error ? error.message : error));

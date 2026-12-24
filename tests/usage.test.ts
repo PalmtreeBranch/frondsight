@@ -73,6 +73,11 @@ describe("counting", () => {
     countUsage(workspace, now, { events: 1 }); await written(true); expect(await usageOf(workspace)).toMatchObject({ events: 101 });
     expect(await sql("select slowed from frondsight.usage where slowed > 0")).toEqual([{ slowed: 2 }]);
   });
+  it("is written at once where the host puts the process to sleep after each answer", async () => {
+    const workspace = await workspaceIn("active"), took = async () => { countUsage(workspace, now, { events: 1 }); const began = performance.now(); await written(); return performance.now() - began; };
+    vi.stubEnv("VERCEL", "1"); try { expect(await took()).toBeLessThan(1_500); expect(await usageOf(workspace)).toMatchObject({ events: 1 }); } finally { vi.unstubAllEnvs(); }
+    const meter = (globalThis as any).__frondsightMeter; countUsage(workspace, now, { events: 1 }); const stored = written(); expect(meter.timer._idleTimeout).toBeGreaterThan(1_000); await written(true); await stored;
+  });
   it("goes by the day in UTC", async () => {
     const workspace = await workspaceIn("open");
     countUsage(workspace, new Date("2026-12-31T23:59:59.999Z"), { events: 1 }); countUsage(workspace, new Date("2027-01-01T00:00:00+01:00"), { events: 1 }); countUsage(workspace, new Date("2027-01-01T00:00:00Z"), { events: 1 });

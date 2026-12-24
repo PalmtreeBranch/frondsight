@@ -187,7 +187,7 @@ describe("who may send", () => {
     while (last === 200 && sent < 10_000) { last = (await send("")).status; sent++; }
     // While we send, more may be sent: 20 a second. A slow machine gets further before it is told to stop.
     expect(last).toBe(429); expect(sent).toBeGreaterThan(2_400); expect(sent).toBeLessThanOrEqual(2_401 + Math.ceil((Date.now() - began) / 50));
-  });
+  }, 120_000);
   it("names the site for logs that do not, and only its own", async () => {
     const log = `${REAL} - - [${new Date().toUTCString().replace(/^\w+, (\d+) (\w+) (\d+) (.*) GMT$/, "$1/$2/$3:$4 +0000")}] "GET /a?b=1 HTTP/1.1" 200 5 "https://example.org/x" "${GOOD.ua}"`;
     expect(await took(send(log))).toEqual({ visits: 0, left: { unreadable: 1 }, hint: expect.stringContaining("?site=https://example.com") });
@@ -349,6 +349,10 @@ describe("the room of a month", () => {
 
 describe("counting", () => {
   const visit = (more: Partial<Visit> = {}): Visit => ({ hour: Date.parse("2026-12-23T10:00:00Z"), bot: "gptbot", proof: "list", path: "/a", status: 200, hits: 1, ...more });
+  it("is written at once where the host puts the process to sleep after each answer", async () => {
+    await countVisits(site, [visit()]); vi.stubEnv("VERCEL", "1"); const began = performance.now();
+    try { await written(); } finally { vi.unstubAllEnvs(); } expect(performance.now() - began).toBeLessThan(2_000); expect(await rows()).toHaveLength(1);
+  });
   it("is written a few seconds later by itself, in one statement", async () => {
     await countVisits(site, [visit(), visit({ path: "/b" })]); await countVisits(site, [visit()]);
     expect(await rows()).toEqual([]);

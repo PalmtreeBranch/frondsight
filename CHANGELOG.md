@@ -57,6 +57,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - Your history can come along from DataFast, Plausible, Google Analytics, Umami or a table of your own, and can be taken back. [Bringing your history](docs/history.md) says how, and what sums of a day cannot tell. DataFast and Google Analytics were tried against made-up servers only.
 - Regions and cities stand beside the countries, and every report can be narrowed to them, once the file for places is there: `PLACES=dbip` fetches it. [Regions and cities](docs/hosting.md#regions-and-cities) has the rest, and **Settings → Server** says whether it works.
 - The page Live is new: who is there right now, on a map or a globe, what they do, and the last eight hours. It also fills a screen on the wall.
+- On Vercel and other hosts that put the app to sleep between two requests, a page no longer hangs after a pause on a connection that is gone, and an instance that falls asleep while it starts holds up no other one. [Hosting](docs/hosting.md#on-vercel-or-another-serverless-host) has the steps.
+- A connection pooler is recognised by its address, and also where the database of Supabase switches a setting off that FrondSight looked at before.
 - Saving channel rules or bringing in costs no longer holds up visits on a site with a long history. The history is sorted in small steps, and goes on after a restart.
 - Reports of a site with a long history are faster when they are filtered by page or event.
 - An alert no longer comes twice for the same account when old events were deleted in between.

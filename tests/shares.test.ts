@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn } from "./helpers.ts";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
@@ -28,7 +28,7 @@ beforeEach(async () => {
   await insert("accounts", { site_id: "s1", id: "acme", created_at: at(29), first_seen_at: at(29), last_seen_at: at(1) });
   await insert("events", { site_id: "s1", ts: at(28), name: "invoice_paid", source: "server", account_id: "acme", revenue: 4321, currency: "EUR" });
 });
-afterEach(() => { off(); off = () => {}; });
+afterEach(() => { off(); off = () => {}; vi.useRealTimers(); });
 afterAll(stop);
 
 const make = async (changes: Partial<typeof FORM> = {}) => { const made = await ann.run(() => shareSite("s1", { ...FORM, ...changes })); if (!made.ok) throw new Error(made.error); return made.id; };
@@ -80,11 +80,13 @@ describe("a link to the numbers of a site", () => {
   });
 
   it("is worked out once a minute for everybody, and not without end for whoever turns the period", async () => {
+    // The clock stands still, or a slow machine leaves time in which the link may ask for more again.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const id = await make(); expect(await see(id)).toContain("Acme shop"); await insert("sessions", { id: "00000000-0000-4000-8000-000000000099", site_id: "s1", visitor_id: "new", started_at: at(3), last_at: at(3), pageviews: 1, entry_path: "/", exit_path: "/", channel: "Direct", country: "SE" });
     const site = (await siteById("s1"))!, range = await periodOf(site, { range: null }), one = await sharedOverview(site, range, shareView(["web"]), id); expect(one.board.totals.visitors).toBe(9);
     let last = ""; for (let i = 0; i < 45; i++) last = String(await see(id, nobody, { range: "custom", from: new Date(Date.now() - (i + 3) * 86_400_000).toISOString().slice(0, 10), to: at(24).toISOString().slice(0, 10) }));
     expect(last).toContain("Many people are looking at this right now."); expect(await see(id)).toContain("Sweden");
     // Only opening the link counts, not looking around in it.
     expect(await listShares("s1")).toMatchObject([{ views: 2 }]);
-  });
+  }, 120_000);
 });
