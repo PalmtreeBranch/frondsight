@@ -208,7 +208,7 @@ The same address always gives the same id, so all payments of one customer stand
 
 A test, a payment of your own, or one that belongs to another product should not count. An admin takes it out:
 
-- **One of them:** behind the three dots beside the payment, under **Latest payments** on Revenue, on the page of the account, or on that of the visit.
+- **One of them:** behind the three dots beside the payment, under **Latest payments** on Revenue, on the page of the account, or on that of the visit. A free trial that your server sent goes the same way.
 - **Many at once:** under **Settings → Payments**, by days, by origin or by account. First you see how many they are and what they come to.
 - **From a program:** `DELETE /api/v1/payments?id=PAY-4711`, or with `visit`, `account`, or `from` and `to`. It needs a key that may [delete for good](api.md#get-a-key), made by an admin. A word that it does not know is refused, so that nothing goes that you did not mean. More than 1,000 go in the background. The change [`delete_payments`](api.md#reports-and-addresses) does the same and can be tried with `dry`.
 

@@ -18,7 +18,7 @@ import { holdStripe } from "./charge.ts";
 import { round } from "./common.ts";
 import { MARKS, numberIn } from "./pairs.ts";
 import { PROVIDERS, type Provider } from "./names.ts";
-import { leftOut, ownPayments } from "./own.ts";
+import { leftOut, ownPayments, TRIAL } from "./own.ts";
 import { dropBuyers } from "./owner.ts";
 import { inServerTurn, keyFor, REFUNDS, TRIED } from "./server.ts";
 import { inTurn } from "./theirs.ts";
@@ -34,8 +34,6 @@ export interface WantPayments { kind: "payments"; from?: string; to?: string; ac
 interface Row { id: string; key: string | null; source: Origin; name: string; payment: string | null; charge: string | null; customer: string | null; account: string | null; amount: number | null }
 const ROW = "e.id::text, e.dedupe_key as key, e.source, e.name, e.props ->> 'payment' as payment, e.props ->> 'charge' as charge, e.props ->> 'customer' as customer, e.account_id as account, coalesce(e.was, e.revenue)::float8 as amount";
 const TOLD = "e.source not in ('browser', 'server', 'sync')";
-/** A trial that your server told of as if it were a payment. What a subscription tells has "@" in its key. */
-const TRIAL = "e.source = 'server' and e.name = 'trial_started' and starts_with(e.dedupe_key, 's:') and position('@' in e.dedupe_key) = 0";
 /** A refund goes with its payment and never by itself, as long as that one is here. */
 const LOOSE = `not (coalesce(e.was, e.revenue) < 0 and e.props ? 'payment' and (case when e.source = 'server' then exists (select 1 from frondsight.events p where p.site_id = e.site_id and p.dedupe_key = e.props ->> 'payment')
   else exists (select 1 from frondsight.events p where p.site_id = e.site_id and p.source not in ('browser', 'server', 'sync') and p.props ->> 'payment' = e.props ->> 'payment' and coalesce(p.was, p.revenue) > 0) end))`;

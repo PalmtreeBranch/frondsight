@@ -3,6 +3,7 @@ import type { Site } from "../core/sites.ts";
 import { titles } from "../event-names.ts";
 import { several } from "../format.ts";
 import { isProvider } from "../payments/names.ts";
+import { TRIAL } from "../payments/own.ts";
 import { withPayers } from "../payments/payer.ts";
 import { placeOf } from "../places/show.ts";
 import type { Head, Step, Way } from "../way.ts";
@@ -39,7 +40,7 @@ export async function accountWay(site: Site, accountId: string, { user, day, old
   const params = new Params(), tests = wanted(params, site, accountId, { user, day, hidePages }), way = oldest ? "asc" : "desc";
   if (after) tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id from frondsight.events where id = ${params.add(after)} and site_id = $1)`);
   const rows = await ask<Record<string, any> & { source: string }>(site.id, `select e.*, coalesce(e.session_id, (select s.id from frondsight.sessions s where ${meanwhile("e", "s")} and s.started_at > e.ts - interval '${LONGEST}' order by s.started_at desc limit 1)) as visit
-    from (select e.id, e.ts, e.site_id, e.account_id, e.session_id, e.name, e.source, e.path, e.props, e.user_id, e.revenue, e.currency from frondsight.events e where ${tests.join(" and ")} order by e.ts ${way}, e.id ${way} limit ${limit + 1}) e order by e.ts ${way}, e.id ${way}`, params.values);
+    from (select e.id, e.ts, e.site_id, e.account_id, e.session_id, e.name, e.source, e.path, e.props, e.user_id, e.revenue, e.currency, ${TRIAL} as trial from frondsight.events e where ${tests.join(" and ")} order by e.ts ${way}, e.id ${way} limit ${limit + 1}) e order by e.ts ${way}, e.id ${way}`, params.values);
   const named = await titles(site.id), shown = rows.slice(0, limit), more = rows.length > limit;
   // Without its pages a visit may have nothing to show. It still says that somebody was there.
   const quiet = hidePages && (!after || shown.length > 0), edge = quiet && after ? await askOne<{ at: string }>(site.id, "select ts::text as at from frondsight.events where id = $1 and site_id = $2", [after, site.id]) : undefined, end = more ? shown[shown.length - 1].ts : null;
@@ -49,7 +50,7 @@ export async function accountWay(site: Site, accountId: string, { user, day, old
 const word = (value: unknown) => (typeof value === "object" && value !== null ? JSON.stringify(value) : String(value));
 export const toStep = (row: Record<string, any>, named: Titles): Step => ({
   id: row.id, at: new Date(row.ts).toISOString(), name: row.name, title: row.name === "$pageview" ? row.path ?? "/" : eventTitle(row.name, named), path: row.path, source: row.source, user: row.user_id ?? null, visit: row.visit ?? null,
-  props: Object.fromEntries(Object.entries((row.props ?? {}) as Record<string, unknown>).filter(([key]) => !isProvider(row.source) || !HIDDEN.has(key)).map(([key, value]) => [key, key === "payment" && row.source === "server" ? word(value).replace(/^s:/, "") : word(value)])), amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency, ...(row.payer ? { payer: row.payer } : {}),
+  props: Object.fromEntries(Object.entries((row.props ?? {}) as Record<string, unknown>).filter(([key]) => !isProvider(row.source) || !HIDDEN.has(key)).map(([key, value]) => [key, key === "payment" && row.source === "server" ? word(value).replace(/^s:/, "") : word(value)])), amount: row.revenue === null ? null : Number(row.revenue), currency: row.currency, ...(row.payer ? { payer: row.payer } : {}), ...(row.trial ? { trial: true } : {}),
 });
 
 type Between = { user?: string | null; day?: string | null; from: Date | string | null; to: Date | string | null };

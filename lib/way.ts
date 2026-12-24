@@ -11,6 +11,7 @@ export interface Step {
   id: number; at: string; name: string; title: string; path: string | null; source: string; props: Record<string, string>; user: string | null; amount: number | null; currency: string | null;
   /** The visit in which it happened, also when a server or a payment provider told of it. Null outside of every visit. */ visit: string | null;
   /** Who paid, the way their provider knows them. */ payer?: Payer;
+  /** A free trial that your server told of like a payment, so it can go like one. */ trial?: true;
 }
 /** What stands above the steps of a visit. */
 export interface Head { id: string; since: string; last: string; channel: string; source: string | null; campaign: string | null; country: string | null; place: string; device: string | null; browser: string | null; os: string | null; user: string | null; pages: number }

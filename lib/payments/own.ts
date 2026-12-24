@@ -22,3 +22,5 @@ export async function ownPayments(db: Queryable, siteId: string): Promise<OwnPay
   const row = (await db.query(`select s.own_payments = 'leave' as once, s.own_payments = 'leave' and ${TOLD} as leaves from frondsight.sites s where s.id = $1`, [siteId])).rows[0];
   return { once: row?.once ?? false, leaves: row?.leaves ?? false };
 }
+/** A trial that your server told of as if it were a payment. What a subscription tells has "@" in its key. An id of yours can hold one too, and then the end of the key says it. */
+export const TRIAL = "e.source = 'server' and e.name = 'trial_started' and starts_with(e.dedupe_key, 's:') and (position('@' in e.dedupe_key) = 0 or e.dedupe_key like '%:trial')";

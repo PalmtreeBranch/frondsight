@@ -246,7 +246,7 @@ const every: Report[] = [
       if (!site.single_visits) throw new Wrong("switched_off", NO_VISITS);
       const visit = await visitOf(site, viewer, String(args.visit_id));
       if (!visit) throw new Wrong("not_found", "No visit has that id.", { field: "visit_id" });
-      return { ...plain(visit), entries: visit.entries.map(({ payer: _, ...entry }) => entry), story: visit.story.join(" "), others: visit.others.map(plain), ...(args.text ? { text: await visitText(site, viewer, visit.id) } : {}), ...(visit.place ? await placesNamed() : {}) };
+      return { ...plain(visit), entries: visit.entries.map(({ payer: _, trial: __, ...entry }) => entry), story: visit.story.join(" "), others: visit.others.map(plain), ...(args.text ? { text: await visitText(site, viewer, visit.id) } : {}), ...(visit.place ? await placesNamed() : {}) };
     },
   },
   { ...getLive, run: async (site, args, viewer) => ({ ...await gapOf(site, back(1)), ...await getLive.run(site, args, viewer) as object }) }, { ...getLiveHistory, run: async (site, args, viewer) => ({ ...await gapOf(site, back(1)), ...await getLiveHistory.run(site, args, viewer) as object }) },

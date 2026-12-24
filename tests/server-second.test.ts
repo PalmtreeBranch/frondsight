@@ -1,8 +1,10 @@
 /** Payments from a server, spam protection and taking things out, tried by somebody who did not build them: what strangers send, what comes at the same moment, and what is left when it is over. */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { from, hostedOn, insert, keyTo, makeMember, makeSite, reset, sql, stop, UA, workspaceIn } from "./helpers.ts";
 import { Browser, signedIn } from "./signed-in.ts";
 import Settings from "../app/[site]/settings/page.tsx";
+import { takeOutPayment } from "../app/actions/remove-payments.ts";
 import { DELETE, POST } from "../app/api/v1/payments/route.ts";
 import { DELETE as dropSub, POST as sendSubs } from "../app/api/v1/subscriptions/route.ts";
 import { POST as sendEvents } from "../app/api/v1/events/route.ts";
@@ -17,8 +19,10 @@ import { countAgain, countAllAgain, dropPayment, ignoredOf, newest, sumOf, takeN
 import { save } from "../lib/payments/keep.ts";
 import { inTurn } from "../lib/payments/theirs.ts";
 import type { Payment, Told } from "../lib/payments/types.ts";
+import { accountWay } from "../lib/query/timeline.ts";
+import { visitOf } from "../lib/query/visits.ts";
 import { reportByName } from "../lib/reports/registry.ts";
-import { keyView } from "../lib/share/view.ts";
+import { keyView, memberView } from "../lib/share/view.ts";
 
 vi.setConfig({ testTimeout: 120_000 });
 afterAll(stop);
@@ -73,6 +77,14 @@ describe("an amount", () => {
   it("goes in as it was sent, and too small or too large a one says why not", async () => {
     const sent: [unknown, number | null][] = [[0.001, .001], [0.005, .005], [1.005, 1.005], [999_999_999_999.99, 999_999_999_999.99], [" 5 ", 5], ["+5", 5], ["12.50", 12.5], ["1e3", null], ["5.", null], [".5", null], ["1,5", null], [1e12, null], ["", null]];
     for (const [i, [amount, stored]] of sent.entries()) { const got = await pay({ id: `x${i}`, amount }), [line] = await sql<{ revenue: number }>("select revenue::float8 as revenue from frondsight.events where dedupe_key = $1", [`s:x${i}`]); expect(got.status, String(amount)).toBe(stored === null ? 400 : 200); expect(line?.revenue ?? null, String(amount)).toBe(stored); }
+  });
+  it("can be deleted on the page of the account and of the visit when it is a trial, and one that a subscription tells of cannot", async () => {
+    await insert("accounts", { site_id: "s1", id: "acme" }); const visit = randomUUID(); await insert("sessions", { id: visit, site_id: "s1", visitor_id: "p0123456789abcdef0123", account_id: "acme", started_at: new Date("2026-05-04T10:00:00Z"), last_at: new Date("2026-05-04T10:09:00Z") });
+    const at = "2026-05-04T10:05:00Z"; await pay({ id: "t1", is_free_trial: true, accountId: "acme", timestamp: at }); await subs({ id: "sub1", accountId: "acme", status: "trial", monthly: 5, startedAt: at });
+    const steps = async () => (await accountWay(await site(), "acme")).steps.filter(step => step.name === "trial_started"), entries = async () => (await visitOf(await site(), memberView("admin"), visit))!.entries.filter(step => step.name === "trial_started"); expect(await steps()).toHaveLength(2); expect((await entries()).map(({ id }) => id).sort()).toEqual((await steps()).map(({ id }) => id).sort());
+    const [own] = (await steps()).filter(step => step.trial); expect((await entries()).filter(step => step.trial).map(({ id }) => id)).toEqual([own.id]); expect((await steps()).filter(step => step.trial)).toHaveLength(1); expect(JSON.stringify(await reportByName("get_visit")!.run(await site(), { visit_id: visit }, memberView("admin")))).not.toContain('"trial"');
+    const ann = await signedIn(await makeMember("ann@example.com")); expect(await ann.run(() => takeOutPayment("s1", String(own.id)))).toEqual({ ok: true }); expect((await steps()).map(step => !!step.trial)).toEqual([false]);
+    for (const id of ["t2", "order@2"]) { expect(await pay({ id, is_free_trial: true, accountId: "acme", timestamp: at })).toMatchObject({ accepted: 1 }); expect(await drop(`id=${id}`), id).toMatchObject({ deleted: 1 }); }
   });
   it("is not taken for nothing where a trial had the same number", async () => {
     expect(await pay({ transaction_id: "t1", amount: 0, customer: "c" })).toMatchObject({ accepted: 1 }); expect(await pay({ transaction_id: "t1", is_free_trial: true })).toMatchObject({ accepted: 0, duplicates: 1 });
