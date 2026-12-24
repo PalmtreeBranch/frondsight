@@ -155,7 +155,7 @@ A script can run twice: when a site of yours has the domain already, the answer 
 | Let the script load from a name of your own | `add_name` and `remove_name` |
 | Look after keys | `list_keys`, `create_key`, `change_key`, `renew_key` and `delete_key` |
 
-A key makes no key that may do more than itself, opens other sites or lasts longer.
+A key makes no key that may do more than itself, opens other sites or lasts longer. It changes and renews only what was made with it, and it can end any key that does no more than itself. So when it leaks, revoke it, and nothing that it gave out opens any more.
 
 `GET /api/v1/reports` and `GET /api/v1/changes` list everything there is, with the settings of each, and `open` says whether your key may do it.
 

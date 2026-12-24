@@ -18,7 +18,7 @@ export interface Wanted { name: string; rights: Right[]; /** Null for every site
 export const OLD_FOR = { now: 0, day: 1, week: 7 } as const;
 export type OldFor = keyof typeof OLD_FOR;
 
-const GONE = "This key no longer exists.", DAY = 86_400_000;
+const GONE = "This key no longer exists.", NOT_ITS = "This key was not made with yours, so yours can only end it. Make a new one in its place.", DAY = 86_400_000;
 const mayDo = (hand: Hand): readonly Right[] => { const own = (ROLES[hand.role].rights as readonly Right[]).filter(right => right !== "plan"); return hand.key ? own.filter(right => hand.key!.rights.includes(right)) : own; };
 export const nameOf = (value: unknown) => { const name = String(value ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim(); if (!name) throw new Error("Give the key a name."); if (name.length > 60) throw new Error("A name can have up to 60 characters."); return name; };
 function rightsOf(given: unknown): Right[] {
@@ -81,15 +81,19 @@ async function notLonger(db: Queryable, id: string, endsAt: Date | null): Promis
 
 interface Stored { id: string; name: string; kind: "read" | "write" | "token"; site_id: string | null; sites: string[] | null; rights: string[] | null; expires_at: Date | null; person: string | null; email: string | null; role: Role | null; only_sites: string[] | null; prefix: string }
 const namedIn = ({ rights, kind }: Pick<Stored, "rights" | "kind">): Right[] => (rights ? rights.filter(isRight) : kind === "token" ? [] : [...OLD_KEYS[kind]]);
+/** Whether a key was made with `top`, or with one that was. */
+const isBelow = async (db: Queryable, id: string, top: string): Promise<boolean> => (await db.query("with recursive up as (select made_with from frondsight.api_keys where id = $1 union select k.made_with from frondsight.api_keys k join up on k.id = up.made_with) select from up where made_with = $2", [id, top])).rows.length > 0;
 /** A key that this hand may touch, held until the transaction is over. Any other is answered like one that does not exist. */
-async function touched(db: Queryable, hand: Hand, workspaceId: string, id: string | null): Promise<Stored> {
+async function touched(db: Queryable, hand: Hand, workspaceId: string, id: string | null, ends = false): Promise<Stored> {
   const { rows: [key] } = await db.query(`select k.id, k.name, k.kind, k.site_id, k.sites, k.rights, k.expires_at, k.prefix, k.created_by as person, m.email, p.role, p.only_sites from frondsight.api_keys k left join frondsight.sites s on s.id = k.site_id
     left join frondsight.workspace_members p on p.workspace_id = $1 and p.member_id = k.created_by left join frondsight.members m on m.id = p.member_id where k.id = $2 and coalesce(k.workspace_id, s.workspace_id) = $1 for update of k`, [workspaceId, id]) as { rows: Stored[] };
   if (!key) throw new Error(GONE);
   if (hand.key) {
-    // A key looks after those that do no more than it does and end no later, and never after itself.
+    // A key looks after those that do no more than it does and end no later, and never after itself or one that it was made with.
     const own = mayDo(hand), { rows: [above] } = await db.query("select expires_at from frondsight.api_keys where id = $1", [hand.key.id]);
-    if (key.id === hand.key.id || !namedIn(key).every(right => own.includes(right)) || !key.person || (above?.expires_at && (!key.expires_at || key.expires_at > above.expires_at))) throw new Error(GONE);
+    if (key.id === hand.key.id || !namedIn(key).every(right => own.includes(right)) || !key.person || (above?.expires_at && (!key.expires_at || key.expires_at > above.expires_at)) || await isBelow(db, hand.key.id, key.id)) throw new Error(GONE);
+    // Others it can only end. A new secret or more rights for one of those would still be good after somebody has revoked this key because it leaked.
+    if (!ends && !await isBelow(db, key.id, hand.key.id)) throw new Error(NOT_ITS);
   } else if (key.person !== hand.person && !mayDo(hand).includes("keys")) throw new Error(GONE);
   return key;
 }
@@ -116,17 +120,18 @@ export const changeKey = (hand: Hand, workspaceId: string, id: string | null, wa
 });
 
 /** A new secret for the same key. The one from before goes on for as long as `old` says, and ends at once when somebody renews again. */
-export const renewKey = (hand: Hand, workspaceId: string, id: string | null, old: OldFor): Promise<{ key: string; id: string; oldUntil: Date | null }> => tx(async db => {
+export const renewKey = (hand: Hand, workspaceId: string, id: string | null, old: OldFor, dry = false): Promise<{ key: string; id: string; oldUntil: Date | null }> => tx(async db => {
   if (!Object.hasOwn(OLD_FOR, old)) throw new Error("Say how long the old one goes on working: now, day or week.");
   const stored = await touched(db, hand, workspaceId, id), kind = (/^fs_(read|write|token)_/.exec(stored.prefix)?.[1] ?? stored.kind) as Stored["kind"], { key, prefix, hash } = newSecret(kind), days = OLD_FOR[old];
+  if (dry) return { key: "", id: stored.id, oldUntil: null };
   const { rows: [{ old_until }] } = await db.query("update frondsight.api_keys set old_hash = case when $4::int > 0 then hash end, old_until = case when $4::int > 0 then now() + $4::int * interval '1 day' end, hash = $2, prefix = $3 where id = $1 returning old_until", [stored.id, hash, prefix, days]);
   return { key, id: stored.id, oldUntil: old_until };
 });
 
 /** Ends a key, and what was made with it. */
-export const revokeKey = (hand: Hand, workspaceId: string, id: string | null): Promise<{ id: string; name: string }> => tx(async db => {
-  const { id: found, name } = await touched(db, hand, workspaceId, id);
-  await db.query("delete from frondsight.api_keys where id = $1", [found]);
+export const revokeKey = (hand: Hand, workspaceId: string, id: string | null, dry = false): Promise<{ id: string; name: string }> => tx(async db => {
+  const { id: found, name } = await touched(db, hand, workspaceId, id, true);
+  if (!dry) await db.query("delete from frondsight.api_keys where id = $1", [found]);
   return { id: found, name };
 });
 

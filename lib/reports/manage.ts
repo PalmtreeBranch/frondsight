@@ -124,7 +124,7 @@ export const placeChanges: WorkspaceChange[] = [
   },
   {
     scope: "workspace", name: "change_key", title: "Change a key", right: "keys", input: object({ ...KEY, ...KEY_FIELDS }, ["id"]),
-    description: "Gives a key another name, other rights, sites or another end. The key itself stays the same, and what you do not send stays as it is.",
+    description: "Gives a key that was made with yours another name, other rights, sites or another end. The key itself stays the same, and what you do not send stays as it is.",
     async run({ opened, sites: open }, { id: asked, name, rights, sites, ends }, _, { dry }) {
       const hand = await handOf(opened), { id, name: was } = await keyFor(hand, opened.workspaceId, asked), wanted = { ...(name === undefined ? {} : { name: nameIn(name) }), ...(rights === undefined ? {} : { rights: rightsIn(rights) }), ...(sites === undefined ? {} : { sites: sitesIn(sites, open) }), ...(ends === undefined ? {} : { ends: endIn(ends) }) };
       if (!Object.keys(wanted).length) throw new Wrong("missing", "Give at least one field to change.");
@@ -133,11 +133,11 @@ export const placeChanges: WorkspaceChange[] = [
   },
   {
     scope: "workspace", name: "renew_key", title: "Renew a key", right: "keys", input: object({ ...KEY, old: text("How long the old one goes on working: now ends it at once, day and week leave time to put the new one in place.", { enum: Object.keys(OLD_FOR) }) }, ["id", "old"]),
-    description: "Gives a key a new secret with the same rights. key in the answer is shown this once.",
+    description: "Gives a key that was made with yours a new secret with the same rights. key in the answer is shown this once.",
     async run({ opened }, { id: asked, old }, _, { dry }) {
       if (!Object.hasOwn(OLD_FOR, String(old))) throw new Wrong("wrong_value", "old must be one of now, day, week.", { field: "old", known: Object.keys(OLD_FOR) });
-      const hand = await handOf(opened), { id, name } = await keyFor(hand, opened.workspaceId, asked); if (dry) return { dry: true, would: "renew", id, name };
-      const made = await renewKey(hand, opened.workspaceId, id, old as OldFor); return { id, name, key: made.key, oldUntil: made.oldUntil };
+      const hand = await handOf(opened), { id, name } = await keyFor(hand, opened.workspaceId, asked), made = await renewKey(hand, opened.workspaceId, id, old as OldFor, dry); if (dry) return { dry: true, would: "renew", id, name };
+      return { id, name, key: made.key, oldUntil: made.oldUntil };
     },
   },
   {
@@ -145,7 +145,7 @@ export const placeChanges: WorkspaceChange[] = [
     description: "Ends a key at once, and every key that was made with it.",
     async run({ opened }, { id: asked }, _, { dry }) {
       const hand = await handOf(opened), { id, name, below } = await keyFor(hand, opened.workspaceId, asked);
-      if (!dry) await revokeKey(hand, opened.workspaceId, id);
+      await revokeKey(hand, opened.workspaceId, id, dry);
       return { deleted: { id, name }, withIt: below, ...(dry ? { dry: true } : {}) };
     },
   },

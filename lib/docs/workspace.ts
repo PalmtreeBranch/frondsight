@@ -61,11 +61,11 @@ export const PLACE_CHANGES: Record<string, Changing> = {
     given: { id: KEY, key: "fs_...", name: "Dashboard", rights: ["read"], sites: null, endsAt: null },
   },
   change_key: {
-    about: "Gives a key another name, other rights, sites or another end.", more: KEYS, send: { id: KEY, rights: ["read", "visits"] },
+    about: "Gives a key that was made with yours another name, other rights, sites or another end.", more: KEYS, send: { id: KEY, rights: ["read", "visits"] },
     answer: { id: text("The key."), name: text("Its name now."), rights: RIGHTS_FIELD, sites: OPENS, endsAt: ENDS, dry: DRY, would: would("change") }, given: { id: KEY, name: "Dashboard", rights: ["read", "visits"], sites: null, endsAt: null },
   },
   renew_key: {
-    about: "Gives a key a new secret with the same rights.", more: KEYS, send: { id: KEY, old: "day" },
+    about: "Gives a key that was made with yours a new secret with the same rights.", more: KEYS, send: { id: KEY, old: "day" },
     answer: { id: text("The key."), name: text("Its name."), key: sometimes(SECRET), oldUntil: sometimes(maybe(moment("Until when the old one goes on working. Null when it ended at once."))), dry: DRY, would: would("renew") }, given: { id: KEY, name: "Dashboard", key: "fs_...", oldUntil: "2026-12-25T09:30:00.000Z" },
   },
   delete_key: {

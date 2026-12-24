@@ -16,7 +16,7 @@ export const RIGHTS = {
   erase: { label: "Erase one person", hint: "One account or one user, with everything about them." },
   delete: { label: "Delete for good", hint: "Whole sites, with everything in them." },
   people: { label: "Manage people", hint: "Invite and remove viewers and editors." },
-  keys: { label: "Manage keys", hint: "Make, renew and end keys that open no more than this one." },
+  keys: { label: "Manage keys", hint: "Make and renew keys of its own that open no more than this one, and end any such key." },
   plan: { label: "Plan and data", hint: "The bill, how long data is kept, and closing the workspace." },
 } as const;
 export type Right = keyof typeof RIGHTS;

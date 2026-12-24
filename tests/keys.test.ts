@@ -169,6 +169,16 @@ describe("a key that makes keys", () => {
     for (const id of [top.id, strong.id, long.id, "00000000-0000-4000-8000-000000000000", null]) for (const work of [() => changeKey(by, ws, id, { name: "x" }), () => renewKey(by, ws, id, "now"), () => revokeKey(by, ws, id)]) expect(await why(work())).toBe(GONE);
     expect(await why(changeKey(by, ws, own.id, { ends: null }))).toMatch(/^The key that does this ends on/); await renewKey(by, ws, own.id, "now"); await revokeKey(by, ws, own.id);
   });
+  it("ends others, and gives no new secret and no more rights to what was not made with it", async () => {
+    const rights = ["read", "keys"] as const, by = (id: string): Hand => ({ ...ann, key: { id, rights: [...rights] } }), top = await make(ann, { sites: null, rights: [...rights] }), other = await make(ann, { name: "Of the app" });
+    for (const dry of [true, false]) { expect(await why(renewKey(by(top.id), ws, other.id, "week", dry))).toMatch(/^This key was not made with yours/); expect(await why(changeKey(by(top.id), ws, other.id, { rights: ["read"] }, dry))).toMatch(/^This key was not made with yours/); }
+    expect(await opens(other.key)).toEqual(["read"]);
+    // Whatever somebody could get out of a leaked key ends with it, also what was made with something that was made with it.
+    const mid = await make(by(top.id), { sites: null, rights: [...rights] }), low = await make(by(mid.id)), again = await renewKey(by(top.id), ws, low.id, "week"); expect(await opens(again.key)).toEqual(["read"]); expect(await opens(low.key)).toEqual(["read"]);
+    for (const work of [() => renewKey(by(mid.id), ws, top.id, "now"), () => changeKey(by(mid.id), ws, top.id, { name: "x" }), () => revokeKey(by(mid.id), ws, top.id)]) expect(await why(work())).toBe(GONE);
+    await revokeKey(by(top.id), ws, other.id, true); expect(await opens(other.key)).toEqual(["read"]); await revokeKey(by(top.id), ws, other.id); expect(await opens(other.key)).toBeUndefined();
+    await revokeKey(ann, ws, top.id); for (const one of [top, mid, low, again]) expect(await opens(one.key)).toBeUndefined();
+  });
 });
 
 describe("who sees which key", () => {
