@@ -58,6 +58,22 @@ describe("when they pay and how long they take", () => {
   });
 });
 
+describe("the visits before a payment", () => {
+  it("counts them all, and says that somebody paid on the first one only when that is so", async () => {
+    const site = await makeSite(), signs = (id: string) => ({ aid: id, uid: `user-${id}` });
+    // Signs up, comes back directly on three days to use it, and pays.
+    for (const day of ["02", "05", "07", "09"]) await visit(site, `ann${day}`, `2026-12-${day}T10:00Z`, "/app", signs("a"));
+    await pays(site, "a", "2026-12-09T10:00Z", 10);
+    // Came once and was charged when the trial was over, and came once and paid there and then.
+    await visit(site, "bo", "2026-12-02T10:00Z", "/", signs("b")); await pays(site, "b", "2026-12-16T10:00Z", 10);
+    await visit(site, "cy", "2026-12-03T10:00Z", "/", signs("c")); await pays(site, "c", "2026-12-03T10:00:40Z", 10); await visit(site, "cy2", "2026-12-04T10:00Z", "/", signs("c"));
+    const { buyers } = await boughtIn(site, december), taken = takenOf(buyers); expect(Object.fromEntries(buyers.map(({ who, visits }) => [who, visits]))).toEqual({ "a:a": 4, "a:b": 1, "a:c": 1 });
+    expect(taken).toMatchObject({ known: 3, atOnce: 1, visits: 1, days: 7 }); expect(taken.byVisits.filter(({ customers }) => customers)).toEqual([{ label: "1 visit", customers: 2 }, { label: "4 visits", customers: 1 }]);
+    // As many as the page of the account says.
+    expect((await reports.find(({ name }) => name === "get_account")!.run(site, { account_id: "a" }) as any).toPayment).toEqual({ days: 7, visits: 4 });
+  });
+});
+
 describe("what they did before", () => {
   /** `others` accounts that never pay beside 20 that do on their second or third day, no two after the same time. Everybody opens the app, and `invites` says who invites somebody. */
   const company = async (others: number, invites: (pays: boolean, i: number) => boolean) => {
@@ -77,6 +93,12 @@ describe("what they did before", () => {
     expect(rows[1]).toMatchObject({ customers: 18, share: .9, times: 2, revenue: 180, beside: { paid: 13 / 14, others: .1, says: 1 } });
     // Everybody did the first one, so there is nobody without it to compare with.
     expect(rows[0].beside).toBeNull();
+  });
+  it("compares what was read just before the signup as well", async () => {
+    const site = await company(40, () => true);
+    // Whoever pays looked at the prices in the visit in which they signed up, and so did a few of the others.
+    for (let i = 0; i < 60; i++) if (i < 20 ? i % 10 !== 0 : i % 10 === 0) { const day = `2026-12-0${1 + (i % 7)}`; await insert("sessions", { id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, site_id: site.id, visitor_id: `v${i}`, account_id: `c${i}`, started_at: at(`${day}T07:50Z`), last_at: at(`${day}T08:00Z`), channel: "Direct" }); await insert("events", { site_id: site.id, ts: at(`${day}T07:50Z`), name: "$pageview", path: "/pricing", source: "browser", account_id: `c${i}`, visitor_id: `v${i}` }); }
+    const { rows } = await doneBefore(site, december, (await boughtIn(site, december)).buyers); expect(rows.find(({ label }) => label === "Viewed /pricing")).toMatchObject({ customers: 18, beside: { others: .1, says: 1 } });
   });
   it("says that something makes no difference, and that there are too few", async () => {
     const same = await company(40, (_, i) => i % 2 === 0); expect((await doneBefore(same, december, (await boughtIn(same, december)).buyers)).rows[1].beside?.says).toBe(0);

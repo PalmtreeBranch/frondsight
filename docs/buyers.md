@@ -12,11 +12,11 @@ From 200 visitors and 5 payments on, the page says something to go by. Below tha
 
 **Where they come from.** Channels, services, campaigns, countries, devices, browsers, systems and first pages, by revenue or by the share of visitors who paid. The credit goes to the first visit, and the numbers are those of Sources. A row with fewer than 30 visitors or 3 customers stands apart under "Too few to tell", so that one lucky buyer never leads the list. "The largest share paid" is only said when the difference is too large for chance.
 
-**What they did before.** Up to seven events and pages that customers had in the 90 days before their first payment, how often, and what those customers paid in the period. Beside it stands how many accounts that did not pay did the same. For that, both are watched for the same time from their first day on, and it takes ten of each.
+**What they did before.** Up to seven events and pages that customers had in the 90 days before their first payment, how often, and what those customers paid in the period. Beside it stands how many accounts that did not pay did the same. For that, both are watched for the same time, from the visit on in which they signed up, and it takes ten of each.
 
 **When they pay.** Weekdays and blocks of four hours, by the clock of the site. From 20 payments on, the page names the time that stands out, if there is one. Payments that come with a date only are shown by weekday.
 
-**How long they take.** Days and visits from the first visit to the first payment, and how many paid on their first visit. Without consent the first visit that is known is the one on the day of the signup, so the real time is longer rather than shorter. The page says for how many customers the first visit is known.
+**How long they take.** Days and visits from the first visit to the first payment, and how many paid on their first visit. Every visit counts here, also those to use the product. Revenue counts only the visits that can have brought somebody, so its number is lower. Without consent the first visit that is known is the one on the day of the signup, so the real time is longer rather than shorter. The page says for how many customers the first visit is known.
 
 **Who comes back.** New and returning visitors over time, and how many pages each opened. That is known for people who signed in or [agreed to be recognised](tracking.md#returning-visitors). Without either, everybody is new on the next day, and they stand under "Not known". To see only one kind on another page, use the filter "Number of visits".
 

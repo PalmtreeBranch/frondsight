@@ -47,7 +47,7 @@ export function originsOf({ rows, totals }: Pick<SourceReport, "rows" | "totals"
   };
 }
 
-interface Buyer { who: string; at: number; /** From the first visit to the first payment. Null when no visit is known. */ days: number | null; visits: number | null; /** In the period. */ revenue: number }
+interface Buyer { who: string; at: number; /** From the first visit to the first payment. Null when no visit is known. */ days: number | null; /** All visits up to then, also those of somebody who uses the product already. */ visits: number | null; /** In the period. */ revenue: number }
 /** Payments by weekday from Monday on, and by blocks of four hours, on the clocks of the site. */
 export interface Cell { payments: number; revenue: number }
 export interface Bought { buyers: Buyer[]; /** The first payments of customers, and all of them. */ first: Cell[][]; all: Cell[][]; truncated: boolean }
@@ -68,8 +68,16 @@ export async function boughtIn(site: Site, range: Range, filters: Filters = {}):
     add(all, count, gross);
     if (fresh > 0) add(first, 1, fresh);
   }
-  const buyers = customers.flatMap(({ who, at }) => { const path = way(who, at); return partOf(path, "first", narrowed) ? [{ who, at, days: path.length ? Math.max(0, (at - path[0].at) / DAY) : null, visits: path.length || null, revenue: revenue.get(who) ?? 0 }] : []; });
+  const theirs = customers.filter(({ who, at }) => partOf(way(who, at), "first", narrowed)), seen = await visitsUntil(site.id, theirs);
+  const buyers = theirs.map(({ who, at }): Buyer => { const own = seen.get(who); return { who, at, days: own ? Math.max(0, (at - own.first) / DAY) : null, visits: own?.visits ?? null, revenue: revenue.get(who) ?? 0 }; });
   return { buyers, first, all, truncated };
+}
+/** How often each of them had come up to a moment. The way that has the credit leaves out who comes back directly, so it cannot say that. */
+async function visitsUntil(siteId: string, people: { who: string; at: number }[]) {
+  const ids = (kind: string) => people.map(({ who }) => (who.startsWith(kind) ? who.slice(2) : null)), read = (column: string) => `select s.started_at from frondsight.sessions s where s.site_id = $1 and s.${column} and s.started_at <= t.at`;
+  const rows = people.length ? await ask<{ n: number; visits: number; first: number }>(siteId, `select t.n::int as n, count(*)::int as visits, (extract(epoch from min(d.started_at)) * 1000)::float8 as first
+    from unnest($2::text[], $3::text[], $4::timestamptz[]) with ordinality as t(a, u, at, n) cross join lateral (${read("account_id = t.a")} union all ${read("user_id = t.u and s.account_id is null")}) d group by 1`, [siteId, ids("a:"), ids("u:"), people.map(({ at }) => new Date(Math.ceil(at)))]) : [];
+  return new Map(rows.map(({ n, ...row }) => [people[n - 1].who, row]));
 }
 
 /** Whether more than half of the payments came at midnight to the second. Those are dates and no times, from a table or a list that knows only the day. */
@@ -85,13 +93,13 @@ export function peakOf(cells: Cell[][]): { day: number; block: number } | null {
 }
 
 export interface Band { label: string; customers: number }
-export interface Taken { /** Of how many customers the first visit is known, and of how many there are. */ known: number; customers: number; days: number | null; visits: number | null; /** How many paid on their first visit. */ atOnce: number; byDays: Band[]; byVisits: Band[] }
+export interface Taken { /** Of how many customers the first visit is known, and of how many there are. */ known: number; customers: number; days: number | null; visits: number | null; /** How many paid on their first visit: they had come once, and paid within a day. Whoever came once and was charged at the end of a trial did not. */ atOnce: number; byDays: Band[]; byVisits: Band[] }
 const DAYS: [label: string, most: number][] = [["The same day", 0], ...Array.from({ length: 10 }, (_, i): [string, number] => [i ? `${i + 1} days` : "1 day", i + 1]), ["11 to 15 days", 15], ["16 to 20 days", 20], ["21 to 30 days", 30], ["Over 30 days", Infinity]];
 const VISITS: [label: string, most: number][] = [...Array.from({ length: 9 }, (_, i): [string, number] => [i ? `${i + 1} visits` : "1 visit", i + 1]), ["10 or more", Infinity]];
 const spread = (bands: [string, number][], values: number[]): Band[] => bands.map(([label, most], i) => ({ label, customers: values.filter(value => value <= most && (!i || value > bands[i - 1][1])).length }));
 export function takenOf(buyers: Pick<Buyer, "days" | "visits">[]): Taken {
   const days = buyers.flatMap(buyer => buyer.days ?? []), visits = buyers.flatMap(buyer => buyer.visits ?? []);
-  return { known: visits.length, customers: buyers.length, days: median(days), visits: median(visits), atOnce: visits.filter(value => value === 1).length, byDays: spread(DAYS, days.map(Math.floor)), byVisits: spread(VISITS, visits) };
+  return { known: visits.length, customers: buyers.length, days: median(days), visits: median(visits), atOnce: buyers.filter(({ days, visits }) => visits === 1 && days! < 1).length, byDays: spread(DAYS, days.map(Math.floor)), byVisits: spread(VISITS, visits) };
 }
 
 /** The latest so many customers are looked at, each for so many days before the first payment. */
@@ -127,7 +135,8 @@ export async function doneBefore(site: Site, range: Range, buyers: Buyer[], own:
 /** Accounts that began in the period, those that paid beside those that did not, as `drivers` compares them in a funnel. */
 async function compare(site: Site, range: Range, filters: Filters) {
   const params = new Params(), began = "coalesce(a.created_at, a.first_seen_at)", id = params.add(site.id), from = params.add(range.from), to = params.add(range.to), passes = accountSql(params, site.id, filters).map(test => ` and ${test}`).join("");
-  const rows = await ask<{ id: string; began: Date; won: Date | null }>(site.id, `select a.id, a.began, ${paidSql(site, id, "a.id")} as won
+  // What was read in the hours before the signup belongs to it. Of whoever agreed, visits long before are known as well, and those would make the first hours of the two sides something else.
+  const rows = await ask<{ id: string; began: Date; won: Date | null }>(site.id, `select a.id, least(a.began, (select min(s.started_at) from frondsight.sessions s where s.site_id = ${id} and s.account_id = a.id and s.started_at > a.began - interval '1 day')) - interval '1 millisecond' as began, ${paidSql(site, id, "a.id")} as won
     from (select a.id, ${began} as began from frondsight.accounts a where a.site_id = ${id} and not a.excluded and ${began} >= ${from} and ${began} < ${to}${passes} order by 2 desc limit ${COMPARED}) a`, params.values);
   const took = rows.flatMap(({ began, won }) => (won ? Math.max(0, won.getTime() - began.getTime()) : [])).sort((a, b) => a - b), now = new Date();
   // Everybody is watched until a quarter of the customers had paid, and whoever is younger than that has not had the time.

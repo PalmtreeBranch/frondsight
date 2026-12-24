@@ -29,7 +29,7 @@ import styles from "./buyers.module.css";
 interface Props { address: string; site: Site; range: Range; query: Query; filters: Filters; viewer: Viewer; manage: boolean }
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], HOURS = Array.from({ length: BLOCKS }, (_, i) => [`${String(i * 4).padStart(2, "0")}:00`, i === BLOCKS - 1 ? "midnight" : `${String(i * 4 + 4).padStart(2, "0")}:00`]);
 const NOTHING = "Nothing stands out yet.";
-const days = (value: number) => (value < 1 ? "on the same day" : `within ${several(Math.round(value), "day")}`);
+const days = (value: number) => (value < 1 ? "on the same day" : `within ${several(Math.ceil(value), "day")}`);
 const Says = ({ children }: { children: ReactNode }) => <p className={styles.says}>{children}</p>;
 const Waiting = (busy?: string) => <div className={ui.card} aria-busy={!busy}><p className={ui.hint}>{busy ?? "Working it out…"}</p></div>;
 
@@ -51,7 +51,7 @@ export function Parts(props: Props) {
     <Section title="When they pay" hint={`By the clock of the site, ${site.timezone.replace(/_/g, " ")}.`}>
       <Part address={address} instead={Waiting}>{async () => { const [found, dates] = await Promise.all([bought, onlyDates(site, range)]); return <When {...props} bought={found} dates={dates} />; }}</Part>
     </Section>
-    <Section title="How long they take" hint="From the first visit that we know to the first payment.">
+    <Section title="How long they take" hint="From the first visit that we know to the first payment. Every visit counts, also those to use the product.">
       <Part address={address} instead={Waiting}>{async () => <Long {...props} bought={await bought} />}</Part>
     </Section>
     <Section title="Who comes back" hint="All visitors of this period, and whether they had been here before.">
@@ -115,7 +115,7 @@ function Did({ site, query, found: { rows, customers, compared }, nouns }: Props
   return <>
     <Says>{clear ? <>“{clear.label}” goes together with paying the most. {why(clear)}</> : `${outOf(rows[0].customers, customers)} customers had “${rows[0].label}” before they paid.`}</Says>
     <Table label="What customers did before they paid" names head={[{ label: "What" }, { label: "Of those who paid", num: true }, { label: "How often", num: true }, { label: "Revenue", num: true }, ...(beside ? [{ label: "Beside the others" }] : [])]}>
-      {rows.map(row => <tr key={row.label}>
+      {rows.map((row, i) => <tr key={i}>
         <td><Link className={ui.rowLink} href={row.step.event ? carry(`/${site.id}/events/${encodeURIComponent(row.step.event)}`, query) : carry(`/${site.id}/visits`, query, { page: row.step.page! })}>{row.label}</Link></td>
         <td className={ui.num}>{percent(row.share)}</td><td className={ui.num}>{part(row.times)} {part(row.times) === "1" ? "time" : "times"}</td><td className={ui.num}>{money(Math.round(row.revenue), site.currency)}</td>
         {beside && <td className={styles.wide}>{row.beside ? <>{OFTEN[row.beside.says]}<span className={ui.cellSub}>{hundred(row.beside.paid)} of 100 who paid later, {hundred(row.beside.others)} of 100 others</span></> : <span className={ui.muted}>Too few did it, or too few did not</span>}</td>}
@@ -150,7 +150,7 @@ function Long({ site, query, bought }: Props & { bought: Bought }) {
   const taken = takenOf(bought.buyers), { known, customers } = taken;
   if (!known) return <p className={cx(ui.card, ui.hint)}>{customers ? "Of none of these customers a visit is known, so nobody can say how long they took." : "Nobody became a customer in this period."}</p>;
   return <>
-    <Says>Half of them pay {days(taken.days!)}, and after {several(Math.round(taken.visits!), "visit")}. {count(taken.atOnce)} of {count(known)} paid on their first visit.</Says>
+    <Says>Half of them pay {days(taken.days!)}, and within {several(Math.ceil(taken.visits!), "visit")}. {count(taken.atOnce)} of {count(known)} paid on their first visit.</Says>
     <div className={ui.columns}>
       <section className={cx(ui.card, ui.stack)} aria-label="Days to the first payment"><h3 className={ui.cardTitle}>Days to the first payment</h3><Bars rows={taken.byDays.map(({ label, customers }) => ({ label, value: customers }))} /></section>
       <section className={cx(ui.card, ui.stack)} aria-label="Visits to the first payment"><h3 className={ui.cardTitle}>Visits to the first payment</h3><Bars rows={taken.byVisits.map(({ label, customers }) => ({ label, value: customers }))} /></section>
