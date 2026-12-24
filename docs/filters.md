@@ -42,6 +42,7 @@ The button with the calendar chooses the period of a report, and the arrows besi
 - **Last 30 minutes** shows each minute and renews itself.
 - **Last 3 months**, 6 and 12 months begin with the first day of a month and count the month that goes on.
 - A star puts a period beside the button, up to five of them.
+- **Compare with** holds a period against the one before it, or against the same days a year earlier. Below the choice stands which days those are.
 - Drag across a chart to look at a part of it. A double click opens one month, one day or one hour. Up to three hours are drawn minute by minute. **Reset period** leads back.
 - An address can name moments too: `?from=2026-12-01T09:00Z&to=2026-12-01T11:00Z`. The time needs its zone. What stands in `to` does not count any more.
 

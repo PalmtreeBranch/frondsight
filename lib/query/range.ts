@@ -173,22 +173,31 @@ export function beside(range: Pick<Range, "key" | "from" | "to" | "months" | "un
   return known ? { range: known.key, from: null, to: null } : { range: "custom", from, to };
 }
 
+/** The days that a period is held against, such as "26 Oct to 24 Nov 2026, until 12:47". The time of day stands there where a day does not count whole. Null when it is held against nothing. */
+export function againstOf({ versus, previousFrom, previousTo }: Pick<Range, "versus" | "previousFrom" | "previousTo">, timeZone: string): string | null {
+  if (versus === "none") return null;
+  const last = new Date(previousTo.getTime() - 1), [first, end] = [previousFrom, last].map(at => localDate(at, timeZone)), [opens, closes] = [previousFrom, previousTo].map(at => (sinceMidnight(at, timeZone) ? clockOf(at, timeZone) : null));
+  const day = (at: Date, year = true) => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) }).format(at), one = first.day === end.day && first.month === end.month && first.year === end.year, begins = day(previousFrom, first.year !== end.year);
+  if (opens) return one ? `${day(last)}, ${opens} to ${closes ?? "24:00"}` : `${begins}, ${opens} to ${day(last)}, ${closes ?? "24:00"}`;
+  return `${one ? "" : `${begins} to `}${day(last)}${closes ? `, until ${closes}` : ""}`;
+}
+
 /** What a chart has to know about its period, in days of the site's time zone. */
 export interface ChartPeriod {
-  bucket: Bucket; buckets: Bucket[]; usual: Bucket; versus: Versus; first: string; last: string; running: boolean;
+  bucket: Bucket; buckets: Bucket[]; usual: Bucket; versus: Versus; /** As from `againstOf`. */ against: string | null; first: string; last: string; running: boolean;
   /** Where the first point begins, when each stands for an hour or a minute. Without it nobody gets closer than a day. */ start?: number;
   /** It moves on with every minute, and stays the same period. */ renews?: boolean;
 }
 export const chartPeriod = (range: Range, timeZone: string): ChartPeriod => ({
-  bucket: range.bucket, buckets: range.buckets, usual: range.usual, versus: range.versus, first: isoDate(range.from, timeZone), last: isoDate(new Date(range.to.getTime() - 1), timeZone), running: isRunning(range),
+  bucket: range.bucket, buckets: range.buckets, usual: range.usual, versus: range.versus, against: againstOf(range, timeZone), first: isoDate(range.from, timeZone), last: isoDate(new Date(range.to.getTime() - 1), timeZone), running: isRunning(range),
   ...(range.bucket === "minute" || range.bucket === "hour" ? { start: slotsOf({ ...range, to: new Date(range.from.getTime() + 1) }, timeZone)[0].start } : {}), ...(range.key === "30m" ? { renews: true } : {}),
 });
 
 /** What the heading of a page says about its period, and where its arrows lead. The browser works it out as well, for a page that is still on its way. */
-export interface Heading { value: RangeKey; label: string; from: string; to: string; versus: Versus; earlier: RangeAddress | null; later: RangeAddress | null }
+export interface Heading { value: RangeKey; label: string; from: string; to: string; versus: Versus; /** As from `againstOf`. */ against: string | null; earlier: RangeAddress | null; later: RangeAddress | null }
 export function headingOf(range: Range, timeZone: string, now = new Date()): Heading {
-  const { first, last, versus } = chartPeriod(range, timeZone);
-  return { value: range.key, label: range.label, from: first, to: last, versus, earlier: beside(range, -1, timeZone, now), later: beside(range, 1, timeZone, now) };
+  const { first, last, versus, against } = chartPeriod(range, timeZone);
+  return { value: range.key, label: range.label, from: first, to: last, versus, against, earlier: beside(range, -1, timeZone, now), later: beside(range, 1, timeZone, now) };
 }
 
 /** The period before, as a range of its own. */

@@ -115,13 +115,13 @@ export function MetricBoard({ label, metrics, results = [], aim = null, remember
         <div className={styles.legend}>
           {!picked && <><span className={styles.heroValue}>{metric.format(totals[base.key] ?? 0)}</span>{earlier && <Change value={totals[base.key] ?? 0} previous={previousTotals[base.key] ?? 0} unit={base.unit} currency={currency} lowerIsBetter={base.lowerIsBetter} />}<span>{(totals[base.key] === 1 ? base.label.replace(/s$/, "") : base.label).toLowerCase()} in this period</span></>}
           {bars && <><span className={styles.key}><i className={styles.swatch} />{base.label}</span>{bars.parts.map((name, k) => (k && !bars.points.some(point => point.parts[k]) ? null : <span key={name} className={styles.key}><i className={styles.barSwatch} data-part={k} />{name}</span>))}</>}
-          {earlier && <span className={styles.prevNote}>{before} <b>{metric.format(strip.previous && typeof strip.previous === "object" ? strip.previous[base.key] ?? 0 : 0)}</b></span>}
+          {earlier && <span className={styles.prevNote} title={period.against ?? undefined}>{before} <b>{metric.format(strip.previous && typeof strip.previous === "object" ? strip.previous[base.key] ?? 0 : 0)}</b></span>}
         </div>
         <div className={styles.chartTools}>
           {search.get("range") === "custom" ? <Button variant="ghost" size="sm" onClick={() => { setOutside(null); set(outside ?? { range: null, from: null, to: null }); }}>Reset period</Button> : zoom && <span className={styles.chartHint}>Drag across the chart to zoom</span>}
           {tools}
           {period.buckets.length > 1 && <DropdownMenu label={BUCKETS[period.bucket]} name={`Points of the chart, ${BUCKETS[period.bucket].toLowerCase()}`} items={period.buckets.map(bucket => ({ label: BUCKETS[bucket], icon: bucket === period.bucket ? <Icon icon={Tick02Icon} size={16} /> : <></>, onSelect: () => { const other = bucket === period.usual ? null : bucket; set({ per: other }); /* What suits an hour or two says nothing about other periods. */ if (!period.buckets.includes("minute")) keep({ per: other }); } }))} />}
-          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} checked={compare} onCheckedChange={on => setCompare(on || null)} />}
+          {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}${period.against ? `, ${period.against}` : ""}`} title={period.against ?? undefined} checked={compare} onCheckedChange={on => setCompare(on || null)} />}
         </div>
       </div>
       <MainChart points={line} metric={metric} bars={bars} about={result && base.key !== "rate" ? index => rateText(result, points[index].values, currency) : undefined} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${period.renews ? "now" : points[0]?.at}-${points.length}`} onZoom={onZoom} opens={opens ? `Double-click to open this ${bucket}` : undefined} marks={marks} onMark={onMark} />

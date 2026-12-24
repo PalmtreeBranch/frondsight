@@ -265,6 +265,15 @@ describe("ranges", () => {
     const now = new Date("2026-12-23T09:10:40Z"), start = (input: object) => { const { start, renews } = chartPeriod(resolveRange(input, zone, now), zone); return [start && new Date(start).toISOString(), renews]; };
     expect(start({ range: "today" })).toEqual(["2026-12-22T23:00:00.000Z", undefined]); expect(start({ range: "30m" })).toEqual(["2026-12-23T08:41:00.000Z", true]); expect(start({ range: "30d" })).toEqual([undefined, undefined]);
   });
+  it("names the days that a period is held against, and the time of day where one of them does not count whole", () => {
+    const now = new Date("2026-12-24T11:47:10Z"), against = (input: object, place = zone) => chartPeriod(resolveRange(input, place, now), place).against;
+    expect(against({ range: "30d" })).toBe("26 Oct to 24 Nov 2026, until 12:47"); expect(against({ range: "30d", versus: "year" })).toBe("25 Nov to 24 Dec 2025, until 12:47"); expect(against({ range: "today" })).toBe("23 Dec 2026, until 12:47"); expect(against({ range: "yesterday" })).toBe("22 Dec 2026");
+    expect(against({ from: "2026-12-01", to: "2026-12-10" })).toBe("21 Nov to 30 Nov 2026"); expect(against({ from: "2026-02-01", to: "2026-02-28" })).toBe("1 Jan to 31 Jan 2026"); expect(against({ from: "2026-01-05", to: "2026-01-14" })).toBe("26 Dec 2025 to 4 Jan 2026"); expect(against({ from: "2026-12-05", to: "2026-12-05" })).toBe("4 Dec 2026");
+    expect(against({ range: "24h" })).toBe("22 Dec, 13:00 to 23 Dec 2026, 12:47"); expect(against({ range: "30m" })).toBe("24 Dec 2026, 11:48 to 12:17"); expect(against({ from: "2026-12-10T22:00Z", to: "2026-12-10T23:00Z" })).toBe("10 Dec 2026, 22:00 to 23:00"); expect(against({ from: "2026-12-11T00:00+01:00", to: "2026-12-11T06:00+01:00" })).toBe("10 Dec 2026, 18:00 to 24:00");
+    for (const input of [{ range: "all" }, { range: "7d", versus: "none" }]) expect(against(input)).toBeNull();
+    // Where the clocks jump over midnight, a day that begins at one o'clock is a whole one.
+    expect(against({ from: "2026-09-07", to: "2026-09-07" }, "America/Santiago")).toBe("6 Sept 2026");
+  });
   it("accepts custom dates and ignores nonsense", () => {
     expect(resolveRange({ from: "2026-11-01", to: "2026-11-30" }, "UTC", new Date("2026-12-22T09:00:00Z")).to.toISOString()).toBe("2026-12-01T00:00:00.000Z");
     expect(resolveRange({ from: "2026-12-01", to: "2026-11-30" }, "UTC").key).toBe("30d");

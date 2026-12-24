@@ -95,7 +95,7 @@ function Periods({ value, closer, onPick }: { value: RangeKey; closer: boolean; 
  * the next time. A press is seen here at once, so an arrow can be pressed again and again until the period is the right one.
  */
 export function RangePicker({ page, timezone, now, added, closer = true }: { /** What the page is about. */ page: Heading; timezone: string; /** The clock of the server. */ now: string; added: Added; /** Whether the last 30 minutes can be chosen. */ closer?: boolean }) {
-  const { search, set, pending } = useQuery(), { value, label, from, to, versus, earlier, later } = usePeriod(page, timezone, now, search, pending), today = isoDate(new Date(now), timezone), keep = useKeep(), stars = useStars()?.[0] ?? [], [open, setOpen] = useState(false), [dates, setDates] = useState({ from, to });
+  const { search, set, pending } = useQuery(), { value, label, from, to, versus, against, earlier, later } = usePeriod(page, timezone, now, search, pending), today = isoDate(new Date(now), timezone), keep = useKeep(), stars = useStars()?.[0] ?? [], [open, setOpen] = useState(false), [dates, setDates] = useState({ from, to });
   useNamed(added);
   // Half an hour is over soon, so the page moves on with the clock.
   useRefresh(value === "30m" && !pending ? 60_000 : null);
@@ -116,7 +116,7 @@ export function RangePicker({ page, timezone, now, added, closer = true }: { /**
           </div>
           <Button type="submit" variant="secondary" size="sm">Show these dates</Button>
         </form>
-        {value !== "all" && <><hr className={ui.divider} /><Select label="Compare with" value={versus} onValueChange={next => { const other = next === "before" ? null : next as "year" | "none"; set({ versus: other }); keep({ versus: other }); }} options={Object.entries(VERSUS).map(([key, name]) => ({ value: key, label: name }))} /></>}
+        {value !== "all" && <><hr className={ui.divider} /><Select label="Compare with" value={versus} onValueChange={next => { const other = next === "before" ? null : next as "year" | "none"; set({ versus: other }); keep({ versus: other }); }} options={Object.entries(VERSUS).map(([key, name]) => ({ value: key, label: name }))} />{against && <p className={ui.hint}>{against}</p>}</>}
       </div>
     </Panel>
     </Popover>{beside("Later period", ArrowRight01Icon, later)}</div>
