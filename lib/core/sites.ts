@@ -12,6 +12,7 @@ export interface Site {
   /** Whether accounts are rated by how likely they are to pay. Null is by itself, which means where accounts are not single people. */ score: boolean | null; own_accounts: boolean;
   /** Pages, addresses, countries and hosts that are not counted. Only admins may read the addresses. */ left_out: LeftOut;
   /** Amounts in other currencies are counted in that of the site. */ convert: boolean;
+  /** Whether ad click ids (gclid/msclkid/gbraid/wbraid) are kept for consented visitors for 90 days for offline conversion exports. */ keep_click_ids: boolean;
   /** Set while the history is being sorted by rules that were changed. */
   unsorted_at: Date | null;
 }

@@ -43,6 +43,16 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   else if (own) console.info(`[frondsight] Visits from this browser are ${muted() ? "left out" : "counted"}.`);
   let from: string | undefined;
   try { from = new URL(document.referrer).origin; } catch { /* nobody did, or the browser keeps it to itself */ }
+  /** Click ids kept in memory on the landing page and sent only when the visitor has agreed to a lasting id. */
+  const readClicks = (search: string): Record<string, string> | undefined => {
+    const query = new URLSearchParams(search), found: Record<string, string> = {};
+    for (const key of ["gclid", "gbraid", "wbraid", "msclkid"]) {
+      const val = query.get(key);
+      if (val && /^[A-Za-z0-9][A-Za-z0-9_-]{9,499}$/.test(val)) found[key] = val;
+    }
+    return Object.keys(found).length ? found : undefined;
+  };
+  let pendingClicks = readClicks(location.search);
   /** How a page was reached: the site that linked here, and the campaign in the address. */
   const arrival = (): Record<string, string | undefined> => {
     const query = new URLSearchParams(at!.search);
@@ -70,7 +80,9 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     if (muted()) return;
     let zone: string | undefined;
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* old browser */ }
-    const body = JSON.stringify({ s: site, n: name, u: location.origin + scrub(here()), p: props, uid, aid, vid, vn: justAgreed, tz: zone, w: innerWidth, k: key, ...entry });
+    const cid = vid ? pendingClicks : undefined;
+    if (cid) pendingClicks = undefined;
+    const body = JSON.stringify({ s: site, n: name, u: location.origin + scrub(here()), p: props, uid, aid, vid, vn: justAgreed, cid, tz: zone, w: innerWidth, k: key, ...entry });
     // A plain text request that outlives the page and brings no cookies. A beacon always brings them, and the usual block lists
     // stop every beacon to another domain while the browser says it was sent. Only browsers that lack keepalive still use one.
     if ("keepalive" in Request.prototype) fetch(endpoint, { method: "POST", body, keepalive: true, mode: "no-cors", credentials: "omit" }).catch(() => {});

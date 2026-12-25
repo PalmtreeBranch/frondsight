@@ -33,6 +33,8 @@ export interface BrowserHit {
   us?: string; um?: string; uc?: string; ut?: string; ux?: string;
   /** The name of an ad platform's mark, and the campaign's number. */
   ci?: string; ui?: string;
+  /** Ad click id values sent only for consented visitors. */
+  cid?: Record<string, unknown>;
   /** 1 on the page where the visitor just agreed to a lasting id. */
   vn?: number;
 }
@@ -42,6 +44,16 @@ export type HitAnswer = HitResult | "unknown-site" | "site-full" | "busy";
 
 const hitOf = (text: string): (BrowserHit & { s: string }) | undefined => { const hit = parse(text); return hit && typeof hit === "object" && typeof hit.s === "string" && hit.s.length <= 80 ? hit : undefined; };
 const lastingId = (vid: unknown) => (typeof vid === "string" && /^[A-Za-z0-9-]{16,40}$/.test(vid) ? `p${vid}` : null);
+const CLICK_KEYS = ["gclid", "gbraid", "wbraid", "msclkid"] as const;
+function cleanClickIds(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out: Record<string, string> = {};
+  for (const key of CLICK_KEYS) {
+    const val = (raw as Record<string, unknown>)[key];
+    if (typeof val === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{9,499}$/.test(val)) out[key] = val;
+  }
+  return Object.keys(out).length ? out : null;
+}
 /** Who somebody is, and that a page is still open, is worth knowing but no event. */
 const isEvent = (name: string) => name !== "$ping" && name !== "$identify";
 
@@ -139,6 +151,7 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
   const outside = referrerHost && !internal && !passedThrough(referrerHost) ? referrerHost : null;
   const given = internal ? {} as BrowserHit : hit;
   const clickId = markOf(given.ci);
+  const clickIds = site.keep_click_ids && persistent ? cleanClickIds(given.cid) : null;
   // The mark of an ad says who sent the visitor, also when nobody wrote a source on the link.
   const utm = { source: cleanCampaign(given.us) ?? (clickId ? MARKS[clickId].source : null), medium: cleanCampaign(given.um), content: cleanCampaign(given.ut), term: cleanCampaign(given.ux) };
   const place = placeFor(headers, address), country = place.country ?? countryOfZone(typeof hit.tz === "string" ? hit.tz : undefined);
@@ -182,18 +195,20 @@ export async function recordBrowserHit(site: Site, hit: BrowserHit, headers: Hea
     }
 
     const isPage = name === "$pageview", isIdentify = name === "$identify";
+    const clickJson = clickIds ? JSON.stringify(clickIds) : null;
     if (!session) {
       await db.query(
         `insert into frondsight.sessions (id, site_id, visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path, channel, referrer_host,
-           utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os, auto_channel, click_id, campaign_id, auto_campaign, hostname, region, city, lat, lon)
-         values ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`,
-        [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, campaign.name, utm.content, utm.term, country, device, browser, os, autoChannel, clickId, campaign.id, campaign.auto, hostname, place.region, place.city, place.lat, place.lon]);
+           utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os, auto_channel, click_id, campaign_id, auto_campaign, hostname, region, city, lat, lon, click_ids)
+         values ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30::jsonb)`,
+        [sessionId, site.id, visitorId, userId, accountId, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, channel, outside, utm.source, utm.medium, campaign.name, utm.content, utm.term, country, device, browser, os, autoChannel, clickId, campaign.id, campaign.auto, hostname, place.region, place.city, place.lat, place.lon, clickJson]);
       if (isIdentify) tallyRoom(db, VISIT, true);
     } else {
       await db.query(
         `update frondsight.sessions set last_at = greatest(last_at, $3), pageviews = pageviews + $4, custom_events = custom_events + $5, exit_path = $6,
-           user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8) where site_id = $1 and id = $2`,
-        [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId]);
+           user_id = coalesce(user_id, $7), account_id = coalesce(account_id, $8),
+           click_ids = case when $9::jsonb is null then click_ids else coalesce(click_ids, '{}'::jsonb) || $9::jsonb end where site_id = $1 and id = $2`,
+        [site.id, session.id, now, isPage ? 1 : 0, isPage || isIdentify ? 0 : 1, path, userId, accountId, clickJson]);
     }
 
     if (name === LEAD) await savePageLead(db, site.id, { at: now, props, visitorId, sessionId, userId: userId ?? session?.user_id ?? null, accountId: accountId ?? session?.account_id ?? null, path, hostname }, again);
