@@ -52,6 +52,7 @@ Every install has these pages at `/docs`, with a search and its own address in t
 ## Programs
 
 - [Ask from Claude and others](claude.md): The same reports for Claude, ChatGPT, Codex, Cursor and whatever else speaks MCP.
+- [In the terminal](terminal.md): Every report as a command, and most changes, from one file that your FrondSight hands out.
 - [The API](api.md): Every report, and every address that takes data, with settings, fields and examples.
 
 ## Run it yourself

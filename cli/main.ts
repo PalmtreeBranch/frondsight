@@ -9,7 +9,7 @@ import { csv, draw, listsOf, mainOf, pairs } from "./draw.ts";
 import { connection, forget, keep, known, remember, writeAside, type Connection } from "./keep.ts";
 import { isAppToken, leave, withBrowser, withKey } from "./login.ts";
 import { Stop } from "./stop.ts";
-import { broken, clean, cleanJson, left } from "./text.ts";
+import { broken, clean, cleanJson, cut, left } from "./text.ts";
 import { createHash } from "node:crypto";
 
 const { env, stdin, stdout, stderr } = process, DAY = 86_400_000;
@@ -184,7 +184,8 @@ const table = (rows: [string, string][]) => { const most = Math.max(...rows.map(
 async function help([asked]: string[], from?: Known): Promise<void> {
   const own = table([...Object.entries(OWN), ["--version", "Which version this is, and which one your FrondSight has"]]), known = from ?? (who() ? (await here()).list : undefined);
   if (!known) { if (asked && !(asked in OWN)) throw signIn(); return print(`Your FrondSight in the terminal.\n\nBegin with: frondsight login https://analytics.example.com\n\n${own}`); }
-  const all = known.commands, line = (one: Command): [string, string] => [wordOf(one, all), clean(one.title)];
+  // The short word where there is one, and what stands first in the description, as far as it goes into a line.
+  const all = known.commands, line = (one: Command): [string, string] => [Object.entries(SHORT).find(([, { name, by }]) => name === one.name && !by)?.[0] ?? wordOf(one, all), cut(/^.*?[.:](?= |$)/s.exec(clean(one.description))?.[0].slice(0, -1) || clean(one.title), Math.max(30, Math.min(columns() ?? 100, 100) - 26))];
   if (!asked) {
     const changes = all.filter(({ kind, open }) => kind === "change" && open), closed = all.filter(({ open }) => !open).length;
     return print(`Your FrondSight in the terminal. frondsight help <command> says more about one.\n\nReports\n${table(all.filter(({ kind, open, name }) => kind === "report" && open && name !== "whoami").map(line))}\n\nShort for a breakdown: ${broken(Object.entries(SHORT).filter(([, { by }]) => by).map(([word]) => word).join(", "), Math.min(columns() ?? 100, 100))}\n${changes.length ? `\nChanges\n${table(changes.map(line))}\n` : ""}\nThis program\n${own}${closed ? `\n\n${page(`${closed} more need rights that this connection does not have.`)}` : ""}`);

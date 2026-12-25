@@ -167,4 +167,6 @@ curl "https://analytics.example.com/api/v1/reports/get_sources?by=utm_campaign&r
 
 Three reports are for programs alone: [`list_people`](people.md#from-a-program), [`list_shares`](sharing.md#from-a-program) and [`get_delivery`](alerts.md#from-a-program). An assistant is not told who works with you, or an address that shows your numbers.
 
+Or [in the terminal](terminal.md), where the same question is `frondsight sources utm_campaign --range 90d --country SE`.
+
 [The API](api.md) has every setting and every field, with examples.

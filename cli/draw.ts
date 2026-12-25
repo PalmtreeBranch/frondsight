@@ -89,7 +89,7 @@ const isFunnel = (value: unknown): value is Row[] => isRows(value) && value.ever
 function funnel(steps: Row[], answer: Row, look: Look): string[] {
   const width = look.width ?? 100, some = (step: Row, name: string) => typeof step[name] === "number", labels = steps.map((step, i) => `${i + 1} ${clean(step.label)}`), counts = steps.map(({ count }) => plain(count as number)), most = Math.max(...counts.map(wide));
   const more = (step: Row, i: number) => [...(i && some(step, "fromPrevious") ? [`${text("fromPrevious", step.fromPrevious)} of the step before`] : []), ...(i && some(step, "dropped") ? [`${plain(step.dropped as number)} stopped`] : []), ...(step.waiting ? [`${plain(step.waiting as number)} still have time`] : []), ...(some(step, "medianSeconds") ? [`usually after ${lasting(step.medianSeconds as number)}`] : []), ...(some(step, "revenue") ? [`revenue ${plain(step.revenue as number)}`] : [])].join(", ");
-  const name = Math.min(look.width === undefined ? Infinity : Math.max(12, Math.floor(width * 0.4)), Math.max(...labels.map(wide))), room = Math.min(40, Math.max(4, width - name - most - 11)), first = Math.max(1, steps[0].count as number);
+  const name = Math.min(look.width === undefined ? Infinity : Math.max(12, Math.floor(width * 0.4)), Math.max(...labels.map(wide))), room = Math.min(40, Math.max(4, width - name - most - 12)), first = Math.max(1, steps[0].count as number);
   const lines = steps.flatMap((step, i) => {
     const bar = Math.round((Math.min(first, step.count as number) / first) * room), drawn = "█".repeat(step.count ? Math.max(1, bar) : 0), told = more(step, i);
     return [`${left(cut(labels[i], name), name)}  ${left(drawn, room)}  ${right(counts[i], most)}  ${right(text("fromStart", step.fromStart), 6)}`.trimEnd(), ...(told ? broken(told, width - 2).split("\n").map(line => (look.colour ? `\x1b[2m  ${line}\x1b[22m` : `  ${line}`)) : [])];
@@ -153,7 +153,8 @@ export function draw(answer: unknown, look: Look): string {
       else single.push([key, value, old]);
     }
     const known = single.filter(([, value]) => value !== null);
-    if (known.length) parts.push([...(outer ? [] : [bold(name)]), ...facts(isFunnel(row.steps) ? known.filter(([key]) => !["entered", "completed", "medianSeconds", "revenuePerStart"].includes(key)) : single)]);
+    if (isFunnel(row.steps)) parts.push([bold(clean(row.name ?? "Funnel"))]);
+    else if (known.length) parts.push([...(outer ? [] : [bold(name)]), ...facts(single)]);
     for (const work of later) work();
   }
 

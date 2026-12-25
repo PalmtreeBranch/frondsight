@@ -167,7 +167,7 @@ A script can run twice: when a site of yours has the domain already, the answer 
 
 A key makes no key that may do more than itself, opens other sites or lasts longer. It changes and renews only what was made with it, and it can end any key that does no more than itself. So when it leaks, revoke it, and nothing that it gave out opens any more.
 
-`GET /api/v1/reports` and `GET /api/v1/changes` list everything there is, with the settings of each, and `open` says whether your key may do it.
+`GET /api/v1/reports` and `GET /api/v1/changes` list everything there is, with the settings of each, `open` says whether your key may do it, and `scope` whether it is about one site or about the workspace, where no site is named. [The program for the terminal](terminal.md) makes its commands from these two lists.
 
 ## Raw rows every night
 

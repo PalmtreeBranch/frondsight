@@ -234,7 +234,7 @@ docker compose exec db psql -U frondsight -d frondsight -c "drop schema frondsig
 
 ## When something is wrong
 
-`docker compose ps` shows what runs, and `docker compose logs app` why it does not.
+`docker compose ps` shows what runs, and `docker compose logs app` why it does not. The lines with `scripts/frondsight.ts` below are the commands of the server, for whoever runs it. The [program for the terminal](terminal.md) is another one: it asks for reports, and works from any computer.
 
 | What you see | What to do |
 | --- | --- |

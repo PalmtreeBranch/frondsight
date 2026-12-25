@@ -28,7 +28,7 @@ Stay if one page with visitors, sources and pages is what you open in the mornin
 | When a browser blocks the script | {names} | A switch in their plugin for WordPress, a proxy that you set up yourself, or one that they run with Enterprise | https://plausible.io/docs/proxy/introduction | 2026-12-24 |
 | How long visits and events stay | {history}. Totals by day, accounts and payments stay as long as you do. | For as long as you are a customer | https://plausible.io/data-policy | 2026-12-24 |
 | What you can take along | Every visit, event, payment and account, as files, on any day | All figures as CSV files. Single events come with Enterprise. | https://plausible.io/docs/export-stats | 2026-12-24 |
-| API and assistants | [An API](/docs/api) for every report, and [assistants over MCP](/docs/claude), in every plan | An API for the reports with Business, and assistants over MCP in every plan | https://plausible.io/docs/stats-api | 2026-12-24 |
+| API and assistants | [An API](/docs/api) for every report, [commands for the terminal](/docs/terminal), and [assistants over MCP](/docs/claude), in every plan | An API for the reports with Business, and assistants over MCP in every plan | https://plausible.io/docs/stats-api | 2026-12-24 |
 | Source code, and a server of your own | Open source. [On your own server](/docs/hosting) it is free and has every report. | Open source. On your own server it lacks funnels, user journeys and revenue. | https://plausible.io/self-hosted-web-analytics | 2026-12-24 |
 | Where the data lies | {region} | The EU, "on infrastructure owned by European companies" | https://plausible.io/data-policy | 2026-12-24 |
 

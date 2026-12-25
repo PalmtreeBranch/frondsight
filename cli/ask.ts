@@ -54,7 +54,7 @@ export interface Answer { text: string; value: any }
 export interface Server {
   address: string;
   list(): Promise<Command[]>;
-  ask(command: Pick<Command, "name" | "kind" | "place">, given: Record<string, unknown>, site?: string): Promise<Answer>;
+  ask(command: Pick<Command, "name" | "kind" | "place" | "alone">, given: Record<string, unknown>, site?: string): Promise<Answer>;
 }
 
 /** With a key: the API, like every other program. */
@@ -89,11 +89,11 @@ function overMcp(now: Connection, call: Call): Server {
   return {
     address,
     async list() {
-      const { tools } = await speak("tools/list", {}) ?? {};
-      return (Array.isArray(tools) ? tools : []).map((one: any): Command => { const { site, dry: _, ...settings } = one.inputSchema?.properties ?? {}; return { name: String(one.name), kind: one.annotations?.readOnlyHint === false ? "change" : "report", title: String(one.title ?? one.name), description: String(one.description ?? ""), settings, required: (one.inputSchema?.required ?? []).filter((name: string) => name !== "site"), open: true, destroys: one.annotations?.destructiveHint === true, place: !site }; });
+      const said = (await speak("tools/list", {}))?.tools, tools: any[] = Array.isArray(said) ? said : [], several = tools.some(one => one.inputSchema?.properties?.site);
+      return tools.map((one): Command => { const { site, dry: _, ...settings } = one.inputSchema?.properties ?? {}; return { name: String(one.name), kind: one.annotations?.readOnlyHint === false ? "change" : "report", title: String(one.title ?? one.name), description: String(one.description ?? ""), settings, required: (one.inputSchema?.required ?? []).filter((name: string) => name !== "site"), open: true, destroys: one.annotations?.destructiveHint === true, place: several && !site, ...(several ? {} : { alone: true as const }) }; });
     },
-    async ask({ name, place }, given, site) {
-      const result = await speak("tools/call", { name, arguments: { ...given, ...(site && !place ? { site } : {}) } }), text = String(result?.content?.[0]?.text ?? "");
+    async ask({ name, place, alone }, given, site) {
+      const result = await speak("tools/call", { name, arguments: { ...given, ...(site && !place && !alone ? { site } : {}) } }), text = String(result?.content?.[0]?.text ?? "");
       if (result?.isError) throw new Stop(1, clean(text), { error: text });
       return { text, value: read({ status: 200, text, headers: new Headers() }, address) };
     },

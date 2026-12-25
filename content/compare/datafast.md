@@ -28,7 +28,7 @@ Stay if you want to watch recordings of visits, see on the chart when somebody m
 | When a browser blocks the script | {names} | It can load from a name of your own, with one DNS record, and at times a second one that proves the domain is yours. | https://datafa.st/docs/managed-proxy | 2026-12-24 |
 | How long visits and events stay | {history}. Totals by day, accounts and payments stay as long as you do. | "3 years of data retention" with Starter, "5+ years" with Growth | https://datafa.st/ | 2026-12-24 |
 | What you can take along | Every visit, event, payment and account, as files, on any day | Its API gives "access to all personal data processed on behalf of customers". It "does not provide consolidated archive exports or raw event logs". | https://datafa.st/tos | 2026-12-24 |
-| API and assistants | [An API](/docs/api) for every report, and [assistants over MCP](/docs/claude), in every plan | An API, a command line tool, and assistants over MCP | https://datafa.st/docs/mcp-introduction | 2026-12-24 |
+| API and assistants | [An API](/docs/api) for every report, [commands for the terminal](/docs/terminal), and [assistants over MCP](/docs/claude), in every plan | An API, a command line tool, and assistants over MCP | https://datafa.st/docs/mcp-introduction | 2026-12-24 |
 | Source code, and a server of your own | Open source. [On your own server](/docs/hosting) it is free and has every report. | Not stated on the pages we read | https://datafa.st/ | 2026-12-24 |
 | Where the data lies | {region} | "Most of our infrastructure is located outside the EU, including in the United States." | https://datafa.st/dpa | 2026-12-24 |
 
@@ -41,7 +41,6 @@ Prices are for one month, paid by the month, as each site states them: ours in e
 - An app [for iPhone and Android](https://datafa.st/docs/mobile-app). Ours is a web page that you put on the home screen.
 - Visits stay longer, and above the plan it goes on counting without a limit.
 - [Ready-made installs](https://datafa.st/docs) that are out and in use: a plugin for WordPress, an app for Shopify, a package for React Native. With us you paste one line.
-- [A command line tool](https://datafa.st/docs/cli-alerts).
 
 ## What we do better
 

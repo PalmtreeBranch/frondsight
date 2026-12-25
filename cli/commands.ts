@@ -6,7 +6,7 @@ import { clean } from "./text.ts";
 /** One setting, as the server describes it. */
 export interface Setting { type?: string | string[]; enum?: string[]; description?: string; minimum?: number; maximum?: number; items?: { type?: string }; writeOnly?: boolean }
 /** Something that the server can be asked, or told to change. */
-export interface Command { name: string; kind: "report" | "change"; title: string; description: string; settings: Record<string, Setting>; required: string[]; /** Whether this connection may. */ open: boolean; /** Something is gone afterwards. */ destroys: boolean; /** About the workspace, so no site is named. */ place: boolean }
+export interface Command { name: string; kind: "report" | "change"; title: string; description: string; settings: Record<string, Setting>; required: string[]; /** Whether this connection may. */ open: boolean; /** Something is gone afterwards. */ destroys: boolean; /** About the workspace, so no site is named. */ place: boolean; /** The connection opens one site and takes no name for it. */ alone?: true }
 export interface Site { id: string; name: string; domains?: string[] }
 /** What is kept of a server for a day. */
 export interface Known { at: number; commands: Command[]; sites: Site[] }
