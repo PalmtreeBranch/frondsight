@@ -87,6 +87,11 @@ describe("signing in with a browser", () => {
     await shop(); const dir = folder(), no = await login(dir, async address => { expect(await (await fetch(`${address.searchParams.get("redirect_uri")}?error=access_denied&state=${address.searchParams.get("state")}`)).text()).toContain("Nothing was connected."); });
     expect(no).toMatchObject({ code: 1, err: expect.stringMatching(/Cancel was pressed in the browser\. Nothing was connected\.\n$/) }); expect(existsSync(kept(dir))).toBe(false);
   });
+  it("knows the domain and the time zone of the one site that somebody chose", async () => {
+    const member = await shop(), dir = folder(); await login(dir, allow(member, ["read", "notes"], ["s1"])); await run(dir, ["note", "First day"]);
+    expect(await run(dir, ["notes", "--site", "example.com"])).toMatchObject({ code: 0, out: expect.stringMatching(/^example\.com, .*, Europe\/Stockholm\n/) }); expect(await run(dir, ["overview", "--site", "blog.example.com"])).toMatchObject({ code: 2, out: "", err: expect.stringContaining('This connection opens no site "blog.example.com".') });
+    expect((await run(dir, ["visits"])).err).toMatch(/^This connection has no command "visits"\. frondsight whoami says what it may do/);
+  });
   it("does what an app may, with names in place of ids, and says what needs a key", async () => {
     const member = await shop(), dir = folder(), f = (...words: string[]) => run(dir, words, { FRONDSIGHT_SITE: "example.com" }); await login(dir, allow(member, ["read", "manage"]));
     const steps = ["--steps", '[{"page":"/pricing"},{"event":"signup"}]']; expect(await f("save-funnel", "--name", "To paid", ...steps, "--dry")).toMatchObject({ code: 0, err: expect.stringContaining("Nothing was changed.") }); expect(await sql("select 1 from frondsight.funnels")).toEqual([]);
@@ -100,6 +105,8 @@ describe("signing in with a browser", () => {
     writeFileSync(kept(dir), JSON.stringify({ ...old, endsAt: Date.now() - 1000 })); await sql("update frondsight.oauth_grants set access_expires_at = now() - interval '1 second'"); calls = [];
     const all = await Promise.all([1, 2, 3].map(() => run(dir, ["overview", "--json"]))); expect(all.map(one => [one.code, one.err])).toEqual([[0, ""], [0, ""], [0, ""]]);
     expect(calls.filter(call => call.endsWith("/api/oauth/token"))).toHaveLength(1); expect(state(dir).token).not.toBe(old.token); expect(state(dir).site).toBe(old.site); expect(existsSync(kept(dir, "renewing"))).toBe(false);
+    // The server was set up anew, or came back from a copy from before the sign-in.
+    const strange = folder(); await login(strange, allow(member, ["read"])); writeFileSync(kept(strange), JSON.stringify({ ...state(strange), endsAt: 0, client: "fs_client_unknown" })); expect(await run(strange, ["overview", "--site", "s1"])).toMatchObject({ code: 1, out: "", err: expect.stringContaining(`Sign in again: frondsight login ${home}`) });
     // Whoever died on the way left the lock, by a clock that was a day ahead.
     writeFileSync(kept(dir, "renewing"), ""); const ahead = Date.now() / 1000 + 86_400; utimesSync(kept(dir, "renewing"), ahead, ahead); writeFileSync(kept(dir), JSON.stringify({ ...state(dir), endsAt: 0 })); expect((await run(dir, ["overview"])).code).toBe(0); expect(existsSync(kept(dir, "renewing"))).toBe(false);
     // Somebody ended it under Settings.

@@ -126,7 +126,7 @@ async function renewed(old: Connection): Promise<Connection> {
     const now = connection(); if (!now || now.address !== old.address || now.kind !== "app" || !now.renewal || !now.client) throw new Stop(1, AGAIN(old.address));
     if (now.token !== old.token) return now;
     try { const next = { ...now, ...await tokens(now.address, { grant_type: "refresh_token", client_id: now.client, refresh_token: now.renewal }) }; keep(next); return next; }
-    catch (error) { if (error instanceof Ended && (error.body as { error?: string })?.error === "invalid_grant") throw new Stop(1, AGAIN(old.address), error.body); throw error; }
+    catch (error) { if (error instanceof Ended && ["invalid_grant", "invalid_client"].includes((error.body as { error?: string })?.error ?? "")) throw new Stop(1, AGAIN(old.address), error.body); throw error; }
   });
 }
 

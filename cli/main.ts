@@ -42,9 +42,8 @@ async function here(): Promise<Here> {
   const mine = who(); if (!mine) throw signIn();
   const { now, kept } = mine, server = serverFor(now, kept, tell), mark = markOf(now);
   const again = async (): Promise<Known> => {
-    const commands = await server.list(), may = (name: string) => commands.some(one => one.name === name && one.open), about = (await server.ask({ name: "whoami", kind: "report", place: true }, {})).value;
-    // Domains stand in the list of sites. whoami has the names alone, for a key that reads nothing.
-    const sites: Site[] = may("list_sites") ? (await server.ask({ name: "list_sites", kind: "report", place: true }, {})).value : about.sites;
+    // An app that was let in to a single site has no list of sites, so it is whoami that is asked.
+    const commands = await server.list(), sites: Site[] = (await server.ask({ name: "whoami", kind: "report", place: true }, {})).value.sites;
     const list: Known = { at: Date.now(), commands, sites: (Array.isArray(sites) ? sites : []).map(({ id, name, domains, timezone }) => ({ id, name, domains, timezone })) };
     remember(mark, list); return list;
   };
@@ -66,7 +65,7 @@ async function siteFor(asked: string | undefined, mine: Here): Promise<Site | un
     // One that was made since the list was kept.
     if (!more.length && !mine.fresh()) { await mine.again(); return siteFor(asked, mine); }
     // A key that may not read hears the names alone. The server knows the domains, and says when it is none of them.
-    if (!more.length && sites.length && sites.every(({ domains }) => !domains) && /^[\w-]+(?:\.[\w-]+)+$/.test(wanted)) return { id: wanted, name: wanted };
+    if (!more.length && now.kind === "key" && sites.length && sites.every(({ domains }) => !domains) && /^[\w-]+(?:\.[\w-]+)+$/.test(wanted)) return { id: wanted, name: wanted };
     const all = sites.flatMap(({ name, domains }) => [name, ...domains ?? []]), near = meant(wanted, all);
     throw new Stop(2, more.length ? `${more.length} sites are called ${JSON.stringify(clean(wanted))}. Use the id: ${more.map(({ id }) => id).join(", ")}.` : `This connection opens no site ${JSON.stringify(clean(wanted))}.${near ? ` Did you mean ${clean(near)}?` : sites.length ? ` It opens ${sites.slice(0, 10).map(({ name }) => clean(name)).join(", ")}${sites.length > 10 ? " and others" : ""}.` : ""}${wanted === now.site && !asked ? " That was the one from frondsight use. Choose another with it." : ""}`);
   }
@@ -105,7 +104,7 @@ async function run(word: string, more: string[]): Promise<void> {
   if (!found && (Date.now() - mine.list.at > 600_000 || !meant(word, words(mine.list.commands)))) found = find(word, (await mine.again()).commands);
   if (!found) {
     const near = meant(word, [...words(mine.list.commands), ...Object.keys(OWN)]);
-    throw new Stop(2, `There is no command ${JSON.stringify(clean(word))}.${near ? ` Did you mean ${near}?` : ` frondsight help lists them.${mine.now.kind === "app" ? " Sharing, deleting, people and keys need a key from Settings, API and assistants: frondsight login <address> --token" : ""}`}`);
+    throw new Stop(2, mine.now.kind === "app" && !near ? `This connection has no command ${JSON.stringify(clean(word))}. frondsight whoami says what it may do, and Settings, API and assistants is where that is changed. Sharing, deleting, people and keys need a key: frondsight login <address> --token` : `There is no command ${JSON.stringify(clean(word))}.${near ? ` Did you mean ${near}?` : " frondsight help lists them."}`);
   }
   const { command } = found;
   try { const { given, always } = typed(command, more, found.given); return await (always.help ? help([word], mine.list) : work(command, given, always, mine)); } catch (error) {
