@@ -20,7 +20,7 @@ async function send(name: string, body: unknown, query = "") {
   return { status: answer.status, answer: await answer.json() };
 }
 beforeAll(async () => {
-  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await keyTo("s1", ...OLD_KEYS.write, "manage", "remove");
+  await reset(); await makeSite("s1", { currency: "EUR", hostnames: ["example.com"] }); key = await keyTo("s1", ...OLD_KEYS.write, "manage", "remove", "share");
   for (const id of [VISIT, OTHER]) {
     await insert("sessions", { id, site_id: "s1", visitor_id: id, started_at: new Date(Date.now() - 60_000), last_at: new Date(), pageviews: 1, entry_path: "/pricing", exit_path: "/pricing", channel: id === VISIT ? "Email" : "Paid search", hostname: "example.com" });
     // The script gives each page view its name, and `frondsight.visit` is that name.
@@ -58,7 +58,7 @@ describe("the address", () => {
 
 it("makes every change as the reference says, and nothing at all with dry", async () => {
   const make = async (name: string, body: object) => { const answer = await change(new Request(`https://analytics.example.com/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return { status: answer.status, answer: await answer.json() }; };
-  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (["id", "open", "day", "at"].includes(key) ? "" : one)));
+  const plain = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, one) => (["id", "open", "day", "at", "endsAt"].includes(key) ? "" : key === "address" ? String(one).replace(/^.*(?=\/share\/)|[^/]+$/g, "") : one)));
   // tests/api-sites.test.ts does the same for sites, which need another key, and tests/api-payments.test.ts for payments.
   for (const { name } of changes.filter(change => ![...siteChanges, ...paymentChanges].includes(change))) {
     const { send, answer: fields, given } = CHANGES[name], seen = new Set<string>();
@@ -66,7 +66,7 @@ it("makes every change as the reference says, and nothing at all with dry", asyn
     await ready(); const first = await make(name, send); expect(first, name).toMatchObject({ status: 200 }); expect(odd(first.answer, fields, name, seen)).toEqual([]); expect(plain(first.answer), name).toEqual(plain(given));
     await ready(); const tried = await make(name, { ...send, dry: true }); expect(odd(tried.answer, fields, name, seen)).toEqual([]); if ("dry" in fields) expect(tried.answer.dry, name).toBe(true); // Only what an assistant deletes is hidden, and this is a key.
     // Not every example has a step with everything in it.
-    const whole = name === "save_funnel" ? { ...send, steps: STEPS } : name === "switch_funnel" ? { id: (CHANGES.order_funnels.send.ids as string[])[0], on: false } : name === "save_bots" ? { off: [] } : null; if (whole) { await ready(); expect(odd((await make(name, whole)).answer, fields, name, seen)).toEqual([]); }
+    const whole = name === "save_funnel" ? { ...send, steps: STEPS } : name === "switch_funnel" ? { id: (CHANGES.order_funnels.send.ids as string[])[0], on: false } : name === "save_bots" ? { off: [] } : name === "change_share" ? { ...send, days: 90 } : null; if (whole) { await ready(); expect(odd((await make(name, whole)).answer, fields, name, seen)).toEqual([]); }
     expect(paths(fields, name).filter(path => !seen.has(path) && path !== "delete_note.hidden"), "a sentence without a field").toEqual([]);
   }
   await sql("delete from frondsight.sessions where visitor_id = 'fake'");

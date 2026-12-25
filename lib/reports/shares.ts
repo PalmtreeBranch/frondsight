@@ -27,10 +27,12 @@ const GONE = "No shared page has that id. list_shares gives the ids there are.";
 
 /** What a link belongs to ends with whoever made it, so it cannot be nobody's. */
 function maker({ person }: By): string { if (!person) throw new Wrong("no_right", "Only a key whose maker is known can share something."); return person; }
+/** Spelled in one way, without line breaks, so that a script which runs twice finds the name again. */
 function nameIn(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) throw new Wrong("wrong_value", NAMELESS, { field: "name" });
-  if (value.trim().length > 60) throw new Wrong("wrong_value", "name can have 60 letters at most.", { field: "name" });
-  return value.trim();
+  const name = typeof value === "string" ? value.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
+  if (!name) throw new Wrong("wrong_value", NAMELESS, { field: "name" });
+  if (name.length > 60) throw new Wrong("wrong_value", "name can have 60 letters at most.", { field: "name" });
+  return name;
 }
 /** The form cannot tick what needs something else. A program is told, because a page with less than it asked for would look finished. */
 function showsIn(value: unknown): Shows[] {

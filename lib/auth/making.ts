@@ -42,9 +42,12 @@ async function sitesIn(db: Queryable, workspaceId: string, given: unknown): Prom
   if (rows.length !== ids.length) throw new Error("One of these sites no longer exists. Load the page again.");
   return rows.map(({ id }) => id);
 }
+/** What bounds whoever does it. With `role` a refusal can tell a key that has too little from a person who has. */
+const boundsOf = (hand: Hand) => ({ rights: mayDo(hand), sites: hand.sites, role: hand.role });
 /** Throws when something goes beyond whoever it is bound by. `whose` is the address of somebody else, whose key it is. */
-function bound(rights: readonly Right[], sites: string[] | null, most: { rights: readonly Right[]; sites: string[] | null }, whose?: string): void {
+function bound(rights: readonly Right[], sites: string[] | null, most: { rights: readonly Right[]; sites: string[] | null; role?: Role }, whose?: string): void {
   const more = rights.find(right => !most.rights.includes(right));
+  if (more && most.role && (ROLES[most.role].rights as readonly Right[]).includes(more)) throw new Error(`The key that does this may not do it itself, so it cannot give it to another: ${RIGHTS[more].label.toLowerCase()}. Give it that right first, under Settings, API and assistants.`);
   if (more) throw new Error(whose ? `${whose} may not do this: ${RIGHTS[more].label.toLowerCase()}. Take the key over first.` : `You may not do this yourself, so your key cannot either: ${RIGHTS[more].label.toLowerCase()}. It is for ${needs(more) === "editor" ? "an editor or an admin" : "an admin"}.`);
   if (most.sites && (!sites || sites.some(id => !most.sites!.includes(id)))) throw new Error(whose ? `${whose} does not see every one of these sites. Take the key over first.` : "Tick only sites that you can open yourself.");
 }
@@ -64,7 +67,7 @@ export interface Made { key: string; id: string; rights: Right[]; sites: string[
 /** Makes a key. It is shown once, and only its hash is stored. With `dry` everything is checked and nothing is made. */
 export const makeKey = (hand: Hand, workspaceId: string, wanted: Wanted, dry = false): Promise<Made> => tx(async db => {
   const name = nameOf(wanted.name), rights = rightsOf(wanted.rights), sites = await sitesIn(db, workspaceId, wanted.sites), endsAt = endOf(wanted.ends ?? null);
-  forAll(rights, sites); bound(rights, sites, { rights: mayDo(hand), sites: hand.sites });
+  forAll(rights, sites); bound(rights, sites, boundsOf(hand));
   if (hand.key) await notLonger(db, hand.key.id, endsAt);
   const at = placeOf(workspaceId, sites, rights), { key, prefix, hash } = newSecret(at.kind);
   await room(db, workspaceId, at.site);
@@ -105,7 +108,7 @@ export const changeKey = (hand: Hand, workspaceId: string, id: string | null, wa
   const name = wanted.name === undefined ? key.name : nameOf(wanted.name), rights = wanted.rights === undefined ? before : rightsOf(wanted.rights), sites = wanted.sites === undefined ? had : await sitesIn(db, workspaceId, wanted.sites), endsAt = wanted.ends === undefined ? key.expires_at : endOf(wanted.ends);
   const newRights = rights.filter(right => !before.includes(right)), newSites = had && (sites ? sites.filter(one => !had.includes(one)) : null), theirs = key.person !== hand.person;
   forAll(rights, sites);
-  for (const [most, whose] of [[{ rights: mayDo(hand), sites: hand.sites }, undefined], ...(theirs ? [[{ rights: ROLES[key.role].rights as readonly Right[], sites: key.only_sites }, key.email ?? "Whoever made it"] as const] : [])] as const) {
+  for (const [most, whose] of [[boundsOf(hand), undefined], ...(theirs ? [[{ rights: ROLES[key.role].rights as readonly Right[], sites: key.only_sites }, key.email ?? "Whoever made it"] as const] : [])] as const) {
     bound(newRights, had === null || newSites?.length === 0 ? [] : newSites, most, whose);
   }
   if (hand.key) await notLonger(db, hand.key.id, endsAt);

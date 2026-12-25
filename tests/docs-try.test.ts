@@ -13,7 +13,9 @@ import { FILTER_NAMES, parseName } from "../lib/query/filters.ts";
 import { askedIn } from "../lib/reports/asked.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
 import { reports } from "../lib/reports/registry.ts";
+import { lacks } from "../lib/reports/rights.ts";
 import { createKey } from "../lib/auth/keys.ts";
+import { ROLES } from "../lib/auth/roles.ts";
 import { readerFor } from "../lib/auth/oauth.ts";
 import { Busy } from "../lib/core/gate.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
@@ -87,9 +89,15 @@ describe("the form on the page of a report", () => {
     expect(tryingOf("nothing")).toBeUndefined(); expect(tryingOf("constructor")).toBeUndefined(); expect(tryingOf("events")).toBeUndefined();
   });
   it("answers at the first click wherever nothing has to be filled in, and says what is missing where a funnel has to be named", async () => {
-    const { vic } = await service();
+    const { ours, vic } = await service(), amy = await signedIn(await makeMember("amy@example.com", "admin", ours));
     // Search terms wait until somebody opens them to programs.
-    for (const { name } of reports.filter(report => report.name !== "get_search_terms")) { const { fields } = tryingOf(name)!; if (fields.some(field => field.needed && !field.start)) continue; const settings = new URLSearchParams(fields.flatMap(({ name, start }) => (start ? [[name, start]] : []))).toString(), { status, body } = await ask(vic, "ours", name, settings); expect([status, body.error], `${name}?${settings}`).toEqual("funnel_id" in reports.find(report => report.name === name)!.input.properties && status !== 200 ? [400, "Give a funnel_id, or steps."] : [200, undefined]); }
+    for (const { name } of reports.filter(report => report.name !== "get_search_terms")) {
+      const { fields } = tryingOf(name)!; if (fields.some(field => field.needed && !field.start)) continue; const settings = new URLSearchParams(fields.flatMap(({ name, start }) => (start ? [[name, start]] : []))).toString();
+      for (const [who, role] of [[vic, "viewer"], [amy, "admin"]] as const) {
+        const { status, body } = await ask(who, "ours", name, settings), says = `${role}: ${name}?${settings}`; if (lacks(name, ROLES[role].rights)) { expect([status, body.code], says).toEqual([403, "no_right"]); continue; }
+        expect([status, body.error], says).toEqual("funnel_id" in reports.find(report => report.name === name)!.input.properties && status !== 200 ? [400, "Give a funnel_id, or steps."] : [200, undefined]);
+      }
+    }
   });
   it("is there for whoever has a site, and says to everybody else how to get there", async () => {
     const { vic, nobody } = await service(), show = async (browser: Browser, path: string) => { browser.headers.set("x-path", `/docs/${path}`); return (await browser.show(Chapter, { path: path.split("/") } as any)).replaceAll("<!-- -->", ""); };

@@ -172,7 +172,7 @@ describe("changing, renewing and ending a key", () => {
 describe("a key that makes keys", () => {
   it("makes and touches nothing beyond itself", async () => {
     const day = inDays(10).toISOString().slice(0, 10), top = await make(ann, { sites: null, rights: ["read", "keys"], ends: day }), by: Hand = { ...ann, key: { id: top.id, rights: ["read", "keys"] } }, strong = await make(ann, { rights: ["read", "money"], ends: 5 }), long = await make(ann);
-    expect(await why(make(by, { rights: ["send"] }))).toMatch(/^You may not do this yourself/); expect(await why(make(by))).toMatch(/^The key that does this ends on/); expect(await why(make(by, { ends: 11 }))).toMatch(/^The key that does this ends on/); const own = await make(by, { ends: 5 }); expect(own.key).toMatch(/^fs_read_/);
+    expect(await why(make(by, { rights: ["send"] }))).toMatch(/^The key that does this may not do it itself, so it cannot give it to another: send events\./); expect(await why(make(by))).toMatch(/^The key that does this ends on/); expect(await why(make(by, { ends: 11 }))).toMatch(/^The key that does this ends on/); const own = await make(by, { ends: 5 }); expect(own.key).toMatch(/^fs_read_/);
     // Itself, a stronger one and one that lasts longer read like keys that are not there.
     for (const id of [top.id, strong.id, long.id, "00000000-0000-4000-8000-000000000000", null]) for (const work of [() => changeKey(by, ws, id, { name: "x" }), () => renewKey(by, ws, id, "now"), () => revokeKey(by, ws, id)]) expect(await why(work())).toBe(GONE);
     expect(await why(changeKey(by, ws, own.id, { ends: null }))).toMatch(/^The key that does this ends on/); await renewKey(by, ws, own.id, "now"); await revokeKey(by, ws, own.id);

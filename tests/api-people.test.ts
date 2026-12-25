@@ -93,6 +93,24 @@ describe("the people of a workspace on a service", () => {
     expect(await ask("list_people")).toEqual(refused(403, "no_right")); for (const [name, body] of acts) expect(await tell(name, body), name).toEqual(refused(403, "no_right")); expect(await left()).toEqual([{ role: "viewer", sites: null }, ["ben@example.com"]]);
   });
 
+  it("stay as they are when a program sends odd lists of sites, and leave once however often it asks", async () => {
+    const kim = await join("kim@example.com", "viewer", ["s1"]), lee = await join("lee@example.com", "viewer", ["s1", "s2"]);
+    expect((await tell("change_person", { id: kim, sites: ["s2", "s2"] })).body.sites).toEqual(["s2"]); expect(await place("kim@example.com")).toEqual({ role: "viewer", sites: ["s2"] });
+    // An empty list is a mistake in a script, and must not come to mean every site.
+    for (const sites of [[], "s1", {}, [null], [5], ["s1", ""], ["\u0000"]]) { expect(await tell("change_person", { id: kim, sites }), JSON.stringify(sites)).toEqual({ status: 400, body: expect.objectContaining({ code: "wrong_value", field: "sites" }) }); expect(await tell("invite_person", { email: "new@example.com", role: "viewer", sites }), JSON.stringify(sites)).toEqual({ status: 400, body: expect.objectContaining({ code: "wrong_value", field: "sites" }) }); }
+    expect(await place("kim@example.com")).toEqual({ role: "viewer", sites: ["s2"] }); expect(await invited()).toEqual([]);
+    // A site that waits to be deleted is named nowhere, and whoever saw it sees it again when it comes back.
+    await sql("update frondsight.sites set closed_at = now() where id = 's2'"); expect((await ask("list_people")).body.people.find(({ id }: { id: string }) => id === lee).sites).toEqual(["s1"]); expect((await tell("change_person", { id: lee, role: "editor" })).body.sites).toEqual(["s1"]); expect(await place("lee@example.com")).toEqual({ role: "editor", sites: ["s1", "s2"] });
+    expect((await tell("change_person", { id: kim, sites: ["s2"] })).body).toMatchObject({ field: "sites", known: ["s1"] });
+    expect((await Promise.all([1, 2, 3].map(() => tell("remove_person", { id: kim })))).map(({ status }) => status).sort()).toEqual([200, 404, 404]); expect(await place("kim@example.com")).toBeUndefined();
+  });
+
+  it("cannot be reached by a key that another key makes, and the refusal says which of the two lacks the right", async () => {
+    const lacks = await make({ rights: ALL.filter(right => right !== "people") }), said = async (rights: Right[], by: string, sites: string[] | null = null) => (await tell("create_key", { name: "Up", rights, sites }, by)).body.error;
+    expect(await said(["people"], lacks)).toBe("The key that does this may not do it itself, so it cannot give it to another: manage people. Give it that right first, under Settings, API and assistants."); expect(await said(["people"], key, ["s1"])).toBe("Only a key for all sites can do this: manage people.");
+    const { status, body } = await tell("create_key", { name: "Down", rights: ["people"], sites: null }, key); expect(status).toBe(200); expect((await ask("list_people", body.key)).body.people).toMatchObject([{ email: "ann@example.com", madeThisKey: true }]);
+  });
+
   it("get one mail for each invitation, whoever they are and however often a program asks", async () => {
     await makeMember("known@example.com", "admin", await workspaceIn("active")); const answers = [];
     for (const email of ["known@example.com", "new@example.com"]) for (const dry of [true, false]) { const { status, body } = await tell("invite_person", { email, role: "viewer", dry }); answers.push([status, Object.keys(body)]); }
@@ -166,6 +184,12 @@ describe("shared pages and mails", () => {
     // Of another site, a widget, and one that never was: all the same.
     await insert("shares", { id: "a-widget-of-this-site-1", site_id: "s1", kind: "widget", name: "Widget", shows: ["web"] }); for (const [name, body] of [["change_share", { name: "X" }], ["end_share", {}]] as const) for (const [one, query] of [[id, "?site=s2"], ["a-widget-of-this-site-1", at], ["nothing", at], [5, at]]) expect(await tell(name, { id: one, ...body }, key, query as string)).toEqual(refused(404, "not_found"));
     expect(await sql("select count(*)::int as n from frondsight.shares")).toEqual([{ n: 2 }]);
+  });
+
+  it("have a name in one line, which a script finds again however it is spaced", async () => {
+    const { status, body } = await tell("make_share", { name: " Board\n\t of\u0000 May ", shows: ["web", "web"] }, key, at); expect(status).toBe(200); expect(body).toMatchObject({ name: "Board of May", shows: ["web"] }); expect((await ask("list_shares", key, at)).body).toMatchObject([{ name: "Board of May" }]);
+    for (const dry of [true, false]) for (const name of ["Board of May", "Board  of\r\nMay"]) expect(await tell("make_share", { name, shows: ["web"], dry }, key, at), name).toEqual(refused(409, "taken"));
+    for (const dry of [true, false]) { expect((await tell("change_share", { id: body.id, name: "Board\nof June", dry }, key, at)).body.name).toBe("Board of June"); expect(await tell("change_share", { id: body.id, name: "\n\u0000\t", dry }, key, at)).toEqual({ status: 400, body: expect.objectContaining({ field: "name" }) }); }
   });
 
   it("take the right to share, a site of the key, and a maker who may still do it", async () => {
