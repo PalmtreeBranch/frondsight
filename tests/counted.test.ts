@@ -194,6 +194,12 @@ describe("counting again", () => {
     expect(await sql(TO_COUNT)).toEqual([]);
     expect(await countingOf("s1")).toBeNull();
   });
+  it("says nothing of it on a site that is new, or sells in its own currency alone", async () => {
+    await keepRates([whole]); await flat("2026-12-18", { USD: "1.069" });
+    await makeSite("s1", { currency: "EUR", convert: true }); expect(await countingOf("s1")).toBeNull();
+    await pay("s1", 7, "EUR", "2026-12-21T09:00:00Z"); expect(await countingOf("s1")).toBeNull();
+    await pay("s1", 49, "USD", "2026-12-21T10:00:00Z"); expect(await countingOf("s1")).toEqual({ waits: false, done: 0, all: 0 });
+  });
   it("goes on where it stopped, newest first, and says how far it is", async () => {
     await keepRates([whole]); await flat("2026-12-18", { USD: "1.069" }); await flat("2026-12-21", { USD: "1.069" });
     await makeSite("s1", { currency: "EUR", convert: true });
