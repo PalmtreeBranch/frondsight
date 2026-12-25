@@ -1,11 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Outside } from "../lib/core/outside.ts";
+import { sha256 } from "../lib/core/secret.ts";
 import { sign } from "../lib/core/signature.ts";
 import { PaymentProblem } from "../lib/payments/ask.ts";
 import { creem } from "../lib/payments/creem.ts";
 import { dodo } from "../lib/payments/dodo.ts";
 import { paddle } from "../lib/payments/paddle.ts";
 import { polar } from "../lib/payments/polar.ts";
+import { readShopOrder } from "../lib/payments/shopify.ts";
 import { nothing, type Link, type PaymentProvider, type Told, type Whose } from "../lib/payments/types.ts";
 import { readSubscription, woocommerce } from "../lib/payments/woocommerce.ts";
 import { toMinor } from "../lib/stripe/amounts.ts";
@@ -85,6 +87,38 @@ describe("Polar", () => {
   });
 });
 
+describe("Polar, beside what the sheet says", () => {
+  const files = example("polar"), changed = (name: string, over: object) => polar.read(message({ ...files[name], data: { ...files[name].data, ...over } }), link("x"));
+  it("says of each payment whether it is new, a renewal or a change, and which one goes on from elsewhere", () => {
+    const kind = (name: string, over: object = {}) => { const { payments: [paid] } = changed(name, over); return [paid.reason, paid.goesOn ?? false, paid.products[0].name]; }, { subscription } = files["order.paid-first-of-migrated"].data;
+    expect(["order.paid-first", "order.paid-renewal", "order.paid-upgrade", "order.paid-purchase"].map(name => kind(name))).toEqual([["new", false, "Pro Plan"], ["renewal", false, "Pro Plan"], ["change", false, "Team Plan"], [null, false, "Lifetime Licence"]]);
+    // Who moved here paid before. Who was still on trial then pays for the first time.
+    expect(kind("order.paid-first-of-migrated")).toEqual(["renewal", true, "Pro Plan"]); expect(kind("order.paid-first-of-migrated", { subscription: { ...subscription, trial_start: "2026-12-10T08:00:00Z" } })).toEqual(["renewal", false, "Pro Plan"]);
+    const { subscriptions: [moved] } = changed("subscription.migrated", {}); expect(moved.before).toEqual({ id: "sub_1Sabc2Def3Ghi", at: new Date("2026-12-10T08:00:00Z") });
+  });
+  it("reads in a renewal on which day the plan changed before it, and what a whole month is worth", () => {
+    const { items } = files["order.paid-renewal"].data, told = changed("order.paid-renewal", { items: [...files["order.paid-upgrade"].data.items, ...items] });
+    expect(billsOf(told)).toEqual([{ at: "2026-12-17T21:15:31.000Z", monthlyMinor: null }, { at: "2026-12-02T09:15:31.000Z", monthlyMinor: 9_000 }]);
+  });
+  it("puts back on what a discount that ends takes off, and spreads a price over its months", () => {
+    const worth = (over: object) => { const { subscriptions: [sub] } = changed("subscription.updated-seats-discount-once", over); return [sub.monthly, sub.quantity]; }, half = { duration: "repeating", type: "percentage", basis_points: 5_000 };
+    expect(worth({ amount: 3_000, discount: half })).toEqual([60, 5]); expect(worth({ amount: 3_000, discount: { ...half, duration: "forever" } })).toEqual([30, 5]); expect(worth({ amount: 6_000, discount: null, seats: null, units: 3 })).toEqual([60, 3]);
+    expect(worth({ amount: 6_000, discount: null, recurring_interval: "year" })).toEqual([5, 5]); expect(worth({ amount: 6_000, discount: null, recurring_interval_count: 3 })).toEqual([20, 5]);
+  });
+  it("knows what was never paid: a beginning, a trial, and the last bill", () => {
+    const stands = (over: object) => { const told = changed("subscription.created-trial", over); return [...told.subscriptions.map(sub => [sub.status, sub.why, sub.pausedAt?.toISOString() ?? null]), ...told.unread.map(one => [one.why])]; }, trial = files["subscription.created-trial"].data.trial_end;
+    for (const status of ["incomplete", "incomplete_expired"]) expect(stands({ status }), status).toEqual([]);
+    expect(stands({ status: "trial_ended" })).toEqual([["paused", null, iso(trial)]]); expect(stands({ status: "unpaid" })).toEqual([["ended", "payment_failed", null]]); expect(stands({ status: "unpaid", customer_cancellation_reason: "unused" })).toEqual([["ended", "unused", null]]);
+  });
+  it("takes off only what really went back, to the buyer or to the bank", () => {
+    for (const [status, state] of [["succeeded", "done"], ["pending", "open"], ["failed", "off"], ["canceled", "off"]]) expect(changed("refund.updated", { status }).refunds.map(refund => refund.state), status).toEqual([state]);
+    const { customer_id, ...refund } = files["refund.updated"].data, disputed = (status: string) => { const told = polar.read(message({ type: "dispute.updated", data: { ...refund, status, customer: { id: customer_id } } }), link("x")); return [told.disputes.map(one => [one.state, one.amount]), told.unread.length]; };
+    expect([["lost"], ["won"], ["needs_response"], ["under_review"]].map(([status]) => disputed(status))).toEqual([[[["lost", 20]], 0], [[["won", 20]], 0], [[["open", 20]], 0], [[["open", 20]], 0]]);
+    // A prevented one stands among the refunds as well, and a warning is only a warning.
+    for (const status of ["prevented", "early_warning"]) expect(disputed(status), status).toEqual([[], 0]);
+  });
+});
+
 describe("Paddle", () => {
   const files = example("paddle"), read = (name: string) => paddle.read(message(files[name]), link("x"));
   it.each(namesFor("paddle"))("reads %s as the sheet does", name => {
@@ -93,6 +127,80 @@ describe("Paddle", () => {
     expect(told.unread).toEqual([]);
     expect(inWords(told)).toEqual(sheet);
     expect(billsOf(told)).toEqual((expected[`paddle-${name}`].billed ?? []).map((bill: any) => ({ ...bill, at: iso(bill.at) })));
+  });
+});
+
+describe("Paddle, beside what the sheet says", () => {
+  const files = example("paddle"), changed = (name: string, over: object) => paddle.read(message({ ...files[name], data: { ...files[name].data, ...over } }), link("x")), bought = files["transaction.completed"].data, [seats, addon] = bought.details.line_items;
+  it("counts no import as money, and says of each payment what it was for", () => {
+    for (const [origin, reason] of [["web", "new"], ["api", "new"], ["subscription_recurring", "renewal"], ["subscription_update", "change"], ["subscription_charge", "manual"]]) expect(changed("transaction.completed", { origin }).payments.map(paid => paid.reason), origin).toEqual([reason]);
+    const told = changed("transaction.completed", { origin: "subscription_import" }); expect([told.payments, told.people, told.bills, told.unread]).toEqual([[], [], [], []]);
+  });
+  it("reads in a bill what a whole month is worth, on which day something changed, and what a discount took off", () => {
+    const bills = (over: object, line_items: object[] = [seats, addon]) => changed("transaction.completed", { ...over, details: { ...bought.details, line_items } }).bills.map(({ at, monthly, cut }) => [at.toISOString(), monthly, cut ?? null]), from = iso(bought.billing_period.starts_at);
+    const part = { ...addon, proration: { rate: "0.5", billing_period: { starts_at: "2024-04-27T10:00:00Z", ends_at: bought.billing_period.ends_at } } };
+    expect(bills({})).toEqual([[from, 400, null]]); expect(bills({ origin: "subscription_update" })).toEqual([[iso(bought.billed_at), null, null]]); expect(bills({}, [part, seats])).toEqual([["2024-04-27T10:00:00.000Z", null, null], [from, 300, null]]);
+    expect(bills({ discount_id: "dsc_1" }, [{ ...seats, totals: { ...seats.totals, discount: "3000" } }, addon])).toEqual([[from, 400, { discount: "dsc_1", monthly: 30 }]]);
+  });
+  it("counts what is paid again and again and is switched on, and says who only plans to leave", () => {
+    const { items, updated_at } = files["subscription.updated"].data, worth = (over: (item: any, index: number) => object) => changed("subscription.updated", { items: items.map((item: any, index: number) => ({ ...item, ...over(item, index) })) }).subscriptions[0].monthly;
+    expect([worth(() => ({})), worth((_, index) => (index === 1 ? { status: "inactive" } : {})), worth(() => ({ status: "inactive" })), worth((_, index) => (index === 1 ? { recurring: false } : {}))]).toEqual([950, 850, 950, 850]);
+    const plans = (action: string) => { const { subscriptions: [sub] } = changed("subscription.updated", { scheduled_change: { action, effective_at: "2024-05-12T10:18:47.635628Z", resume_at: null } }); return [sub.status, sub.canceledAt?.toISOString() ?? null, sub.endsAt?.toISOString() ?? null]; };
+    expect(plans("cancel")).toEqual(["active", iso(updated_at), "2024-05-12T10:18:47.635Z"]); for (const action of ["pause", "resume"]) expect(plans(action), action).toEqual(["active", null, null]);
+    const { import_meta, created_at } = files["subscription.imported"].data; expect(changed("subscription.imported", {}).subscriptions[0].before).toEqual({ id: import_meta.external_id, at: new Date(created_at) });
+  });
+  it("takes off only what really went back, to the buyer or to the bank", () => {
+    const back = (over: object) => { const told = changed("adjustment.updated-approved-built", over); return [...[...told.refunds, ...told.disputes].map(({ state, amount }) => [state, amount]), ...told.unread.map(one => [one.why])]; };
+    for (const [status, state] of [["approved", "done"], ["pending_approval", "open"], ["rejected", "off"], ["reversed", "off"]]) expect(back({ status }), status).toEqual([[state, 1]]);
+    for (const [action, state] of [["chargeback", "lost"], ["chargeback_warning", "lost"], ["chargeback_reverse", "won"], ["chargeback_warning_reverse", "won"]]) expect(back({ action }), action).toEqual([[state, 1]]);
+    // The first entry changes when Paddle wins the money back. A credit moves none: the next bill is smaller.
+    expect(back({ action: "chargeback", status: "reversed" })).toEqual([["won", 1]]); expect(back({ action: "chargeback", status: "pending_approval" })).toEqual([["open", 1]]); for (const action of ["credit", "credit_reverse"]) expect(back({ action }), action).toEqual([]);
+  });
+  it("takes the price without tax out of a bill about the same things, or asks what the next one comes to", async () => {
+    const shop = await start(new FakePaddle(false)), sub = files["subscription.created"].data, inside = [{ ...seats, totals: { ...seats.totals, subtotal: "25210" } }, { ...addon, totals: { ...addon.totals, subtotal: "8403" } }], bill = (line_items: object[]) => ({ ...bought, subscription_id: sub.id, details: { ...bought.details, line_items } });
+    const worth = async (over: object, bills: object[], next?: string) => { shop.subscriptions = [{ ...sub, ...over }]; shop.transactions = bills; shop.next.clear(); if (next) shop.next.set(sub.id, { totals: { subtotal: next, discount: "0" } }); const { told } = await all(paddle, link(shop.key)); return [told.subscriptions[0].monthly, told.subscriptions[0].rough ?? false]; };
+    // 400 with the tax in it, and 336.13 without. Twice the seats were bought after that bill.
+    expect(await worth({}, [bill(inside)])).toEqual([336.13, false]); const [first, second] = sub.items, twice = { items: [{ ...first, quantity: 20 }, second] };
+    expect(await worth(twice, [bill(inside)], "58824")).toEqual([588.24, false]); expect(await worth(twice, [bill(inside)])).toEqual([700, true]);
+    // The first bill of a trial is about the same things, and over nothing.
+    const free = inside.map(line => ({ ...line, totals: { ...line.totals, subtotal: "0" } })), trial = { status: "trialing" }; expect(await worth(trial, [bill(free)], "33613")).toEqual([336.13, false]); expect(await worth(trial, [bill(free)])).toEqual([400, true]);
+    // Nobody works out a next bill for somebody who leaves.
+    const asks = () => shop.asked.splice(0).filter(question => question.includes(`/subscriptions/${sub.id}`)).length; expect(asks()).toBe(4); expect(await worth({ ...twice, scheduled_change: { action: "cancel", effective_at: "2027-01-12T10:18:47.635628Z", resume_at: null } }, [bill(inside)], "58824")).toEqual([700, true]); expect(asks()).toBe(0);
+  });
+});
+
+describe("Shopify", () => {
+  const { nodes } = example("shopify")["orders-answer-made-up"].data.orders, [first, second, renewed] = nodes, read = (...orders: any[]) => { const told = nothing(); for (const order of orders) readShopOrder(told, order); return told; }, id = (what: string, number: number) => `gid://shopify/${what}/${number}`;
+  const move = (number: number, kind: string, amount: string, more: object = {}) => ({ id: id("OrderTransaction", number), kind, status: "SUCCESS", test: false, createdAt: "2026-12-22T10:00:00Z", processedAt: "2026-12-22T09:00:00Z", gateway: "shopify_payments", amountSet: { shopMoney: { amount, currencyCode: "EUR" } }, ...more });
+  it("counts the money that moved, and neither gift cards, nor a card that was only checked, nor a transfer that is on its way", () => {
+    expect(read(...nodes).payments.map(({ id, amount, currency, at, customer, reason, visit, test }) => [id, amount, currency, at.toISOString(), customer, reason, visit, test])).toEqual([
+      ["6901", 118.99, "EUR", "2026-12-20T09:14:02.000Z", "7601314889798", "new", "0f8fad5b-d9cb-469f-a165-70867728950e", false], ["6960", 40, "EUR", "2026-12-21T09:29:58.000Z", "7601314889799", "renewal", null, false], ["6970", 29, "EUR", "2026-12-21T10:00:00.000Z", "7601314889798", "renewal", null, false], ["6990", 12, "EUR", "2026-12-21T12:00:00.000Z", null, null, null, true],
+    ]);
+    // Nobody said yet when it went through, so the time at which it was written down has to do.
+    expect(read(...nodes).refunds).toMatchObject([{ id: "6955", payment: "6901", amount: 20, currency: "EUR", at: new Date("2026-12-21T08:00:11Z"), customer: "7601314889798", state: "done" }]); expect(read({ ...first, transactions: [move(1, "SALE", "10.0")] }).payments[0].at).toEqual(new Date("2026-12-22T09:00:00Z"));
+    for (const status of ["FAILURE", "PENDING", "ERROR", "AWAITING_RESPONSE"]) expect(read({ ...first, transactions: [move(1, "SALE", "10.0", { status }), move(2, "REFUND", "10.0", { status })] }), status).toEqual(nothing());
+    expect(read({ ...first, transactions: [move(1, "SALE", "10.0", { gateway: "shopify_store_credit" }), move(2, "VOID", "10.0"), move(3, "CHANGE", "10.0")] })).toEqual(nothing());
+  });
+  it("tells the first order of somebody from a renewal, and says nothing while Shopify does not know it", () => {
+    const reason = (over: object) => read({ ...first, ...over }).payments[0].reason, plan = { lineItems: { nodes: [{ sellingPlan: { sellingPlanId: id("SellingPlan", 1) } }] } };
+    // The first order of a subscription has the plan as well.
+    expect([reason({}), reason(plan), reason({ ...plan, sourceName: "pos" })]).toEqual(["new", "new", "new"]); expect(reason({ customerJourneySummary: { ready: false, customerOrderIndex: 1 } })).toBeNull(); expect(reason({ customerJourneySummary: null })).toBeNull();
+    expect(read({ ...renewed, customerJourneySummary: null }).payments[0].reason).toBe("renewal");
+  });
+  it("keeps the visit and the number of the checkout, and none of the texts that a buyer wrote", () => {
+    const text = "Leave it with the neighbour", told = read({ ...first, customAttributes: [{ key: "Gift text", value: text }, { key: "frondsight_visit", value: "fs_visit_3f0c1b52-6a0e-4d3c-9b0a-8f7d2c1e5a64" }], lineItems: { nodes: [{ title: "Blue scarf", sellingPlan: null }] } });
+    expect(told.payments[0]).toMatchObject({ visit: "3f0c1b52-6a0e-4d3c-9b0a-8f7d2c1e5a64", checkout: sha256("b1946ac92492d2347c6235b4d2611184"), products: [{ id: null, name: "Blue scarf" }] }); expect(JSON.stringify(told)).not.toContain(text);
+    expect(read({ ...first, customAttributes: [{ key: "__frondsight_visit", value: text }] }).payments[0].visit).toBeNull();
+  });
+  it("takes off what is left when the bank took the money back, and nothing for a question or a warning", () => {
+    const bank = (status: string, initiatedAs = "CHARGEBACK", order = first) => read({ ...order, disputes: [{ id: id("ShopifyPaymentsDispute", 5), initiatedAs, status }] }).disputes.map(({ state, amount, payment }) => [state, amount, payment]);
+    for (const [status, state] of [["LOST", "lost"], ["ACCEPTED", "lost"], ["WON", "won"], ["PREVENTED", "won"], ["NEEDS_RESPONSE", "open"], ["UNDER_REVIEW", "open"]]) expect(bank(status), status).toEqual([[state, 98.99, "6901"]]);
+    expect(bank("LOST", "INQUIRY")).toEqual([]); expect(bank("LOST", "CHARGEBACK", { ...first, transactions: [move(1, "SALE", "10.0"), move(2, "REFUND", "10.0")] })).toEqual([["won", 0, "1"]]);
+  });
+  it("says when the shop's own Stripe took the money, and since when a card was held", () => {
+    const stripe = (...transactions: object[]) => read({ ...second, transactions }).payments.map(paid => paid.stripe);
+    expect(stripe(move(1, "SALE", "40.0"))).toEqual([undefined]); expect(stripe(move(1, "SALE", "40.0", { gateway: "Stripe" }))).toEqual([{ ids: [] }]);
+    expect(stripe(move(1, "AUTHORIZATION", "40.0", { gateway: "stripe", processedAt: "2026-12-20T10:00:00Z" }), move(2, "CAPTURE", "40.0", { gateway: "stripe" }))).toEqual([{ ids: [], held: new Date("2026-12-20T10:00:00Z") }]);
   });
 });
 
