@@ -61,10 +61,10 @@ it("shows the return as a figure of the overview, with its change, and only wher
     const html = renderToStaticMarkup(createElement(MetricBoard, { label: "Visits", metrics: METRICS, results, ...boardOf(range, web, came, past, parts), period: chartPeriod(range, ZONE), currency: "EUR" }));
     return Object.fromEntries(html.split('role="tab"').slice(1).map(tile => { const [label, value, change] = [...tile.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map(found => found[1]); return [label, [value, change]]; }));
   };
-  expect((await tiles(JUNE))["Return on ad spend"]).toEqual(["1.36x", "+0.86x"]);
-  expect((await tiles(JUNE, { country: "SE" }))["Return on ad spend"]).toBeUndefined();
+  expect((await tiles(JUNE))["Return on ads"]).toEqual(["1.36x", "+0.86x"]);
+  expect((await tiles(JUNE, { country: "SE" }))["Return on ads"]).toBeUndefined();
   // The days before had costs, and these have none.
-  expect((await tiles(resolveRange({ range: "custom", from: "2026-06-15", to: "2026-06-24" }, ZONE, new Date("2026-08-01T00:00:00Z"))))["Return on ad spend"][0]).toBe("–");
+  expect((await tiles(resolveRange({ range: "custom", from: "2026-06-15", to: "2026-06-24" }, ZONE, new Date("2026-08-01T00:00:00Z"))))["Return on ads"][0]).toBe("–");
   expect([1.42, .001, 0, -.2, 1234.5].map(times)).toEqual(["1.42x", "0.00x", "0.00x", "-0.20x", "1,235x"]);
   expect(renderToStaticMarkup(createElement(Change, { value: 40, previous: 32, unit: "times", currency: "EUR" }))).toContain("+8.00x");
 });

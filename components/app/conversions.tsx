@@ -40,7 +40,7 @@ export function Conversions({ siteId, on, kept, days, line, ask }: { siteId: str
       {error && <div className={ui.panel}><Alert tone="danger" title={error} /></div>}
       {needs && <div className={cx(ui.panel, ui.stack)}>
         <ol className={ui.numbered}>
-          <li>Add <span className={ui.code}>data-click-ids=&quot;true&quot;</span> to the tag on your site, and leave the rest of it as it is. Then it looks like this.</li>
+          <li>Add <span className={ui.code}>data-click-ids=&quot;true&quot;</span> to the tag on your site, and leave the rest of it as it is. Then it looks like the one below.</li>
           <li>Let your banner ask for ads as well, and <Link className={ui.link} href="/docs/tracking#returning-visitors">tell FrondSight when somebody agrees</Link>. Without a yes, no id is sent.</li>
           <li>Say it on your page about privacy, for example like this: <q>{PRIVACY}</q></li>
         </ol>

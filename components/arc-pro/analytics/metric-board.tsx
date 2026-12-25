@@ -85,7 +85,7 @@ export function ratesOf(results: Result[], drawn?: Result): (BoardMetric & { of:
 }
 /** A rate, and the result that it holds against the visitors. The return on ads holds what they earned against what they cost, and needs no visitors. */
 type Rate = BoardMetric & { of?: Result };
-const RETURN: Rate = { key: "return", label: "Return on ad spend", unit: "times", hint: AD_RETURN };
+const RETURN: Rate = { key: "return", label: "Return on ads", unit: "times", hint: AD_RETURN };
 /** With two decimals, because most visitors are worth less than a coin. */
 const rated = (rate: Rate, values: Record<string, number>) => { if (!rate.of) return values.adSpent > 0 ? values.adEarned / values.adSpent : undefined; const value = rateOf(rate.of, values); return value === null ? undefined : rate.unit === "money" ? Math.round(value * 100) / 100 : value; };
 
