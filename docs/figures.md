@@ -34,7 +34,7 @@ These stand in the second row of figures on the overview, and beside each channe
 | Conversion | How many of a hundred visitors became what the chosen figure counts. While an amount is chosen, it is about **New paying**, or the closest that your site has. |
 | Per visitor | The chosen amount, divided by the visitors. While something else is chosen, it is about **Revenue**. |
 
-Both rates count from the first visit of all. What was sold before the script was on the site has no visitors beside it, so it stays out of them, and the box says since when it counts. No rate is shown when more people did something than came, because then somebody from before has a part in it.
+Both rates count from the first visit of all. What was sold before the script was on the site has no visitors beside it, so it stays out of them on every page, in answers to programs and in the mails, and beside them stands since when they count. No rate is shown when more people did something than came, because then somebody from before has a part in it.
 
 Two rows of the lists are no place. **Direct** are visits that came without a link: somebody typed the address, used a bookmark, or came from an app that does not say so. **No known visit** is what came from people without a recorded visit, such as customers from before the script was on the site.
 

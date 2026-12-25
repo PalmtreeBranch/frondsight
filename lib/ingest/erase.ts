@@ -57,6 +57,20 @@ const NOTHING: Erased = { found: false, events: 0 };
 const holds = async (db: Queryable, siteId: string, table: "accounts" | "users", column: "account_id" | "user_id", id: string) =>
   !!(await db.query(`select 1 where exists (select 1 from frondsight.${table} where site_id = $1 and id = $2) or exists (select 1 from frondsight.events where site_id = $1 and ${column} = $2)${table === "accounts" ? " or exists (select 1 from frondsight.stripe_customers where site_id = $1 and account_id = $2)" : ""}`, [siteId, id])).rowCount;
 
+/**
+ * Removes their visits, and what was seen in them and names nobody, such as a page that does not say who is signed in. Says how
+ * many events that were. `whose` is about the visit.
+ */
+async function dropVisits(db: Queryable, siteId: string, whose: string, values: unknown[]): Promise<number> {
+  const unnamed = `account_id is null and user_id is null and session_id in (select id from frondsight.sessions where site_id = $1 and ${whose})`;
+  await dropCheckouts(db, siteId, "false", unnamed, values);
+  await forgetPayments(db, siteId, unnamed, values);
+  await dropLeads(db, siteId, unnamed, values);
+  const events = await db.query(`delete from frondsight.events where site_id = $1 and ${unnamed}`, [siteId, ...values]);
+  await db.query(`delete from frondsight.sessions where site_id = $1 and ${whose}`, [siteId, ...values]);
+  return events.rowCount ?? 0;
+}
+
 /** Removes an account with all that is under it, and gives back how many events that were. */
 async function dropAccount(db: Queryable, siteId: string, accountId: string, people: string[]): Promise<number> {
   const customers = (await db.query("select customer_id from frondsight.stripe_customers where site_id = $1 and account_id = $2", [siteId, accountId])).rows.map(row => row.customer_id as string);
@@ -67,14 +81,14 @@ async function dropAccount(db: Queryable, siteId: string, accountId: string, peo
   await dropCheckouts(db, siteId, "c.customer_id = any($2) or c.user_id = any($3)", "e.account_id = $4 or (e.account_id is null and e.user_id = any($3))", [customers, people, accountId]);
   await forgetPayments(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
   const events = await db.query("delete from frondsight.events where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
-  await db.query("delete from frondsight.sessions where site_id = $1 and (account_id = $2 or (account_id is null and user_id = any($3)))", [siteId, accountId, people]);
+  const unnamed = await dropVisits(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
   await dropLeads(db, siteId, "(account_id = $2 or (account_id is null and user_id = any($3)))", [accountId, people]);
   for (const table of ["users", "alert_firings", "sent", "stripe_customers", "subscriptions"]) await db.query(`delete from frondsight.${table} where site_id = $1 and account_id = $2`, [siteId, accountId]);
   // Until somebody signed up, a message can have named them by their number at the payment company.
   await forgetMessages(db, siteId, [accountId, ...customers], people);
   await db.query("delete from frondsight.accounts where site_id = $1 and id = $2", [siteId, accountId]);
   await tellErased(db, siteId, accountId);
-  return events.rowCount ?? 0;
+  return (events.rowCount ?? 0) + unnamed;
 }
 
 /** Everything known about one account and the people in it, removed for good. */
@@ -96,11 +110,11 @@ export async function eraseUser(siteId: string, userId: string): Promise<Erased>
     await dropCheckouts(db, siteId, "c.user_id = $2", "e.user_id = $2", [userId]);
     await forgetPayments(db, siteId, "user_id = $2", [userId]);
     const events = await db.query("delete from frondsight.events where site_id = $1 and user_id = $2", [siteId, userId]);
-    await db.query("delete from frondsight.sessions where site_id = $1 and user_id = $2", [siteId, userId]);
+    const unnamed = await dropVisits(db, siteId, "user_id = $2", [userId]);
     await dropLeads(db, siteId, "user_id = $2", [userId]);
     await forgetMessages(db, siteId, [], [userId]);
     await db.query("delete from frondsight.users where site_id = $1 and id = $2", [siteId, userId]);
-    return { found: true, events: paid + (events.rowCount ?? 0) };
+    return { found: true, events: paid + (events.rowCount ?? 0) + unnamed };
   });
 }
 

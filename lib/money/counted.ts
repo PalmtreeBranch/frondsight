@@ -322,10 +322,11 @@ export async function missingIn(site: Pick<Site, "id" | "currency" | "convert">,
 
 /** For the page: whether amounts are being counted again, and how far that is. `waits` is for the bank, which has not been asked yet. Null when everything is what the settings say. */
 export async function countingOf(siteId: string): Promise<{ waits: true } | { waits: false; done: number; all: number } | null> {
-  const row = await one<{ state: Counting | null; by: string; convert: boolean; rates: boolean; left: boolean; foreign: boolean }>(`select c.state, ${BY} as by, s.convert, exists (select 1 from frondsight.rates) as rates, exists (${TO_COUNT} and s.id = $1) as left, s.convert and not exists (select 1 from frondsight.rates) and ${FOREIGN} as foreign
+  const row = await one<{ state: Counting | null; by: string; convert: boolean; rates: boolean; left: boolean; foreign: boolean }>(`select c.state, ${BY} as by, s.convert, exists (select 1 from frondsight.rates) as rates, exists (${TO_COUNT} and s.id = $1) as left, s.convert and (c.state ->> 'by' is null or not exists (select 1 from frondsight.rates)) and ${FOREIGN} as foreign
     from frondsight.sites s left join frondsight.chores c on c.site_id = s.id and c.id = 'money' where s.id = $1`, [siteId]);
   if (row?.convert && !row.rates) return row.foreign ? { waits: true } : null;
-  if (!row?.left || row.state?.since || row.state?.twice || (row.state?.by === row.by && !row.state.part)) return null;
+  // A new site waits for its first turn as well, and has nothing yet that could be counted anew.
+  if (!row?.left || (!row.state?.by && !row.foreign) || row.state?.since || row.state?.twice || (row.state?.by === row.by && !row.state.part)) return null;
   return { waits: false, done: row.state?.by === row.by ? row.state.done ?? 0 : 0, all: row.state?.by === row.by ? row.state.all ?? 0 : 0 };
 }
 

@@ -464,6 +464,19 @@ describe("who somebody is", () => {
     await laptop("15:00", "$pageview", { uid: "u3" }); expect(await accounts()).toEqual([]); expect((await visits()).flat().filter(Boolean)).toEqual([]);
   });
 
+  it("takes along what was seen in their visits and names nobody", async () => {
+    const site = await makeSite(), left = async () => (await sql("select coalesce(user_id, account_id) as who, path from frondsight.events order by ts")).map(row => [row.who, row.path]);
+    for (const [who, erase] of [["u1", eraseUser], ["u2", eraseAccount]] as const) {
+      const laptop = browser(site), phone = browser(site, { ip: "5.6.7.8" });
+      // A page of theirs without the call of identify, and one of a stranger.
+      await laptop("10:00", "$pageview", { uid: who, u: "https://example.com/app" }); await laptop("10:01", "$pageview", { u: "https://example.com/docs" }); await phone("10:02", "$pageview", { u: "https://example.com/other" });
+      expect(await left()).toEqual([[who, "/app"], [null, "/docs"], [null, "/other"]]);
+      expect(await erase("s1", who)).toEqual({ found: true, events: 2 });
+      expect(await left()).toEqual([[null, "/other"]]); expect((await sql("select 1 from frondsight.sessions")).length).toBe(1);
+      await sql("delete from frondsight.events"); await sql("delete from frondsight.sessions");
+    }
+  });
+
   it("is as old as the user, who was here long before users were accounts", async () => {
     const site = await makeSite(), at = "2026-11-03T09:00:00Z";
     await sql("insert into frondsight.users (site_id, id, first_seen_at, last_seen_at) values ('s1', 'u1', $1, $1), ('s1', 'u2', $1, $1)", [at]);

@@ -27,7 +27,9 @@ import * as billing from "../lib/billing/billing.ts";
 import { hosted } from "../lib/core/env.ts";
 import { supportEmail } from "../lib/operator.ts";
 import { publicMessage } from "../lib/reports/mcp.ts";
+import { reportByName } from "../lib/reports/registry.ts";
 import { setupState } from "../lib/setup.ts";
+import { keyView } from "../lib/share/view.ts";
 import { forgetStanding, type State } from "../lib/workspace/standing.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 
@@ -150,6 +152,11 @@ describe("the menu of a site", () => {
   });
   it("shows no number and offers no new site while nothing can be read", async () => {
     off = hostedOn(); const id = await workspaceIn("ended"), ann = await signedIn(await makeMember("ann@example.com", "admin", id)); await makeSite("shop", { workspace_id: id }); expect(await open(ann, "shop")).not.toContain("On the site now"); expect(list().after).toEqual([]); expect(labels(shell.account.menu)).toContain("Workspace");
+  });
+  it("tells nobody how much was turned away for other sites than the one they are looking at", async () => {
+    off = hostedOn(); const id = await workspaceIn("active"), pat = await signedIn(await makeMember("pat@example.com", "viewer", id, ["shop"])), site = await makeSite("shop", { workspace_id: id }), whole = async () => ((await reportByName("get_overview")!.run(site, { range: "7d" }, keyView(["read"]))) as { gap?: string }).gap;
+    await insert("usage", { workspace_id: id, day: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10), events: 9, refused: 1_204 }); expect(await open(pat, "shop")).toContain("1,204 events from "); expect(await whole()).toMatch(/^1,204 events from /);
+    await makeSite("other", { workspace_id: id }); const shown = await open(pat, "shop"); expect(shown).toMatch(/Some events from [^<]+ were not taken in, so that day shows too little/); expect(shown).not.toMatch(/1,?204/); expect(await whole()).toMatch(/^Some events from /);
   });
   it("stays what it was on an install of one's own", async () => {
     await makeSite("shop", { name: "Shop", hostnames: ["shop.example"] }); const ann = await signedIn(await makeMember()), shown = await open(ann, "shop"); expect(shown).toContain("On the site now"); expect(shown).not.toMatch(/workspace/i);

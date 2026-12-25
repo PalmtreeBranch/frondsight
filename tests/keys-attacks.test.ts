@@ -157,3 +157,30 @@ describe("an address that does not exist", () => {
     expect(files.map(file => `/api/v1/${file.slice(0, -"/route.ts".length).replace(/\[(\w+)\]/g, "{$1}")}`).sort()).toEqual([...ADDRESSES].sort());
   });
 });
+
+describe("what an answer says without a name or an amount", () => {
+  const sums = () => make(["read"]);
+  it("does not put the source that earned most first, nor one that is only there because somebody paid", async () => {
+    const visitFrom = (channel: string, n: number) => Promise.all(Array.from({ length: n }, (_, i) => insert("sessions", { id: randomUUID(), site_id: "s1", visitor_id: `${channel}${i}`, started_at: ago(50), last_at: ago(50), pageviews: 1, custom_events: 0, entry_path: "/", exit_path: "/", channel })));
+    await visitFrom("Email", 3); await visitFrom("Referral", 2);
+    // The one visit of whoever paid came directly, and another one paid long after the only visit.
+    await insert("accounts", { site_id: "s1", id: "late", first_seen_at: ago(60 * 24 * 90), channel: "Paid search", attributed_by: "session" }); await insert("events", { site_id: "s1", ts: ago(9), name: "invoice_paid", source: "server", account_id: "late", revenue: 900, currency: "SEK" });
+    const listed = async (key: string) => (await ask(key, "get_sources", { range: "7d" })).body.rows.map(({ value }: any) => value);
+    expect((await listed(await make(["read", "money"])))[0]).toBe("Paid search"); const seen = await listed(await sums()); expect(seen).not.toContain("Paid search"); expect(seen.slice(0, 3).sort()).toEqual(["Direct", "Email", "Referral"]);
+    const rows = (await ask(await sums(), "get_sources", { range: "7d" })).body.rows as { signups: number; leads: number; visitors: number }[]; expect(rows).toEqual([...rows].sort((a, b) => b.signups - a.signups || b.leads - a.leads || b.visitors - a.visitors));
+  });
+  it("does not count payments among the events that it cannot place", async () => {
+    // Nobody knows a visit of either.
+    await insert("events", { site_id: "s1", ts: ago(8), name: "job_done", source: "server", account_id: "nobody-saw" }); await insert("events", { site_id: "s1", ts: ago(8), name: "invoice_paid", source: "server", account_id: "nobody-saw", revenue: 5, currency: "SEK" });
+    const about = async (key: string, filter: object) => { const { body } = await ask(key, "list_events", { range: "7d", filters: JSON.stringify(filter) }); return [body.notKnown, body.nothingFits]; };
+    const [key, whole] = [await sums(), await make(["read", "money"])];
+    expect((await about(whole, { country: "SE" }))[0]).toMatch(/of 4 events/); expect((await about(key, { country: "SE" }))[0]).toMatch(/of 2 events/);
+    expect((await about(whole, { channel: "Email" }))[1]).toMatch(/it is 4 events/); expect((await about(key, { channel: "Email" }))[1]).toMatch(/it is 2 events/);
+  });
+  it("does not say how often an alert about payments went off", async () => {
+    const [{ id }] = await sql<{ id: string }>("insert into frondsight.alert_rules (site_id, name, kind, config) values ('s1', 'New customer', 'payment', '{\"from\":null,\"only\":[],\"which\":\"first\"}') returning id");
+    await insert("sent", { site_id: "s1", kind: "payment", rule_id: id, rule: "New customer", key: "one", place: "slack", at: ago(9), delivered_at: ago(9), try_at: null, attempts: 1 });
+    expect((await ask(await make(["read", "money"]), "get_alerts")).body[0]).toMatchObject({ name: "New customer", sent30: 1, lastSent: expect.any(String) });
+    const [told] = (await ask(await sums(), "get_alerts")).body; expect(told).toMatchObject({ name: "New customer", enabled: true }); expect(told).not.toHaveProperty("sent30"); expect(told).not.toHaveProperty("lastSent");
+  });
+});

@@ -393,6 +393,11 @@ async function visitorsAt(site: Site, range: Range, by: SourceBy, filters: Filte
   return rows.map(({ value: both, visitors }) => { const end = both.indexOf(" "); return { slot: Number(both.slice(0, end)), value: both.slice(end + 1), visitors }; });
 }
 
+const last = (value: string) => (value === UNKNOWN ? 2 : value === NONE ? 1 : 0);
+/** The rows for somebody who may not see money. In the order of all of them the source that earned most stands first, and one that is only there because somebody paid or something was spent says so by itself. */
+export const withoutPaid = (rows: SourceReport["rows"]): SourceReport["rows"] => rows.filter(row => row.visitors || row.leads || row.signups || row.goals)
+  .sort((a, b) => last(a.value) - last(b.value) || b.signups - a.signups || b.leads - a.leads || b.visitors - a.visitors || (a.value < b.value ? -1 : 1));
+
 /** `lines` asks for a few of the rows over time as well: the same people with the same credit, so what is drawn adds up to the row. */
 export async function sourceReport(site: Site, range: Range, options: { by?: SourceBy; model?: Model; goal?: string | null; filters?: Filters; known?: boolean; lines?: { of: Followed; values: string[] } | null; payers?: boolean; renewals?: boolean } = {}): Promise<SourceReport> {
   const { by = "channel", model = "first", goal = null, filters = {}, renewals = true } = options, wanted = options.lines?.values.length ? options.lines : null, params = new Params(), narrowed = wantsVisit(filters), known = options.known && !narrowed ? { signups: nobody(), customers: nobody() } : null;
@@ -423,7 +428,6 @@ export async function sourceReport(site: Site, range: Range, options: { by?: Sou
     share(person, path, model, narrowed, add("revenue", payment.revenue, payment.slot, payment.from)); if (payment.count) share(person, path, model, narrowed, add("payments", payment.count, payment.slot));
     if (payers && (payment.gross || payment.refunds)) share(person, path, model, narrowed, value => { const who = payment.who ?? ""; payers.all.add(who); (payers.by.get(value) ?? payers.by.set(value, new Set()).get(value)!).add(who); });
   }
-  const last = (value: string) => (value === UNKNOWN ? 2 : value === NONE ? 1 : 0);
   return {
     by, model, goal, totals, aside: asideOf(payments, narrowed), lines, ads: weighed(people, payments, model, costs), costsSince: since, truncated, direct: visits[0]?.direct ?? 0, known, ...(payers ? { payers } : {}),
     rows: [...rows.values()].sort((a, b) => last(a.value) - last(b.value) || b.revenue - a.revenue || b.customers - a.customers || b.signups - a.signups || b.leads - a.leads || b.visitors - a.visitors || (a.value < b.value ? -1 : 1)),

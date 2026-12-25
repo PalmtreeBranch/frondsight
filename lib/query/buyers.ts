@@ -35,15 +35,15 @@ export interface Origins {
   /** The one with the most revenue, and the one of whose visitors the largest share paid when that is more than chance. */ most: Origin | null; best: Origin | null;
   /** The share of all visitors who paid. */ usual: number | null; /** What came from people of whom no visit is known, or whose visit says nothing here. */ untold: { customers: number; revenue: number };
 }
-/** The rows of Sources, with those first that do best. The numbers are the same as there. */
-export function originsOf({ rows, totals }: Pick<SourceReport, "rows" | "totals">, order: "paid" | "revenue"): Origins {
+/** The rows of Sources, with those first that do best. The numbers are the same as there. `customers` are those that a rate of all may count, see `ratedOf`. */
+export function originsOf({ rows, totals }: Pick<SourceReport, "rows" | "totals">, order: "paid" | "revenue", customers = totals.customers): Origins {
   const told = rows.filter(({ value }) => value !== UNKNOWN && value !== NONE), rest = rows.filter(row => !told.includes(row)), all = rows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0);
   const known = told.filter(row => row.visitors || row.customers || row.revenue).map(({ value, visitors, customers, revenue }): Origin => ({ value, visitors, customers, revenue, paid: visitors && customers <= visitors ? customers / visitors : null, share: all && revenue > 0 ? revenue / all : null, perVisitor: visitors ? revenue / visitors : null }));
   const enough = (row: Origin) => row.visitors >= FLOOR.visitors && row.customers >= FLOOR.customers && row.paid !== null, by = (key: "paid" | "revenue") => (a: Origin, b: Origin) => (b[key] ?? 0) - (a[key] ?? 0) || b.revenue - a.revenue || b.visitors - a.visitors || (a.value < b.value ? -1 : 1);
-  const sure = known.filter(enough), clear = sure.filter(row => apart(row.customers, row.visitors, Math.max(row.customers, totals.customers), Math.max(row.visitors, totals.visitors)) >= 3);
+  const sure = known.filter(enough), clear = sure.filter(row => apart(row.customers, row.visitors, Math.max(row.customers, customers), Math.max(row.visitors, totals.visitors)) >= 3);
   return {
     rows: sure.sort(by(order)), few: known.filter(row => !enough(row)).sort((a, b) => b.revenue - a.revenue || b.visitors - a.visitors || (a.value < b.value ? -1 : 1)),
-    most: [...sure].filter(row => row.revenue > 0).sort(by("revenue"))[0] ?? null, best: clear.sort(by("paid"))[0] ?? null, usual: totals.visitors ? totals.customers / totals.visitors : null,
+    most: [...sure].filter(row => row.revenue > 0).sort(by("revenue"))[0] ?? null, best: clear.sort(by("paid"))[0] ?? null, usual: totals.visitors ? customers / totals.visitors : null,
     untold: { customers: rest.reduce((sum, row) => sum + row.customers, 0), revenue: rest.reduce((sum, row) => sum + row.revenue, 0) },
   };
 }

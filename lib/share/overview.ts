@@ -99,11 +99,13 @@ function told({ value, visitors, share, extra, imported, brought, called }: List
   if (Math.max(visitors, made.leads ?? 0, made.signups ?? 0, made.goals ?? 0, made.customers ?? 0) < FEWEST && !(made.revenue && may("revenue"))) return null;
   return { value, visitors, share, ...(extra === undefined ? {} : { extra }), ...(imported === undefined ? {} : { imported }), ...(brought ? { brought: made } : {}), ...(called === undefined ? {} : { called }) };
 }
+/** What each row brought, as far as the page shows it. A list has the best rows of each figure in it, so one that is only there for what it earned would say so. */
+const shownOf = (brought: Map<string, Outcome> | undefined, results: Result[]) => brought && new Map([...brought].map(([value, row]) => [value, Object.fromEntries(Object.entries(row).map(([key, n]) => [key, results.some(result => result.key === key) ? n : 0])) as unknown as Outcome]));
 /** As in `choiceRows`: what is chosen in a list does not narrow the list itself, or nothing else could be chosen there. */
 async function rowsOf({ site, viewer }: Asked, range: Range, key: BreakdownKey, filters: Filters, limit: number, results: Result[], goal: string | null, made?: Outcomes | null): Promise<ListRow[]> {
   const beside = key === "whole_link" ? filters : besides(filters, key), came = !results.length ? null : made && beside === filters ? made : await outcomes(site, range, { by: [key], filters: beside, goal, payers: true });
   const [hidden, names] = key === "event" ? await Promise.all([unsaidEvents(site), titles(site.id)]) : [];
-  const rows = await listRows(site, range, key, { filters: beside, limit, brought: came?.by.get(key), viewer, also: key === "whole_link" ? [] : namedIn(filters, key), hidden });
+  const rows = await listRows(site, range, key, { filters: beside, limit, brought: shownOf(came?.by.get(key), results), viewer, also: key === "whole_link" ? [] : namedIn(filters, key), hidden });
   // The same for a short list and a whole one, or the two together would say more than either.
   const amounts = {
     revenue: speak([...came?.payers?.get(key) ?? []].map(([value, who]) => [value, who.size]), came?.paying ?? 0),
@@ -125,7 +127,8 @@ export type SharedOverview = { any: false } | { any: true; few: true } | {
 export const sharedOverview = (it: Asked, range: Range, cards: Card[], filters: Filters = {}): Promise<SharedOverview> => kept(it.site.id, asked("share", it, range, filters), 60, async () => {
   anew(it);
   const { site } = it, { any, seen, goal, results, unpaid } = await resultsFor(it, filters), held = range.versus !== "none", keys = seen ? cards.map(({ tabs }) => tabs[0].key) : [];
-  if (!any) return { any };
+  // Events of a server alone are none of these numbers.
+  if (!any || (!seen && !results.length)) return { any: false };
   if (await isFew(site, range, filters)) return { any, few: true };
   const [web, came, past] = await Promise.all([webOverview(site, range, filters), results.length ? outcomes(site, range, { by: keys, filters, goal, payers: true }) : null, results.length && held ? outcomes(site, before(range), { filters, goal }) : null]), [part, pastPart] = await Promise.all([came && ratedOf(site, range, { filters, goal }, came), past && ratedOf(site, before(range), { filters, goal }, past)]);
   const [told, was, apart, ...lists] = await Promise.all([toldBy(site, range, { filters }), held ? toldBy(site, before(range), { filters }) : null, results.some(({ unit }) => unit === "money") ? missingIn(site, range) : null, ...keys.map(key => rowsOf(it, range, key, filters, 11, results, goal, came))]);

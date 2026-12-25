@@ -4,6 +4,7 @@ import { hosted, sleeps } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { supportEmail } from "../operator.ts";
 import { ceilingIn, standing, type Standing } from "../workspace/standing.ts";
+import type { Gap } from "./gaps.ts";
 import { roomForLaunch } from "./launch.ts";
 
 /**
@@ -176,9 +177,10 @@ export async function usageByMonth(workspaceId: string, months = 12): Promise<{ 
 }
 
 /** The days from which something was turned away. */
-export async function refusedDays(workspaceId: string): Promise<{ day: string; refused: number; slowed: number }[]> {
+export async function refusedDays(workspaceId: string): Promise<Gap[]> {
   if (!hosted()) return [];
-  return sql("select day, greatest(0, refused) as refused, greatest(0, slowed) as slowed from frondsight.usage where workspace_id = $1 and (refused > 0 or slowed > 0) order by day", [workspaceId]);
+  const days = await sql<Gap>("select day, greatest(0, refused) as refused, greatest(0, slowed) as slowed, (select count(*) from frondsight.sites s where s.workspace_id = $1) > 1 as others from frondsight.usage where workspace_id = $1 and (refused > 0 or slowed > 0) order by day", [workspaceId]);
+  return days.map(({ others, ...day }) => ({ ...day, ...(others && { others }) }));
 }
 
 /** What is used up of the month in which this day lies, or of all the time before the workspace was made. */

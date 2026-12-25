@@ -66,6 +66,8 @@ async function makeMoment() {
       await insert("accounts", { site_id, id: account, created_at: before }); await insert("stripe_customers", { site_id, customer_id: `cus_${account}`, account_id: account });
       await insert("users", { site_id, id: `${account}/jane`, account_id: account }); await insert("events", { ...row, name: "signup_completed", source: "server", account_id: account, user_id: `${account}/jane` });
       await insert("events", { ...row, name: "$pageview", source: "browser", visitor_id: `v ${account}`, user_id: `${account}/jane` }); await insert("sessions", { id: id(site_id === "shop" ? 100 + account.charCodeAt(4) : 300 + account.charCodeAt(4)), site_id, visitor_id: `v ${account}`, user_id: `${account}/jane`, started_at: before, last_at: before });
+      // A page of that visit which does not say who is signed in.
+      await insert("events", { ...row, account_id: null, name: "$pageview", source: "browser", visitor_id: `v ${account}`, session_id: id(site_id === "shop" ? 100 + account.charCodeAt(4) : 300 + account.charCodeAt(4)) });
       await insert("subscriptions", { site_id, id: `sub_${account}`, source: "stripe", account_id: account, customer_id: `cus_${account}`, status: "active", currency: "EUR", monthly: 9, started_at: before });
     }
     // A visitor who agreed to an id that stays, and what a server said about an account and about nobody in this visit.
@@ -135,7 +137,7 @@ describe("a restore to an earlier moment", () => {
     await reset(); await makeMoment(); const restored = await everything();
     expect(apply(file)).toEqual([
       expect.stringMatching(/^Taken away between \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC and \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC:$/),
-      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  2 payments kept out", "  1 visitor erased", "  14 events of theirs erased",
+      "  1 workspace deleted", "  2 sites deleted", "  1 person deleted", "  1 account erased", "  2 users erased", "  2 Stripe customers erased", "  3 leads erased", "  2 payments kept out", "  1 visitor erased", "  16 events of theirs erased",
       "  1 site closed", "  1 workspace suspended", "  2 API keys deleted", "  2 connected apps disconnected", "  1 invitation withdrawn or used", "  1 link in a mail used", "  1 person removed from a workspace", "  1 way to sign in taken away", "  1 device for messages removed", "  1 message of every morning ended",
       "  3 databases disconnected", "  2 Stripe accounts disconnected", "  1 payment provider disconnected", "  1 database switched off", "  1 link to a page ended", "  1 address for messages removed", "  1 source of notes removed", "  1 service outside disconnected", "  2 addresses of somebody's own taken away",
       "From the newest moment:", "  1 plan as it was bought", "  1 API key as it is now", "  1 role", "  1 password", "  3 addresses", "  1 link to a page", "  1 address for messages", "  1 source of notes", "  1 key of a payment provider", "  1 sign-in at a service outside", "  1 mail that somebody does not want any more", "",

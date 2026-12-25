@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { saveExclusions } from "@/app/actions/exclusions";
 import { useAct } from "@/components/app/act";
-import { useToast } from "@/components/app/providers";
+import { useService, useToast } from "@/components/app/providers";
 import { Section, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -18,8 +18,8 @@ const FIELDS: { key: keyof Lists; label: string; placeholder: string; descriptio
 
 /** What this site does not count. `lately` says how many were left out in the last week, for each list. */
 export function Exclusions({ siteId, lists, mine, lately }: { siteId: string; lists: Lists; mine: string | null; lately: Lists }) {
-  const [now, setNow] = useState(lists), { busy, error, act } = useAct(), toast = useToast(), here = mine && now.addresses.split(/[\s,;]+/).includes(mine);
-  return <Section title="What is not counted" hint="One entry in each line. This holds from now on, and what was counted before stays. What you leave out does not count towards a plan either.">
+  const [now, setNow] = useState(lists), { busy, error, act } = useAct(), toast = useToast(), { hosted } = useService(), here = mine && now.addresses.split(/[\s,;]+/).includes(mine);
+  return <Section title="What is not counted" hint={`One entry in each line. This holds from now on, and what was counted before stays.${hosted ? " What you leave out does not count towards your plan either." : ""}`}>
     <form className={ui.form} onSubmit={event => { event.preventDefault(); act(() => saveExclusions(siteId, now), () => toast("Saved")); }}>
       {FIELDS.map(({ key, label, placeholder, description }) => <Textarea key={key} label={label} placeholder={placeholder} description={`${description}${lately[key] ? ` ${lately[key]}` : ""}`} rows={3} value={now[key]} spellCheck={false} autoComplete="off" onChange={event => { const { value } = event.target; setNow(before => ({ ...before, [key]: value })); }} />)}
       {mine && !here && <div><Button type="button" size="sm" variant="secondary" onClick={() => setNow(before => ({ ...before, addresses: `${before.addresses.trim()}\n${mine}`.trim() }))}>Add the address I am using now</Button></div>}

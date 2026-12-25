@@ -18,7 +18,7 @@ import { creditWords } from "../way-here.ts";
 import { isPays, PAYS, SORTS, accountCounts, accountDetail, accountTimeline, accountTotals, listAccounts, productTotals, propKeys } from "../query/accounts.ts";
 import { ORIGINS } from "../labels.ts";
 import { isModel, MODELS, type Model } from "../query/attribution-math.ts";
-import { accountPath, isMoneyBy, isSourceBy, latestPayments, moneyReport, SOURCE_BY, sourceReport, type Ads } from "../query/attribution.ts";
+import { accountPath, isMoneyBy, isSourceBy, latestPayments, moneyReport, SOURCE_BY, sourceReport, withoutPaid, type Ads } from "../query/attribution.ts";
 import { doneAfter, drivers, reachedStep } from "../query/funnel-insights.ts";
 import { beyondText, beyondVisitors, entityNoun, getFunnel, isSplit, isWaiting, listFunnels, MAX_STEPS, parseShape, revenueOf, runBefore, runFunnel, SPLITS, stoppedAt, type FunnelDraft } from "../query/funnels.ts";
 import { payersFor } from "../payments/payer.ts";
@@ -148,12 +148,12 @@ const paidFor = <T extends Pick<OutcomePoint, "renewed" | "changed" | "other">>(
 const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), description: `Which visit gets the credit when several led to one signup or payment. Default first. ${Object.entries(MODELS).map(([key, { hint }]) => `${key}: ${hint}`).join(" ")}` } };
 const GOAL = { goal: { type: "string", description: "An event name from list_events, to count everybody who did it next to signups and payments." } }, goalOf = (value: unknown) => (value ? String(value).slice(0, 80) : null);
 const RESULTS = "leads, signups, customers (paid for the first time), recurring (what new customers pay a month), payments (how many) and revenue, credited to the first visit of whoever did it unless credit says otherwise";
-/** Shared credit gives long fractions, which only cost an assistant tokens. */
-/** `return` is how much came back for each 1 that was spent, as on the pages. */
 /** The day from which on costs count, when some came before it. */
 const costsFrom = (since: Date | null) => (since ? { costsSince: since } : {});
+/** `return` is how much came back for each 1 that was spent, as on the pages. */
 const withReturn = (ads: Ads | null | undefined) => (ads ? { spent: ads.spent, earned: ads.earned, return: ads.earned / ads.spent, ...(ads.before ? { earnedBefore: ads.before } : {}) } : null);
-const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
+/** Shared credit gives long fractions, which only cost an assistant tokens. Amounts with two digits, and shares from 0 to 1 with four, or one of 0.4% would be none at all. */
+const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (name, item) => { const digits = /Rate$|^share/.test(name) ? 10_000 : 100; return typeof item === "number" ? Math.round(item * digits) / digits : item; }));
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
 
 /** What the page about recurring revenue shows, in words an assistant cannot read wrong. */
@@ -283,9 +283,9 @@ const every: Report[] = [
     async run(site, args, viewer) {
       const called = await calledIn(site.id), open = <T extends { name: string; hidden?: true }>(rows: T[]) => rows.filter(row => (args.hidden === true || !row.hidden) && (viewer.money || !tellsMoney(row.name)));
       if (!Object.keys(args).length) return open((await eventNames(site.id)).map(({ name, ...row }) => ({ ...called(name), ...row })));
-      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "events", viewer), [{ rows }, all, silent] = await Promise.all([eventList(site, range, filters), everybody(site, range, filters), silentEvents(site, range, filters)]);
+      const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "events", viewer), [{ rows }, all, silent] = await Promise.all([eventList(site, range, filters), everybody(site, range, filters), silentEvents(site, range, filters, undefined, viewer.money)]);
       return {
-        currency: site.currency, period: said(range, site), ...note, ...unknownIn(silent, "event"), ...await nothingFits(site, range, filters, "events", !rows.length), visitors: all.visitors, activeAccounts: all.accounts,
+        currency: site.currency, period: said(range, site), ...note, ...unknownIn(silent, "event"), ...await nothingFits(site, range, filters, "events", !rows.some(row => viewer.money || !tellsMoney(row.name)), { money: viewer.money }), visitors: all.visitors, activeAccounts: all.accounts,
         events: open(rows.map(row => ({ ...called(row.name), times: row.count, ...held(range, { before: row.previous }), accounts: row.accounts, visitors: row.visitors, shareOfVisitors: row.visitors ? shareOf(row.visitors, all.visitors) : null, shareOfActive: row.accounts && row.activity ? shareOf(row.accounts, all.accounts) : null, revenue: row.revenue, last: row.last, sentFrom: row.origins.map(origin => ORIGINS[origin]) }))),
       };
     },
@@ -337,9 +337,9 @@ const every: Report[] = [
       const funnel = await funnelOf(site, args, viewer), range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "funnels", viewer), now = new Date(), { progress, steps, entered, completed, silent } = await runFunnel(site, funnel, range, undefined, now, filters);
       const lost = steps.slice(0, -1).map(step => step.dropped + step.waiting), step = args.step === undefined ? lost.indexOf(Math.max(...lost)) : Number(args.step) - 1;
       if (!(Number.isInteger(step) && step >= 0 && step < lost.length)) throw new Wrong("wrong_value", `step must be between 1 and ${lost.length}.`, { field: "step" });
-      const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true, funnel.steps), 10)]);
+      const [{ thin, up, down, hours }, instead] = await Promise.all([drivers(site, funnel, progress, now), doneAfter(site, funnel, reachedStep(progress, step, true, funnel.steps), 60)]);
       const write = (list: typeof up) => list.filter(({ kind, name }) => viewer.money || kind === "channel" || kind === "event" && !tellsMoney(name)).map(({ kind, name, value, people, finished, others, othersFinished }) => ({ [kind]: name, ...(value === undefined ? {} : { value }), people, finished, others, othersFinished }));
-      return { name: funnel.name, period: said(range, site), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), entered, completed, watchedHours: Math.ceil(hours), thin, finishMoreOften: write(up), finishLessOften: write(down), stoppedAfter: { step: step + 1, label: steps[step].label, count: lost[step], didInstead: instead.filter(({ step }) => viewer.money || !step.event || !tellsMoney(step.event)).map(({ label, count }) => ({ label, count })) }, open: funnel.open };
+      return { name: funnel.name, period: said(range, site), ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), entered, completed, watchedHours: Math.ceil(hours), thin, finishMoreOften: write(up), finishLessOften: write(down), stoppedAfter: { step: step + 1, label: steps[step].label, count: lost[step], didInstead: instead.filter(({ step }) => viewer.money || !step.event || !tellsMoney(step.event)).slice(0, 10).map(({ label, count }) => ({ label, count })) }, open: funnel.open };
     },
   },
   {
@@ -383,8 +383,8 @@ const every: Report[] = [
     async run(site, args, viewer) {
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isSourceBy(by)) throw new Wrong("wrong_value", `by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`, { field: "by" });
-      const { filters, note } = await narrowedBy(site, args, "money", viewer), renewals = withLater(args), [{ rows, totals, aside, direct, truncated, known, costsSince, lines: _, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters, known: true, renewals }), by === "link" ? linkNames(site.id) : {}]);
-      return { ...tidy({ ...rest, ads: withReturn(rest.ads), ...costsFrom(costsSince), currency: site.currency, period: said(range, site), ...await estimatedFor(by), ...note, ...(known ? { known: { newAccounts: seenFigures(known.signups), newCustomers: seenFigures(known.customers) } } : {}), ...await nothingFits(site, range, filters, "visitors", !rows.length), visitorsWithoutSource: direct, ...(renewals ? {} : { leftOutUnlinked: aside }), truncated }), totals: { ...tidy(totals), ...perVisitor(totals, totals.visitors, !!rest.goal) }, rows: rows.slice(0, limitOf(args.limit, 50, MOST_ASKED)).map(({ value, against: _, ...row }) => ({ ...named(by, value, names), ...tidy(row), ...perVisitor(row, row.visitors, !!rest.goal) })) };
+      const { filters, note } = await narrowedBy(site, args, "money", viewer), renewals = withLater(args), asked = { model: modelOf(args.credit), goal: goalOf(args.goal), filters, renewals }, [{ rows, totals, aside, direct, truncated, known, costsSince, lines: _, ...rest }, names, part] = await Promise.all([sourceReport(site, range, { by, ...asked, known: true }), by === "link" ? linkNames(site.id) : {}, ratedOf(site, range, asked)]);
+      return { ...tidy({ ...rest, ads: withReturn(rest.ads), ...costsFrom(costsSince), currency: site.currency, period: said(range, site), ...await estimatedFor(by), ...note, ...(known ? { known: { newAccounts: seenFigures(known.signups), newCustomers: seenFigures(known.customers) } } : {}), ...await nothingFits(site, range, filters, "visitors", !rows.length), visitorsWithoutSource: direct, ...(renewals ? {} : { leftOutUnlinked: aside }), truncated }), totals: { ...tidy(totals), ...perVisitor(part?.totals ?? totals, totals.visitors, !!rest.goal) }, ...(part ? { ratesSince: part.since } : {}), rows: (viewer.money ? rows : withoutPaid(rows)).slice(0, limitOf(args.limit, 50, MOST_ASKED)).map(({ value, against: _, ...row }) => ({ ...named(by, value, names), ...tidy(row), ...perVisitor(row, row.visitors, !!rest.goal) })) };
     },
   },
   {

@@ -13,7 +13,7 @@ import { askOne } from "../query/ask.ts";
 import { sourceReport, spendIn, UNKNOWN } from "../query/attribution.ts";
 import { NONE } from "../query/filters.ts";
 import { listFunnels, runBefore, runFunnel, type Funnel, type FunnelResult } from "../query/funnels.ts";
-import { listRows, outcomes, type Figure as Brings, type ListRow, type Outcome } from "../query/outcomes.ts";
+import { listRows, outcomes, ratedOf, sinceText, type Figure as Brings, type ListRow, type Outcome } from "../query/outcomes.ts";
 import { periodOf } from "../query/period.ts";
 import { before, isoDate, localDate, resolveRange, type Range } from "../query/range.ts";
 import { recurringTotals } from "../query/recurring.ts";
@@ -76,9 +76,9 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
   const nouns = plural(site.account_noun), whole = (value: number) => money(Math.round(value), site.currency), goal = aimEvent(site.aim);
 
   // The figures have to be there. Everything after them can be missing.
-  const [has, begun, web, came, past, product, once] = await Promise.all([
+  const [has, begun, web, came, past, product, once, rated, ratedThen] = await Promise.all([
     setupState(site), periodOf(site, { range: "all" }, now).then(all => all.from), webOverview(site, range), outcomes(site, range, { by: [...LISTS.map(([key]) => key), "entry"], goal }), outcomes(site, was, { goal }),
-    productTotals(site, range.from, range.to), productTotals(site, was.from, was.to),
+    productTotals(site, range.from, range.to), productTotals(site, was.from, was.to), ratedOf(site, range, { goal }), ratedOf(site, was, { goal }),
   ]);
   const seen = has.visit || has.past, { results, main, figures: brought } = await broughtBy(site, has, goal, came.totals, past.totals), complete = begun <= range.from, comparable = begun <= was.from;
   const rate = (amount: number, { visitors, imported }: Pick<WebTotals, "visitors" | "imported">, most = Infinity) => { const share = visitors > imported ? amount / (visitors - imported) : null; return share === null || share < 0 || share > most ? null : share; };
@@ -100,8 +100,10 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
   }
   if (seen && results.length) {
     const cents = (value: number) => money(Math.round(value * 100) / 100, site.currency), paid = has.paid || has.recurring, by: Brings = paid ? "customers" : has.account ? "signups" : goal ? "goals" : "leads";
-    if (has.paid && either("revenue")) add({ key: "perVisitor", label: "Revenue per visitor", now: rate(came.totals.revenue, web.totals), before: rate(past.totals.revenue, web.previous), write: cents, say: value => `${value} in revenue per visitor` });
-    if (either(by)) add({ key: "conversion", label: "Conversion", now: rate(came.totals[by], web.totals, 1), before: rate(past.totals[by], web.previous, 1), write: value => percent(value, 1), say: value => `${value} of visitors ${by === "customers" ? "became paying" : by === "signups" ? "signed up" : by === "leads" ? "became leads" : `did "${results[0].label}"`}` });
+    // As on the overview: what was sold before the first visit has no visitors beside it.
+    const here = rated?.totals ?? came.totals, there = ratedThen?.totals ?? past.totals, day = sinceText(rated, web.totals.visitors, zone), since = day ? ` since ${day}` : "";
+    if (has.paid && either("revenue")) add({ key: "perVisitor", label: `Revenue per visitor${since}`, now: rate(here.revenue, web.totals), before: rate(there.revenue, web.previous), write: cents, say: value => `${value} in revenue per visitor${since}` });
+    if (either(by)) add({ key: "conversion", label: `Conversion${since}`, now: rate(here[by], web.totals, 1), before: rate(there[by], web.previous, 1), write: value => percent(value, 1), say: value => `${value} of visitors${since} ${by === "customers" ? "became paying" : by === "signups" ? "signed up" : by === "leads" ? "became leads" : `did "${results[0].label}"`}` });
   }
   const spent = await part("ad costs", async () => { const [here, there] = await Promise.all([range, was].map(async one => { const costs = await spendIn(site, one, "channel"); return costs && { spent: [...costs.values()].reduce((sum, amount) => sum + amount, 0), ads: (await sourceReport(site, one)).ads }; })); return here || there ? { here, there } : null; });
   if (spent) {
