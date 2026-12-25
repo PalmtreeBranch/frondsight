@@ -30,7 +30,7 @@ import { hasSubscriptions, recurringReport, SHORT, subscriptionKeys, type Recurr
 import { notSingly } from "@/lib/query/singly.ts";
 import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
 
-const COMING = { trial: "Trial ends", ends: "Subscription ends", late: "Payment is late" } as const;
+const COMING = { trial: "Trial ends", ends: "Subscription ends", late: "Payment is late" } as const, /** Their first payment after the trial is missing, so nothing that counts can be lost. */ UNPAID = "Never paid so far";
 
 /** What customers pay every month, how that changed, and where those customers came from. */
 export async function Recurring({ site, range, query, filters, editable }: { site: Site; range: Range; query: Query; filters: Filters; editable: boolean }) {
@@ -96,8 +96,8 @@ export async function Recurring({ site, range, query, filters, editable }: { sit
     {coming.first.length > 0 && <Section title="What comes next" hint="As it looks today, whatever period is chosen above.">
       <Stats>
         {coming.trial.subscriptions > 0 && <Stat label="Trials now" value={count(coming.trial.subscriptions)} note={`${change(coming.trial.monthly)} a month if all of them stay`} />}
-        {coming.ends.subscriptions > 0 && <Stat label="Subscriptions that will end" value={count(coming.ends.subscriptions)} note={`${change(-coming.ends.monthly)} a month`} />}
-        {coming.late.subscriptions > 0 && <Stat label="Late payments" value={count(coming.late.subscriptions)} note={`${write(coming.late.monthly)} a month at risk`} />}
+        {coming.ends.subscriptions > 0 && <Stat label="Subscriptions that will end" value={count(coming.ends.subscriptions)} note={coming.ends.monthly ? `${change(-coming.ends.monthly)} a month` : UNPAID} />}
+        {coming.late.subscriptions > 0 && <Stat label="Late payments" value={count(coming.late.subscriptions)} note={coming.late.monthly ? `${write(coming.late.monthly)} a month at risk` : UNPAID} />}
       </Stats>
       {hidden ? <p className={ui.card}>{hidden}</p> : <Table label="What comes next" head={[{ label: "When" }, { label: Noun }, { label: "What" }, { label: "Plan" }, { label: "A month", num: true }, ...next.head]}>
         {coming.first.map((row, i) => <tr key={i}><td className={ui.nowrap}>{row.at ? date(row.at, site.timezone) : "Now"}</td><td className={ui.nowrap}>{who(row)}</td><td className={ui.nowrap}>{COMING[row.what]}</td><td>{row.plan ?? <span className={ui.muted}>No plan</span>}</td><td className={ui.num}>{write(row.monthly)}</td>{next.cell(i)}</tr>)}
