@@ -4,7 +4,7 @@ import { came, NOW, site, world, ZONE } from "./totals-days.ts";
 
 const { dropOldData } = await import("../lib/core/scheduler.ts"), { applyRules, saveRules } = await import("../lib/core/rules.ts"), { renameCampaign } = await import("../lib/spend.ts");
 const { makeAhead } = await import("../lib/history/totals.ts"), { breakdown, webOverview } = await import("../lib/query/web.ts"), { periodOf } = await import("../lib/query/period.ts"), { fitWithout } = await import("../lib/query/nothing.ts");
-const { toldBy } = await import("../lib/history/read.ts"), { forPrograms, linesOf } = await import("../lib/history/words.ts"), { sharedOverview, sharedList } = await import("../lib/share/overview.ts"), { shareView } = await import("../lib/share/view.ts");
+const { toldBy } = await import("../lib/history/read.ts"), { forPrograms, linesOf, undrawnPoints } = await import("../lib/history/words.ts"), { sharedOverview, sharedList } = await import("../lib/share/overview.ts"), { shareView } = await import("../lib/share/view.ts"), { reportByName } = await import("../lib/reports/registry.ts"), { boardOf } = await import("../lib/query/board.ts"), { step } = await import("../lib/query/ask.ts");
 type Key = import("../lib/query/web.ts").BreakdownKey;
 type Rule = Parameters<typeof saveRules>[1][number];
 
@@ -69,10 +69,68 @@ describe("a filter that totals cannot follow everywhere", () => {
     expect((await said({ "country.not": "SE" })).notPlaced).toBe(36); expect((await said({ channel: "Direct" })).notPlaced).toBeUndefined(); expect((await said({})).notPlaced).toBeUndefined();
     expect((await said({ country: "SE", channel: "Direct" })).notPlaced).toBeUndefined();
   });
+  it("draws no line and writes no zero where all of a day are unknown", async () => {
+    await makeSite("s1", { timezone: ZONE, retention_months: 24 }); await days("2026-10-05", 4, 9, { country: "SE" }); await days("2026-10-12", 1, 12, { country: "SE" }); await days("2026-12-01", 1, 9, { country: "NO" }); await go();
+    const board = async (from: string, to: string, filters: Record<string, string>) => { const s = await site(), period = await periodOf(s, { from, to, versus: "none", per: "day" }, NOW), told = await toldBy(s, period, { filters }); return boardOf(period, await webOverview(s, period, filters), null, null, { unknown: undrawnPoints(period, s, told, null) }); };
+    const some = await board("2026-10-05", "2026-10-13", { country: "SE" }); expect(some.points.map(({ values }) => values.visitors)).toEqual([undefined, undefined, undefined, undefined, 0, 0, 0, 12, 0]); expect(some.totals.visitors).toBe(12);
+    expect((await board("2026-10-05", "2026-10-09", { country: "FR" })).totals.visitors).toBeUndefined(); expect((await board("2026-10-05", "2026-10-09", { channel: "Email" })).totals.visitors).toBe(0);
+    expect((await board("2026-10-05", "2026-10-09", { country: "SE", device: "Mobile" })).totals.visitors).toBeUndefined(); expect((await board("2026-10-05", "2026-10-09", {})).totals.visitors).toBe(36);
+    // Those who are still there are counted one by one, however few they are.
+    expect((await board("2026-12-01", "2026-12-02", { country: "NO" })).totals.visitors).toBe(9); expect((await board("2026-12-01", "2026-12-02", { country: "SE" })).totals.visitors).toBe(0);
+  });
   it("shows a shared page of days that have only totals, unless too few fit on every one of them", async () => {
     await makeSite("s1", { timezone: ZONE, retention_months: 24 }); await days("2026-10-05", 2, 12, { country: "SE" }); await days("2026-10-07", 9, 1, { country: "NO" }); await days("2026-10-05", 2, 4, { country: "NO" }); await go();
     const shows = ["web", "filter"], it = { site: await site(), id: "a", shows, view: shareView(shows), viewer: shareView(shows) } as any, cards = [{ tabs: [{ key: "country" }] }] as any, ask = async (country: string) => sharedOverview({ ...it, id: country }, await october(), cards, { country });
     expect(await ask("SE")).toMatchObject({ any: true, board: { totals: { visitors: 24 } } }); expect((await ask("SE") as any).few).toBeUndefined(); expect(await sharedList(it, await october(), "country", { country: "SE" }, 10)).toMatchObject([{ value: "SE", visitors: 24 }, {}, {}]);
     expect(await ask("NO")).toEqual({ any: true, few: true }); expect(await sharedList(it, await october(), "country", { country: "NO" }, 10)).toEqual([]);
   });
+});
+
+describe("whatever strangers send", () => {
+  const ODD = ["(others)", "(none)", "__proto__", "constructor", "/%", "/\\", "\u{1F9A9}".repeat(300), "'; drop table x; --", "/" + "a".repeat(2_000), "$pageview", " "];
+  it("stands in totals exactly as it stood in the visits", async () => {
+    await makeSite("s1", { timezone: ZONE, retention_months: 24 });
+    for (const [i, name] of ODD.entries()) for (let n = 0; n <= i; n++) await came(`2026-10-05T10:${String(i).padStart(2, "0")}:00Z`, { referrer_host: name.slice(0, 200), utm_campaign: name, country: i % 2 ? "SE" : null, browser: name.slice(0, 50) }, [name, "/"], name === "$pageview" ? [] : [name]);
+    const all = async () => { const out: Record<string, unknown> = {}; for (const key of ["referrer", "utm_campaign", "page", "entry", "event", "browser", "country"] as Key[]) out[key] = (await breakdown(await site(), await october(), key, {}, 1_000)).map(({ value, visitors, extra }) => [value, visitors, extra]).sort(); return out; };
+    const before = await all(), filters = await Promise.all(ODD.slice(1).map(async name => (await webOverview(await site(), await october(), { entry: name })).totals.visitors));
+    await go(); expect(await sql("select id from frondsight.sessions")).toEqual([]); expect(await all()).toEqual(before);
+    expect(await Promise.all(ODD.slice(1).map(async name => (await webOverview(await site(), await october(), { entry: name })).totals.visitors))).toEqual(filters);
+  });
+});
+
+describe("the days themselves", () => {
+  /** A count of its own: every visit is a day on the clocks of the site. */
+  const slow = (rows: Date[], zone: string) => { const out: Record<string, number> = {}; for (const at of rows) { const day = new Intl.DateTimeFormat("sv-SE", { timeZone: zone }).format(at); out[day] = (out[day] ?? 0) + 1; } return out; };
+  const shown = async (from: string, to: string) => { const s = await site(), period = { ...(await periodOf(s, { from, to, versus: "none", per: "day" }, NOW)) }, { series, totals } = await webOverview(s, period); return { days: Object.fromEntries(series.filter(({ visits }) => visits).map(({ at, visits }) => [at.slice(0, 10), visits])), visits: totals.visits }; };
+  for (const [zone, from, to] of [["Europe/Stockholm", "2026-10-20", "2026-10-30"], ["America/New_York", "2026-10-28", "2026-11-05"], ["Asia/Kathmandu", "2026-10-20", "2026-10-30"], ["Pacific/Kiritimati", "2026-10-20", "2026-10-30"], ["America/Santiago", "2026-09-01", "2026-09-10"]]) it(`are those of the clocks in ${zone}, also when they change`, async () => {
+    await makeSite("s1", { timezone: zone, retention_months: 24 }); const rows: Date[] = [];
+    for (let at = new Date(`${from}T00:20:00Z`).getTime() + 86_400_000; at < new Date(`${to}T00:00:00Z`).getTime() - 86_400_000; at += 47 * 60_000) { rows.push(new Date(at)); await came(new Date(at)); }
+    const wanted = slow(rows, zone); expect((await shown(from, to)).days).toEqual(wanted);
+    await go(); expect(await sql("select id from frondsight.sessions")).toEqual([]); expect(await shown(from, to)).toEqual({ days: wanted, visits: rows.length });
+  });
+  it("say that they are missing, and never zero, after the site got another time zone", async () => {
+    await makeSite("s1", { timezone: ZONE, retention_months: 24 }); await world("2026-10-05", 4); await go(); const was = (await shown("2026-10-01", "2026-10-31")).visits; expect(was).toBeGreaterThan(0);
+    await sql("update frondsight.sites set timezone = 'Asia/Tokyo'"); const now = await shown("2026-10-01", "2026-10-31"); expect(now.visits).toBe(was);
+  });
+});
+
+describe("a period that three counted", () => {
+  it("has every day once, in the figures, the chart, the lists, the comparison and what a program reads", async () => {
+    await makeSite("s1", { timezone: ZONE, retention_months: 24 }); await world("2026-10-05", 14, 14); for (let day = 1; day <= 20; day++) await came(`2026-12-${String(day).padStart(2, "0")}T12:00:00Z`, { country: "FI" });
+    const inside = async (from: string, to: string) => (await webOverview(await site(), await periodOf(await site(), { from, to, versus: "none" }, NOW))).totals, october = await inside("2026-10-01", "2026-10-31"); await go();
+    const { id } = await insert("imports", { site_id: "s1", source: "plausible", first_day: "2026-08-01", last_day: "2026-10-04", days: "{[2026-08-01,2026-10-05)}", ready: true, rows: 130 });
+    await sql("insert into frondsight.imported (import_id, site_id, day, kind, value, rest, visitors, visits, pageviews, bounces, seconds) select $1, 's1', day, kind, value, false, 10, 12, 30, 6, 600 from generate_series(date '2026-08-01', date '2026-10-04', '1 day') day, (values ('all', null), ('country', 'SE')) x (kind, value)", [id]);
+    const s = await site(), year = await periodOf(s, { from: "2026-08-01", to: "2026-12-22", per: "month" }, NOW), { totals, series } = await webOverview(s, year), december = await inside("2026-12-01", "2026-12-22");
+    expect(december.visits).toBe(20); expect(totals).toMatchObject({ visits: 65 * 12 + october.visits + 20, pageviews: 65 * 30 + october.pageviews + 20, visitors: 650 + (await inside("2026-10-05", "2026-10-31")).visitors + 20 }); expect(totals.imported).toBe(totals.visitors - 20);
+    expect(series.map(({ at, visits }) => [at.slice(0, 7), visits])).toEqual([["2026-08", 372], ["2026-09", 360], ["2026-10", 48 + october.visits], ["2026-11", 0], ["2026-12", 20]]);
+    const countries = await breakdown(s, year, "country", {}, 50); expect(countries.reduce((sum, { visitors }) => sum + visitors, 0)).toBeGreaterThanOrEqual(totals.visitors); expect(countries.find(({ value }) => value === "FI")).toMatchObject({ visitors: 20 });
+    expect((await toldBy(s, year)).counted).toEqual([{ source: "plausible", days: [["2026-08-01", "2026-10-04"]] }, { source: "own", days: [["2026-10-05", "2026-11-22"]] }]);
+    const later = await periodOf(s, { from: "2026-10-05", to: "2026-12-08", versus: "previous" }, NOW), held = await webOverview(s, later); expect(held.previous.visits).toBe(65 * 12);
+    const said = await reportByName("get_overview")!.run(s, { from: "2026-08-01", to: "2026-12-22" }) as any; expect(said.web).toMatchObject({ visitors: totals.visitors, visits: totals.visits, imported: totals.imported }); expect(said.totals).toHaveLength(2);
+    expect(said.series.reduce((sum: number, { visits }: { visits: number }) => sum + visits, 0)).toBe(totals.visits);
+  });
+});
+
+it("has a quarter of an hour for a day that cannot be cut, and not the minute of a question", async () => {
+  const limit = async (slow?: boolean) => (await step("s1", db => db.query("show statement_timeout"), { slow })).rows[0].statement_timeout; expect([await limit(), await limit(true)]).toEqual(["55s", "15min"]);
 });

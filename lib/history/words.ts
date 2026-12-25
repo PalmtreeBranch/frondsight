@@ -68,11 +68,13 @@ export function turnsOf({ counted }: Pick<Told, "counted">, last: string): { day
 }
 
 /** The days that a chart cannot draw. */
-export const undrawn = ({ counted, missing }: Told, per: Bucket): Days => joined([...missing, ...(byHour(per) ? daysOf({ counted }, false) : [])]);
+export const undrawn = ({ counted, missing, blank = [] }: Told, per: Bucket): Days => joined([...missing, ...blank, ...(byHour(per) ? daysOf({ counted }, false) : [])]);
 /** For `boardOf`. */
 export function undrawnPoints(range: Pick<Range, "from" | "to" | "bucket" | "previousFrom" | "previousTo">, { timezone }: { timezone: string }, now: Told, was: Told | null) {
   const of = (told: Told | null, from: Date, to: Date) => (told ? unknownPoints(slotsOf({ from, to, bucket: range.bucket }, timezone).map(({ at }) => ({ day: at.slice(0, 10) })), undrawn(told, range.bucket), isoDate(new Date(to.getTime() - 1), timezone)) : []);
-  return { now: of(now, range.from, range.to), was: of(was, range.previousFrom, range.previousTo) };
+  // Some days cannot answer, so nobody in the others is not nobody at all.
+  const partly = (told: Told | null) => !!told && (told.missing.length > 0 || !!told.unplaced);
+  return { now: of(now, range.from, range.to), was: of(was, range.previousFrom, range.previousTo), partly: { now: partly(now), was: partly(was) } };
 }
 /** Where `turnsOf` stand in the chart. The days before the first point have none. */
 export function turnPoints(range: Pick<Range, "from" | "to" | "bucket">, { timezone }: { timezone: string }, now: Told): { at: number; text: string }[] {

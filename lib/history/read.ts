@@ -4,7 +4,7 @@ import { ask, askOne } from "../query/ask.ts";
 import { passes, testsOf, type FilterKey, type Filters } from "../query/filters.ts";
 import { visitorsSql } from "../query/people.ts";
 import { isoDate, localMidnight, type Bucket, type Range } from "../query/range.ts";
-import { COUNTS, howMany, moveDay, shared, without, type Counts, type Days, type Kind, type Source } from "./rows.ts";
+import { COUNTS, howMany, joined, moveDay, shared, without, type Counts, type Days, type Kind, type Source } from "./rows.ts";
 
 /**
  * What the sums of days add to a report: those of another tool, and those that FrondSight made of its own visits before they
@@ -121,18 +121,21 @@ export interface Told {
   /** Days of ours that were added up ahead, because the period is long. */ ahead: Days;
   /** Days that have nothing but sums, and those cannot say what was asked for. Their visitors are missing, which is not the same as none. */ missing: Days;
   /** How many visitors these sums have in a row for the rest, so nobody knows whether the filters fit them. */ unplaced?: number;
+  /** The days on which that is everybody. */ blank?: Days;
 }
 /**
  * What is too small for a row of its own is in none, and on a quiet day neither country nor device is kept. So a filter for Sweden
  * finds nobody there, which is not the same as nobody from Sweden. A value that has its row on a day has all its visitors of that day in it.
  */
-async function unplaced(site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, filters: Filters, ahead: string | null): Promise<number> {
+async function unplaced(site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, filters: Filters, ahead: string | null): Promise<Pick<Told, "unplaced" | "blank">> {
   const tests = testsOf(filters), asked = tests.filter(({ key }) => key !== "channel"), only = tests.length === 1 && asked[0]?.test === "is" && PLACE[asked[0].key]![1] === "value" ? asked[0] : null;
   const params = new Params(), { from } = pastSql(params, site, range, { list: tests[0].key, ahead });
   // The rest of a source still has its channel, unless another tool did not tell it.
   const channel = asked.length ? tests.filter(({ key }) => key === "channel").map(test => `(d.channel is null or ${passes(params, "d.channel", test)})`) : ["d.channel is null"];
   const lone = only ? [`(select count(*) from frondsight.imported k where k.site_id = d.site_id and k.kind = d.kind and k.day = d.day and k.import_id = d.import_id and not k.rest and ${passes(params, "k.value", only)}) < ${params.add(only.values.length)}::int`] : [];
-  return Number((await askOne<{ n: number }>(site.id, `select coalesce(sum(d.visitors), 0)::bigint as n from ${[from, "d.rest", ...channel, ...lone].join(" and ")}`, params.values))!.n);
+  const rows = await ask<{ day: string; n: number; alone: boolean }>(site.id, `select d.day::text as day, sum(d.visitors)::bigint as n, not exists (select 1 from frondsight.imported k where k.site_id = d.site_id and k.kind = d.kind and k.day = d.day and k.import_id = d.import_id and not k.rest) as alone
+    from ${[from, "d.rest", ...channel, ...lone].join(" and ")} group by d.site_id, d.kind, d.import_id, d.day`, params.values), blank = joined(rows.filter(({ alone }) => alone).map(({ day }) => [day, day]));
+  return rows.length ? { unplaced: rows.reduce((sum, { n }) => sum + Number(n), 0), ...(blank.length ? { blank } : {}) } : {};
 }
 
 /** The same choice as in `pastSql`, in words that a page and a program can show. */
@@ -142,6 +145,6 @@ export async function toldBy(site: Pick<Site, "id" | "timezone">, range: Pick<Ra
   const kind = home?.timezone === site.timezone ? kindFor(asked.filters ?? {}, asked.per ?? "day", asked.list) : null, whole: Days = last < first ? [] : [[first, last]];
   const told = all.map(({ source, days }) => ({ source, days: kind && (source !== "own" || kind !== "host") ? shared(days, whole) : [] })).filter(({ days }) => days.length);
   const inside = told.flatMap(({ days }) => days), start = all.filter(({ source }) => source === "own").flatMap(({ days }) => days);
-  const filters = asked.filters ?? {}, rest = (told.length || ahead) && testsOf(filters).length ? await unplaced(site, range, filters, ahead) : 0;
-  return { counted: told, ahead: ahead ? without([[first, ahead]], start) : [], missing: without(all.flatMap(({ days }) => days), inside), ...(rest ? { unplaced: rest } : {}) };
+  const filters = asked.filters ?? {}, rest = (told.length || ahead) && testsOf(filters).length ? await unplaced(site, range, filters, ahead) : {};
+  return { counted: told, ahead: ahead ? without([[first, ahead]], start) : [], missing: without(all.flatMap(({ days }) => days), inside), ...rest };
 }
