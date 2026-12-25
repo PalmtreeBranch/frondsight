@@ -143,7 +143,8 @@ const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), descriptio
 const GOAL = { goal: { type: "string", description: "An event name from list_events, to count everybody who did it next to signups and payments." } }, goalOf = (value: unknown) => (value ? String(value).slice(0, 80) : null);
 const RESULTS = "leads, signups, customers (paid for the first time), recurring (what new customers pay a month), payments (how many) and revenue, credited to the first visit of whoever did it unless credit says otherwise";
 /** Shared credit gives long fractions, which only cost an assistant tokens. */
-const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
+/** Amounts with two digits, and shares from 0 to 1 with four, or one of 0.4% would be none at all. */
+const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (name, item) => { const digits = /Rate$|^share/.test(name) ? 10_000 : 100; return typeof item === "number" ? Math.round(item * digits) / digits : item; }));
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
 
 /** What the page about recurring revenue shows, in words an assistant cannot read wrong. */

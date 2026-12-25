@@ -44,3 +44,11 @@ it("has the rates of the overview in the mail about the week in which the script
   expect(facts.figures).toMatchObject({ customers: { now: 3 }, revenue: { now: 840 }, perVisitor: { now: 10, before: null }, conversion: { now: .25, before: null } });
   expect(said).toContain("EUR 10 in revenue per visitor since 17 Dec"); expect(said).toMatch(/25(\.0)?% of visitors since 17 Dec became paying/);
 });
+
+it("does not round a share of less than one in a hundred to nothing", async () => {
+  const site = await makeSite("s1", { currency: "EUR", timezone: "UTC" });
+  await sql("insert into frondsight.sessions (id, site_id, visitor_id, started_at, last_at, pageviews, channel) select gen_random_uuid(), 's1', 'v' || n, '2026-12-14T10:00:00Z', '2026-12-14T10:00:00Z', 1, 'Email' from generate_series(1, 300) n");
+  await insert("events", { site_id: "s1", account_id: "one", ts: at("2026-12-14T12:00:00Z"), name: "payment", source: "server", revenue: 30, currency: "EUR", dedupe_key: "one" });
+  const answer = (await reportByName("get_revenue")!.run(site, WEEK)) as any;
+  expect(answer.totals).toMatchObject({ customers: 1, conversionRate: .0033, revenuePerVisitor: .1 }); expect(answer.series[0]).toMatchObject({ conversionRate: .0033 });
+});
