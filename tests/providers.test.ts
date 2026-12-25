@@ -154,6 +154,37 @@ describe("Creem, once somebody has called a subscription off", () => {
   });
 });
 
+describe("Creem, beside what its documentation shows", () => {
+  const files = example("creem"), changed = (name: string, change: (object: any) => object) => { const { object, ...event } = files[name]; return creem.read(message({ ...event, object: { ...object, ...change(object) } }), link("x")); };
+  it("says of each payment whether it was a test, whatever the key was for", () => {
+    for (const [mode, test] of [["prod", false], ["test", true]] as const) for (const mine of [true, false]) {
+      const { payments: [paid], subscriptions: [sub] } = creem.read(message({ ...files["docs-subscription.paid"], object: { ...files["docs-subscription.paid"].object, mode, last_transaction: { ...files["docs-subscription.paid"].object.last_transaction, mode } } }), link("x", { test: mine }));
+      expect([mode, paid.test, sub.test]).toEqual([mode, test, test]);
+    }
+  });
+  it("counts what went back in parts as one sum, and nothing that did not go through", () => {
+    const { refunds } = changed("docs-refund.created", ({ transaction }) => ({ refund_amount: 300, transaction: { ...transaction, refunded_amount: 500 } }));
+    expect(refunds).toMatchObject([{ id: "tran_5yMaWzAl3jxuGJMCOrYWwk:back:500", amount: 5, sum: true }]);
+    for (const status of ["pending", "failed", "canceled"]) { const told = changed("docs-refund.created", () => ({ status })); expect([told.refunds, told.payments.length, told.unread], status).toEqual([[], 1, []]); }
+  });
+  it("notes who came with a free purchase, and no payment", () => {
+    const told = changed("docs-checkout.completed", ({ order }) => ({ order: { ...order, amount_paid: 0, transaction: null }, metadata: { frondsight_visit: `fs_visit_${"a".repeat(8)}-aaaa-4aaa-8aaa-${"a".repeat(12)}` } }));
+    expect([told.payments, told.unread]).toEqual([[], []]); expect(told.people).toMatchObject([{ customer: "cust_1OcIK1GEuVvXZwD19tjq2z" }]); expect(Object.values(told.people[0]).join()).toContain("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  });
+  it("takes the tax out of a price that has it inside, and counts the units and a discount that stays", () => {
+    const worth = (product: object, more: object = {}) => { const { subscriptions: [sub] } = changed("docs-subscription.paid", object => ({ product: { ...object.product, ...product }, ...more })); return [sub.monthly, sub.rough ?? false, sub.lasting]; };
+    // 2.10 of the 12.10 that were paid is tax, so of a price of 10 with the tax inside 8.26 are left.
+    expect(worth({ tax_mode: "inclusive" })).toEqual([8.2645, false, []]); expect(worth({ tax_mode: "inclusive" }, { last_transaction: null })).toEqual([10, true, []]);
+    expect(worth({ recurring_interval: "year" }, { items: [{ units: 3 }] })).toEqual([2.5, false, []]);
+    expect(worth({}, { discount: { type: "percentage", amount: 20, duration: "forever" } })).toEqual([8, false, ["discount"]]); expect(worth({}, { discount: { type: "fixed", amount: 250, duration: "forever" } })).toEqual([7.5, false, ["discount"]]);
+    expect(worth({}, { discount: { type: "percentage", amount: 20, duration: "once" } })).toEqual([10, false, []]);
+  });
+  it("remembers that there was a trial, by the day from which the months are counted", () => {
+    const tried = (from: string, days: number) => { const { subscriptions: [sub] } = changed("docs-subscription.active", ({ product }) => ({ created_at: "2026-01-05T10:00:00.000Z", updated_at: "2026-02-20T10:00:00.000Z", current_period_start_date: from, product: { ...product, trial_period_days: days } })); return [sub.status, sub.trialEndsAt?.toISOString().slice(0, 10) ?? null]; };
+    expect(tried("2026-02-19T10:00:00.000Z", 14)).toEqual(["active", "2026-01-19"]); expect(tried("2026-02-05T10:00:00.000Z", 14)).toEqual(["active", null]); expect(tried("2026-02-19T10:00:00.000Z", 0)).toEqual(["active", null]);
+  });
+});
+
 describe("Dodo Payments, after a change of plan", () => {
   it("says what the plan before was worth without tax, out of what was paid for it", async () => {
     const shop = await start(new FakeDodo());
