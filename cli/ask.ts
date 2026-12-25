@@ -20,13 +20,20 @@ export function named(value: unknown, address: string): string {
 }
 
 export interface Said { status: number; text: string; headers: Headers }
+/** No report comes near it. Whatever else stands at an address that was typed wrongly could send for ever. */
+const MOST = 64 * 1024 * 1024;
+async function whole(answer: Response, origin: string): Promise<string> {
+  const parts: Uint8Array[] = []; let size = 0;
+  for await (const part of (answer.body ?? []) as unknown as AsyncIterable<Uint8Array>) { size += part.length; if (size > MOST) throw new Stop(3, `${origin} sends more than any report has. Look whether the address is right.`); parts.push(part); }
+  return new TextDecoder().decode(Buffer.concat(parts));
+}
 /** One request. Redirects are refused, because the token would go along to wherever they lead. */
 export async function send(url: string, init: RequestInit = {}, seconds = 120): Promise<Said> {
   const { origin } = new URL(url);
   try {
     const answer = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(seconds * 1000) });
     if (answer.status >= 300 && answer.status < 400) { void answer.body?.cancel(); let to = ""; try { to = new URL(answer.headers.get("location") ?? "", url).origin; } catch { /* It leads nowhere. */ } throw new Stop(3, `${origin} sends on to ${to && to !== origin ? clean(to) : "another page"}, and a key is never sent after that.${to && to !== origin ? " If that is your FrondSight, sign in there." : ""}`); }
-    return { status: answer.status, text: await answer.text(), headers: answer.headers };
+    return { status: answer.status, text: await whole(answer, origin), headers: answer.headers };
   } catch (error) {
     if (error instanceof Stop) throw error;
     const cause = (error as { cause?: { code?: string; errors?: { code?: string }[] } }).cause, code = cause?.code ?? cause?.errors?.[0]?.code ?? ((error as Error).name === "TimeoutError" ? `nothing for ${seconds} seconds` : "connection lost");

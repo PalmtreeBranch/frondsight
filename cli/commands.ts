@@ -31,8 +31,18 @@ export function find(word: string, all: Command[]): Meant | undefined {
   const command = all.find(one => one.name === asked) ?? all.find(one => wordOf(one, all) === hyphens(asked)) ?? (short && all.find(one => one.name === short.name));
   return command && { command, given: short && command.name === short.name && short.by ? { by: short.by } : {} };
 }
+/** The short word where there is one. */
+export const shortOf = (command: Command, all: Command[]): string => Object.entries(SHORT).find(([, { name, by }]) => name === command.name && !by)?.[0] ?? wordOf(command, all);
+/** What helps whoever looks for a name. */
+export const whereFrom = ({ by, from }: { by: string; from: string }): string => `The ${by === "email" ? "address" : "name"} from ${from}, or the id.`;
+/** People know a funnel, a key or a shared page by its name and somebody by their address, and the server knows them by an id: where the names stand. */
+export const LISTS: Record<string, { from: string; part?: string; by: "name" | "email"; what: string }> = { funnel: { from: "list_funnels", by: "name", what: "funnel" }, key: { from: "list_keys", by: "name", what: "key" }, share: { from: "list_shares", by: "name", what: "shared page" }, person: { from: "list_people", part: "people", by: "email", what: "person" }, invitation: { from: "list_people", part: "invitations", by: "email", what: "invitation" } };
+/** Which of them a setting holds. */
+export const listOf = (command: Command, setting: string) => LISTS[setting === "funnel_id" ? "funnel" : setting === "id" || setting === "ids" ? /_(funnel|key|share|person|invitation)s?$/.exec(command.name)?.[1] ?? "" : ""];
+/** What a setting is called where it stands without its name in front. */
+export const nounOf = (command: Command, setting: string): string => listOf(command, setting)?.what.split(" ").at(-1) ?? clean(setting).replace(/_id$/, "");
 /** A sentence of the server with its names as commands: "list_events gives the names there are" is no help to somebody who types `events`. */
-export const inWords = (text: string, all: Command[]): string => text.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => { const one = all.find(command => command.name === name); return one ? `frondsight ${Object.entries(SHORT).find(([, { name: whole, by }]) => whole === name && !by)?.[0] ?? wordOf(one, all)}` : name; });
+export const inWords = (text: string, all: Command[]): string => text.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => { const one = all.find(command => command.name === name); return one ? `frondsight ${shortOf(one, all)}` : name; });
 export const words = (all: Command[]): string[] => [...new Set([...all.map(one => wordOf(one, all)), ...Object.entries(SHORT).filter(([, { name }]) => all.some(one => one.name === name)).map(([word]) => word)])];
 
 /** What the first word behind a command fills, where that is not the first setting that it needs. */
@@ -101,7 +111,7 @@ export function typed(command: Command, more: readonly string[], start: Record<s
     if (more[i] === "-h") { always.help = true; continue; }
     if (!more[i].startsWith("--")) { loose.push(more[i]); continue; }
     const at = more[i].indexOf("="), asked = more[i].slice(2, at < 0 ? undefined : at), off = asked.startsWith("no-") ? options.find(name => same(name) === same(asked.slice(3)) && settings[name] && kinds(settings[name]).includes("boolean")) : undefined;
-    const name = off ?? options.find(one => same(one) === same(asked)); if (!name) throw new Stop(2, `There is no --${clean(asked)} here.${near(asked, options) || ` See frondsight help ${wordOf(command, [])}.`}`);
+    const name = off ?? options.find(one => same(one) === same(asked)); if (!name) throw new Stop(2, `There is no --${clean(asked)} here.${near(asked, options) || ` See frondsight help ${shortOf(command, [])}.`}`);
     const narrows = !(name in settings) && (name === "filter" || FILTERS.includes(name) && settings.filters), own = name in settings || narrows ? undefined : ALWAYS[name];
     if (!narrows && once.has(name)) throw new Stop(2, `--${hyphens(name)} is there twice.`); once.add(name);
     const flag = own ? !own.takes : !narrows && kinds(settings[name]).includes("boolean");
@@ -122,7 +132,7 @@ export function typed(command: Command, more: readonly string[], start: Record<s
   if (Object.keys(filters).length) given.filters = { ...given.filters as object, ...filters };
   const all = { ...start, ...given };
   // The name written out, for what cannot be undone. It is asked for later, when everybody has seen what would go.
-  const missing = required.find(name => !(name in all) && name !== "confirm");
-  if (missing) { const { enum: choices, description } = settings[missing] ?? {}; throw new Stop(2, `${clean(missing)} is missing: frondsight ${wordOf(command, [])} ${first === missing ? `<${missing}>` : `--${hyphens(missing)} …`}${choices ? `\nIt is one of ${choices.join(", ")}.` : description ? `\n${clean(description)}` : ""}`); }
+  const missing = "funnel_id" in settings && !("funnel_id" in all) && !("steps" in all) ? "funnel_id" : required.find(name => !(name in all) && name !== "confirm");
+  if (missing) { const { enum: choices, description } = settings[missing] ?? {}; const list = listOf(command, missing), noun = nounOf(command, missing); throw new Stop(2, `${first === missing ? noun : hyphens(missing)} is missing: frondsight ${shortOf(command, [])} ${first === missing ? `<${noun}>` : `--${hyphens(missing)} …`}${choices ? `\nIt is one of ${choices.join(", ")}.` : list ? `\n${whereFrom(list)}` : description ? `\n${clean(description)}` : ""}`); }
   return { given: all, always };
 }

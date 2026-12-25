@@ -94,7 +94,7 @@ frondsight overview --range yesterday
 | `--country SE` | short for a filter, with the name of each |
 | `--segment "From Sweden"` | a [segment](filters.md#segments) that you saved |
 
-Write as many as you like. All of them have to fit. The quotes keep the shell from reading `!` as something of its own. A comma that belongs to a value is written `\,`.
+Write as many as you like. All of them have to fit. The quotes keep the shell from reading `!` as something of its own. A comma that belongs to a value is written `\,`. What the numbers were narrowed by stands above them.
 
 ### Which site
 
@@ -102,7 +102,7 @@ With one site there is nothing to say. With several, `--site example.com` takes 
 
 ## What stands on the screen
 
-The table fits the window. Columns that find no room are named below it, and a wider window shows them. A pipe gets all of them, uncut and without colours, so `grep` and `less` work. With `NO_COLOR` there are none on the screen either.
+The table fits the window. Columns that find no room are named below it, and a wider window shows them. A list such as `visits` also takes `--fields name,page,id`. A pipe gets all of them, uncut and without colours, so `grep` and `less` work. With `NO_COLOR` there are none on the screen either.
 
 | Option | What you get |
 | --- | --- |
@@ -124,6 +124,8 @@ frondsight create-site "Acme" --domains acme.example --timezone Europe/Stockholm
 frondsight save-funnel --file funnel.json
 frondsight delete-funnel "Signup to paid"
 ```
+
+A funnel, an alert, a segment, a key and a shared page go by their names, and a person by their address. A note goes by the id that `frondsight notes` shows.
 
 With `--dry` a command says what would happen and changes nothing. What cannot be undone shows that first by itself, and then asks you to type the name. A script says `--yes`, and without it such a command stops.
 
@@ -154,10 +156,10 @@ jobs:
 A line for `crontab -e`, after you have signed in on that computer:
 
 ```cron
-15 6 * * * /usr/local/bin/frondsight sources --range yesterday --csv --yes --out $HOME/sources.csv
+15 6 * * * /usr/local/bin/node /usr/local/bin/frondsight sources --range yesterday --csv --yes --out $HOME/sources.csv
 ```
 
-`--yes` replaces the file of the night before.
+`--yes` replaces the file of the night before. `cron` does not look for Node where your terminal does, so write out where it is. `command -v node` says it.
 
 ### How it ends
 

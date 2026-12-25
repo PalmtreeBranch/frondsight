@@ -85,7 +85,7 @@ describe("signing in with a browser", () => {
   });
   it("says that it was refused, and keeps nothing", async () => {
     await shop(); const dir = folder(), no = await login(dir, async address => { expect(await (await fetch(`${address.searchParams.get("redirect_uri")}?error=access_denied&state=${address.searchParams.get("state")}`)).text()).toContain("Nothing was connected."); });
-    expect(no).toMatchObject({ code: 1, err: expect.stringMatching(/Refused\.\n$/) }); expect(existsSync(kept(dir))).toBe(false);
+    expect(no).toMatchObject({ code: 1, err: expect.stringMatching(/Cancel was pressed in the browser\. Nothing was connected\.\n$/) }); expect(existsSync(kept(dir))).toBe(false);
   });
   it("does what an app may, with names in place of ids, and says what needs a key", async () => {
     const member = await shop(), dir = folder(), f = (...words: string[]) => run(dir, words, { FRONDSIGHT_SITE: "example.com" }); await login(dir, allow(member, ["read", "manage"]));
@@ -150,6 +150,7 @@ describe("changes", () => {
     await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); const f = await all("read", "manage"), steps = join(folder(), "steps.json"); writeFileSync(steps, '[{"page":"/pricing"},{"event":"signup"}]');
     const dry = await f("save-funnel", "--name", "To paid", "--steps", `@${steps}`, "--dry"); expect(dry).toMatchObject({ code: 0, err: expect.stringContaining("Nothing was changed.") }); expect(await count("funnels")).toBe(0);
     for (const name of ["To paid", "Other"]) expect(await f("save-funnel", "--name", name, "--steps", `@${steps}`)).toMatchObject({ code: 0, err: "" });
+    expect(await f("funnel")).toEqual({ code: 2, out: "", err: "funnel is missing: frondsight funnel <funnel>\nThe name from frondsight funnels, or the id.\n" }); expect((await f("help", "delete-funnel")).out).toMatch(/^frondsight delete-funnel <funnel>\n[^]*The name from frondsight funnels, or the id\./);
     expect(await f("funnel", "to PAID")).toMatchObject({ code: 0, out: expect.stringContaining("Nobody began it in this period.") });
     expect(await f("order-funnels", "Other,To paid")).toMatchObject({ code: 0 }); expect((await f("funnels")).out).toMatch(/Other[^]*To paid/);
     expect(await f("switch-funnel", "To paid", "off")).toMatchObject({ code: 0 }); expect(await count("funnels", "off_at is not null")).toBe(1);
@@ -166,7 +167,7 @@ describe("changes", () => {
     await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); await makeMember("anna@example.com", "viewer"); const f = await all("read", "notes", "keys", "people");
     const made = await f("create-key", "CI", "notes", "--sites", "example.com"); expect(made).toMatchObject({ code: 0 }); const key = /fs_[\w-]+/.exec(made.out)![0]; expect(await sql("select 1 from frondsight.api_keys where name = 'CI'")).toHaveLength(1);
     // What stands in the guide for GitHub: a key that may write notes and nothing else, on a computer that knows nothing yet.
-    expect(await keyed(key, ["note", "Version 1", "--kind", "release"])).toMatchObject({ code: 0, err: "" }); expect(await sql("select body, kind from frondsight.notes")).toEqual([{ body: "Version 1", kind: "release" }]);
+    expect(await keyed(key, ["note", "Version 1", "--kind", "release"])).toMatchObject({ code: 0, err: "" }); expect((await keyed(key, ["help"])).out).toMatch(/says more about one\.\n\nChanges\n/); expect(await sql("select body, kind from frondsight.notes")).toEqual([{ body: "Version 1", kind: "release" }]);
     expect(await f("change-key", "CI", "--name", "Releases")).toMatchObject({ code: 0 }); expect(await f("renew-key", "Releases", "now")).toMatchObject({ code: 0, out: expect.stringMatching(/fs_/) }); expect((await keyed(key, ["note", "Late"])).code).toBe(1); expect(await f("delete-key", "Releases", "--yes")).toMatchObject({ code: 0 });
     expect(await f("change-person", "Anna@example.com", "--role", "editor", "--sites", "Shop")).toMatchObject({ code: 0, err: "" }); expect(await sql("select p.role, p.only_sites from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where m.email = 'anna@example.com'")).toEqual([{ role: "editor", only_sites: ["s1"] }]);
     expect(await f("remove-person", "ana@example.com", "--yes")).toMatchObject({ code: 1, err: 'There is no person "ana@example.com". Did you mean "anna@example.com"?\n' }); expect(await f("remove-person", "anna@example.com")).toMatchObject({ code: 2 }); expect(await f("remove-person", "anna@example.com", "--yes")).toMatchObject({ code: 0 }); expect(await count("members", "email = 'anna@example.com'")).toBe(0);
@@ -215,6 +216,10 @@ describe("a server that is not ours", () => {
   it("is told apart from ours in one sentence", async () => {
     const html = await listen((_, out) => out.writeHead(200, { "content-type": "text/html" }).end("<h1>\x1b[31mHello</h1>")), said = await ask(html); expect(said).toMatchObject({ code: 3, out: "" }); expect(said.err.trim().split("\n")).toHaveLength(1); expect(said.err).not.toContain("\x1b");
     expect(await ask("http://127.0.0.1:1")).toMatchObject({ code: 3 }); expect(await ask("http://stats.example.com")).toMatchObject({ code: 2, err: expect.stringContaining("https") });
+  });
+  it("does not read for ever", async () => {
+    const part = Buffer.alloc(1 << 20, 32), at = await listen((_, out) => { const more = (): void => { while (!out.destroyed && out.write(part)); out.once("drain", more); }; out.writeHead(200); more(); });
+    expect(await ask(at)).toEqual({ code: 3, out: "", err: `${at} sends more than any report has. Look whether the address is right.\n` });
   });
   it("is waited for once when it is busy, and no longer than a minute", async () => {
     let asked = 0; const soon = await listen((_, out) => { asked++; out.writeHead(429, { "retry-after": "1", "content-type": "application/json" }).end('{"error":"Too many requests."}'); }), said = await ask(soon); expect(said.code).toBe(1); expect(said.err).toMatch(/Waiting 1 second/); expect(asked).toBeLessThanOrEqual(4);

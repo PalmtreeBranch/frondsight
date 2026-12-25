@@ -35,7 +35,7 @@ export async function withBrowser(typed: string, tell: (line: string) => void): 
     if (request.method !== "GET" || url.pathname !== "/callback") return void page(answer, 404, "There is nothing here.");
     // Any page can call this address. Only the one that was opened knows the state, and only from there an answer counts, also a no.
     if (!equal(given("state"), state) || (given("iss") && given("iss") !== about.issuer) || waiting) return void page(answer, 400, "This does not belong to the sign-in that is waiting. Go back to the terminal and look there.");
-    if (!given("code")) { page(answer, 200, "Nothing was connected. You can close this page."); fail(new Stop(1, given("error") === "access_denied" ? "Refused." : clean(given("error_description") || "The server gave no code."))); return; }
+    if (!given("code")) { page(answer, 200, "Nothing was connected. You can close this page."); fail(new Stop(1, given("error") === "access_denied" ? "Cancel was pressed in the browser. Nothing was connected." : clean(given("error_description") || "The server gave no code."))); return; }
     waiting = answer; done(given("code"));
   });
   await new Promise<void>((yes, no) => server.once("error", error => no(new Stop(2, `Nothing can listen on this computer (${(error as NodeJS.ErrnoException).code}). Use a key instead: frondsight login ${address} --token`))).listen(0, "127.0.0.1", yes));

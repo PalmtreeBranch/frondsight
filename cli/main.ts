@@ -3,7 +3,7 @@ import { createInterface } from "node:readline/promises";
 import { VERSION } from "../lib/version.ts";
 import { meant } from "../lib/reports/wrong.ts";
 import { addressOf, send, serverFor, type Server } from "./ask.ts";
-import { ALWAYS, contents, find, firstOf, inWords, OWN, SHORT, typed, wordOf, words, type Command, type Known, type Site, type Typed } from "./commands.ts";
+import { ALWAYS, contents, find, firstOf, inWords, listOf, nounOf, OWN, SHORT, shortOf, typed, whereFrom, wordOf, words, type Command, type Known, type Site, type Typed } from "./commands.ts";
 import { complete, SCRIPTS } from "./complete.ts";
 import { csv, draw, isBare, listsOf, mainOf, narrowed, pairs } from "./draw.ts";
 import { connection, forget, keep, known, remember, writeAside, type Connection } from "./keep.ts";
@@ -77,13 +77,12 @@ async function siteFor(asked: string | undefined, mine: Here): Promise<Site | un
   const number = await question(`${say} Which one? `), one = sites[Number(number) - 1]; if (!/^\d+$/.test(number) || !one) throw new Stop(2, `Type a number from 1 to ${sites.length}.`);
   tell(`Next time: --site ${callOf(one, sites)}, or once and for all: frondsight use ${callOf(one, sites)}`); return one;
 }
-/** People know a funnel, a key or a shared page by its name and somebody by their address, and the server knows them by an id: where the names stand. */
-const LISTS: Record<string, { from: string; part?: string; by: "name" | "email"; what: string }> = { funnel: { from: "list_funnels", by: "name", what: "funnel" }, key: { from: "list_keys", by: "name", what: "key" }, share: { from: "list_shares", by: "name", what: "shared page" }, person: { from: "list_people", part: "people", by: "email", what: "person" }, invitation: { from: "list_people", part: "invitations", by: "email", what: "invitation" } };
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+/** Puts the id where somebody wrote a name or an address. */
 async function byName(command: Command, given: Record<string, unknown>, { server, list }: Here, site?: Site): Promise<void> {
-  const field = ["funnel_id", "ids", "id"].find(one => one in command.settings) ?? "", kind = field === "funnel_id" ? "funnel" : /_(funnel|key|share|person|invitation)s?$/.exec(command.name)?.[1], asked = [given[field] ?? []].flat();
-  const isId = (one: unknown) => typeof one !== "string" || (kind === "share" ? /^[\w-]{14,}$/ : UUID).test(one); if (!kind || asked.every(isId)) return;
-  const { from: name, part, by, what } = LISTS[kind], from = list.commands.find(one => one.name === name && one.open); if (!from) return;
+  const field = ["funnel_id", "ids", "id"].find(one => one in command.settings) ?? "", names = listOf(command, field), asked = [given[field] ?? []].flat();
+  const isId = (one: unknown) => typeof one !== "string" || (names.what === "shared page" ? /^[\w-]{14,}$/ : UUID).test(one); if (!names || asked.every(isId)) return;
+  const { from: name, part, by, what } = names, from = list.commands.find(one => one.name === name && one.open); if (!from) return;
   const { value } = await server.ask(from, {}, site?.id), rows: Record<string, string>[] = part ? value[part] : value, all = Array.isArray(rows) ? rows : [];
   const found = asked.map(one => {
     if (isId(one)) return one;
@@ -108,12 +107,11 @@ async function run(word: string, more: string[]): Promise<void> {
     const near = meant(word, [...words(mine.list.commands), ...Object.keys(OWN)]);
     throw new Stop(2, `There is no command ${JSON.stringify(clean(word))}.${near ? ` Did you mean ${near}?` : ` frondsight help lists them.${mine.now.kind === "app" ? " Sharing, deleting, people and keys need a key from Settings, API and assistants: frondsight login <address> --token" : ""}`}`);
   }
-  const { command } = found, { given, always } = typed(command, more, found.given);
-  if (always.help) return help([word], mine.list);
-  try { await work(command, given, always, mine); } catch (error) {
-    if (!(error instanceof Stop) || !error.body) throw error;
+  const { command } = found;
+  try { const { given, always } = typed(command, more, found.given); return await (always.help ? help([word], mine.list) : work(command, given, always, mine)); } catch (error) {
+    if (!(error instanceof Stop)) throw error;
     // What could have stood there, where the sentence does not say it.
-    const { known } = error.body as { known?: unknown }, all = Array.isArray(known) ? known.filter(one => typeof one === "string").map(clean) : [];
+    const { known } = (error.body ?? {}) as { known?: unknown }, all = Array.isArray(known) ? known.filter(one => typeof one === "string").map(clean) : [];
     throw new Stop(error.code, inWords(error.message, mine.list.commands) + (all.length && !all.some(one => error.message.includes(one)) ? ` It can be ${all.slice(0, 20).join(", ")}.` : ""), error.body);
   }
 }
@@ -211,17 +209,19 @@ async function help([asked]: string[], from?: Known): Promise<void> {
   const own = table([...Object.entries(OWN), ["--version", "Which version this is, and which one your FrondSight has"]]), known = from ?? (who() ? (await here()).list : undefined);
   if (!known) { if (asked && !Object.hasOwn(OWN, asked)) throw signIn(); return print(`Your FrondSight in the terminal.\n\nBegin with: frondsight login https://analytics.example.com\n\n${own}`); }
   // The short word where there is one, and what stands first in the description, as far as it goes into a line.
-  const all = known.commands, line = (one: Command): [string, string] => [Object.entries(SHORT).find(([, { name, by }]) => name === one.name && !by)?.[0] ?? wordOf(one, all), cut(/^.*?[.:](?= |$)/s.exec(clean(one.description))?.[0].slice(0, -1) || clean(one.title), Math.max(30, Math.min(columns() ?? 100, 100) - 26))];
+  const all = known.commands, line = (one: Command): [string, string] => [shortOf(one, all), cut(/^.*?[.:](?= |$)/s.exec(clean(one.description))?.[0].slice(0, -1) || clean(one.title), Math.max(30, Math.min(columns() ?? 100, 100) - 26))];
   if (!asked) {
     const changes = all.filter(({ kind, open }) => kind === "change" && open), closed = all.filter(({ open }) => !open).length;
-    return print(`Your FrondSight in the terminal. frondsight help <command> says more about one.\n\nReports\n${table(all.filter(({ kind, open, name }) => kind === "report" && open && name !== "whoami").map(line))}\n\nShort for a breakdown: ${broken(Object.entries(SHORT).filter(([, { by }]) => by).map(([word]) => word).join(", "), Math.min(columns() ?? 100, 100))}\n${changes.length ? `\nChanges\n${table(changes.map(line))}\n` : ""}\nThis program\n${own}${closed ? `\n\n${page(`${closed} more need rights that this connection does not have.`)}` : ""}`);
+    // A key can be made for notes alone.
+    const reports = all.filter(({ kind, open, name }) => kind === "report" && open && name !== "whoami");
+    return print(`Your FrondSight in the terminal. frondsight help <command> says more about one.\n${reports.length ? `\nReports\n${table(reports.map(line))}\n\nShort for a breakdown: ${broken(Object.entries(SHORT).filter(([, { by }]) => by).map(([word]) => word).join(", "), Math.min(columns() ?? 100, 100))}\n` : ""}${changes.length ? `\nChanges\n${table(changes.map(line))}\n` : ""}\nThis program\n${own}${closed ? `\n\n${page(`${closed} more need rights that this connection does not have.`)}` : ""}`);
   }
   if (Object.hasOwn(OWN, asked)) return print(`frondsight ${asked}\n\n${OWN[asked as keyof typeof OWN]}.${asked === "completion" ? "\n\nbash: echo 'source <(frondsight completion bash)' >> ~/.bashrc\nzsh:  echo 'source <(frondsight completion zsh)' >> ~/.zshrc\nfish: frondsight completion fish > ~/.config/fish/completions/frondsight.fish" : asked === "login" ? "\n\nfrondsight login https://analytics.example.com\nfrondsight login https://analytics.example.com --token   with a key, through standard input" : ""}`);
   const found = find(asked, all); if (!found) { const near = meant(asked, [...words(all), ...Object.keys(OWN)]); throw new Stop(2, `There is no command ${JSON.stringify(clean(asked))}.${near ? ` Did you mean ${near}?` : " frondsight help lists them."}`); }
-  const { command } = found, first = firstOf(command), rows = Object.entries(command.settings).filter(([name]) => name !== "filters" && !(name in found.given)), about = ([name, { description = "", enum: choices }]: [string, Command["settings"][string]]): [string, string] => [`--${name.replaceAll("_", "-")}`, `${command.required.includes(name) ? "Needed. " : ""}${inWords(clean(description), all)}${choices ? ` One of ${choices.filter(Boolean).join(", ")}.` : ""}`.trim()];
+  const { command } = found, first = firstOf(command), rows = Object.entries(command.settings).filter(([name]) => name !== "filters" && !(name in found.given)), about = ([name, { description = "", enum: choices }]: [string, Command["settings"][string]]): [string, string] => [`--${name.replaceAll("_", "-")}`, `${command.required.includes(name) ? "Needed. " : ""}${inWords(clean(listOf(command, name) ? whereFrom(listOf(command, name)) : description), all)}${name === "sites" && command.place ? " Domains and names do as well." : ""}${choices ? ` One of ${choices.filter(Boolean).join(", ")}.` : ""}`.trim()];
   const always = Object.entries(ALWAYS).filter(([name, { only }]) => !(name in command.settings) && (!only || only === command.kind) && !(name === "site" && command.place) && !(name === "yes" && command.kind === "report")).map(([name, { takes, says }]): [string, string] => [`--${name}${takes ? ` ${takes}` : ""}`, says]);
   // What has to stand there, in the order in which words without an option are read.
-  const needed = [...new Set([...(first ? [first] : []), ...command.required])].filter(name => name !== "confirm" && !(name in found.given)), word = (name: string) => name.replace(/_id$/, "");
+  const needed = [...new Set([...(first ? [first] : []), ...command.required])].filter(name => name !== "confirm" && !(name in found.given)), word = (name: string) => nounOf(command, name);
   const example = [`frondsight ${asked}`, ...needed.map(name => command.settings[name]?.enum?.find(Boolean) ?? `<${word(name)}>`), ...(command.settings.range ? ["--range 90d"] : [])].join(" ");
   print([`frondsight ${asked}${needed.map(name => (command.required.includes(name) ? ` <${word(name)}>` : ` [${word(name)}]`)).join("")}`, page(`${clean(command.title)}. ${inWords(clean(command.description), all)}`), ...(command.open ? [] : [page(`This connection has no right to it.`)]), ...(rows.length ? [`${command.kind === "change" ? "What it takes" : "Settings"}\n${table(rows.map(about))}`] : []),
     ...(command.settings.filters ? [`Filters\n${table([["--filter country=SE,NO", "one of them"], ["--filter 'channel!=Direct'", "everything else"], ["--filter page~/blog", "contains it"], ["--filter 'page!~/blog'", "does not contain it"], ["--country SE", "short for a filter, with the name of each"]])}\n\n${page(inWords(clean((command.settings.filters as { description?: string }).description ?? ""), all))}`] : []), `Always\n${table(always)}`, `Example\n  ${example}`].join("\n\n"));
