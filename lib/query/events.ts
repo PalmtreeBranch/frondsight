@@ -6,6 +6,7 @@ import { accountTotals, silentIn } from "./accounts.ts";
 import { ask, askOne } from "./ask.ts";
 import { eventTitle, type Titles } from "./conditions.ts";
 import { besideAccount, eventsIn, isActivity, sessionWhere, silentEvent, type Filters } from "./filters.ts";
+import { noMoney } from "./meaning.ts";
 import { asNumber, visitorsOf, visitorsSql } from "./people.ts";
 import { slotsOf, slotSql, startsOf, type Range } from "./range.ts";
 
@@ -24,10 +25,10 @@ export interface EventList { rows: EventRow[]; /** What came in during the perio
 /** Events of one name, or of every name but page views. The filters ask for the visit of an event, and for one without a visit the visit that brought its account. */
 const which = (params: Params, site: Site, { from, to }: { from: Date; to: Date }, filters: Filters, name?: string, beside = "") => `${eventsIn(params, site.id, from, to, filters, beside)} and e.name ${name === undefined ? "<> '$pageview'" : `= ${params.add(name)}`}`;
 
-/** Of how many events in the period, or how many of one name, nobody knows what the filters ask. They come from a server, about an account that nobody saw on the website. */
-export function silentEvents(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, name?: string) {
+/** Of how many events in the period, or how many of one name, nobody knows what the filters ask. They come from a server, about an account that nobody saw on the website. Without `money` no payment is among them. */
+export function silentEvents(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, name?: string, money = true) {
   const params = new Params(), asked = silentEvent(filters, "e");
-  return asked.length ? silentIn(site.id, asked, which(params, site, range, {}, name, besideAccount("e")), params.values) : Promise.resolve(null);
+  return asked.length ? silentIn(site.id, asked, `${which(params, site, range, {}, name, besideAccount("e"))}${money ? "" : ` and ${noMoney("e")}`}`, params.values) : Promise.resolve(null);
 }
 
 /** Everything that happened in a period except page views, from every place events come from. */

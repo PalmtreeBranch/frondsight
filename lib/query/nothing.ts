@@ -3,6 +3,7 @@ import type { Site } from "../core/sites.ts";
 import { PROVIDERS } from "../payments/names.ts";
 import { ask, askOne } from "./ask.ts";
 import { accountSql, besideAccount, filterSql, notExcluded, testsOf, unseen, unseenTests, visitOf, visitsAround, type FilterName, type Filters } from "./filters.ts";
+import { noMoney } from "./meaning.ts";
 import { visitorsSql } from "./people.ts";
 import type { Range } from "./range.ts";
 
@@ -10,8 +11,8 @@ import type { Range } from "./range.ts";
 export type Counted = "visitors" | "accounts" | "events";
 export interface Fit { /** How many fit all filters. */ all: number; /** The filter without which the most fit, and how many. Null when it does not help to leave out one. A segment is taken away as a whole. */ without: { name: FilterName | "segment"; count: number } | null; /** Whether there is anything without filters. */ some: boolean }
 
-/** Asked only when a page has nothing to show: which filter is in the way. Everything is read once, with what each filter says about it. `named` is the one event that a page is about. */
-export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, what: Counted, named?: string): Promise<Fit> {
+/** Asked only when a page has nothing to show: which filter is in the way. Everything is read once, with what each filter says about it. `named` is the one event that a page is about. Without `money` no payment is among the events. */
+export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, what: Counted, named?: string, money = true): Promise<Fit> {
   const all = testsOf(filters), names = all.map(item => item.name), own = names.filter((_, i) => !all[i].segment), parts: { name: FilterName | "segment"; of: number[] }[] = [...own.map((name, i) => ({ name, of: [i] })), ...(own.length < names.length ? [{ name: "segment" as const, of: names.map((_, i) => i).slice(own.length) }] : [])], params = new Params(), id = params.add(site.id), many = what === "visitors" ? visitorsSql("v") : "count(*)";
   if (!names.length) return { all: 0, without: null, some: false };
   // Accounts are asked for without a time, and Postgres refuses a parameter that stands nowhere.
@@ -22,7 +23,7 @@ export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, 
   // Whoever fails two of them is not let in by leaving out one.
   const close = (each: string[]) => `${parts.map(item => `${part(item, each)}::int`).join(" + ")} >= ${parts.length - 1}`;
   const rows = (tests: string[], row: string, table: string, where: string, keep = "") => { const { each, beside } = passed(tests, row, table, where); return `select * from (select ${keep}${flags(each)} from ${table}${beside} where ${where}) x where ${close(ts)}`; };
-  const where = what === "visitors" ? `s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}` : what === "accounts" ? `a.site_id = ${id} and not a.excluded` : `e.site_id = ${id} and ${named === undefined ? "e.name <> '$pageview'" : `e.name = ${params.add(named)}`} and ${time("e.ts")} and ${notExcluded("e")}`;
+  const where = what === "visitors" ? `s.site_id = ${id} and ${time("s.started_at")} and ${notExcluded("s")}` : what === "accounts" ? `a.site_id = ${id} and not a.excluded` : `e.site_id = ${id} and ${named === undefined ? "e.name <> '$pageview'" : `e.name = ${params.add(named)}`}${money ? "" : ` and ${noMoney("e")}`} and ${time("e.ts")} and ${notExcluded("e")}`;
   const table = what === "visitors" ? "frondsight.sessions s" : what === "accounts" ? "frondsight.accounts a" : "frondsight.events e";
   let asked: string;
   if (what === "events") {

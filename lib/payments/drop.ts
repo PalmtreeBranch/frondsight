@@ -52,12 +52,12 @@ function chosen(params: Params, siteId: string, { from, to, account, session, so
 export const newest = async (siteId: string): Promise<string> => (await askOne<{ id: string }>(siteId, "select coalesce(max(id), 0)::text as id from frondsight.events", []))!.id;
 
 export interface Sum { n: number; trials: number; /** What they come to, as it counts now. */ amounts: Record<string, number>; /** Who tells of them. */ origins: Origin[]; said: string }
-/** How many payments that are and what they come to, before anybody decides. */
-export async function sumOf(siteId: string, want: WantPayments): Promise<Sum> {
+/** How many payments that are and what they come to, before anybody decides. Without `money` only how many. */
+export async function sumOf(siteId: string, want: WantPayments, money = true): Promise<Sum> {
   const params = new Params(), rows = await ask<{ source: Origin; trial: boolean; currency: string | null; n: number; amount: number }>(siteId,
     `select source, trial, currency, count(*)::int as n, coalesce(sum(amount), 0)::float8 as amount from (${chosen(params, siteId, want, "e.source, e.name = 'trial_started' and e.revenue is null and e.was is null as trial, coalesce(e.currency, e.was_currency) as currency, coalesce(e.revenue, e.was) as amount")}) t group by 1, 2, 3`, params.values);
   const paid = rows.filter(row => !row.trial), n = paid.reduce((sum, row) => sum + row.n, 0), trials = rows.reduce((sum, row) => sum + (row.trial ? row.n : 0), 0), amounts: Sum["amounts"] = {};
-  for (const { currency, amount } of paid) if (currency) amounts[currency] = round((amounts[currency] ?? 0) + amount);
+  for (const { currency, amount } of money ? paid : []) if (currency) amounts[currency] = round((amounts[currency] ?? 0) + amount);
   return { n, trials, amounts, origins: [...new Set(rows.map(({ source }) => source))], said: [...(n || !trials ? [`${several(n, "payment")}${n && sums(amounts) ? `, ${sums(amounts)}` : ""}`] : []), ...(trials ? [several(trials, "trial")] : [])].join(" and ") };
 }
 
