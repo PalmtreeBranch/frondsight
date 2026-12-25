@@ -500,6 +500,8 @@ class Reader {
         const paid = facts.findLast(fact => fact.how === "bill" && fact.monthly);
         if (sub.status === "paused" && paid) sub.pausedAt = new Date(Math.min(now.getTime(), paid.at.getTime() + monthsIn(sub.props?.interval) * 30.4375 * DAY));
         await saveFacts(db, this.site.id, sub, facts, settled(facts, sub, now, timeOf(this.link.counts.changed?.[id]) ?? undefined, await firstPaid(db, this.site.id, sub)), now);
+        // A bill for a part of a month pays for it as well, and does not say how much it costs.
+        if (sub.trialEndsAt) await nowPaid(db, this.site.id, [id], now);
         if (this.site.convert) await countSubscriptions(db, this.site.id, [id], now);
       } }), done => ({ after_id: done.at(-1), counts: { ...this.link.counts, history: (this.link.counts.history ?? 0) + done.length } }));
       if (this.over()) return false;
