@@ -61,7 +61,7 @@ describe("a file", () => {
     }
     // All time begins with the first day that was brought in.
     expect((await periodOf(site, { range: "all" })).from.toISOString()).toBe("2026-10-31T23:00:00.000Z");
-    const page = String(await ann.show(Overview, { site: "s1" }, { from: "2026-11-01", to: "2026-11-05" })); expect(page).toContain("1 November 2026 to 3 November 2026 come from Plausible, as sums of each day.");
+    const page = String(await ann.show(Overview, { site: "s1" }, { from: "2026-11-01", to: "2026-11-05" })); expect(page).toContain("1 November 2026 to 3 November 2026 come from Plausible, as totals of each day. Nobody knows what those visitors did later, so rates leave them out.");
     expect(String(await ann.show(Imports, { site: "s1" }))).toMatch(/Plausible[^]*Take back/);
     expect(await ann.run(() => undoImport("s1", id))).toEqual({ ok: true }); expect((await webOverview(site, range)).totals).toMatchObject({ visitors: 3, imported: 0 }); expect(await sql("select 1 from frondsight.imported")).toEqual([]);
   });
