@@ -157,6 +157,9 @@ describe("changes", () => {
     expect(await f("save-funnel", "--id", "To paid", "--name", "To pay")).toMatchObject({ code: 0 }); expect(await f("delete-funnel", "To paid", "--yes")).toMatchObject({ code: 1, err: 'There is no funnel "To paid". Did you mean "To pay"?\n' });
     expect(await f("delete-funnel", "To pay")).toMatchObject({ code: 2 }); expect(await count("funnels")).toBe(2); expect(await f("delete-funnel", "To pay", "--yes")).toMatchObject({ code: 0 }); expect(await count("funnels")).toBe(1);
   });
+  it("has no command by the name of something that every object has", async () => {
+    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); const f = await all("read"); for (const words of [["help", "toString"], ["constructor", "--help"], ["valueOf"]]) expect(await f(...words), words.join(" ")).toMatchObject({ code: 2, out: "", err: expect.stringContaining("There is no command") });
+  });
   it("saves and deletes alerts, segments and names of events", async () => {
     await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); await visit("/a", "signup"); const f = await all("read", "manage", "money");
     expect(await f("save-alert", "Paid", "--kind", "payment")).toMatchObject({ code: 0, err: "" }); expect(await f("switch-alert", "Paid", "off")).toMatchObject({ code: 0 }); expect(await count("alert_rules", "not enabled")).toBe(1); expect(await f("delete-alert", "Paid", "--yes")).toMatchObject({ code: 0 }); expect(await count("alert_rules")).toBe(0);
@@ -176,6 +179,8 @@ describe("changes", () => {
   it("shares a page with a password that no history keeps", async () => {
     await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); const f = await all("read", "money", "share"); expect(await f("make-share", "Board", "web,sources", "--password", "open-sesame")).toMatchObject({ code: 2, err: expect.stringContaining("history of your shell") });
     expect(await f("make-share", "Board", "visitors")).toMatchObject({ code: 2, err: expect.stringContaining("It takes web, sources") });
+    // The server knows what could have stood there, and its sentence does not say it.
+    expect((await f("make-share", "Board", '["visitors"]')).err).toMatch(/^A page cannot show "visitors"\. It can be web, sources, /);
     const made = await f.typed("open-sesame\n", "make-share", "Board", "web,sources", "--password", "-"); expect(made).toMatchObject({ code: 0, out: expect.stringMatching(/http/), err: "" }); expect(made.out).not.toContain("open-sesame"); expect((await f("shares")).out).toMatch(/Board.*yes/);
     expect(await f("change-share", "Board", "--password", "null")).toMatchObject({ code: 0 }); expect((await f("shares", "--json")).out).toContain('"password":false'); expect(await f("end-share", "Board", "--yes")).toMatchObject({ code: 0 }); expect((await f("shares", "--json")).out).not.toContain('"ended":false');
   });
