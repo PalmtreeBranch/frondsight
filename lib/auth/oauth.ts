@@ -37,7 +37,7 @@ export const challenge = (origin: string, wrong: boolean) => `Bearer ${wrong ? '
 
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 /** Editors that open an address of their own. Other apps can turn their domain around, as in com.example.app. */
-const EDITORS = ["cursor:", "vscode:", "vscode-insiders:", "windsurf:", "zed:"];
+const EDITORS = ["cursor:", "vscode:", "vscode-insiders:", "windsurf:", "zed:", "antigravity:", "claude:", "chatgpt:", "copilot:"];
 
 /** An address that an app may be answered at. Never one that runs code, and plain http only on the same computer. */
 export function checkRedirect(value: unknown): string {
@@ -111,7 +111,8 @@ export type Reach = { site: string } | { workspace: string };
 export async function letIn(ask: Ask, origin: string, memberId: string, reach: Reach): Promise<string> {
   // This comes out of a browser, so it can be anything.
   const { site: siteId = null, workspace: workspaceId = "" } = Object(reach) as { site?: string; workspace?: string }, code = `fs_code_${randomToken(32)}`;
-  const workspace = siteId === null ? (await workspaceFor(memberId, workspaceId))?.workspace.id : (await siteFor(memberId, siteId, true))?.site.workspace_id;
+  const ws = siteId === null ? await workspaceFor(memberId, workspaceId) : undefined;
+  const workspace = siteId === null ? (ws && ws.only_sites === null ? ws.workspace.id : undefined) : (await siteFor(memberId, siteId, true))?.site.workspace_id;
   if (!workspace) throw new Error(`This ${siteId === null ? "workspace" : "site"} no longer exists. Choose another one.`);
   const now = await standing(workspace);
   if (!now.reports) throw new Error(lockedText(now));
@@ -173,23 +174,45 @@ export const endByToken = (token: string, app: string) => sql("delete from frond
 
 /* Reading */
 
-export interface Reader { /** What the limit on questions counts by. */ key: string; sites: Site[]; /** Let in to every site, so each question has to say which one it is about. */ every: boolean; /** Why the reports cannot be read right now, as the answer to every question. */ locked?: string }
+export interface Reader {
+  /** What the limit on questions counts by. */ key: string;
+  sites: Site[];
+  /** Let in to every site, so each question has to say which one it is about. */ every: boolean;
+  /** Workspace id for workspace-scoped operations. */ workspaceId?: string;
+  /** Granted scopes (always ["reports"] for read keys and default OAuth grants; "sites:write" only when explicitly granted to an admin). */ scopes?: string[];
+  /** Why the reports cannot be read right now, as the answer to every question. */ locked?: string;
+}
 
 /** `key` counts for a self-hosted install. On a service all readers of a workspace share one limit, or a second key would double it. */
-async function reader(workspaceId: string, key: string, sites: Site[], every: boolean): Promise<Reader | undefined> {
+async function reader(workspaceId: string, key: string, sites: Site[], every: boolean, scopes: string[] = [SCOPE]): Promise<Reader | undefined> {
   const now = await standing(workspaceId);
-  return now.state === "closed" ? undefined : { key: hosted() ? workspaceId : key, sites, every, ...(now.reports ? {} : { locked: lockedText(now) }) };
+  return now.state === "closed" ? undefined : { key: hosted() ? workspaceId : key, sites, every, workspaceId, scopes, ...(now.reports ? {} : { locked: lockedText(now) }) };
 }
 
 /** Who may read the reports: a read key opens its own site, a connected app what somebody chose for it. That whoever chose is still in the workspace is seen to by the database, which ends their connections with their place. */
 export async function readerFor(headers: Headers): Promise<Reader | undefined> {
   const token = /^Bearer\s+(fs_app_\S+)$/i.exec(headers.get("authorization") || "")?.[1];
-  const own = (site: Site | undefined) => site && reader(site.workspace_id, site.id, [site], false);
+  const own = (site: Site | undefined) => site && reader(site.workspace_id, site.id, [site], false, [SCOPE]);
   if (!token) return own(await siteForKey(headers, "read"));
-  const grant = await one<{ id: string; site_id: string | null; workspace_id: string; member_id: string; stale: boolean }>("select id, site_id, workspace_id, member_id, (not used or last_used_at is null or last_used_at < now() - interval '1 minute') as stale from frondsight.oauth_grants where access_hash = $1 and access_expires_at > now()", [sha256(token)]);
+  const grant = await one<{ id: string; site_id: string | null; workspace_id: string; member_id: string; rights: string[] | null; role: string; only_sites: string[] | null; stale: boolean }>(
+    `select g.id, g.site_id, g.workspace_id, g.member_id, g.rights, p.role, p.only_sites,
+       (not g.used or g.last_used_at is null or g.last_used_at < now() - interval '1 minute') as stale
+     from frondsight.oauth_grants g
+     join frondsight.workspace_members p on p.workspace_id = g.workspace_id and p.member_id = g.member_id
+     where g.access_hash = $1 and g.access_expires_at > now()`,
+    [sha256(token)],
+  );
   if (!grant) return undefined;
   if (grant.stale) await sql("update frondsight.oauth_grants set last_used_at = now(), used = true where id = $1", [grant.id]);
-  return grant.site_id ? own(await siteById(grant.site_id)) : reader(grant.workspace_id, grant.member_id, await sitesOf(grant.workspace_id), true);
+  if (grant.site_id) {
+    if (grant.only_sites && !grant.only_sites.includes(grant.site_id)) return undefined;
+    return own(await siteById(grant.site_id));
+  }
+  const all = await sitesOf(grant.workspace_id);
+  const allowed = grant.only_sites ? all.filter(site => grant.only_sites!.includes(site.id)) : all;
+  const extra = grant.role === "admin" && grant.only_sites === null && Array.isArray(grant.rights) ? grant.rights.filter(r => r === "sites:write") : [];
+  const scopes = [SCOPE, ...extra];
+  return reader(grant.workspace_id, grant.member_id, allowed, true, scopes);
 }
 
 /* Looking after */

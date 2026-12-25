@@ -1,5 +1,5 @@
 "use client";
-import { SankeyFlow } from "@/components/arc-pro/sankey-flow/sankey-flow";
+import { SankeyFlow } from "@/components/charts/sankey-flow";
 import { count } from "@/lib/format.ts";
 import type { JourneyResult } from "@/lib/query/journeys.ts";
 import { ui } from "./ui";

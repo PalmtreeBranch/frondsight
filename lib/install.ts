@@ -1,5 +1,6 @@
 import { an } from "./format.ts";
 import { QUEUE, snippet } from "./snippet.ts";
+import { unifiedNextProxy } from "./through/guides.ts";
 
 /** What the script can count by itself. Each one is an attribute, so it can be switched on without touching other code. */
 export interface Extras { leads?: boolean; outbound?: boolean; downloads?: boolean; forms?: boolean; payments?: boolean; hash?: boolean; local?: boolean }
@@ -166,4 +167,127 @@ export const analytics = createFrondSight({ url: process.env.FRONDSIGHT_URL, key
 Rules: never send names, email addresses, phone numbers or anything a person has written, not in event names, properties or ids. A failed call must never break the product. Do not add other tracking.
 
 When you are done, list each event with where it is sent from, and tell me in which order a new ${noun} normally reaches them, so I can build a funnel from it.`;
+}
+
+export interface UnifiedSurfaceInput {
+  origin: string;
+  marketingSiteId: string;
+  productSiteId: string;
+  marketingHostnames: string[];
+  productHostnames: string[];
+  productPaths?: string[];
+  signupEvent?: string;
+  split?: "subdomain" | "path";
+  marketingPathKey?: string;
+  productPathKey?: string;
+  extras?: Extras;
+}
+
+export interface UnifiedProductInstall {
+  split: "subdomain" | "path";
+  attributes: [string, string][];
+  scriptTag: string;
+  nextLayout: string;
+  proxyScriptTag: string;
+  proxyRoute: string;
+  serverSdk: string;
+  csp: string;
+  byFramework: (framework: "next" | "html" | "vite" | "nuxt" | "svelte" | "astro") => { file: string; language: string; code: string };
+}
+
+/** Builds unified single-script, framework layout, first-party proxy, and server SDK snippets for paired Marketing + Portal sites. */
+export function unifiedProductInstall(input: UnifiedSurfaceInput): UnifiedProductInstall {
+  const cleanPaths = (input.productPaths ?? []).map(p => p.replace(/\/\*$/, "").replace(/\/+$/, "") || "/").filter(Boolean);
+  const sharedDomain = input.marketingHostnames.some(h => input.productHostnames.includes(h));
+  const split: "subdomain" | "path" = input.split ?? (cleanPaths.length > 0 || sharedDomain ? "path" : "subdomain");
+  const productHosts = input.productHostnames.filter(Boolean);
+  const paths = cleanPaths.length ? cleanPaths : ["/portal", "/app", "/dashboard"];
+
+  const surfaceAttrs: [string, string][] = [
+    ["data-product-site", input.productSiteId],
+    ...(split === "path"
+      ? ([["data-product-paths", paths.join(",")]] as [string, string][])
+      : ([
+          ...(productHosts.length ? [["data-product-hosts", productHosts.join(",")]] : []),
+          ...(productHosts.length ? [["data-bridge-hosts", productHosts.join(",")]] : []),
+        ] as [string, string][])),
+    ...attributes(input.extras ?? {}),
+  ];
+  const attrStr = written(surfaceAttrs);
+  const scriptTag = snippet(input.origin, input.marketingSiteId, attrStr);
+  const proxyScriptTag = `<script>${QUEUE}</script>\n<script defer src="/stats/f.js" data-site="${input.marketingSiteId}" data-api="/stats/e"${attrStr}></script>`;
+
+  const nextLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: ${JSON.stringify(QUEUE)} }} />
+        <script defer src="${input.origin}/f.js" data-site="${input.marketingSiteId}"${attrStr} />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}`;
+
+  const mktTarget = `${input.origin}/p/${input.marketingPathKey ?? "<marketing-path-key>"}`;
+  const prodTarget = `${input.origin}/p/${input.productPathKey ?? "<portal-path-key>"}`;
+  const proxyRoute = unifiedNextProxy({
+    marketingSiteId: input.marketingSiteId,
+    productSiteId: input.productSiteId,
+    marketingTarget: mktTarget,
+    productTarget: prodTarget,
+  });
+
+  const signup = input.signupEvent || "signup_completed";
+  const serverSdk = `// Copy ${input.origin}/sdk/frondsight.mjs into your project
+import { createFrondSight } from "./frondsight.mjs";
+
+export const marketingAnalytics = createFrondSight({
+  url: process.env.FRONDSIGHT_URL,
+  key: process.env.FRONDSIGHT_MARKETING_WRITE_KEY,
+});
+
+export const productAnalytics = createFrondSight({
+  url: process.env.FRONDSIGHT_URL,
+  key: process.env.FRONDSIGHT_PRODUCT_WRITE_KEY,
+});
+
+// On signup, pass window.frondsight?.marketingVisit from the browser to credit the originating marketing visit:
+// productAnalytics.track(${JSON.stringify(signup)}, { accountId: org.id, userId: user.id, visit: body.marketingVisit });
+// await productAnalytics.flush();`;
+
+  const csp = `script-src 'self' ${input.origin}; connect-src 'self' ${input.origin};`;
+
+  const byFramework: UnifiedProductInstall["byFramework"] = framework => {
+    if (framework === "next") return { file: "app/layout.tsx", language: "tsx", code: nextLayout };
+    if (framework === "nuxt") {
+      const attrsObj = surfaceAttrs.map(([k, v]) => `, ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join("");
+      return {
+        file: "nuxt.config.ts",
+        language: "ts",
+        code: `export default defineNuxtConfig({
+  app: {
+    head: {
+      script: [
+        { innerHTML: ${JSON.stringify(QUEUE)} },
+        { src: "${input.origin}/f.js", defer: true, "data-site": "${input.marketingSiteId}"${attrsObj} },
+      ],
+    },
+  },
+});`,
+      };
+    }
+    if (framework === "astro") {
+      return {
+        file: "src/layouts/Layout.astro",
+        language: "html",
+        code: scriptTag.replace("<script>", "<script is:inline>").replace("<script defer", "<script is:inline defer"),
+      };
+    }
+    if (framework === "svelte") return { file: "src/app.html", language: "html", code: scriptTag };
+    if (framework === "vite") return { file: "index.html", language: "html", code: scriptTag };
+    return { file: "index.html", language: "html", code: scriptTag };
+  };
+
+  return { split, attributes: surfaceAttrs, scriptTag, nextLayout, proxyScriptTag, proxyRoute, serverSdk, csp, byFramework };
 }

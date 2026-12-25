@@ -1010,4 +1010,15 @@ alter table frondsight.imports add column days datemultirange, add column rows i
 alter table frondsight.subscriptions add column told_at timestamptz;
 `,
   },
+  {
+    id: "015_surfaces",
+    sql: /* sql */ `
+-- Whether a site counts marketing, product portal, or both, which product pair it belongs to, and server-side route guardrails.
+alter table frondsight.sites
+  add column surface text not null default 'both' check (surface in ('both', 'marketing', 'product')),
+  add column product_group text,
+  add column route_rules jsonb not null default '{}';
+create index sites_workspace_group on frondsight.sites (workspace_id, product_group) where product_group is not null;
+`,
+  },
 ];

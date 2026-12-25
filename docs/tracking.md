@@ -7,7 +7,7 @@ Put the script in the head of every page. **Settings → Tracking** has it with 
 <script defer src="https://analytics.example.com/f.js" data-site="your-site-id"></script>
 ```
 
-The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is under 4 KB, sets no cookies and stores nothing on the device.
+The first line keeps calls that your own code makes before the script has loaded. The second counts page views, also in apps that change pages without a reload, and notes where each visit came from. It is under 4 KB, sets no cookies and stores nothing on the device. The tracking script is [MIT-licensed](../tracker/LICENSE), so embedding it in any proprietary website or app carries no AGPL obligations.
 
 ## Say who is signed in
 

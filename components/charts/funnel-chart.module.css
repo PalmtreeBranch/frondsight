@@ -1,0 +1,184 @@
+.figure {
+  position: relative;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.area {
+  position: relative;
+  outline: none;
+  cursor: pointer;
+}
+
+.header {
+  display: grid;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 10px;
+}
+
+.stage {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  transition: background 120ms ease;
+}
+
+.stage[data-on] {
+  background: color-mix(in oklab, var(--accent) 8%, transparent);
+}
+
+.stageLabel {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stageValue {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.stageRate {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.plotWrap {
+  position: relative;
+  margin-top: 8px;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.band {
+  fill: color-mix(in oklab, var(--accent) 24%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.highlightCol {
+  fill: color-mix(in oklab, var(--accent) 16%, transparent);
+  pointer-events: none;
+}
+
+.divider {
+  stroke: var(--border-subtle);
+  stroke-dasharray: 3 3;
+}
+
+.drops {
+  position: relative;
+  height: 24px;
+  margin-top: 6px;
+}
+
+.drop {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.verticalList {
+  display: grid;
+  gap: 10px;
+}
+
+.verticalRow {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.verticalRow[data-on] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
+}
+
+.verticalTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.verticalBarTrack {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.verticalBarFill {
+  height: 100%;
+  border-radius: 6px;
+  background: var(--accent);
+}
+
+.tooltip {
+  position: absolute;
+  top: 12px;
+  z-index: 10;
+  display: grid;
+  gap: 3px;
+  min-width: 175px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised, var(--surface));
+  box-shadow: var(--shadow-floating);
+  font-size: var(--text-xs);
+  pointer-events: none;
+}
+
+.tipTitle {
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.tipValue {
+  color: var(--foreground);
+}
+
+.tipMeta {
+  color: var(--text-muted);
+}
+
+.empty {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

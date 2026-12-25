@@ -2,6 +2,8 @@
 
 With `HOSTED=on`, one install serves many customers. They sign up by themselves, each gets a workspace that nobody else can see, and they pay through Stripe. This page is for whoever runs such a service. For a team of your own you need none of it, and [Hosting](hosting.md) is the page to read.
 
+The FrondSight server application is licensed under [AGPL-3.0-only](../LICENSE): if you modify FrondSight and offer it over a network, you must make the corresponding source code of your modifications available under AGPLv3 unless you obtain a separate commercial license (no closed-source commercial whitelabelling). The client tracking script ([`tracker/LICENSE`](../tracker/LICENSE)) and server SDK ([`sdk/LICENSE`](../sdk/LICENSE)) remain MIT-licensed so customer sites embedding them carry no AGPL obligations.
+
 It takes one server, one person and about an hour. One script does the work, `deploy/hosted/service.sh`. Without a word behind it, it lists what it can do.
 
 | What happened | Where to look |

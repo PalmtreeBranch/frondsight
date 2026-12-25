@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 export type Props = Record<string, string | number | boolean | null | undefined>;
 export interface TrackOptions { accountId?: string; userId?: string; props?: Props; revenue?: number; currency?: string; /** window.frondsight.visit from the page, so the visit behind a signup or a payment is credited. */ visit?: string; timestamp?: Date | string | number; id?: string }
 export interface Attribution { utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; utm_term?: string; referrer?: string; landing_path?: string; channel?: string }

@@ -19,10 +19,11 @@ import { InstallGuide, InstallStatus, RefusedHosts } from "@/components/app/inst
 import { ThroughSite } from "@/components/settings/through";
 import { passed, pathKey } from "@/lib/through/path.ts";
 import { LinkButton } from "@/components/app/link-button";
-import { cx, Page, Section, ui } from "@/components/app/ui";
+import { Page, Section, ui } from "@/components/app/ui";
 import { BotsSettings } from "@/components/settings/bots";
 import { DatabaseSettings } from "@/components/settings/database";
 import { Keys, type KeyRow } from "@/components/settings/keys";
+import { McpSetup } from "@/components/settings/mcp-setup";
 import { NotificationSettings } from "@/components/settings/notifications";
 import { countingOf } from "@/lib/money/counted.ts";
 import { DeleteSite, SiteForm } from "@/components/settings/site";
@@ -35,13 +36,14 @@ import { StripeSettings } from "@/components/settings/stripe";
 import { TeamSettings } from "@/components/settings/team";
 import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
 import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
-import type { Insider } from "@/lib/auth/rights.ts";
+import { siteFor, type Insider } from "@/lib/auth/rights.ts";
 import { CLOSE_DAYS, HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { isPublic, serverChecks } from "@/lib/checks.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { plural, type Site } from "@/lib/core/sites.ts";
+import { pairedSites, plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, date, several } from "@/lib/format.ts";
+import { unifiedProductInstall } from "@/lib/install.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { signals } from "@/lib/ingest/signals.ts";
@@ -50,10 +52,10 @@ import { ENDS, listShares, type Share } from "@/lib/share/links.ts";
 import { refusal } from "@/lib/usage/meter.ts";
 
 export const metadata: Metadata = { title: "Settings" };
-const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "claude", label: "Claude" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
+const TABS = [{ value: "site", label: "Site" }, { value: "install", label: "Tracking" }, { value: "database", label: "Database" }, { value: "stripe", label: "Payments" }, { value: "exclusions", label: "Exclusions" }, { value: "bots", label: "Bots" }, { value: "sharing", label: "Sharing" }, { value: "mcp", label: "AI & MCP" }, { value: "notifications", label: "Notifications" }, { value: "team", label: "Team" }, { value: "server", label: "Server" }];
 const sentence = ({ views, seen, ends, ended, password }: Share, timezone: string, now: number) => `${password ? "With a password. " : ""}${views ? `Opened ${several(views, "time")}, last ${ago(seen, now)}` : "Nobody has opened it yet"}. ${ends ? `${ended ? "Ended" : "Works until"} ${date(ends, timezone)}` : "Works until you end it"}.`;
 /** What somebody who can only read has any use for. */
-const FOR_VIEWERS = ["team", "install", "claude"];
+const FOR_VIEWERS = ["team", "install", "mcp"];
 /** What a service does not show here: people have a page of their own there, and its server is nobody's business. */
 const OWN_INSTALL = ["team", "server"];
 
@@ -68,54 +70,84 @@ async function WidgetSettings({ site, origin, now }: { site: Site; origin: strin
 
 export default async function Settings({ params, searchParams }: { params: Promise<{ site: string }>; searchParams: Search }) {
   const { site, member, query } = await openPage(params, searchParams, { locked: "fine" }), editable = member.role === "admin", now = Date.now(), origin = await requestOrigin(), ownAddress = clientIp(await headers());
-  const tabs = (editable ? TABS : FOR_VIEWERS.map(value => TABS.find(item => item.value === value)!)).filter(item => !hosted() || !OWN_INSTALL.includes(item.value)), first = tabs[0].value, tab = tabs.find(item => item.value === text(query.tab))?.value ?? first;
+  const requestedTab = text(query.tab) === "claude" ? "mcp" : text(query.tab);
+  const tabs = (editable ? TABS : FOR_VIEWERS.map(value => TABS.find(item => item.value === value)!)).filter(item => !hosted() || !OWN_INSTALL.includes(item.value)), first = tabs[0].value, tab = tabs.find(item => item.value === requestedTab)?.value ?? first;
   const maker = (key: ApiKey) => (!hosted() || !key.created_by ? undefined : key.created_by === member.id ? "you" : key.maker ?? "somebody who has left");
-  const keys = tab === "install" || tab === "claude" ? (await listKeys(site.id)).map((key): KeyRow => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now), by: maker(key) })) : [];
+  const keys = tab === "install" || tab === "mcp" ? (await listKeys(site.id)).map((key): KeyRow => ({ id: key.id, name: key.name, kind: key.kind, prefix: key.prefix, used: ago(key.last_used_at, now), by: maker(key) })) : [];
   return <Page narrow title="Settings" lead={hosted() && <>These are for this site. Its plan and its people are on <Link className={ui.link} href={`/workspace/${site.workspace_id}`}>the page of your workspace</Link>.</>}><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
-    {tab === "site" && <><SiteForm key={site.id} counting={await countingOf(site.id)} nouns={plural(site.account_noun)} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, convert: site.convert, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days, aim: site.aim }} />
+    {tab === "site" && <><SiteForm key={site.id} counting={await countingOf(site.id)} nouns={plural(site.account_noun)} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, convert: site.convert, keep_click_ids: site.keep_click_ids, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days, aim: site.aim, surface: site.surface, product_group: site.product_group, route_rules: site.route_rules ?? {} }} />
       <ScoreSettings siteId={site.id} on={scoreOn(site)} noun={site.account_noun} nouns={plural(site.account_noun)} text={(await ratingOf(site))?.text} />
       <SingleVisits siteId={site.id} on={site.single_visits} />
       <Section title="History from another tool"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Bring your history</strong><span className={ui.hint}>What DataFast, Plausible, Google Analytics, Umami or any other tool counted before FrondSight.</span></div><LinkButton href={`/${site.id}/import`} variant="secondary">Open</LinkButton></div></div></Section>
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
-    {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
+    {tab === "install" && <Install site={site} memberId={member.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
     {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
     {tab === "bots" && <BotsSettings site={site} origin={origin} />}
     {tab === "sharing" && <><Sharing siteId={site.id} origin={origin} ends={Object.entries(ENDS).map(([value, label]) => ({ value, label }))} links={(await listShares(site.id)).map(share => ({ id: share.id, name: share.name, money: share.money, ended: share.ended, text: sentence(share, site.timezone, now) }))} />
       <WidgetSettings site={site} origin={origin} now={now} /></>}
-    {tab === "claude" && <Claude siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
+    {tab === "mcp" && <AiMcp siteId={site.id} origin={origin} member={member} keys={keys.filter(key => key.kind === "read")} now={now} />}
     {tab === "notifications" && <NotificationSettings site={site} member={member} />}
     {tab === "team" && <TeamSettings site={site} member={member} />}
     {tab === "server" && <Section title="This server" hint="What usually goes wrong when FrondSight is put online, looked up just now."><div className={ui.group}>{(await serverChecks(await headers())).map(check => <div key={check.name} className={ui.item}><div className={ui.itemText}><strong>{check.name}</strong><span className={ui.hint}>{check.text}</span></div>{check.state === "good" ? <Badge tone="success">Good</Badge> : check.state === "look" ? <Badge tone="warning">Look at this</Badge> : <Badge>Not set up</Badge>}</div>)}</div></Section>}
   </Page>;
 }
 
-async function Claude({ siteId, origin, member, keys, now }: { siteId: string; origin: string; member: Insider; keys: KeyRow[]; now: number }) {
+async function AiMcp({ siteId, origin, member, keys, now }: { siteId: string; origin: string; member: Insider; keys: KeyRow[]; now: number }) {
   const editable = member.role === "admin", address = mcpAddress(origin), apps = (await listApps(siteId)).filter(app => editable || app.member_id === member.id);
   const rows = apps.map((app): AppRow => {
     const { host, local } = receiver(app.redirect_uri), title = local ? app.name || "An app on a computer" : host;
     return { id: app.id, title, detail: `Reads ${app.site_id ? "this site" : hosted() ? "every site of this workspace" : "every site"}. Connected by ${app.member_id === member.id ? "you" : app.email}. Last used: ${ago(app.last_used_at, now).toLowerCase()}.${!local && app.name && app.name !== host ? ` Calls itself “${app.name}”.` : ""}` };
   });
   return <>
-    <Section title="Ask from Claude" hint="Claude can read every report here, so you can ask why a funnel drops instead of clicking through it. It can never change or send anything.">
-      {!isPublic(origin) && <Alert tone="info" title="claude.ai cannot reach this address">It needs one that is on the internet and starts with https. Claude Code on this computer can use it as it is.</Alert>}
-      <ol className={cx(ui.card, ui.numbered)}>
-        <li>Copy this address:<CodeBlock language="text" filename="Address" code={address} /></li>
-        <li>In Claude, open <a className={ui.link} href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Connectors</a>, choose Add, then Add custom connector, and paste it. On a Team or Enterprise plan an owner does this for everybody, in the settings of the organization.</li>
-        <li>Press Connect. You come back here and choose which sites Claude may read.</li>
-      </ol>
-      <p className={ui.hint}>In Claude Code, run this, then type <span className={ui.code}>/mcp</span> to sign in. Other MCP apps take the same address.</p>
-      <CodeBlock language="bash" filename="Claude Code" code={`claude mcp add --transport http frondsight ${address}`} />
+    <Section title="Connect AI & MCP clients" hint="Connect Claude, ChatGPT, GitHub Copilot, Cursor, Antigravity, or any MCP client via OAuth 2.1. Default connections are strictly read-only and expose reports, resources, and analysis prompts.">
+      <McpSetup address={address} isPublic={isPublic(origin)} />
     </Section>
     <Section title="Connected apps" hint={editable ? "Everyone here can connect apps of their own. You see all of them." : "The apps that you connected."}>{rows.length ? <ConnectedApps apps={rows} /> : <p className={ui.muted}>No app is connected.</p>}</Section>
     <Section title="Read keys" hint="For scripts, and for apps that cannot sign in. A key opens the reports of this site, and nothing else."><Keys siteId={siteId} keys={keys} kind="read" origin={origin} editable={editable} /></Section>
   </>;
 }
 
-async function Install({ siteId, stopped, origin, signup, noun, keys, editable }: { siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
-  const [seen, refused] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]);
+async function Install({ site, memberId, stopped, origin, signup, noun, keys, editable }: { site: Site; memberId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
+  const siteId = site.id;
+  const [seen, refused, siblings] = await Promise.all([
+    askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]),
+    signals(siteId, "host"),
+    pairedSites(site),
+  ]);
+  const wantedSibling = site.surface === "marketing" ? siblings.find(s => s.surface === "product") : site.surface === "product" ? siblings.find(s => s.surface === "marketing") : undefined;
+  const sibling = wantedSibling ? (await siteFor(memberId, wantedSibling.id))?.site : undefined;
+  const mkt = sibling ? (site.surface === "marketing" ? site : sibling) : undefined;
+  const prod = sibling ? (site.surface === "product" ? site : sibling) : undefined;
+  const unified = mkt && prod ? unifiedProductInstall({
+    origin,
+    marketingSiteId: mkt.id,
+    productSiteId: prod.id,
+    marketingHostnames: mkt.hostnames,
+    productHostnames: prod.hostnames,
+    productPaths: prod.route_rules?.includePaths,
+    signupEvent: prod.signup_event,
+    marketingPathKey: editable ? pathKey(mkt.id) : undefined,
+    productPathKey: editable ? pathKey(prod.id) : undefined,
+  }) : null;
+
   return <>
+    {unified && mkt && prod && (
+      <Section title="Unified Product Install (Marketing + Portal)" hint={`One script for ${site.product_group || mkt.name}: routes public pages to ${mkt.name} and portal pages to ${prod.name} with cookie-free attribution handoff.`}>
+        <CodeBlock language="html" filename="Single script (HTML)" code={unified.scriptTag} />
+        <details><summary className={ui.link}>Next.js App Router, first-party proxy &amp; server SDK</summary>
+          <div className={ui.stack} style={{ marginTop: 12 }}>
+            <CodeBlock language="tsx" filename="app/layout.tsx" code={unified.nextLayout} />
+            {editable && <>
+              <CodeBlock language="html" filename="Using first-party proxy" code={unified.proxyScriptTag} />
+              <CodeBlock language="ts" filename="app/stats/[file]/route.ts" code={unified.proxyRoute} />
+            </>}
+            <CodeBlock language="ts" filename="lib/analytics.ts" code={unified.serverSdk} />
+          </div>
+        </details>
+      </Section>
+    )}
     <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 4 KB."}>
       {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused.map(item => item.detail)} editable={editable} />}
       <InstallGuide siteId={siteId} origin={origin} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={origin} editable={editable} stopped={stopped} />}

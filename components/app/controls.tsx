@@ -86,8 +86,20 @@ export function RangePicker({ value, label, from, to, today, versus, earlier, la
   </Popover>{beside("Later period", ArrowRight01Icon, later)}</div>;
 }
 
+interface SavedSegment { id: string; name: string; filters: Filters }
+
 export function FilterMenu({ siteId }: { siteId: string }) {
   const { search, set } = useQuery(), [open, setOpen] = useState(false), [key, setKey] = useState<FilterKey>("channel"), [state, setState] = useState<{ rows?: BreakdownRow[]; failed?: boolean }>({});
+  const [segments, setSegments] = useState<SavedSegment[]>([]), [segName, setSegName] = useState(""), [segErr, setSegErr] = useState<string | null>(null), [saving, setSaving] = useState(false);
+  const currentFilters = readFilters(search as URLSearchParams);
+  const hasFilters = testsOf(currentFilters).length > 0;
+
+  const loadSegments = async () => {
+    try {
+      const res = await fetch(`/api/app/${siteId}/segments`);
+      if (res.ok) setSegments(((await res.json()) as { segments: SavedSegment[] }).segments);
+    } catch { /* ignore */ }
+  };
   const load = async (by: FilterKey) => {
     setKey(by); setState({});
     try {
@@ -97,10 +109,47 @@ export function FilterMenu({ siteId }: { siteId: string }) {
       setState({ rows: await response.json() });
     } catch { setState({ failed: true }); }
   };
-  return <Popover open={open} onOpenChange={next => { setOpen(next); if (next) load(key); }}>
+  const applySegment = (segment: SavedSegment) => {
+    const cleared = Object.fromEntries(FILTER_NAMES.map(name => [name, null as string | string[] | null]));
+    setOpen(false);
+    set({ ...cleared, ...segment.filters });
+  };
+  const saveSegment = async () => {
+    setSaving(true); setSegErr(null);
+    try {
+      const res = await fetch(`/api/app/${siteId}/segments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: segName, filters: currentFilters }) });
+      const data = await res.json();
+      if (!res.ok) { setSegErr(data.error ?? "Could not save segment."); return; }
+      setSegments(prev => [...prev, data.segment]); setSegName("");
+    } catch { setSegErr("Could not save segment."); } finally { setSaving(false); }
+  };
+  const removeSegment = async (id: string) => {
+    const res = await fetch(`/api/app/${siteId}/segments/${id}`, { method: "DELETE" });
+    if (res.ok) setSegments(prev => prev.filter(s => s.id !== id));
+  };
+
+  return <Popover open={open} onOpenChange={next => { setOpen(next); setSegErr(null); if (next) { void load(key); void loadSegments(); } }}>
     <PopoverTrigger asChild><Button variant="secondary" size="sm"><Icon icon={FilterIcon} />Filter</Button></PopoverTrigger>
     <PopoverContent align="end" aria-label="Filter the report">
       <div className={ui.pop}>
+        {segments.length > 0 && <>
+          <p className={ui.hint}>Saved segments</p>
+          <div className={ui.options}>
+            {segments.map(seg => <div key={seg.id} className={ui.row} style={{ flexWrap: "nowrap", gap: 4 }}>
+              <button type="button" className={ui.option} style={{ flex: 1 }} onClick={() => applySegment(seg)}><span>{seg.name}</span></button>
+              <Button type="button" variant="ghost" size="sm" iconOnly aria-label={`Delete segment ${seg.name}`} onClick={() => void removeSegment(seg.id)}><Icon icon={Cancel01Icon} size={14} /></Button>
+            </div>)}
+          </div>
+          <hr className={ui.divider} />
+        </>}
+        {hasFilters && <>
+          <form className={ui.row} style={{ flexWrap: "nowrap", gap: 6 }} onSubmit={event => { event.preventDefault(); void saveSegment(); }}>
+            <input type="text" aria-label="Segment name" placeholder="Save filters as segment…" maxLength={60} value={segName} onChange={event => setSegName(event.target.value)} style={{ flex: 1, minWidth: 0, height: 30, padding: "0 8px", border: "1px solid var(--border)", borderRadius: "var(--radius-control)", background: "var(--background)", color: "var(--foreground)", font: "inherit" }} />
+            <Button type="submit" variant="secondary" size="sm" disabled={saving || !segName.trim()}>Save</Button>
+          </form>
+          {segErr && <p className={ui.hint}>{segErr}</p>}
+          <hr className={ui.divider} />
+        </>}
         <Select label="Filter by" value={key} onValueChange={value => load(value as FilterKey)} options={FILTER_KEYS.map(item => ({ value: item, label: filterLabel(item) }))} />
         <div className={ui.options} aria-busy={!state.rows && !state.failed}>
           {state.failed ? <p className={ui.hint}>The values could not be read. Close this and try again.</p>

@@ -1,5 +1,5 @@
 import { Activity03Icon, AiBrain01Icon, Briefcase01Icon, Building03Icon, CursorMagicSelection02Icon, DashboardSquare01Icon, FilterIcon, FootprintsIcon, Globe02Icon, GridViewIcon, HelpCircleIcon, LockPasswordIcon, Logout01Icon, MoneyReceive01Icon, Moon02Icon, Note01Icon, Notification01Icon, PlusSignIcon, RepeatIcon, Route01Icon, Settings01Icon, SignpostIcon, UserCircleIcon, WavingHand01Icon } from "@hugeicons/core-free-icons";
-import { glyph } from "@/components/arc-pro/screen-shell/screen-glyph";
+import { glyph } from "@/components/ui/glyph";
 
 export const icons = {
   overview: glyph(DashboardSquare01Icon), live: glyph(Activity03Icon), visits: glyph(FootprintsIcon), funnels: glyph(FilterIcon), retention: glyph(RepeatIcon), journeys: glyph(Route01Icon), accounts: glyph(Building03Icon), events: glyph(CursorMagicSelection02Icon),

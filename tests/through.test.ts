@@ -58,7 +58,7 @@ async function us(url: string, init: RequestInit = {}) {
   return file === "f.js" ? new Response("script()", { headers: { "content-type": "application/javascript", "set-cookie": "a=b" } }) : POST(new Request(url, init), { params: Promise.resolve({ key }) });
 }
 const TARGET = () => `https://analytics.example.com/p/${pathKey("s1")}`;
-const VISIT = { method: "POST", body: body("/pricing"), headers: { "user-agent": UA, "content-type": "text/plain", cookie: "session=secret", authorization: "Bearer secret", "x-forwarded-for": "203.0.113.9, 198.51.100.4", "cf-connecting-ip": "203.0.113.9" } };
+const VISIT = { method: "POST", body: body("/pricing"), headers: { "user-agent": UA, "content-type": "text/plain", cookie: "session=secret", authorization: "Bearer secret", "x-forwarded-for": "198.51.100.4, 203.0.113.9", "cf-connecting-ip": "203.0.113.9" } };
 /** Who asks the text of each of them, the way their platform does it. */
 const CALLS: Record<string, (code: Record<string, any>, request: Request, file: string) => Promise<Response>> = {
   next: (code, request, file) => code[request.method](request, { params: Promise.resolve({ file }) }),
@@ -78,7 +78,10 @@ describe("the texts to copy", () => {
     const guide = PATH_GUIDES.find(item => item.key === key)!, { code } = transformSync(guide.code(TARGET()), { loader: guide.language as "ts", format: "esm" });
     const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(`${code}\n// ${key}`).toString("base64")}`), ask = (path: string, init?: RequestInit) => CALLS[key](module, new Request(`https://www.example.com${path}`, init), path.split("/").pop()!);
     const script = await ask(guide.src); expect(script.status).toBe(200); expect(await script.text()).toBe("script()"); expect(script.headers.get("content-type")).toMatch(/javascript/); expect(script.headers.get("set-cookie")).toBeNull();
-    expect((await ask(guide.api, VISIT)).status).toBe(202); expect((await ask(guide.api.replace(/e$/, "other"))).status).toBe(404); expect(arrived).toHaveLength(2);
+    expect((await ask(guide.api, VISIT)).status).toBe(202); expect((await ask(guide.api.replace(/e$/, "other"))).status).toBe(404);
+    expect((await ask(guide.api)).status).toBe(405);
+    expect((await ask(guide.api, { ...VISIT, body: "x".repeat(16_385) })).status).toBe(413);
+    expect(arrived).toHaveLength(2);
     expect(Object.fromEntries(arrived[1].headers)).toMatchObject({ "user-agent": UA, "x-frondsight-address": "203.0.113.9" }); for (const name of ["cookie", "authorization"]) expect(arrived[1].headers.get(name)).toBeNull();
     expect(passed("s1")).toMatchObject({ hidden: false }); expect(await sql("select path from frondsight.events")).toEqual([{ path: "/pricing" }]);
   });

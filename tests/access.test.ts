@@ -111,7 +111,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "createProductSites", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
     const before = await everything(ours);
@@ -158,7 +158,7 @@ describe("an action about a site", () => {
 
 describe("an action about a workspace", () => {
   beforeEach(service);
-  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })),
+  const ACTS: Record<string, (workspace: string, member: string) => unknown> = { removeMember: people.removeMember, setRole: (workspace, member) => people.setRole(workspace, member, "admin"), renameWorkspace: workspace => people.renameWorkspace(workspace, "Better"), createSite: workspace => sites.createSite(null, form({ name: "Shop", currency: "EUR", workspace })), createProductSites: workspace => sites.createProductSites(null, form({ product_group: "Voca", split: "subdomain", marketing_hostnames: "voca.example.com", product_hostnames: "app.voca.example.com", currency: "EUR", workspace })),
     deleteWorkspace: workspace => care.deleteWorkspace(workspace, "Ours", "x"), saveDetails: workspace => care.saveDetails(workspace, { company: "Taken", country: "Sweden", address: "", number: "" }), readAgreement: workspace => care.readAgreement(workspace, workspace), ...PLAN };
 
   it("does nothing for a stranger, a viewer, or somebody who is not signed in", async () => {
@@ -281,13 +281,13 @@ describe("a door before any site", () => {
 describe("a workspace that asks for too much", () => {
   // As if it were ten minutes later. A page is allowed again after 60 ms, and a busy machine needs longer than that to ask.
   const empty = () => limits.pages.allow(ours.workspace, 1_000, Date.now() + 600_000);
-  const overview = async (who: Browser, site: string) => who.show((await import("../app/[site]/page.tsx")).default, { site }), props = async (who: Browser, site: string, name = "props") => who.ask((await import(/* @vite-ignore */ fileURLToPath(new URL(`../app/api/app/[site]/${name}/route.ts`, import.meta.url)))).GET, `/api/app/${site}/${name}`, { site });
+  const overview = async (who: Browser, site: string) => who.show((await import("../app/[site]/page.tsx")).default, { site }), props = async (who: Browser, site: string, name = "props", query = "") => who.ask((await import(/* @vite-ignore */ fileURLToPath(new URL(`../app/api/app/[site]/${name}/route.ts`, import.meta.url)))).GET, `/api/app/${site}/${name}${query}`, { site });
 
   it("hears that there is a lot going on, and slows down nobody else", async () => {
     await service(); empty();
     await expect(overview(ann, "ours")).rejects.toMatchObject({ digest: "busy" }); empty(); const answer = await props(vic, "ours"); expect([answer.status, answer.headers.get("retry-after"), (await answer.json()).error]).toEqual([503, "10", "There is a lot going on right now. Try again in a few seconds."]);
-    // Every open tab asks for the live number, so it does not count.
-    expect((await props(ann, "ours", "live")).status).toBe(200); expect(await overview(bob, "theirs")).toMatch(/</); expect((await props(bob, "theirs")).status).toBe(200);
+    // Every open tab asks for the brief live number, so it does not count; full live and history still do.
+    expect((await props(ann, "ours", "live", "?brief=1")).status).toBe(200); expect((await props(ann, "ours", "live")).status).toBe(503); expect(await overview(bob, "theirs")).toMatch(/</); expect((await props(bob, "theirs")).status).toBe(200);
   });
   it("is something that an install of one's own does not know", async () => {
     ours = await fill("ours", await homeWorkspace(), "ann@example.com"); ann = await signedIn(ours.admin); empty(); expect(await overview(ann, "ours")).toMatch(/</); expect((await props(ann, "ours")).status).toBe(200);

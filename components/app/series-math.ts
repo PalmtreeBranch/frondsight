@@ -1,4 +1,4 @@
-import { niceScale, smoothParts } from "@/components/arc-pro/analytics/chart";
+import { niceScale, smoothParts } from "@/components/charts/chart-math.ts";
 import type { Unit } from "./written.ts";
 
 /** What a chart of several lines or of stacked bars is drawn from. Nothing in here knows a page or a browser, so it can be tried on its own. */

@@ -11,7 +11,7 @@ import WorkspacePage from "../app/workspace/[id]/page.tsx";
 import { Providers } from "../components/app/providers.tsx";
 import { forgetStanding, type State } from "../lib/workspace/standing.ts";
 
-vi.mock("@/components/arc-pro/screen-shell/screen-shell", () => ({ ScreenShell: ({ children }: { children: ReactNode }) => createElement("div", null, children), useScreenShell: () => ({ collapsed: false, compact: false, closeSidebar() {} }) }));
+vi.mock("@/components/ui/app-frame", () => ({ ScreenShell: ({ children }: { children: ReactNode }) => createElement("div", null, children), useScreenShell: () => ({ collapsed: false, compact: false, closeSidebar() {} }) }));
 
 let box: Mailbox, off = () => {};
 beforeAll(async () => { box = await openMailbox(); });
@@ -105,8 +105,12 @@ it("completes the details of the company, and shows what was accepted", async ()
   const { workspace_id: other } = (await sql("select workspace_id from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where m.email = 'eve@example.com'"))[0];
   expect(await read(vic, id, first.id)).toEqual(ONLY); expect(await read(eve, id, first.id)).toEqual(GONE); for (const wrong of [first.id, id, "x", null]) expect(await read(eve, other, wrong as string)).toEqual(no("There is no such agreement."));
 });
-it("offers none of it on an install that somebody runs for themselves", async () => {
-  const { id, ann, nobody } = await people(); off(); off = hostedOn({ HOSTED: undefined });
-  expect(await said(await ann.ask(GET, file("events"), { site: "s1" }))).toEqual([404, "There is no such file."]);
-  for (const work of [() => askDownload("s1", "events"), () => erasePerson("s1", "user", "u"), () => removeSite("s1", "Shop"), () => deleteWorkspace(id, "Acme", "x"), () => saveDetails(id, {} as never), () => readAgreement(id, id)]) for (const who of [ann, nobody]) expect(await who.run(work)).toEqual(no("This install does not offer that."));
+it("allows raw site downloads on self-hosted installs while keeping hosted workspace actions disabled", async () => {
+  const { id, ann, vic, nobody } = await people(); off(); off = hostedOn({ HOSTED: undefined });
+  expect(await ann.run(() => askDownload("s1", "events"))).toEqual({ ok: true });
+  const one = await ann.ask(GET, file("events"), { site: "s1" }); expect(one.status).toBe(200); await one.text();
+  const all = await ann.ask(GET, file("everything"), { site: "s1" }); expect(all.status).toBe(200); await all.arrayBuffer();
+  expect(await vic.run(() => askDownload("s1", "events"))).toEqual(ONLY);
+  expect((await nobody.ask(GET, file("events"), { site: "s1" })).status).toBe(401);
+  for (const work of [() => erasePerson("s1", "user", "u"), () => removeSite("s1", "Shop"), () => deleteWorkspace(id, "Acme", "x"), () => saveDetails(id, {} as never), () => readAgreement(id, id)]) for (const who of [ann, nobody]) expect(await who.run(work)).toEqual(no("This install does not offer that."));
 });

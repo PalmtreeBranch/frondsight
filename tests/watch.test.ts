@@ -109,4 +109,14 @@ describe("watching the server", () => {
     await insert("operator_notes", { key: "other", text: "x", sent_at: hours(1) });
     await watchServer(); expect((await notes()).map(note => note.split(":")[0])).toEqual(["archive", "other"]); expect(wrong).toHaveBeenCalledWith("[frondsight] could not look after the server:", "the database is away");
   });
+
+  it("skips local disk, backup-lease, and archiver checks when MANAGED_DB=on", async () => {
+    process.env.MANAGED_DB = "on";
+    try {
+      disks({ [here]: [95] }); await backedUp(100); archiver({ failed: 1, archived: 120 });
+      await insert("chores", { id: "rates", site_id: null, failed: 4, error: "timeout", ok_at: null, next_at: hours(0) });
+      await watchServer();
+      expect((await notes()).map(note => note.split(":")[0])).toEqual(["chore rates"]);
+    } finally { delete process.env.MANAGED_DB; }
+  });
 });

@@ -1,0 +1,162 @@
+.figure {
+  position: relative;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.stages {
+  position: relative;
+  height: 22px;
+  margin-bottom: 6px;
+}
+
+.stage {
+  position: absolute;
+  top: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.plot {
+  position: relative;
+  outline: none;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.band {
+  fill: color-mix(in oklab, var(--accent) 18%, transparent);
+  transition: fill 120ms ease, opacity 120ms ease;
+  cursor: pointer;
+}
+
+.band[data-slot="1"] {
+  fill: color-mix(in oklab, var(--flow-new, var(--success)) 22%, transparent);
+}
+
+.band[data-slot="2"] {
+  fill: color-mix(in oklab, var(--flow-upgraded, #6366f1) 22%, transparent);
+}
+
+.band[data-slot="3"] {
+  fill: color-mix(in oklab, var(--flow-returned, #f59e0b) 22%, transparent);
+}
+
+.plot[data-focused] .band {
+  opacity: 0.25;
+}
+
+.plot[data-focused] .band[data-lit] {
+  opacity: 0.85;
+}
+
+.node {
+  fill: var(--accent);
+  transition: opacity 120ms ease;
+  cursor: pointer;
+}
+
+.node[data-slot="1"] {
+  fill: var(--flow-new, var(--success));
+}
+
+.node[data-slot="2"] {
+  fill: var(--flow-upgraded, #6366f1);
+}
+
+.node[data-slot="3"] {
+  fill: var(--flow-returned, #f59e0b);
+}
+
+.plot[data-focused] .node {
+  opacity: 0.35;
+}
+
+.plot[data-focused] .node[data-lit] {
+  opacity: 1;
+}
+
+.labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.nodeLabel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  transform: translateY(-50%);
+}
+
+.nodeName {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nodeValue {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 12;
+  display: grid;
+  gap: 3px;
+  min-width: 185px;
+  max-width: 260px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised, var(--surface));
+  box-shadow: var(--shadow-floating);
+  font-size: var(--text-xs);
+  pointer-events: none;
+}
+
+.tipTitle {
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.tipValue {
+  color: var(--foreground);
+}
+
+.tipNote {
+  color: var(--text-muted);
+}
+
+.tipRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-secondary);
+}
+
+.empty {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

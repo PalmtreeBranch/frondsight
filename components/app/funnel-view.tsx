@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { FunnelChart } from "@/components/arc-pro/funnel-chart/funnel-chart";
+import { FunnelChart } from "@/components/charts/funnel-chart";
 import { count } from "@/lib/format.ts";
 import type { FunnelResult } from "@/lib/query/funnels.ts";
 import { useQuery } from "./controls";

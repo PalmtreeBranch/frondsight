@@ -226,7 +226,10 @@ export interface SearchState {
   /** When a yes that was given for a time ends. */ until: Date | null; okAt: Date | null;
 }
 export async function searchState(siteId: string): Promise<SearchState> {
-  const row = await one<Connection & { email: string | null }>("select o.*, m.email from frondsight.outside o left join frondsight.members m on m.id = o.created_by where o.site_id = $1 and o.service = $2", [siteId, SERVICE]);
+  const row = await one<Connection & { email: string | null }>(
+    `select o.*, m.email from frondsight.outside o join frondsight.sites s on s.id = o.site_id
+     left join frondsight.workspace_members p on p.workspace_id = s.workspace_id and p.member_id = o.created_by
+     left join frondsight.members m on m.id = p.member_id where o.site_id = $1 and o.service = $2`, [siteId, SERVICE]);
   const none: SearchState = { signIn: searchClient() !== null, returnAddress: returnAddress(), connected: false, kind: null, by: null, address: null, property: null, doors: { api: false, shared: false }, problem: null, until: null, okAt: null };
   if (!row) return none;
   const { property, doors, link } = row.settings, closed = closedFor(row), why = closed?.why ?? (row.error ? row.settings.why : undefined) ?? (property ? undefined : "choose");

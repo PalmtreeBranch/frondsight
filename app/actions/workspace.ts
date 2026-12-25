@@ -20,7 +20,7 @@ const confirm = (typed: unknown, name: string) => { if (word(typed, 100) !== nam
 
 /** Asked before the browser goes for a file, so that a refusal can be read on the page. */
 export const askDownload = async (siteId: string, table: string, from?: string, to?: string) => run(async () => {
-  const { site } = await atSite(siteId);
+  const { site } = await openSite(siteId, "admin", { locked: "fine" });
   mayDownload(site, word(table, 40), { from: word(from, 10), to: word(to, 10) });
 });
 

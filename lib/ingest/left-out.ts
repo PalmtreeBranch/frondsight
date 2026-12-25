@@ -57,6 +57,36 @@ export function readLeftOut(given: Record<LeftKind, unknown>): LeftOut {
 /** The lists as they stand in a form. Countries are written with their names. */
 export const writeLeftOut = (lists: LeftOut): Record<LeftKind, string> => ({ paths: (lists.paths ?? []).join("\n"), addresses: (lists.addresses ?? []).join("\n"), countries: (lists.countries ?? []).map(code => NAMES.of(code) ?? code).join("\n"), hosts: (lists.hosts ?? []).join("\n") });
 
+export interface RouteRuleInput { includeHosts?: unknown; includePaths?: unknown; excludePaths?: unknown }
+export interface RouteRuleSet { includeHosts?: string[]; includePaths?: string[]; excludePaths?: string[] }
+
+function parseRuleList(value: unknown, kind: "hosts" | "paths"): string[] {
+  const raw = Array.isArray(value) ? value.map(item => String(item ?? "")).join("\n") : String(value ?? "");
+  const lines = raw.slice(0, 60_000).split(/[\n,;]/).map(line => line.trim()).filter(Boolean);
+  for (const line of lines) if (line.length > LONGEST) throw new Error(`An entry has ${LONGEST} characters at most.`);
+  return [...new Set(lines.map(READ[kind]))];
+}
+
+/** Validates surface route rules (includeHosts, includePaths, excludePaths) using the same host/path rules as exclusions. */
+export function readRouteRules(given: RouteRuleInput): RouteRuleSet {
+  const rules: RouteRuleSet = {};
+  const includeHosts = parseRuleList(given.includeHosts, "hosts");
+  const includePaths = parseRuleList(given.includePaths, "paths");
+  const excludePaths = parseRuleList(given.excludePaths, "paths");
+  if (includeHosts.length) rules.includeHosts = includeHosts;
+  if (includePaths.length) rules.includePaths = includePaths;
+  if (excludePaths.length) rules.excludePaths = excludePaths;
+  if (includeHosts.length + includePaths.length + excludePaths.length > MOST) throw new Error(`${MOST} entries are the most. Take one away first.`);
+  return rules;
+}
+
+/** Formats route rules for text inputs or textareas. */
+export const writeRouteRules = (rules: RouteRuleSet | null | undefined): { includeHosts: string; includePaths: string; excludePaths: string } => ({
+  includeHosts: (rules?.includeHosts ?? []).join(", "),
+  includePaths: (rules?.includePaths ?? []).join(", "),
+  excludePaths: (rules?.excludePaths ?? []).join(", "),
+});
+
 /** Whether a text fits a pattern with stars. Its pieces are looked for one after the other, so no pattern can take long. */
 export function fits(pattern: string, value: string): boolean {
   const pieces = pattern.split("*"), first = pieces[0], last = pieces.at(-1)!;
@@ -67,6 +97,15 @@ export function fits(pattern: string, value: string): boolean {
   let at = first.length;
   for (const piece of pieces.slice(1, -1)) { const found = value.indexOf(piece, at); if (found < 0) return false; at = found + piece.length; }
   return at <= value.length - last.length;
+}
+
+/** Server-side surface route guardrails: prevents marketing and portal sites from cross-contaminating even on one domain. */
+export function whyOutsideRoute(rules: RouteRuleSet | null | undefined, visit: { path: string; hostname: string }): Why | null {
+  if (!rules) return null;
+  if (rules.includeHosts?.length && !rules.includeHosts.some(entry => fits(entry, visit.hostname))) return "host";
+  if (rules.includePaths?.length && !rules.includePaths.some(entry => fits(entry, visit.path))) return "page";
+  if (rules.excludePaths?.length && rules.excludePaths.some(entry => fits(entry, visit.path))) return "page";
+  return null;
 }
 
 /** Ready to compare, for as long as somebody holds the lists that it was made from. */
@@ -91,7 +130,7 @@ export function whyLeftOut(lists: LeftOut | null | undefined, visit: { path: str
 }
 
 // How many were left out. A rush of them must not become a rush of writes, so they are gathered for some seconds.
-interface Gathered { hits: Map<string, number>; timer?: NodeJS.Timeout }
+interface Gathered { hits: Map<string, number>; timer?: NodeJS.Timeout; told?: boolean }
 const holder = globalThis as unknown as { __frondsightSkipped?: Gathered };
 const EVERY = 5_000, MANY = 10_000;
 export function countLeftOut(siteId: string, why: Why, now: Date): void {
@@ -99,11 +138,18 @@ export function countLeftOut(siteId: string, why: Why, now: Date): void {
   if (gathered.hits.has(key) || gathered.hits.size < MANY) gathered.hits.set(key, (gathered.hits.get(key) ?? 0) + 1);
   gathered.timer ??= setTimeout(() => { void leftOutWritten(); }, EVERY).unref();
 }
+/** True once per pending batch of left-out visits, so routes can flush them with `after()` before serverless freeze. */
+export function firstLeftOut(): boolean {
+  const gathered = holder.__frondsightSkipped;
+  if (!gathered?.hits.size || gathered.told) return false;
+  gathered.told = true;
+  return true;
+}
 /** Stores what was gathered. When the database is away it is kept for the next time. */
 export async function leftOutWritten(): Promise<void> {
   const gathered = holder.__frondsightSkipped;
   if (!gathered) return;
-  clearTimeout(gathered.timer); gathered.timer = undefined;
+  clearTimeout(gathered.timer); gathered.timer = undefined; gathered.told = false;
   const rows = [...gathered.hits].map(([key, hits]) => [...key.split("\n"), hits] as [string, string, string, number]);
   gathered.hits.clear();
   if (!rows.length) return;

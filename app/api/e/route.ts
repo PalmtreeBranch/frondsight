@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { readBody } from "@/lib/api/http.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { clientIp } from "@/lib/ingest/client.ts";
+import { firstLeftOut, leftOutWritten } from "@/lib/ingest/left-out.ts";
 import { addressGroup, limits } from "@/lib/ingest/ratelimit.ts";
 import { takeHit, type HitAnswer } from "@/lib/ingest/record.ts";
 import { firstOfAll, written } from "@/lib/usage/meter.ts";
@@ -19,5 +20,6 @@ export async function POST(request: Request) {
   if (text === null) return done(413, "too-large");
   const answer = await takeHit(text, request.headers);
   if (hosted() && firstOfAll()) after(() => written());
+  if (firstLeftOut()) try { after(() => leftOutWritten()); } catch { /* outside Next request scope */ }
   return done(STATUS[answer], answer);
 }

@@ -28,7 +28,7 @@ if (!old && there?.text !== text) { await ready(); await makeIndexes(); await po
 export const own = (name: string) => `${name}_${database}`;
 
 /** What the process remembers of sites and standings, which is wrong once a test changes the tables or the settings behind it. */
-const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsightStandings"]) (globalThis as unknown as Record<string, Map<string, unknown> | undefined>)[name]?.clear(); };
+const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsightPaired", "__frondsightStandings"]) (globalThis as unknown as Record<string, Map<string, unknown> | undefined>)[name]?.clear(); };
 
 /** Empties every table and forgets what was counted against the limits. */
 export async function reset() {
@@ -53,7 +53,7 @@ const somewhere = () => (hosted() ? workspaceIn("open") : homeWorkspace());
  * Somebody with a role in a workspace, by default a new one of their own, or the one of a self-hosted install. With null they
  * are in none. An address that is there already gets one more place, and keeps the others.
  */
-export async function makeMember(email = "jo@example.com", role: "admin" | "viewer" = "admin", workspace?: string | null) {
+export async function makeMember(email = "jo@example.com", role: "admin" | "editor" | "viewer" = "admin", workspace?: string | null) {
   const [member] = await sql<{ id: string; email: string; session_epoch: number }>("insert into frondsight.members as m (email, password_hash) values ($1, 'x') on conflict (email) do update set email = m.email returning id, email, session_epoch", [email]);
   const place = workspace === undefined ? await somewhere() : workspace;
   if (place) await insert("workspace_members", { workspace_id: place, member_id: member.id, role });

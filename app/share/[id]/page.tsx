@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { cache } from "react";
 import { openShared } from "@/app/actions/shared";
-import { MetricBoard } from "@/components/arc-pro/analytics/metric-board";
+import { MetricBoard } from "@/components/charts/metric-board";
 import { AuthForm } from "@/components/app/auth-form";
 import { RangePicker } from "@/components/app/controls";
 import { Bars, Page, Section, ui } from "@/components/app/ui";

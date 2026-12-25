@@ -10,7 +10,7 @@ import { terms } from "./terms.ts";
  * When the words last changed. Whoever changes one raises it, and customers hear about a change of the terms or the
  * agreement `NOTICE_DAYS` before it counts. tests/legal.test.ts fails when the words and this day do not fit together.
  */
-export const CHANGED = "2026-12-23";
+export const CHANGED = "2026-12-25";
 const texts = { terms, privacy, dpa };
 export type TextName = keyof typeof texts;
 export const NOT_READY = "The legal texts of this service are not ready yet. Whoever runs it has to say who they are first.";

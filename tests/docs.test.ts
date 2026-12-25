@@ -11,7 +11,7 @@ import { RIGHTS } from "../lib/stripe/client.ts";
 
 /** What somebody copies out of a guide has to work, so the guides are held against the code. */
 const root = join(import.meta.dirname, ".."), read = (path: string) => readFileSync(join(root, path), "utf8");
-const guides = ["README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md", "components/arc-pro/LICENSE.md", ...readdirSync(join(root, "docs")).filter(name => name.endsWith(".md")).map(name => `docs/${name}`)];
+const guides = ["README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md", ...readdirSync(join(root, "docs")).filter(name => name.endsWith(".md")).map(name => `docs/${name}`)];
 const files = (path: string): string[] => readdirSync(join(root, path), { withFileTypes: true }).flatMap(item => (item.isDirectory() ? files(`${path}/${item.name}`) : /\.(ts|tsx|mjs)$/.test(item.name) ? [`${path}/${item.name}`] : []));
 const blocks = (text: string, language: string) => [...text.matchAll(new RegExp(`^\`\`\`${language}\\n([\\s\\S]*?)^\`\`\``, "gm"))].map(match => match[1]);
 /** The address GitHub gives a heading. */
@@ -37,7 +37,7 @@ describe("settings", () => {
     const code = [...files("lib"), ...files("app"), "proxy.ts", "scripts/start.mjs", "scripts/smoke.ts"].map(read).join("\n");
     const used = new Set([...code.matchAll(/(?:process\.env\.|numberEnv\(")([A-Z][A-Z_]+)/g)].map(match => match[1]));
     // The last one points the tests at a made-up Stripe.
-    const given = ["HOSTNAME", "NODE_ENV", "NEXT_PHASE", "NEXT_RUNTIME", "FRONDSIGHT_URL", "FRONDSIGHT_WRITE_KEY", "STRIPE_API_URL", "CALL_INSTEAD"];
+    const given = ["HOSTNAME", "NODE_ENV", "NEXT_PHASE", "NEXT_RUNTIME", "FRONDSIGHT_URL", "FRONDSIGHT_WRITE_KEY", "FRONDSIGHT_MARKETING_WRITE_KEY", "FRONDSIGHT_PRODUCT_WRITE_KEY", "FRONDSIGHT_PROXIES", "STRIPE_API_URL", "CALL_INSTEAD"];
     expect([...used].filter(name => !listed.includes(name) && !given.includes(name))).toEqual([]);
     expect(listed.filter(name => !used.has(name) && !ofCompose.includes(name))).toEqual([]);
     for (const name of ofCompose.slice(1, 3)) expect(read("docker-compose.yml")).toContain(`\${${name}`);

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { MetricBoard } from "@/components/arc-pro/analytics/metric-board";
+import { MetricBoard } from "@/components/charts/metric-board";
 import { FilterChips, QueryTabs } from "@/components/app/controls";
 import { cx, Section, Table, ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Button } from "@/components/arc/button/button";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
-import { MetricBoard, type BoardMetric } from "@/components/arc-pro/analytics/metric-board";
+import { MetricBoard, type BoardMetric } from "@/components/charts/metric-board";
 import { RuleDialog } from "@/components/app/alert-rules";
 import { QuerySelect, RangePicker } from "@/components/app/controls";
 import { LinkButton } from "@/components/app/link-button";

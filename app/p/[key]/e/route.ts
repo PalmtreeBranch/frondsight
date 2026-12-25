@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { parse, readBody } from "@/lib/api/http.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { visitorBehind } from "@/lib/ingest/client.ts";
+import { firstLeftOut, leftOutWritten } from "@/lib/ingest/left-out.ts";
 import { addressGroup, limits } from "@/lib/ingest/ratelimit.ts";
 import { takeHit, type HitAnswer } from "@/lib/ingest/record.ts";
 import { ADDRESS_HEADER, notePassed, siteOfKey } from "@/lib/through/path.ts";
@@ -24,5 +25,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ key
   const answer = await takeHit(text, visitor.headers);
   if (answer === "ok") notePassed(site, !visitor.address);
   if (hosted() && firstOfAll()) after(() => written());
+  if (firstLeftOut()) try { after(() => leftOutWritten()); } catch { /* outside Next request scope */ }
   return done(STATUS[answer], answer);
 }

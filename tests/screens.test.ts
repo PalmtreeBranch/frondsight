@@ -28,7 +28,7 @@ interface Item { id: string; label: string; items?: Item[]; detail?: string; nam
 interface Shell { workspace: { name: string; activeId: string; options: Item[]; actions?: Item[] }; nav: Item[]; sections: Item[]; activeId: string; itemHref: (id: string) => string; account: { name: string; detail?: string; menu: Item[] } }
 /** What the frame was given that was drawn last. Its menus are not in a page before somebody opens them. */
 let shell: Shell;
-vi.mock("@/components/arc-pro/screen-shell/screen-shell", () => ({
+vi.mock("@/components/ui/app-frame", () => ({
   ScreenShell: (props: Shell & { sidebarFooter?: ReactNode; children: ReactNode }) => { shell = props; return createElement("div", null, props.sidebarFooter, props.children); },
   useScreenShell: () => ({ collapsed: false, compact: false, closeSidebar() {} }),
 }));

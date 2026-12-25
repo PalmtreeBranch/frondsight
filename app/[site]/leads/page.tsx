@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
+import { MetricBoard, type BoardPoint } from "@/components/charts/metric-board";
 import { FilterChips, FilterMenu, QuerySelect, QueryTabs, RangePicker } from "@/components/app/controls";
 import { LeadActions } from "@/components/app/lead-actions";
 import { LeadSetup } from "@/components/app/lead-setup";
