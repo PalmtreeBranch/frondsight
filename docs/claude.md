@@ -24,13 +24,13 @@ Then type `/mcp` in Claude Code, pick frondsight and sign in. A FrondSight on yo
 
 ## Other programs
 
-Anything that speaks MCP over HTTP and signs in with OAuth uses the same address. For a program without sign-in, create a read key under **Settings → Claude** and send it as a header:
+Anything that speaks MCP over HTTP and signs in with OAuth uses the same address (see [AI & MCP setup](mcp.md) for ChatGPT, VS Code / GitHub Copilot, Cursor, and Antigravity). For a program without sign-in, create a read key under **Settings → AI & MCP** and send it as a header:
 
 ```bash
 claude mcp add --transport http frondsight https://analytics.example.com/api/mcp --header "Authorization: Bearer fs_read_..."
 ```
 
-A read key opens one site. **Settings → Claude** lists every app and key that can read, and when it last did. Disconnect one there and it is out at once.
+A read key opens one site. **Settings → AI & MCP** lists every app and key that can read, and when it last did. Disconnect one there and it is out at once.
 
 If signing in fails behind your own proxy, check that it lets paths under `/.well-known/` through.
 
