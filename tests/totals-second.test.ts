@@ -134,3 +134,9 @@ describe("a period that three counted", () => {
 it("has a quarter of an hour for a day that cannot be cut, and not the minute of a question", async () => {
   const limit = async (slow?: boolean) => (await step("s1", db => db.query("show statement_timeout"), { slow })).rows[0].statement_timeout; expect([await limit(), await limit(true)]).toEqual(["55s", "15min"]);
 });
+
+it("lets no visit of a day that is gone wait for whoever makes totals", async () => {
+  await makeSite("s1", { timezone: ZONE, retention_months: 24 }); await world("2026-10-01", 3); await go();
+  const { tx } = await import("../lib/core/db.ts"), change = (when: string) => tx(async db => { await db.query("set local lock_timeout = '300ms'"); await db.query("insert into frondsight.sessions (site_id, id, visitor_id, started_at, last_at, pageviews) values ('s1', gen_random_uuid(), 'late', $1, $1, 1)", [at(when)]); }).then(() => "done", error => error.code);
+  await tx(async db => { await db.query("select 1 from frondsight.imports where site_id = 's1' and source = 'own' for update"); expect([await change("2026-10-02T12:00:00Z"), await change("2026-12-10T12:00:00Z")]).toEqual(["done", "55P03"]); });
+});
