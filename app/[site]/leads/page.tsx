@@ -12,6 +12,7 @@ import { Pager } from "@/components/app/pager";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { SourceName } from "@/components/app/source-name";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { CostsSince } from "@/components/app/visits-since";
 import { can } from "@/lib/auth/roles.ts";
 import { sql } from "@/lib/core/db.ts";
 import { askOne } from "@/lib/query/ask.ts";
@@ -30,7 +31,8 @@ import { isSourceBy, SOURCE_BY } from "@/lib/query/attribution.ts";
 import type { Filters } from "@/lib/query/filters.ts";
 import { notSingly } from "@/lib/query/singly.ts";
 import { readLink } from "@/lib/query/whole-link.ts";
-import { hasLeads, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type Became, type LeadBy, type LeadFigures } from "@/lib/query/leads.ts";
+import { leadsEarly } from "@/lib/meanings.ts";
+import { hasLeads, LEAD_BY, leadKeys, leadKinds, leadReport, leadRows, type Became, type LeadBy } from "@/lib/query/leads.ts";
 import { chartPeriod, type Range } from "@/lib/query/range.ts";
 import { asLeft } from "@/lib/remember.ts";
 import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
@@ -62,13 +64,13 @@ async function Report({ site, range, query, filters, editable, ask }: { site: Si
   const report = await leadReport(site, range, { by, model, filters, kind }), { totals, previous, ads } = report, paying = has!.money || has!.recurring, write = (value: number) => money(Math.round(value), site.currency);
   const hidden = notSingly(filters), listed = hidden ? [] : await leadRows(site.id, report.listed.slice((page - 1) * PER_PAGE, page * PER_PAGE));
 
-  type Row = LeadFigures & { cost: number | null };
+  type Row = (typeof report.rows)[number];
   const people = (key: string, label: string, value: (row: Row) => number): Column<Row> => ({ key, label, cell: row => (value(row) >= .05 ? part(value(row)) : ""), value }), amount = (key: string, label: string, value: (row: Row) => number | null): Column<Row> => ({ key, label, cell: row => { const is = value(row); return is ? write(is) : ""; }, value });
   const won = (row: Row) => (row.leads >= .05 && row.customers >= .05 ? row.customers / row.leads : null), columns: Column<Row>[] = [
     { key: "leads", label: "Leads", cell: row => part(row.leads), value: row => row.leads }, people("accounts", "Signed up", row => row.accounts),
     ...(paying ? [people("customers", "Customers", row => row.customers), { key: "rate", label: "Of the leads", cell: (row: Row) => { const is = won(row); return is === null ? "" : percent(is); }, value: won, of: (row: Row) => row.leads }] : []),
     ...(has!.recurring ? [amount("recurring", "New recurring", row => row.recurring)] : []), ...(has!.money ? [amount("revenue", "Revenue", row => row.revenue)] : []),
-    ...(report.rows.some(row => row.cost) ? [amount("cost", "Ad spend", row => row.cost || null), amount("perLead", "Cost per lead", row => (row.cost && row.leads >= .05 ? row.cost / row.leads : null)), ...(paying ? [amount("perNew", "Cost per customer", row => (row.cost && row.customers >= .05 ? row.cost / row.customers : null))] : [])] : []),
+    ...(report.rows.some(row => row.cost) ? [amount("cost", "Ad spend", row => row.cost || null), amount("perLead", "Cost per lead", ({ cost, against }) => (cost && against.leads >= .05 ? cost / against.leads : null)), ...(paying ? [amount("perNew", "Cost per customer", ({ cost, against }) => (cost && against.customers >= .05 ? cost / against.customers : null))] : [])] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 200), head: Head[] = [{ label }, ...headings(columns, sort, "leads", path, query)];
   const into = (value: string) => { const step = isSourceBy(by) ? narrow(by, value, filters, { saved: links, whole: by === "whole_link" ? report.rows.flatMap(row => readLink(row.value) ?? []) : [] }) : by === "kind" ? { kind: value, by: "channel" } : null; return step && withQuery(path, query, { ...step, p: null }); };
@@ -85,7 +87,7 @@ async function Report({ site, range, query, filters, editable, ask }: { site: Si
       {has!.recurring && <Stat label="New recurring" value={write(totals.recurring)} delta={<Delta range={range} value={totals.recurring} previous={previous.recurring} format={write} />} />}
       {has!.money && <Stat label="Revenue from them" value={write(totals.revenue)} delta={<Delta range={range} value={totals.revenue} previous={previous.revenue} format={write} />} />}
       {ads && <Stat label="Cost per lead from ads" value={ads.leads >= .05 ? write(ads.spent / ads.leads) : "No leads"} note={`${write(ads.spent)} for ${part(ads.leads)}`} />}
-    </Stats></>}
+    </Stats><CostsSince site={site} since={report.costsSince} early={ads?.before && leadsEarly(`${part(ads.before)} ${ads.before === 1 ? "lead" : "leads"}`, ads.before === 1)} /></>}
     <Section title="What became of them" hint={credited ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "leads", view: null, p: null })} />}>
       <div className={ui.picks}><QuerySelect name="by" label="Split by" fallback="channel" value={by} options={options} keep={{ tabs: "leads" }} />{credited && <QuerySelect name="credit" label="Give the credit to" fallback="first" value={model} options={Object.entries(MODELS).map(([value, item]) => ({ value, label: item.label }))} />}</div>
       {!shown.length ? <NothingFits site={site} range={range} query={query} path={path} filters={filters} none="No leads in this period." /> : <Table label={`Leads by ${label.toLowerCase()}`} head={head} names>

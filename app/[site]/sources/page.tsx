@@ -26,7 +26,7 @@ import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
 import { withRenewals } from "@/lib/query/money.ts";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
-import { VisitsSince } from "@/components/app/visits-since";
+import { CostsSince, VisitsSince } from "@/components/app/visits-since";
 import { goalIn } from "@/lib/aim.ts";
 import type { Insider } from "@/lib/auth/rights.ts";
 import { can } from "@/lib/auth/roles.ts";
@@ -45,12 +45,12 @@ import { narrow, rowAlone, rowFilters } from "@/lib/narrow.ts";
 import { nextPost } from "@/lib/next-post.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { narrowed, openPage, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
-import { adsUnsplit } from "@/lib/meanings.ts";
+import { adsUnsplit, earnedEarly } from "@/lib/meanings.ts";
 import { isModel, MODELS, UNKNOWN } from "@/lib/query/attribution-math.ts";
 import { countClickIds } from "@/lib/ads/conversions.ts";
 import { lastDays } from "@/lib/ads/taking.ts";
 import { tagOrigin } from "@/lib/domain/names.ts";
-import { costsCannot, isSourceBy, LINES, SOURCE_BY, sourceReport, spendIn, type Followed, type SourceFigures } from "@/lib/query/attribution.ts";
+import { costsCannot, isSourceBy, LINES, SOURCE_BY, sourceReport, spendIn, type Followed, type SourceFigures, type SourceRow } from "@/lib/query/attribution.ts";
 import { eventTitle } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, filterLabel, type Filters } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
@@ -101,16 +101,16 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
   const { totals } = report, past = earlier.totals, write = (value: number) => money(value, site.currency), nouns = plural(site.account_noun), linkNames = Object.fromEntries(links.map(link => [link.id, link.name])), spent = report.rows.some(row => row.cost);
 
   const whole = (value: number | null) => (value === null ? "" : write(Math.round(value))), rate = (value: number | null) => (value === null ? "" : percent(value)), figure = (key: "leads" | "goals" | "signups" | "customers", label: string): Column<SourceFigures> => ({ key, label, cell: row => part(row[key]), value: row => row[key] });
-  const share = (of: (row: SourceFigures) => number) => (row: SourceFigures) => (row.visitors && of(row) <= row.visitors ? of(row) / row.visitors : null), signedUp = share(row => row.signups), each = (row: SourceFigures) => (row.visitors && row.revenue > 0 ? row.revenue / row.visitors : null), paid = share(row => row.customers), perNew = (row: SourceFigures) => (row.cost && row.customers >= .05 ? row.cost / row.customers : null), back = (row: SourceFigures) => (row.cost ? row.revenue / row.cost : null);
-  const columns: Column<SourceFigures>[] = [
+  const share = (of: (row: SourceFigures) => number) => (row: SourceFigures) => (row.visitors && of(row) <= row.visitors ? of(row) / row.visitors : null), signedUp = share(row => row.signups), each = (row: SourceFigures) => (row.visitors && row.revenue > 0 ? row.revenue / row.visitors : null), paid = share(row => row.customers), perNew = ({ cost, against }: SourceRow) => (cost && against!.customers >= .05 ? cost / against!.customers : null), back = ({ cost, against }: SourceRow) => (cost ? against!.revenue / cost : null);
+  const columns: Column<SourceRow>[] = [
     { key: "visitors", label: "Visitors", cell: row => count(row.visitors), value: row => row.visitors },
     ...(has!.leads ? [figure("leads", "Leads")] : []),
     ...(goal ? [figure("goals", eventTitle(goal, called))] : []),
-    ...(has!.accounts ? [figure("signups", `New ${nouns}`), { key: "rate", label: "Signed up", cell: (row: SourceFigures) => rate(signedUp(row)), value: signedUp, of: (row: SourceFigures) => row.visitors }] : []),
-    ...(paying ? [figure("customers", "New paying"), { key: "paid", label: "Paid", cell: (row: SourceFigures) => rate(paid(row)), value: paid, of: (row: SourceFigures) => row.visitors }] : []),
-    ...(has!.money ? [{ key: "payments", label: "Payments", cell: (row: SourceFigures) => part(row.payments), value: (row: SourceFigures) => row.payments }, { key: "revenue", label: "Revenue", cell: (row: SourceFigures) => write(row.revenue), value: (row: SourceFigures) => row.revenue }, { key: "each", label: "Per visitor", cell: (row: SourceFigures) => { const amount = each(row); return amount === null ? "" : write(Math.round(amount * 100) / 100); }, value: each, of: (row: SourceFigures) => row.visitors }] : []),
-    ...(has!.recurring ? [{ key: "recurring", label: "New recurring", cell: (row: SourceFigures) => whole(row.recurring || null), value: (row: SourceFigures) => row.recurring }] : []),
-    ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: SourceFigures) => whole(row.cost || null), value: (row: SourceFigures) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: SourceFigures) => whole(perNew(row)), value: perNew }, { key: "return", label: "Return", cell: (row: SourceFigures) => { const amount = back(row); return amount === null ? "" : times(amount); }, value: back }] : []),
+    ...(has!.accounts ? [figure("signups", `New ${nouns}`), { key: "rate", label: "Signed up", cell: (row: SourceRow) => rate(signedUp(row)), value: signedUp, of: (row: SourceRow) => row.visitors }] : []),
+    ...(paying ? [figure("customers", "New paying"), { key: "paid", label: "Paid", cell: (row: SourceRow) => rate(paid(row)), value: paid, of: (row: SourceRow) => row.visitors }] : []),
+    ...(has!.money ? [{ key: "payments", label: "Payments", cell: (row: SourceRow) => part(row.payments), value: (row: SourceRow) => row.payments }, { key: "revenue", label: "Revenue", cell: (row: SourceRow) => write(row.revenue), value: (row: SourceRow) => row.revenue }, { key: "each", label: "Per visitor", cell: (row: SourceRow) => { const amount = each(row); return amount === null ? "" : write(Math.round(amount * 100) / 100); }, value: each, of: (row: SourceRow) => row.visitors }] : []),
+    ...(has!.recurring ? [{ key: "recurring", label: "New recurring", cell: (row: SourceRow) => whole(row.recurring || null), value: (row: SourceRow) => row.recurring }] : []),
+    ...(spent ? [{ key: "cost", label: "Ad spend", cell: (row: SourceRow) => whole(row.cost || null), value: (row: SourceRow) => row.cost || null }, { key: "perNew", label: "Cost per new paying", cell: (row: SourceRow) => whole(perNew(row)), value: perNew }, { key: "return", label: "Return", cell: (row: SourceRow) => { const amount = back(row); return amount === null ? "" : times(amount); }, value: back }] : []),
   ];
   const { rows, sort } = inOrder(report.rows, columns, text(query.sort)), shown = rows.slice(0, 200), head: Head[] = [{ label: SOURCE_BY[by].label }, ...headings(columns, sort, "sources", path, query)];
   const every = { saved: links, whole: by === "whole_link" ? report.rows.flatMap(row => readLink(row.value) ?? []) : [] }, into = (value: string) => { const step = narrow(by, value, filters, every); return step && withQuery(path, query, { ...step, line: null }); };
@@ -154,6 +154,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
         </Table>
       </LineTicks>}
       {has!.leads && shown.some(row => row.leads >= .05) && <p className={ui.hint}><Link className={ui.link} href={carry(`/${site.id}/leads`, query, { by, credit: text(query.credit) })}>What became of the leads</Link>, and what one costs.</p>}
+      {has!.money && <CostsSince site={site} since={report.costsSince} early={report.ads?.before && earnedEarly(write(Math.round(report.ads.before)))} />}
       {unsplit && <p className={ui.hint}>{adsUnsplit(filterLabel(unsplit, site.account_noun))}</p>}
       {has!.recurring && shown.some(row => row.recurring) && <p className={ui.hint}>New recurring is what the new customers pay a month. <Link className={ui.link} href={carry(`/${site.id}/revenue`, query, { view: "recurring", split: by, credit: text(query.credit) })}>See what became of all customers from a source</Link>.</p>}
       {rows.length > shown.length && <p className={ui.hint}>The first {shown.length} of {count(rows.length)} are shown. The download has all of them.</p>}

@@ -3,7 +3,7 @@ import type { Props } from "../ingest/privacy.ts";
 import type { Origin } from "../labels.ts";
 import { ask, askOne } from "./ask.ts";
 import { credit, median, type Model } from "./attribution-math.ts";
-import { boughtBy, follow, isSourceBy, leadsIn, NONE, paidPart, partOf, share, spendIn, UNKNOWN, wayTo, type SourceBy } from "./attribution.ts";
+import { boughtBy, costsOf, early, follow, isSourceBy, leadsIn, NONE, paidPart, partOf, priced, share, UNKNOWN, wayTo, type SourceBy } from "./attribution.ts";
 import { wantsVisit, type Filters } from "./filters.ts";
 import { before, slotAt, slotsOf, type Range } from "./range.ts";
 
@@ -33,13 +33,16 @@ export interface LeadTotals extends LeadFigures { /** Leads from somebody who wa
 export interface LeadPoint { at: string; leads: number; customers: number }
 /** Whether whoever asked is a customer: since how many days after asking, or already before it. */
 export type Became = { days: number } | "already";
+interface Against { leads: number; customers: number }
+/** A row of a lead, how much of the lead belongs to it, and whether the costs of its channel were known by then. */
+type Part = [value: string, share: number, counts: boolean];
 export interface LeadReport {
   by: LeadBy; model: Model; totals: LeadTotals; previous: LeadTotals;
   /** By kind, the value is its key. */
-  rows: (LeadFigures & { value: string; cost: number | null })[];
+  rows: (LeadFigures & { value: string; cost: number | null; /** What to hold against the cost, as in `SourceRow`. */ against: Against })[];
   points: (LeadPoint & { before: Omit<LeadPoint, "at"> | null })[];
   /** What went to ads, and the leads credited to the channels it went to. */
-  ads: { spent: number; leads: number } | null;
+  ads: { spent: number; leads: number; /** Leads from before the costs of their channel were known. They are not among the others. */ before?: number } | null; /** As in `SourceReport`. */ costsSince: Date | null;
   /** Every lead that counts, the latest first, and what became of those that are customers. */
   listed: string[]; became: Map<string, Became>; truncated: boolean;
 }
@@ -49,30 +52,31 @@ const nothing = (): LeadFigures => ({ leads: 0, accounts: 0, customers: 0, reven
 
 async function judge(site: Site, range: Range, { by, model, filters, kind }: Required<LeadQuestion>, until: Date) {
   const narrowed = wantsVisit(filters), source: SourceBy = isSourceBy(by) ? by : "channel";
-  const [found, paid] = await Promise.all([
+  const [found, costs] = await Promise.all([
     leadsIn<{ label: string | null }>(site, range, source, filters, kind ? params => `l.kind_key = ${params.add(kind)}` : undefined, params => `${by === "status" ? "l.status" : by === "page" ? "l.path" : by.startsWith("prop:") ? `l.props ->> ${params.add(by.slice(5))}` : "l.kind_key"} as label`),
-    spendIn(site, range, "channel", filters),
+    costsOf(site, range, "channel", filters),
   ]);
   const reach = new Map<string, number>();
   for (const lead of found) if (lead.who) reach.set(lead.who, Math.max(reach.get(lead.who) ?? 0, lead.at));
   const [{ people, truncated }, bought] = await Promise.all([follow(site, reach, source, filters), boughtBy(site, [...reach.keys()].filter(who => !who.startsWith("v:")), until)]);
 
-  const rows = new Map<string, LeadFigures & { value: string }>(), totals: LeadTotals = { ...nothing(), already: 0, days: null }, slots = slotsOf(range, site.timezone), points: LeadPoint[] = slots.map(({ at }) => ({ at, leads: 0, customers: 0 }));
-  const became = new Map<string, Became>(), listed: string[] = [], groups = new Map<string, { at: number; parts: [string, number][] }[]>();
-  const add = (parts: [string, number][], weight: number, amounts: Partial<LeadFigures>) => {
-    for (const [value, part] of parts) {
-      const row = rows.get(value) ?? rows.set(value, { value, ...nothing() }).get(value)!;
+  const rows = new Map<string, LeadFigures & { value: string; against: Against }>(), totals: LeadTotals = { ...nothing(), already: 0, days: null }, slots = slotsOf(range, site.timezone), points: LeadPoint[] = slots.map(({ at }) => ({ at, leads: 0, customers: 0 }));
+  const became = new Map<string, Became>(), listed: string[] = [], groups = new Map<string, { at: number; parts: Part[] }[]>();
+  const add = (parts: Part[], weight: number, amounts: Partial<LeadFigures>) => {
+    for (const [value, part, counts] of parts) {
+      const row = rows.get(value) ?? rows.set(value, { value, ...nothing(), against: { leads: 0, customers: 0 } }).get(value)!;
+      if (counts) { row.against.leads += (amounts.leads ?? 0) * part * weight; row.against.customers += (amounts.customers ?? 0) * part * weight; }
       for (const [key, amount] of Object.entries(amounts) as [keyof LeadFigures, number][]) { row[key] += amount * part * weight; totals[key] += amount * part * weight; }
     }
   };
-  let forAds = 0;
+  let forAds = 0, before = 0;
   for (const lead of found) {
-    const path = wayTo(lead, people), parts: [string, number][] = [];
-    if (isSourceBy(by)) share(undefined, path, model, narrowed, (value, part) => parts.push([value, part]));
-    else { const part = partOf(path, model, narrowed); if (part) parts.push([lead.label ?? NONE, part]); }
+    const path = wayTo(lead, people), parts: Part[] = [];
+    if (isSourceBy(by)) share(undefined, path, model, narrowed, (value, part, step) => parts.push([value, part, priced(costs, step, lead.at)]));
+    else { const part = partOf(path, model, narrowed); if (part) parts.push([lead.label ?? NONE, part, true]); }
     if (!parts.length) continue;
     const slot = points[slotAt(slots, lead.at)], sum = parts.reduce((total, [, part]) => total + part, 0);
-    listed.push(lead.id); add(parts, 1, { leads: 1 }); forAds += paidPart(path, model, paid);
+    listed.push(lead.id); add(parts, 1, { leads: 1 }); forAds += paidPart(path, model, costs, lead.at); before += paidPart(path, model, costs, lead.at, true);
     if (slot) slot.leads += sum;
     if (!lead.who || lead.who.startsWith("v:")) continue;
     const customer = bought.get(lead.who);
@@ -92,18 +96,18 @@ async function judge(site: Site, range: Range, { by, model, filters, kind }: Req
     if (customer) took.push(Math.max(0, (customer.won - group[0].at) / DAY));
   }
   totals.days = median(took);
-  const spent = [...paid?.values() ?? []].reduce((sum, amount) => sum + amount, 0);
-  return { totals, rows: [...rows.values()], points, became, listed, ads: spent > 0 ? { spent, leads: forAds } : null, truncated };
+  const spent = [...costs.paid?.values() ?? []].reduce((sum, amount) => sum + amount, 0);
+  return { totals, rows: [...rows.values()], points, became, listed, ads: spent > 0 ? { spent, leads: forAds, ...early(before) } : null, costsSince: costs.since, truncated };
 }
 
 export async function leadReport(site: Site, range: Range, question: LeadQuestion = {}, now = new Date()): Promise<LeadReport> {
   const { by = "channel", model = "first", filters = {}, kind = null } = question, asked = { by, model, filters, kind };
   const [report, past, cost] = await Promise.all([
     judge(site, range, asked, now), judge(site, before(range), { ...asked, by: "kind" }, new Date(now.getTime() - (range.from.getTime() - range.previousFrom.getTime()))),
-    isSourceBy(by) ? spendIn(site, range, by, filters) : null,
+    isSourceBy(by) ? costsOf(site, range, by, filters).then(({ cost }) => cost) : null,
   ]);
   const last = (value: string) => (value === UNKNOWN ? 2 : value === NONE ? 1 : 0), rows = report.rows.map(row => ({ ...row, cost: cost ? cost.get(row.value) ?? 0 : null }));
-  for (const [value, amount] of cost ?? []) if (!report.rows.some(row => row.value === value)) rows.push({ value, ...nothing(), cost: amount });
+  for (const [value, amount] of cost ?? []) if (!report.rows.some(row => row.value === value)) rows.push({ value, ...nothing(), cost: amount, against: { leads: 0, customers: 0 } });
   return {
     ...report, by, model, previous: past.totals, points: report.points.map((point, i) => ({ ...point, before: past.points[i] ?? null })),
     rows: rows.sort((a, b) => last(a.value) - last(b.value) || b.leads - a.leads || b.customers - a.customers || (a.value < b.value ? -1 : 1)),

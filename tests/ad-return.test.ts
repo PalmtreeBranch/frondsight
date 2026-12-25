@@ -32,7 +32,7 @@ async function shop() {
   await customer("early", "Paid search", "2026-05-02T10:00:00Z", [["2026-05-24T10:00:00Z", 50]]);
   await customer("ad", "Paid search", "2026-06-02T10:00:00Z", [["2026-06-02T21:59:00Z", 200], ["2026-06-02T22:01:00Z", 140]]);
   await customer("mail", "Email", "2026-06-03T10:00:00Z", [["2026-06-04T10:00:00Z", 1000]]);
-  await cost("2026-05-25", "2026-05-25", "Paid search", 100); await cost("2026-06-02", "2026-06-03", "Paid search", 200); await cost("2026-06-07", "2026-06-14", "Paid search", 100);
+  await cost("2026-05-23", "2026-05-23", "Paid search", 100); await cost("2026-06-02", "2026-06-03", "Paid search", 200); await cost("2026-06-07", "2026-06-14", "Paid search", 100);
   return (await siteById("s1", true))!;
 }
 

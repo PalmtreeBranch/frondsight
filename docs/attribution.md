@@ -86,7 +86,7 @@ Costs of Google, Microsoft and Meta can come [by themselves](ads.md). Otherwise 
 
 The same file can come in as often as you like. The same days and campaign replace what was there, so a file with the last thirty days every Monday works well. Costs that are saved for those days in another way, such as one sum for the month, are pointed out before both count.
 
-Sources and Revenue then show the cost per new paying customer and the return, for each channel, source and campaign. With the column Campaign ID in the export, a cost finds its campaign by the number, whatever it is called and however often it is renamed. Without it the name has to do, so call the campaign the same in the ad account and in `utm_campaign`. Capitals and spaces make no difference: "Spring Sale" and `spring-sale` are one campaign.
+Sources and Revenue then show the cost per new paying customer and the return, for each channel, source and campaign. Money and customers from before the first day with a cost of their channel stay out of both, because nobody knows what those ads cost. So bring in older costs too when you look at a long period. With the column Campaign ID in the export, a cost finds its campaign by the number, whatever it is called and however often it is renamed. Without it the name has to do, so call the campaign the same in the ad account and in `utm_campaign`. Capitals and spaces make no difference: "Spring Sale" and `spring-sale` are one campaign.
 
 ## Leads
 

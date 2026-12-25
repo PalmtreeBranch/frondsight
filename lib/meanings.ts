@@ -24,6 +24,11 @@ export const conversionMeans = (label: string) => `Out of every hundred visitors
 export const eachMeans = (label: string) => `${label}, divided by visitors.`;
 /** What ads brought, out of what they cost. */
 export const AD_RETURN = "What the channels that you paid for earned, divided by what the ads cost. At 1.42x, every 1.00 that you spent brought 1.42 back.";
+/** What stands below figures that hold costs against what they brought, when some costs came before the first visit. */
+export const costsFrom = (day: string) => `Ad costs count from ${day}, the first day of which single visits are known. What earlier ads brought, nobody knows.`;
+/** And when a channel earned something before the first day with a cost of it. */
+export const earnedEarly = (amount: string) => `${amount} came through ads before their costs are known, and the return leaves it out. Bring in the older costs to count it.`;
+export const leadsEarly = (amount: string, one: boolean) => `${amount} came through ads before their costs are known, and the cost per lead leaves ${one ? "it" : "them"} out. Bring in the older costs to count ${one ? "it" : "them"}.`;
 /** Why the return is not there, when somebody filters by what no ad account knows. */
 export const adsUnsplit = (label: string) => `What ads cost cannot be split by “${label}”, so it is left out.`;
 /** Rows of lists that are no source, page or country, but the lack of one. */

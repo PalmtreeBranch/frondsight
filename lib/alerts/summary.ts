@@ -103,10 +103,12 @@ export async function summaryOf(site: Site, span: Span, now = new Date()): Promi
     if (has.paid && either("revenue")) add({ key: "perVisitor", label: "Revenue per visitor", now: rate(came.totals.revenue, web.totals), before: rate(past.totals.revenue, web.previous), write: cents, say: value => `${value} in revenue per visitor` });
     if (either(by)) add({ key: "conversion", label: "Conversion", now: rate(came.totals[by], web.totals, 1), before: rate(past.totals[by], web.previous, 1), write: value => percent(value, 1), say: value => `${value} of visitors ${by === "customers" ? "became paying" : by === "signups" ? "signed up" : by === "leads" ? "became leads" : `did "${results[0].label}"`}` });
   }
-  const spent = await part("ad costs", async () => { const [here, there] = await Promise.all([range, was].map(one => spendIn(site, one, "channel").then(costs => (costs ? sourceReport(site, one).then(report => report.ads) : null)))); return here || there ? { here, there } : null; });
+  const spent = await part("ad costs", async () => { const [here, there] = await Promise.all([range, was].map(async one => { const costs = await spendIn(site, one, "channel"); return costs && { spent: [...costs.values()].reduce((sum, amount) => sum + amount, 0), ads: (await sourceReport(site, one)).ads }; })); return here || there ? { here, there } : null; });
   if (spent) {
     add({ key: "adSpend", label: "Ad spend", now: spent.here?.spent ?? 0, before: spent.there?.spent ?? 0, write: whole, say: value => `${value} spent on ads` });
-    if (has.paid) add({ key: "adReturn", label: "Return on ad spend", now: spent.here && spent.here.earned / spent.here.spent, before: spent.there && spent.there.earned / spent.there.spent, write: times, say: value => `${value} of the ad spend came back` });
+    // Of what was spent before the first visit came nobody knows what it brought, so the return can leave some of it out.
+    const returned = (there: typeof spent.here) => there?.ads ? there.ads.earned / there.ads.spent : null;
+    if (has.paid) add({ key: "adReturn", label: "Return on ad spend", now: returned(spent.here), before: returned(spent.there), write: times, say: value => `${value} of the ad spend came back` });
   }
 
   const told = figures.filter(({ now: value }) => value !== null), columns = span === "week" ? ["", "Last week", "Week before"] : ["", monthName(range.from, zone), monthName(was.from, zone)];

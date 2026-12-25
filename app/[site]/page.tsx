@@ -10,6 +10,7 @@ import { SetupList } from "@/components/app/setup-list";
 import { ShieldLine } from "@/components/app/overview/shield";
 import { Sorting } from "@/components/app/sorting";
 import { Delta, Page, Section, Stat, Stats, ui } from "@/components/app/ui";
+import { CostsSince } from "@/components/app/visits-since";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
 import { aimEvent, goalIn, mainResult, resultsOf } from "@/lib/aim.ts";
 import { can } from "@/lib/auth/roles.ts";
@@ -20,7 +21,7 @@ import { plural } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
 import { count, money } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
-import { adsUnsplit } from "@/lib/meanings.ts";
+import { adsUnsplit, earnedEarly } from "@/lib/meanings.ts";
 import { NEXT_PLACES } from "@/lib/next-post.ts";
 import { later, narrowed, openPage, rangeProps, text, type Search } from "@/lib/page.ts";
 import { costsCannot, spendIn } from "@/lib/query/attribution.ts";
@@ -73,7 +74,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const strange = seen && !only ? unusualDays(site, range).catch(() => []) : [];
   // The lists take longest. They wait in line behind the figures, and each comes into its card when it is there.
   const lists = seen ? open.map(key => later(page, choiceRows(site, range, key, { filters, limit: 11, results: results.length > 0, goal, renewals, brought: brought?.lists, viewer }))) : [];
-  const [web, [came, part], [past, pastPart], product, earlier, recurring, names, [told, was], noted, costs] = await figures, there = await Promise.race([strange, null]);
+  const [web, [came, part], [past, pastPart], product, earlier, recurring, names, [told, was], noted, costs] = await figures, there = await Promise.race([strange, null]), ads = part ? part.ads : came?.ads;
   const lines = linesOf({ now: told, was, filters, per: range.bucket, noun: site.account_noun });
   const board = {
     ...boardOf(range, web, came, past, { came: part, past: pastPart, unknown: undrawnPoints(range, site, told, was) }), turns: turnPoints(range, site, told), since: sinceText(part, web.totals.visitors, site.timezone), period: chartPeriod(range, site.timezone), currency: site.currency,
@@ -95,6 +96,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
         <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} remembers />
         {lines.map(({ text, byDay }) => <p key={text} className={ui.hint}>{text}{byDay && range.buckets.includes("day") && <> <Link className={ui.link} href={withQuery(`/${site.id}`, query, { per: "day" })}>Show by day</Link></>}</p>)}
+        <CostsSince site={site} early={ads?.before && earnedEarly(write(ads.before))} />
         {cannot && costs && <p className={ui.hint}>{adsUnsplit(filterLabel(cannot, site.account_noun))}</p>}
         {any.paid && <MoneyApart site={site} range={range} member={member} filtered={only} />}
       </Section>

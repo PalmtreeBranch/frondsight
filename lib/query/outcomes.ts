@@ -3,7 +3,7 @@ import { hiddenEvents } from "../event-names.ts";
 import type { Viewer } from "../share/view.ts";
 import { ask } from "./ask.ts";
 import { credit, type Model } from "./attribution-math.ts";
-import { answers, asideOf, load, NONE, paidPart, pathOf, spendByDay, UNKNOWN, wayTo, type Ads, type Step, type StepBy } from "./attribution.ts";
+import { answers, asideOf, cutsOf, early, firstVisit, load, NONE, paidPart, pathOf, pricedFrom, spendByDay, UNKNOWN, wayTo, type Ads, type Priced, type Step, type StepBy } from "./attribution.ts";
 import { besides, namedIn, meanwhile, wantsVisit, type Filters } from "./filters.ts";
 import { slotAt, type Range } from "./range.ts";
 import { breakdown, isOptional, type BreakdownKey, type BreakdownRow } from "./web.ts";
@@ -52,8 +52,6 @@ export function broughtBy(site: Site, range: Range, options: Asked = {}): { figu
 
 /** The part of what came that a rate may hold against visitors. `since` is the first visit of all, and null when there was none. */
 export interface Rated { since: Date | null; totals: OutcomePoint; points: OutcomePoint[]; ads?: Outcomes["ads"] }
-/** The index by time has it at once, so nobody keeps it. Visits that are being deleted count no longer. */
-const firstVisit = async ({ id, gone_until: gone }: Site) => (await ask<{ at: Date | null }>(id, "select min(started_at) as at from frondsight.sessions where site_id = $1 and started_at >= coalesce($2::timestamptz, '-infinity')", [id, gone]))[0].at;
 /**
  * A rate counts only the days of which both sides are known. Sales of three years against the visitors since this morning would
  * say nothing, so what came before the first visit stays out of it. Null when that is nothing, because the period began later.
@@ -62,7 +60,8 @@ export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "fi
   const since = await firstVisit(site);
   if (since && since <= range.from) return null;
   const none = came.points.map(blank);
-  if (!since || since >= range.to) return { since, totals: blank(), points: none, ads: null };
+  // Without a single visit there are no rates. What ads brought needs none, when a server says where accounts come from.
+  if (!since || since >= range.to) return { since, totals: blank(), points: none, ads: since ? null : came.ads };
   // The points end with the period, and those before the first visit have nothing.
   const { totals, points, ads } = await outcomes(site, { ...range, from: since }, options);
   return { since, totals, points: [...none.slice(points.length), ...points], ads: ads && { ...ads, points: ads.points && [...none.slice(points.length).map(() => ({ spent: 0, earned: 0 })), ...ads.points] } };
@@ -77,8 +76,8 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
   const { by = [], filters = {}, goal = null, model = "first", renewals = true } = options, narrowed = wantsVisit(filters);
   const plain = by.filter((key): key is Exclude<BreakdownKey, "page" | "event"> => key !== "page" && key !== "event") satisfies StepBy[], deep = by.filter(key => key === "page" || key === "event");
   // Which channel earned something is only known of those who are followed, so the costs come first.
-  const costs = options.ads ? await spendByDay(site, range, filters) : [];
-  const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0, ways: costs.length > 0, renewals });
+  const costs = options.ads ? await spendByDay(site, range, filters) : [], weighed: Priced = { paid: costs.length ? new Map(costs.map(({ channel, amount }) => [channel, amount])) : null, from: costs.length ? await pricedFrom(site, filters) : new Map(), first: 0 };
+  const { people, payments, customers, signups, goals, leads, truncated, slots } = await load(site, range, { by: plain, filters, goal, signups: true, leads: true, visits: deep.length > 0, ways: costs.length > 0, renewals, cuts: cutsOf(weighed) });
 
   const totals = blank(), points = slots.map(blank), lists = new Map(by.map(key => [key, new Map<string, Outcome>()])), visits = new Map<string, Outcome>();
   const payers = options.payers ? new Map(by.map(key => [key, new Map<string, Set<string>>()])) : undefined, paidIn = new Map<string, Set<string>>(), paying = new Set<string>(), some = () => new Set<string>();
@@ -108,9 +107,10 @@ async function bring(site: Site, range: Range, options: Asked): Promise<{ made: 
 
   const spent = costs.reduce((sum, { amount }) => sum + amount, 0), ads: Outcomes["ads"] = spent > 0 ? { spent, earned: 0, points: range.bucket === "hour" || range.bucket === "minute" ? null : slots.map(() => ({ spent: 0, earned: 0 })) } : null;
   if (ads) {
-    const paid = new Map(costs.map(({ channel, amount }) => [channel, amount]));
     for (const { noon, amount } of costs) { const point = ads.points?.[when(noon)]; if (point) point.spent += amount; }
-    for (const { who, won, slot, revenue } of payments) { const earned = revenue * paidPart(won === null ? [] : way(who, won), model, paid), point = ads.points?.[slot]; ads.earned += earned; if (point) point.earned += earned; }
+    let before = 0;
+    for (const { who, won, slot, revenue, from } of payments) { const path = won === null ? [] : way(who, won), earned = revenue * paidPart(path, model, weighed, from), point = ads.points?.[slot]; ads.earned += earned; before += revenue * paidPart(path, model, weighed, from, true); if (point) point.earned += earned; }
+    Object.assign(ads, early(before));
   }
 
   const whole = async () => { if (visits.size) await Promise.all(deep.map(async key => {

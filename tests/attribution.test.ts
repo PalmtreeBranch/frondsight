@@ -107,7 +107,7 @@ describe("where the money came from", () => {
     const report = await sourceReport(site, range, { model: "last", goal: "paid" });
     expect(report.totals).toMatchObject({ visitors: 1, signups: 2, goals: 3, customers: 3, revenue: 260 });
     expect(report.ads).toEqual({ spent: 220, earned: 180 });
-    expect(report.rows.find(row => row.value === "Paid social")).toEqual({ value: "Paid social", visitors: 1, leads: 0, signups: 0, goals: 1, customers: 1, recurring: 0, payments: 2, revenue: 180, cost: 220 });
+    expect(report.rows.find(row => row.value === "Paid social")).toEqual({ value: "Paid social", visitors: 1, leads: 0, signups: 0, goals: 1, customers: 1, recurring: 0, payments: 2, revenue: 180, cost: 220, against: { customers: 1, revenue: 180 } });
     // What a part of a day cost nobody knows, so there is no number and no return.
     const hours = await sourceReport(site, resolveRange({ from: "2026-12-02T08:00Z", to: "2026-12-12T09:00Z" }, "Europe/Stockholm", NOW), { model: "last", goal: "paid" }); expect([hours.ads, hours.rows.every(row => row.cost === null)]).toEqual([null, true]);
     // At signup the last visit was the direct one.

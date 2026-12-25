@@ -6,6 +6,7 @@ import { CHANNELS } from "../ingest/channel.ts";
 import { serviceFor } from "../notes/links.ts";
 import { ask } from "./ask.ts";
 import { median } from "./attribution-math.ts";
+import { firstVisit } from "./attribution.ts";
 import { notExcluded } from "./filters.ts";
 import { visitorsSql } from "./people.ts";
 import { isoDate, localMidnight, slotsOf, type Range } from "./range.ts";
@@ -90,6 +91,16 @@ async function partsOf(site: Site, days: { from: Date; to: Date }[]): Promise<It
 
 /** How far the last removal of visits is, which another process works on. A sentence kept from before could name a source whose visits are gone. */
 const takenOut = async (site: Pick<Site, "id">) => (await sql<{ done: string | null }>("select concat_ws(' ', removing->>'at', removing->>'done', removing->>'over') as done from frondsight.sites where id = $1", [site.id]))[0]?.done ?? "";
+type Ymd = [year: number, month: number, date: number];
+/** How many visitors each day of a stretch had, and from when on somebody counted. Visits that are going because of their age count no longer. With `now`, each day counts up to that time of the clock. */
+async function counted(site: Site, from: Date, to: Date, now: Date | null): Promise<{ first: Date | null; byDay: Map<string, number> }> {
+  const [first, rows] = await Promise.all([
+    firstVisit(site),
+    ask<{ day: string; n: number }>(site.id, `select (s.started_at at time zone $4)::date::text as day, ${visitorsSql("s")} as n from frondsight.sessions s
+      where s.site_id = $1 and s.started_at >= $2 and s.started_at < $3 and ${notExcluded("s")}${now ? " and (s.started_at at time zone $4)::time < ($3::timestamptz at time zone $4)::time" : ""} group by 1`, [site.id, from, to, site.timezone]),
+  ]);
+  return { first, byDay: new Map(rows.map(row => [row.day, row.n])) };
+}
 const NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** Looks at one day of a site, named as YYYY-MM-DD in its time zone. Whether whoever asks may see the numbers is decided before. */
 export async function unusual(site: Site, day: string, now = new Date()): Promise<Unusual> {
@@ -114,33 +125,30 @@ export async function unusualDays(site: Site, range: Pick<Range, "from" | "to" |
   if (range.bucket !== "day") return [];
   const today = isoDate(now, site.timezone), points = slotsOf(range, site.timezone).map(({ at }, point) => ({ point, day: at.slice(0, 10) })).filter(({ day }) => day <= today);
   if (!points.length || points.length > SEARCHED) return [];
-  const [year, month, date] = points[0].day.split("-").map(Number), last = points.at(-1)!, start = (i: number) => localMidnight(year, month, date + i, site.timezone);
-  const found = await kept(site.id, `unusual days ${points[0].day} ${last.day} ${today} ${await takenOut(site)}`, 600, async () => {
-    const [[first], rows] = await Promise.all([
-      ask<{ at: Date | null }>(site.id, "select min(started_at) as at from frondsight.sessions where site_id = $1", [site.id]),
-      ask<{ day: string; n: number }>(site.id, `select (s.started_at at time zone $4)::date::text as day, ${visitorsSql("s")} as n from frondsight.sessions s where s.site_id = $1 and s.started_at >= $2 and s.started_at < $3 and ${notExcluded("s")} group by 1`, [site.id, start(-DAYS_BEFORE), start(points.length), site.timezone]),
-    ]);
-    const byDay = new Map(rows.map(row => [row.day, row.n])), all = Array.from({ length: DAYS_BEFORE + points.length }, (_, i) => { const at = start(i - DAYS_BEFORE); return first?.at && at >= first.at ? byDay.get(isoDate(at, site.timezone)) ?? 0 : null; });
-    return points.flatMap(({ day }, i) => {
-      const n = all[i + DAYS_BEFORE], { usual, way } = day === today || n === null ? { usual: null, way: null } : judge(n, believed(all.slice(i, i + DAYS_BEFORE).reverse()));
-      return way ? [{ day, far: Math.abs(ratio(n!, usual!)), text: plainly(n!, usual!, NAMES[new Date(`${day}T00:00:00Z`).getUTCDay()], false) }] : [];
+  const ymd = (day: string) => day.split("-").map(Number) as Ymd, weekday = (day: string) => NAMES[new Date(`${day}T00:00:00Z`).getUTCDay()], last = points.at(-1)!, [year, month, date] = ymd(points[0].day), start = (i: number) => localMidnight(year, month, date + i, site.timezone), taken = await takenOut(site);
+  const finished = kept(site.id, `unusual days ${points[0].day} ${last.day} ${today} ${taken}`, 600, async () => {
+    const { first, byDay } = await counted(site, start(-DAYS_BEFORE), start(points.length), null), all = Array.from({ length: DAYS_BEFORE + points.length }, (_, i) => { const at = start(i - DAYS_BEFORE); return first && at >= first ? byDay.get(isoDate(at, site.timezone)) ?? 0 : null; });
+    const strange = points.flatMap(({ day }, i) => {
+      const visitors = all[i + DAYS_BEFORE], before = believed(all.slice(i, i + DAYS_BEFORE).reverse()), { usual, way } = day === today || visitors === null ? { usual: null, way: null } : judge(visitors, before);
+      return way ? [{ day, visitors: visitors!, before, far: Math.abs(ratio(visitors!, usual!)), text: plainly(visitors!, usual!, weekday(day), false) }] : [];
     });
+    // The numbers are here already, so each of these asks only for the parts of its day.
+    const said = new Map(await Promise.all([...strange].sort((a, b) => b.far - a.far).slice(0, EXPLAINED).map(async ({ day, visitors, before }) => [day, (await explain(site, ymd(day), weekday(day), null, visitors, before)).text] as const)));
+    return strange.map(({ day, text }) => ({ day, text: said.get(day) ?? text }));
   });
   // The day that goes on is held against as much of the days before, so it is asked about by itself.
-  const closer = [...found].sort((a, b) => b.far - a.far).slice(0, EXPLAINED).map(({ day }) => day), said = new Map(found.map(({ day, text }) => [day, text] as [string, string | null]));
-  for (const { day, text } of await Promise.all([...closer, ...(last.day === today ? [today] : [])].map(day => unusual(site, day, now)))) if (text || day === today) said.set(day, text);
+  const [found, running] = await Promise.all([finished, last.day === today ? unusual(site, today, now) : null]), said = new Map(found.map(({ day, text }) => [day, text]));
+  if (running?.text) said.set(today, running.text);
   return points.flatMap(({ point, day }) => { const text = said.get(day); return text ? [{ point, day, text }] : []; });
 }
 
-async function look(site: Site, [year, month, date]: [number, number, number], weekday: string, now: Date | null): Promise<Pick<Unusual, "visitors" | "usual" | "weeks" | "way" | "because" | "text">> {
+async function look(site: Site, [year, month, date]: Ymd, weekday: string, now: Date | null) {
+  const start = (back: number) => localMidnight(year, month, date - back, site.timezone), { first, byDay } = await counted(site, start(DAYS_BEFORE), now ?? start(-1), now);
+  return explain(site, [year, month, date], weekday, now, byDay.get(isoDate(start(0), site.timezone)) ?? 0, believed(Array.from({ length: DAYS_BEFORE }, (_, i) => { const at = start(i + 1); return first && at >= first ? byDay.get(isoDate(at, site.timezone)) ?? 0 : null; })));
+}
+/** What to say of a day with so many visitors, after days with so many, the newest of them first. */
+async function explain(site: Site, [year, month, date]: Ymd, weekday: string, now: Date | null, visitors: number, before: (number | null)[]): Promise<Pick<Unusual, "visitors" | "usual" | "weeks" | "way" | "because" | "text">> {
   const start = (back: number) => localMidnight(year, month, date - back, site.timezone), passed = now ? now.getTime() - start(0).getTime() : null;
-  const [[first], rows] = await Promise.all([
-    ask<{ at: Date | null }>(site.id, "select min(started_at) as at from frondsight.sessions where site_id = $1", [site.id]),
-    ask<{ day: string; n: number }>(site.id, `select (s.started_at at time zone $4)::date::text as day, ${visitorsSql("s")} as n from frondsight.sessions s
-      where s.site_id = $1 and s.started_at >= $2 and s.started_at < $3 and ${notExcluded("s")}${now ? " and (s.started_at at time zone $4)::time < ($3::timestamptz at time zone $4)::time" : ""} group by 1`, [site.id, start(DAYS_BEFORE), now ?? start(-1), site.timezone]),
-  ]);
-  const byDay = new Map(rows.map(row => [row.day, row.n])), visitors = byDay.get(isoDate(start(0), site.timezone)) ?? 0;
-  const before = believed(Array.from({ length: DAYS_BEFORE }, (_, i) => { const at = start(i + 1); return first?.at && at >= first.at ? byDay.get(isoDate(at, site.timezone)) ?? 0 : null; }));
   const { usual, same, noise, way } = judge(visitors, before), answer = { visitors, usual: usual === null ? null : Math.round(usual), weeks: same.length, way, because: [], text: null };
   if (!way) return answer;
   if (!visitors) return { ...answer, text: plainly(0, usual!, weekday, !!now) };
