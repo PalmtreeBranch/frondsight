@@ -87,6 +87,10 @@ async function lived(): Promise<void> {
   await sql("insert into frondsight.sources (site_id, name, url_env, mapping, last_started_at, last_error) values ('demo', 'Another', 'SOURCE_OTHER_URL', '{}', now(), 'The password is wrong.')");
   // Ads that ran before the script was on the site.
   await sql("insert into frondsight.spend (site_id, first_day, last_day, channel, auto_channel, amount) select 'demo', d, d, 'Paid search', 'Paid search', 20 from (select (min(started_at) - interval '20 days')::date as d from frondsight.sessions where site_id = 'demo') x");
+  // A customer of paid social from before the first day with a cost of it. Whether the generator draws one hangs on the hour.
+  await sql("insert into frondsight.accounts (site_id, id, created_at, first_seen_at, last_seen_at) values ('demo', 'early', now() - interval '110 days', now() - interval '110 days', now() - interval '109 days')");
+  await sql("insert into frondsight.sessions (id, site_id, visitor_id, account_id, started_at, last_at, pageviews, entry_path, exit_path, channel, auto_channel, country) values (gen_random_uuid(), 'demo', 'early', 'early', now() - interval '110 days', now() - interval '110 days', 1, '/', '/', 'Paid social', 'Paid social', 'SE')");
+  await sql("insert into frondsight.events (site_id, ts, name, source, account_id, revenue, currency) values ('demo', now() - interval '109 days', 'invoice_paid', 'stripe', 'early', 30, 'EUR')");
   const [{ id }] = await sql("insert into frondsight.note_sources (site_id, kind) values ('demo', 'bluesky') returning id");
   await sql("insert into frondsight.notes (site_id, at, kind, body, link, word, source_id, made_by) values ('demo', $1, 'mention', 'Somebody wrote about us', 'https://bsky.app/profile/example.com/post/1', 'demo', $2, 'source')", [`${day}T10:00:00Z`, id]);
 }
