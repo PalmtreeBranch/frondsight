@@ -22,8 +22,5 @@ SOFTWARE.
 
 ---
 
-This license does not cover components/arc-pro. Those files have their own
-terms, in components/arc-pro/LICENSE.md.
-
 components/arc is from the free Arc library: MIT License, Copyright (c) 2026
 Elia Kuratli, under the same terms as above.

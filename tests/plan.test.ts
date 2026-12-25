@@ -15,7 +15,7 @@ import { setUpBilling } from "../lib/billing/setup.ts";
 import { supportEmail } from "../lib/operator.ts";
 
 // The frame has menus of its own. Here only the page counts that stands in it.
-vi.mock("@/components/arc-pro/screen-shell/screen-shell", () => ({ ScreenShell: ({ children }: { children: ReactNode }) => children, useScreenShell: () => ({ collapsed: false, compact: false, closeSidebar() {} }) }));
+vi.mock("@/components/ui/app-frame", () => ({ ScreenShell: ({ children }: { children: ReactNode }) => children, useScreenShell: () => ({ collapsed: false, compact: false, closeSidebar() {} }) }));
 
 let stripe: FakeBilling, off = () => {};
 beforeAll(async () => { stripe = new FakeBilling(); off = hostedOn({ BILLING_STRIPE_ADDRESS: await stripe.start() }); await reset(); await setUpBilling(() => {}); });

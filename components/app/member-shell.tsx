@@ -3,7 +3,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Dialog, DialogContent } from "@/components/arc/dialog/dialog";
-import { ScreenShell, type ScreenShellMenuItem, type ScreenShellProps } from "@/components/arc-pro/screen-shell/screen-shell";
+import { ScreenShell, type ScreenShellMenuItem, type ScreenShellProps } from "@/components/ui/app-frame";
 import { signOut } from "@/app/actions/auth";
 import { letGo } from "@/lib/push/client.ts";
 import { icons } from "./icons";

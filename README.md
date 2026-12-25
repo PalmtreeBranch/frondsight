@@ -77,6 +77,6 @@ Use one of these, or all of them together. They meet in the account id.
 
 ## License
 
-[MIT](LICENSE), except [`components/arc-pro`](components/arc-pro/LICENSE.md): those interface components come from Arc Pro, and may be used as a part of FrondSight but not taken out of it.
+[MIT](LICENSE).
 
 [Contributing](CONTRIBUTING.md), [changes](CHANGELOG.md), [security](SECURITY.md). FrondSight comes from the same tree as [frond](https://github.com/PalmtreeBranch/frond), a set of skills for coding agents.

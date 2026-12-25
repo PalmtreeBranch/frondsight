@@ -40,7 +40,7 @@ npm run typecheck && npm test
 | `lib/core/migrations.ts` | The tables. Add a new migration at the end, and never change an old one. The version before has to work with the new tables too, because both run side by side during an update, and `./service.sh back` leads back to it. So add first, and take away only in a later version. |
 | `deploy/hosted/`, `scripts/operator.ts` | Everything that runs the service on one server, and the commands for it. |
 | `app/`, `components/app/` | The dashboard. |
-| `components/arc/`, `components/arc-pro/` | Interface components from [Arc](https://uiarc.dev). The Pro folder has [its own terms](components/arc-pro/LICENSE.md): changing a file in it takes an Arc Pro seat of your own. |
+| `components/arc/`, `components/ui/`, `components/charts/` | MIT-licensed interface primitives from [Arc](https://uiarc.dev) plus FrondSight's own app shell and chart components. |
 | `docs/` | The guides. A test checks their links, settings and examples. |
 
 Two rules decide most questions: nothing that identifies a person gets stored, and a report that cannot be trusted says so instead of showing a number.

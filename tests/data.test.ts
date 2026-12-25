@@ -11,7 +11,7 @@ import WorkspacePage from "../app/workspace/[id]/page.tsx";
 import { Providers } from "../components/app/providers.tsx";
 import { forgetStanding, type State } from "../lib/workspace/standing.ts";
 
-vi.mock("@/components/arc-pro/screen-shell/screen-shell", () => ({ ScreenShell: ({ children }: { children: ReactNode }) => createElement("div", null, children), useScreenShell: () => ({ collapsed: false, compact: false, closeSidebar() {} }) }));
+vi.mock("@/components/ui/app-frame", () => ({ ScreenShell: ({ children }: { children: ReactNode }) => createElement("div", null, children), useScreenShell: () => ({ collapsed: false, compact: false, closeSidebar() {} }) }));
 
 let box: Mailbox, off = () => {};
 beforeAll(async () => { box = await openMailbox(); });

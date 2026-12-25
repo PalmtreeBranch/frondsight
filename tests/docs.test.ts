@@ -11,7 +11,7 @@ import { RIGHTS } from "../lib/stripe/client.ts";
 
 /** What somebody copies out of a guide has to work, so the guides are held against the code. */
 const root = join(import.meta.dirname, ".."), read = (path: string) => readFileSync(join(root, path), "utf8");
-const guides = ["README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md", "components/arc-pro/LICENSE.md", ...readdirSync(join(root, "docs")).filter(name => name.endsWith(".md")).map(name => `docs/${name}`)];
+const guides = ["README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md", ...readdirSync(join(root, "docs")).filter(name => name.endsWith(".md")).map(name => `docs/${name}`)];
 const files = (path: string): string[] => readdirSync(join(root, path), { withFileTypes: true }).flatMap(item => (item.isDirectory() ? files(`${path}/${item.name}`) : /\.(ts|tsx|mjs)$/.test(item.name) ? [`${path}/${item.name}`] : []));
 const blocks = (text: string, language: string) => [...text.matchAll(new RegExp(`^\`\`\`${language}\\n([\\s\\S]*?)^\`\`\``, "gm"))].map(match => match[1]);
 /** The address GitHub gives a heading. */

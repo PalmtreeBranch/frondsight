@@ -1,6 +1,6 @@
 "use client";
 import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { niceScale } from "@/components/arc-pro/analytics/chart";
+import { niceScale } from "@/components/charts/chart-math.ts";
 import { money, short } from "@/lib/format.ts";
 import { KINDS, type Kind } from "@/lib/query/recurring-math.ts";
 import styles from "./flow-chart.module.css";

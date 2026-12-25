@@ -1,7 +1,7 @@
 "use client";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useScreenShell } from "@/components/arc-pro/screen-shell/screen-shell";
+import { useScreenShell } from "@/components/ui/app-frame";
 import { icons } from "./icons";
 import { SiteTile } from "./mark";
 import { MemberShell, useGo, type Place } from "./member-shell";

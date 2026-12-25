@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
+import { MetricBoard, type BoardPoint } from "@/components/charts/metric-board";
 import { QuerySelect } from "@/components/app/controls";
 import { Bars, cx, Delta, Download, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { sql } from "@/lib/core/db.ts";

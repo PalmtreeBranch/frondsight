@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
-import { BreakdownCard, BreakdownGrid } from "@/components/arc-pro/analytics/breakdown-card";
+import { BreakdownCard, BreakdownGrid } from "@/components/charts/breakdown-card";
 import { FilterChips, FilterMenu, GoalPicker, RangePicker } from "@/components/app/controls";
 import { LinkButton } from "@/components/app/link-button";
 import { SetupList } from "@/components/app/setup-list";

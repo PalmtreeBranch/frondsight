@@ -4,7 +4,7 @@ import { beginUpload, countImport, finishUpload, goOnImport, lookAtTool, readToo
 import Overview from "../app/[site]/page.tsx";
 import Imports from "../app/[site]/import/page.tsx";
 import { PUT } from "../app/api/app/[site]/import/[id]/[n]/route.ts";
-import { rateOf } from "../components/arc-pro/analytics/metric-board.tsx";
+import { rateOf } from "../components/charts/metric-board.tsx";
 import { imports as chore } from "../lib/chores/imports.ts";
 import { runChores } from "../lib/chores/run.ts";
 import type { Site } from "../lib/core/sites.ts";

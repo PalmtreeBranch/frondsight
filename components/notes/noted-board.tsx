@@ -1,6 +1,6 @@
 "use client";
 import { useState, type ComponentProps } from "react";
-import { MetricBoard } from "@/components/arc-pro/analytics/metric-board";
+import { MetricBoard } from "@/components/charts/metric-board";
 import { Button } from "@/components/arc/button/button";
 import type { Mark as Noted } from "@/lib/query/marks.ts";
 import { NotesBox } from "./box";

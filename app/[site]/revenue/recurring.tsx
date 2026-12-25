@@ -2,7 +2,7 @@ import Link from "next/link";
 import { RepeatIcon } from "@hugeicons/core-free-icons";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { Icon } from "@/components/arc/lib/icons";
-import { MetricBoard, type BoardPoint } from "@/components/arc-pro/analytics/metric-board";
+import { MetricBoard, type BoardPoint } from "@/components/charts/metric-board";
 import { QuerySelect } from "@/components/app/controls";
 import { FlowChart, type FlowPoint } from "@/components/app/flow-chart";
 import { LeaveOutShort } from "@/components/app/leave-out-short";
