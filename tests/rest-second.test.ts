@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MetaAds, type MetaRow } from "../components/app/ad-sources.tsx";
+import { MetricBoard } from "../components/arc-pro/analytics/metric-board.tsx";
 import { Providers } from "../components/app/providers.tsx";
 import { insert, keyTo, makeSite, reset, sql, stop } from "./helpers.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
@@ -13,6 +14,7 @@ import { leadReport } from "../lib/query/leads.ts";
 import { outcomes, ratedOf } from "../lib/query/outcomes.ts";
 import { resolveRange, type Range } from "../lib/query/range.ts";
 import { unusualDays } from "../lib/query/unusual.ts";
+import { resultsOf } from "../lib/aim.ts";
 import { reportByName } from "../lib/reports/registry.ts";
 import { reportFor } from "../lib/reports/rights.ts";
 
@@ -160,4 +162,15 @@ describe("the campaigns of an ad account at Meta", () => {
     const why = "no campaign of it is ticked, so nothing counts";
     expect(shown()).toEqual(["1, SEK", `2, SEK, ${why}`]); expect(shown({ every: true })).toEqual(["1, SEK", "2, SEK"]); expect(shown({ campaigns: [campaign("20", "Second", true)] })).toEqual([`1, SEK, ${why}`, "2, SEK"]);
   });
+});
+
+describe("the return on ads as a line", () => {
+  const at = (values: Record<string, number>, i: number) => ({ at: `2026-06-0${i + 1}T00:00`, day: `2026-06-0${i + 1}`, label: `${i + 1} Jun`, long: `${i + 1} June`, values: { visitors: 5, ...values }, previous: {} });
+  const drawn = (points: Record<string, number>[], bucket = "day") => { const html = renderToStaticMarkup(createElement(MetricBoard, { label: "Visits", metrics: [{ key: "return", label: "Return on ads", unit: "times" }], apart: true, results: resultsOf({ account: true, lead: null, paid: true, recurring: false }, "accounts", null), totals: { visitors: 20, adSpent: 100, adEarned: 60 }, previousTotals: {}, points: points.map(at), period: { bucket, buckets: [], usual: bucket, first: "2026-06-01", last: "2026-06-04", versus: "none", running: false }, currency: "EUR" } as never)); return { line: html.match(/<path[^>]*_line[^>]*d="([^"]*)"|<path[^>]*d="([^"]*)"[^>]*_line/)?.slice(1).find(Boolean)?.trim() ?? "", html }; };
+  it("stops on days without costs, and does not say that ads brought nothing back", () => {
+    const paid = (earned: number) => ({ adSpent: 50, adEarned: earned }), whole = drawn([paid(50), paid(0), paid(10), paid(5)]).line, some = drawn([paid(50), paid(0), {}, paid(5)]).line;
+    expect(whole.match(/M/g)).toHaveLength(1); expect(some.match(/M/g)).toHaveLength(2); expect(some).toMatch(/h6$/); expect(drawn([{}, {}, {}, {}]).line).toBe("");
+    expect(drawn([{}, {}, {}, {}]).html).toContain("No costs in this period"); expect(drawn([paid(50), {}, {}, {}]).html).not.toContain("No costs in this period");
+  });
+  it("is left out of hours, where costs are known by the day alone", () => { const { line, html } = drawn([{}, {}, {}], "hour"); expect(line).toBe(""); expect(html).toContain("0.60x"); expect(html).toContain("Costs are known by the day, so there is no line for shorter times"); });
 });

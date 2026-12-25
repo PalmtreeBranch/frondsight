@@ -109,8 +109,9 @@ export function MetricBoard({ label, metrics, results = [], aim = null, apart = 
   const withRates = useCallback((values: Record<string, number>) => ({ ...values, ...Object.fromEntries(rates.flatMap(rate => { const value = rated(rate, values); return value === undefined ? [] : [[rate.key, value]]; })) }) as Record<string, number>, [rates]);
   const metric = useMemo<Metric>(() => ({ ...base, ...write(base.unit, currency) }), [base, currency]);
   const line = useMemo(() => {
+    // Nobody converted or paid anything is zero for a day without visitors. A day without costs has no return, and zero would say that ads brought nothing back.
     const rate = rates.find(({ key }) => key === base.key), of = (values: Record<string, number>) => (rate ? Math.max(0, rated(rate, values) ?? 0) : values[base.key]);
-    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, unknown: rate ? rated(rate, point.values) === undefined : !(base.key in point.values), ...(rate || base.key in point.values ? {} : { gap: true }), previous: (rate ? rate.of?.key ?? "adSpent" : base.key) in point.previous ? of(point.previous) : undefined }));
+    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, unknown: rate ? rated(rate, point.values) === undefined : !(base.key in point.values), ...((rate ? rate.of || rated(rate, point.values) !== undefined : base.key in point.values) ? {} : { gap: true }), previous: (rate ? rate.of?.key ?? "adSpent" : base.key) in point.previous ? of(point.previous) : undefined }));
   }, [points, base.key, rates]);
   const bars = useMemo<ChartBars | undefined>(() => result && {
     label: result.label, unit: result.unit, ...write(result.unit, currency), parts: result.parts?.map(part => part.label) ?? [result.label],
@@ -162,7 +163,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, apart = 
           {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-keyshortcuts="C" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} title={period.against ?? undefined} checked={compare} onCheckedChange={on => setCompare(on || null)} />}
         </div>
       </div>
-      <MainChart points={line} metric={metric} bars={bars} facts={facts} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${period.renews ? "now" : points[0]?.at}-${points.length}`} onZoom={onZoom} only={opens ? `Only this ${bucket}` : undefined} onNote={onNote && (index => onNote(...days(index)))} onDay={onDay && (index => onDay(...days(index)))} remark={remark} marks={marks} onMark={onMark} turns={turns} />
+      <MainChart points={line} metric={metric} bars={bars} facts={facts} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${period.renews ? "now" : points[0]?.at}-${points.length}`} onZoom={onZoom} only={opens ? `Only this ${bucket}` : undefined} onNote={onNote && (index => onNote(...days(index)))} onDay={onDay && (index => onDay(...days(index)))} remark={remark} marks={marks} onMark={onMark} turns={turns} none={base.key !== RETURN.key ? undefined : bucket === "hour" || bucket === "minute" ? "Costs are known by the day, so there is no line for shorter times" : "No costs in this period"} />
     </div>
   </section></div>;
 }

@@ -153,7 +153,7 @@ function barPaths(bars: ChartBars, width: number) {
  * the point `openFrom`, where the numbers can still change. `bars` stand beneath it in a band of their own, so that neither
  * needs a second axis.
  */
-export function MainChart({ points, metric, bars, facts, compare, before, viewKey, openFrom, onZoom, only, onNote, onDay, remark, marks, onMark, turns = [] }: { /** Where it is counted in another way from one point on, and what is said there. */ turns?: { at: number; text: string }[]; points: ChartPoint[]; metric: Metric; bars?: ChartBars; facts?: (index: number) => Fact[]; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** The button that leads to one point alone, when that is possible. */ only?: string; /** Opens everything about the days of a point. */ onDay?: (index: number) => void; /** What was unusual about a point, in a sentence. */ remark?: (index: number) => string | undefined; onNote?: (index: number) => void; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
+export function MainChart({ points, metric, bars, facts, compare, before, viewKey, openFrom, onZoom, only, onNote, onDay, remark, marks, onMark, turns = [], none }: { /** Said in place of the line when no point has a number. */ none?: string; /** Where it is counted in another way from one point on, and what is said there. */ turns?: { at: number; text: string }[]; points: ChartPoint[]; metric: Metric; bars?: ChartBars; facts?: (index: number) => Fact[]; compare: boolean; before: string; viewKey: string; openFrom?: number; onZoom: (from: number, to: number) => void; /** The button that leads to one point alone, when that is possible. */ only?: string; /** Opens everything about the days of a point. */ onDay?: (index: number) => void; /** What was unusual about a point, in a sentence. */ remark?: (index: number) => string | undefined; onNote?: (index: number) => void; /** What happened, in a row above the plot. */ marks?: Mark[]; onMark?: (from: number, to: number) => void }) {
   const reduce = useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
@@ -194,7 +194,12 @@ export function MainChart({ points, metric, bars, facts, compare, before, viewKe
     // Stretches of points that have a number, the first and the last one of each.
     const runs = points.reduce<[number, number][]>((all, { gap }, i) => { const last = all.at(-1); if (gap) return all; if (last && last[1] === i - 1) last[1] = i; else all.push([i, i]); return all; }, []);
     const parts = points.map(() => ""), areas: string[] = [];
-    for (const [first, last] of runs) { smoothParts(points.slice(first, last + 1).map(({ value }, i) => [x(first + i), y(value)])).forEach((part, i) => { parts[first + i] = part; }); areas.push(`${parts.slice(first, last + 1).join(" ")} L${x(last).toFixed(1)} ${H} L${x(first).toFixed(1)} ${H} Z`); }
+    for (const [first, last] of runs) {
+      smoothParts(points.slice(first, last + 1).map(({ value }, i) => [x(first + i), y(value)])).forEach((part, i) => { parts[first + i] = part; });
+      // Alone between two gaps, a number has no line that leads to it.
+      if (first === last && points.length > 1) parts[first] = `M${(x(first) - 3).toFixed(1)} ${y(points[first].value).toFixed(1)}h6`;
+      areas.push(`${parts.slice(first, last + 1).join(" ")} L${x(last).toFixed(1)} ${H} L${x(first).toFixed(1)} ${H} Z`);
+    }
     const cut = Math.max(0, (openFrom ?? points.length) - 1);
     const open = parts.length > cut + 1 && !points[cut].gap ? [`M${x(cut).toFixed(1)} ${y(points[cut].value).toFixed(1)}`, ...parts.slice(cut + 1)].join(" ") : "";
     return { scale, x, y, current: parts.slice(0, cut + 1).join(" "), open, previous: line("previous").join(" "), area: areas.join(" ") };
@@ -283,6 +288,7 @@ export function MainChart({ points, metric, bars, facts, compare, before, viewKe
         </AnimatePresence>
         {turns.map(({ at, text }) => <span key={at} className={styles.turn} data-side={left(at) > 50 ? "left" : "right"} style={{ left: `${left(at - .5)}%` }} aria-hidden="true"><span>{text}</span></span>)}
         {points.length === 1 && !points[0].gap && <span className={styles.dot} style={{ left: "50%", top: `${(chart.y(points[0].value) / H) * 100}%` }} aria-hidden="true" />}
+        {none && points.every(({ gap }) => gap) && <span className={styles.barEmpty}>{none}</span>}
         {was !== undefined && <span className={styles.dotPrevious} style={{ left: `${left(spot!)}%`, top: `${(chart.y(was) / H) * 100}%` }} aria-hidden="true" />}
         {focus && !focus.gap && <span className={styles.dot} style={{ left: `${left(spot!)}%`, top: `${(chart.y(focus.value) / H) * 100}%` }} aria-hidden="true" />}
       </div>
