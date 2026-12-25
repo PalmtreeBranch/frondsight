@@ -37,6 +37,8 @@ const config: NextConfig = {
       { source: OWN, headers: [vary, { key: "cache-control", value: "public, max-age=3600" }] },
       ...[SCRIPT, OWN].map(source => ({ source, has: PACKED, headers: [{ key: "content-type", value: "text/javascript; charset=utf-8" }, { key: "content-encoding", value: "br" }] })),
       { source: "/sdk/:path*", headers: shared },
+      // The program for a terminal. A browser puts it into a file, because it is of no use on a page.
+      { source: "/frondsight.cjs", headers: [{ key: "content-type", value: "text/javascript; charset=utf-8" }, { key: "content-disposition", value: 'attachment; filename="frondsight.cjs"' }, { key: "cache-control", value: "no-cache" }] },
       // A proxy in between that keeps an old one would keep it on every phone.
       { source: "/sw.js", headers: [{ key: "cache-control", value: "no-cache, no-store, must-revalidate" }] },
       // The name of a picture changes with what is in it. Only of a picture: "/pictures/sources" would be a page that asks people to sign in.

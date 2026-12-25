@@ -14,6 +14,7 @@ import { requestOrigin } from "@/lib/origin.ts";
 import { Assistants } from "./assistants";
 import { appRow, keyPlace, keyRows } from "./key-rows.ts";
 import { Keys, NewKey, type KeyPlace } from "./keys";
+import { Terminal } from "./terminal";
 
 /** The lists of keys and apps: of one site, or of the whole workspace. Whoever looks after keys sees those of everybody. */
 async function Lists({ member, place, site }: { member: Insider; place: KeyPlace; site?: string }) {
@@ -34,6 +35,7 @@ export async function ApiSettings({ site, member, origin, every }: { site: Site;
       <Assistants address={mcpAddress(origin)} />
       <p className={ui.hint}><Link className={ui.link} href="/docs/claude">What they can read and change</Link></p>
     </Section>
+    <Terminal origin={origin} />
     {!hosted() && place.sites.length > 1 && <div><QueryTabs name="of" label="Whose keys and apps" fallback="site" value={all ? "all" : "site"} options={[{ value: "site", label: "This site" }, { value: "all", label: "All sites" }]} /></div>}
     <Lists member={member} place={place} site={all ? undefined : site.id} />
     {hosted() && member.all && place.sites.length > 1 && <p className={ui.hint}>{keeps ? "These open this site. " : "Yours that open this site. "}<Link className={ui.link} href={`/workspace/${site.workspace_id}?tab=keys`}>See those of every site</Link></p>}

@@ -6,10 +6,11 @@ node_modules/
 !.env.example
 *.tsbuildinfo
 next-env.d.ts
-# Built from tracker/ and sdk/
+# Built from tracker/, cli/ and sdk/
 public/f.js
 public/f.js.br
 public/f-*.js
 public/f-*.js.br
 public/sdk/
+public/frondsight.cjs
 .DS_Store
