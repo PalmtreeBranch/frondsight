@@ -47,7 +47,7 @@ const PERIOD: Fields = {
 /** For the answers that can read totals by day. */
 const TOTALS: Fields = {
   totals: sometimes(list("Days that were read from totals by day and not from visits. Somebody who came on three of them counts three times.", { source: text("`own` for our own totals, or the tool that they came from, such as `plausible`."), from: day("The first day."), to: day("The last day.") })),
-  leftOut: sometimes(text("`totals` when some days have only totals, and those cannot answer. Two different filters at once are such a case, and so are cities.")), since: sometimes(day("The first day that is in the numbers then.")),
+  daysLeftOut: sometimes(list("Days that have only totals, when those cannot answer. Two different filters at once are such a case, and so are cities. Their visitors are missing in all numbers.", { from: day("The first day."), to: day("The last day.") })), since: sometimes(day("The first day after them.")),
 };
 const MONEY: Fields = { currency: text("The currency of every amount, such as `EUR`. It is the one of the site.") };
 const WEB: Fields = {

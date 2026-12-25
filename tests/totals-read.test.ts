@@ -47,13 +47,15 @@ const report = (name: string) => reports.find(one => one.name === name)!;
 describe("a long period of a large site", () => {
   it("is read from the days that were added up ahead, and says the same but for people who come on several days", async () => {
     await makeSite("s1", { timezone: ZONE, retention_months: 24 }); await world();
-    const before = await webOverview(await site(), await long()), [byDay] = await sql<{ n: number }>("select 0 as n"), channels = await lists();
+    const before = await webOverview(await site(), await long()), comers = await visitorsBy(await site(), await long()), channels = await lists();
     expect(await aheadTo(await site(), await long())).toBeNull();
     await far();
     const s = await site(), period = await long(), after = await webOverview(s, period), told = await toldBy(s, period);
-    expect(await aheadTo(s, period)).toBe("2026-12-19"); expect(await aheadTo(s, await short())).toBeNull(); expect(byDay.n).toBe(0);
+    expect(await aheadTo(s, period)).toBe("2026-12-19"); expect(await aheadTo(s, await short())).toBeNull();
     const { visitors: once, ...rest } = before.totals, { visitors: daily, ...same } = after.totals;
     expect(same).toEqual(rest); expect(daily).toBeGreaterThan(once); expect(same.imported).toBe(0);
+    const by = await visitorsBy(s, period, {}, Promise.resolve(after)), { unknown: _, ...known } = comers.totals;
+    expect(known.new + known.returning).toBeGreaterThan(0); expect(by.totals).toEqual({ ...known, unknown: daily - known.new - known.returning }); expect(by.pages).toEqual(comers.pages); expect(by.points.map(all => all.new + all.returning + all.unknown)).toEqual(after.series.map(({ visitors }) => visitors));
     // No visit is counted twice, and none is lost where the totals end.
     await came("2026-12-19T22:30:00Z"); await came("2026-12-19T23:30:00Z"); await far();
     expect((await webOverview(await site(), period)).totals.visits).toBe(before.totals.visits + 2);
@@ -106,10 +108,10 @@ describe("days that have only totals", () => {
   it("tell a program, and stay out when it names another time zone", async () => {
     await old();
     const ask = async (args: object) => await report("get_overview").run(await site(), { from: "2026-10-01", to: "2026-12-22", ...args }) as any;
-    const all = await ask({}); expect(all).toMatchObject({ totals: [{ source: "own", from: "2026-10-20", to: "2026-11-22" }] }); expect(all.leftOut).toBeUndefined();
-    const there = await ask({ timezone: "America/New_York" }); expect(there).toMatchObject({ leftOut: "totals", since: "2026-11-23" }); expect(there.totals).toBeUndefined(); expect(there.web.visits).toBe(1);
-    expect(await ask({ filters: { country: "SE", device: "Mobile" } })).toMatchObject({ leftOut: "totals", since: "2026-11-23" });
-    expect(await report("get_breakdown").run(await site(), { from: "2026-10-01", to: "2026-12-22", by: "city" })).toMatchObject({ leftOut: "totals", since: "2026-11-23" });
+    const all = await ask({}); expect(all).toMatchObject({ totals: [{ source: "own", from: "2026-10-20", to: "2026-11-22" }] }); expect(all.daysLeftOut).toBeUndefined();
+    const there = await ask({ timezone: "America/New_York" }); expect(there).toMatchObject({ daysLeftOut: [{ from: "2026-10-20", to: "2026-11-22" }], since: "2026-11-23" }); expect(there.totals).toBeUndefined(); expect(there.web.visits).toBe(1);
+    expect(await ask({ filters: { country: "SE", device: "Mobile" } })).toMatchObject({ daysLeftOut: [{ from: "2026-10-20", to: "2026-11-22" }], since: "2026-11-23" });
+    expect(await report("get_breakdown").run(await site(), { from: "2026-10-01", to: "2026-12-22", by: "city" })).toMatchObject({ daysLeftOut: [{ from: "2026-10-20", to: "2026-11-22" }], since: "2026-11-23" });
     expect(JSON.stringify(await report("get_data_status").run(await site(), {}))).toContain("Visits since 23 November 2026, totals by day since 20 October 2026.");
   });
 });

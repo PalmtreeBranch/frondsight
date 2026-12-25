@@ -32,6 +32,18 @@ The line can have a point for each minute, hour, day, week or month, as far as t
 
 Some things are not known by the minute. Bots are counted by the hour and searches at Google by the day, so there the report shows the whole hour or day and says so. What ads cost is known by the day too, and is left out when a period begins or ends within one.
 
+### Long periods and old days
+
+A site with more than 250,000 page views and events in 30 days gets its finished days added up every night. A period of more than 92 days reads those totals, so a year is there at once. Visitors are counted by day then, and somebody who comes on three days counts three times. The page says so below the figures. It takes a few days until all days of a new large site are added up.
+
+Days whose visits are [too old](privacy.md#keep-less) have only totals. In the chart a line marks where they end. Totals can say:
+
+- Visitors, visits, page views, bounce rate and visit time of a day.
+- Its channels, sources, campaigns, pages, countries, devices, browsers, systems and events, one of them at a time. A filter for a country works, and one for a country and a device at once does not.
+- Nothing about hours, regions, cities, hosts or a single visit.
+
+Where totals cannot answer, the page names the days that are missing, and the chart has a gap there and no zero. Funnels, journeys, visits, retention, sources, events and buyers are made of single visits and events, so they begin with the first ones that are still kept.
+
 ## Filters
 
 Click a row in a list, and the whole page shows only the visits that fit: those from one country, from one campaign, or those that saw one page. Click it again to take that back, or a second row to add that one. **Filter** has everything that you can narrow a page by, also what no list shows, such as the ad, the number of visits or the plan of an account. [Filters](filters.md) says what each of them asks.

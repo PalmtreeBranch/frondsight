@@ -84,7 +84,7 @@ export function unknownPoints(points: { day: string }[], days: Days, last: strin
 }
 
 /** For programs: which days were not counted from visits, and which are not in the numbers at all. */
-export function forPrograms(told: Told): { totals?: { source: Source; from: string; to: string }[]; leftOut?: "totals"; since?: string } {
+export function forPrograms(told: Told): { totals?: { source: Source; from: string; to: string }[]; daysLeftOut?: { from: string; to: string }[]; since?: string } {
   const all = [...told.counted, ...(told.ahead.length ? [{ source: "own" as const, days: told.ahead }] : [])].flatMap(({ source, days }) => days.map(([from, to]) => ({ source, from, to }))).sort((a, b) => (a.from < b.from ? -1 : 1));
-  return { ...(all.length ? { totals: all } : {}), ...(told.missing.length ? { leftOut: "totals" as const, since: moveDay(told.missing.at(-1)![1], 1) } : {}) };
+  return { ...(all.length ? { totals: all } : {}), ...(told.missing.length ? { daysLeftOut: told.missing.map(([from, to]) => ({ from, to })), since: moveDay(told.missing.at(-1)![1], 1) } : {}) };
 }
