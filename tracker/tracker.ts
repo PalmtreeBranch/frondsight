@@ -7,6 +7,10 @@
  * you, and data-local counts visits on localhost. Opening a page with ?frondsight=ignore leaves this browser out,
  * ?frondsight=count brings it back.
  *
+ * For split Marketing + Product Portal setups: data-product-site sets the Portal site id, data-product-paths (e.g. "/portal,/app")
+ * or data-product-hosts (e.g. "app.example.com") routes hits dynamically to the Portal site, and data-bridge-hosts hands off
+ * cookie-free first-touch attribution across subdomains.
+ *
  * Where an address can hold a secret, frondsight("page", "/booking?utm_source=news") says what to count in its place, and
  * frondsight("page", null) that nothing may be sent from this page. Both hold until the next page view.
  *
@@ -14,7 +18,13 @@
  * the form is sent, the calendar inside is booked, or the link or button is clicked. data-frondsight-seen="name" counts once
  * in each page view, when somebody has had that part of the page in sight for a second.
  */
-type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loaded?: boolean; visit?: string };
+type Api = ((command: string, ...args: any[]) => void) & {
+  q?: IArguments[];
+  loaded?: boolean;
+  visit?: string;
+  marketingVisit?: string;
+  attribution?: Record<string, string>;
+};
 
 (() => {
   const w = window as Window & { frondsight?: Api };
@@ -25,11 +35,24 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   const endpoint = data.api || new URL("/api/e", script.src).href;
   const nav = navigator as Navigator & { webdriver?: boolean; globalPrivacyControl?: boolean };
   const store = (fn: (s: Storage) => string | null | void) => { try { return fn(localStorage) || undefined; } catch { return undefined; } };
+  const sStore = (fn: (s: Storage) => string | null | void) => { try { return fn(sessionStorage) || undefined; } catch { return undefined; } };
   const on = (key: string) => key in data && data[key] !== "false";
   const wants = (what: string) => (data.track || "").split(/[\s,]+/).includes(what);
-  const KEY = "frondsight_id";
+  const splitList = (value?: string) => (value || "").split(/[\s,]+/).map(item => item.trim()).filter(Boolean);
+  const KEY = "frondsight_id", ORIGIN_KEY = "frondsight_origin";
 
-  let uid: string | undefined, aid: string | undefined, vid = store(s => s.getItem(KEY)), justAgreed: 1 | undefined, last = "", visit = "";
+  const productSite = data.productSite || undefined;
+  const productPaths = splitList(data.productPaths).map(p => p.replace(/\/\*$/, "").replace(/\/+$/, "") || "/");
+  const productHosts = splitList(data.productHosts).map(h => h.toLowerCase().replace(/^www\./, ""));
+  const bridgeHosts = splitList(data.bridgeHosts).map(h => h.toLowerCase().replace(/^www\./, ""));
+  const splitMode = !!(productSite || bridgeHosts.length);
+  const hostIn = (list: string[], host: string) => {
+    const clean = host.toLowerCase().replace(/^www\./, "");
+    return list.some(entry => (entry.startsWith("*.") ? clean.endsWith(entry.slice(1)) : clean === entry));
+  };
+
+  let uid: string | undefined, aid: string | undefined, vid = store(s => s.getItem(KEY)), justAgreed: 1 | undefined, last = "", lastSite = "", visit = "";
+  let marketingVisit: string | undefined, attribution: Record<string, string> | undefined, handoffUsed = false;
   /** The page that everything is counted on: what the address bar says, unless the site gave another address. */
   let at: URL | Location | undefined = location;
 
@@ -65,10 +88,52 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
       ui: tag("utm_id") || (/^[gw]/.test(mark || "") ? tag("gad_campaignid") : undefined),
     };
   };
+  const ATTR_KEYS = ["r", "us", "um", "uc", "ut", "ux", "ci", "ui"] as const;
+  const pickAttr = (src: Record<string, string | undefined>): Record<string, string> | undefined => {
+    const out: Record<string, string> = {};
+    for (const k of ATTR_KEYS) if (src[k]) out[k] = src[k]!;
+    return Object.keys(out).length ? out : undefined;
+  };
+  const saveOrigin = () => {
+    if (!splitMode && !marketingVisit) return;
+    const payload: Record<string, string> = { ...(attribution || {}) };
+    if (marketingVisit) payload.v = marketingVisit;
+    if (Object.keys(payload).length) sStore(s => s.setItem(ORIGIN_KEY, JSON.stringify(payload)));
+  };
+
+  // Capture cross-subdomain marketing bridge param once and strip it cleanly before patching history.replaceState.
+  const bridgeParams = new URLSearchParams(location.search);
+  const fsv = bridgeParams.get("_fsv");
+  if (fsv && /^fs_visit_[A-Za-z0-9-]{8,64}$/.test(fsv)) {
+    marketingVisit = fsv;
+    attribution = pickAttr(arrival());
+    saveOrigin();
+    bridgeParams.delete("_fsv");
+    const nextSearch = bridgeParams.toString();
+    try { history.replaceState(history.state, "", location.pathname + (nextSearch ? `?${nextSearch}` : "") + location.hash); } catch { /* ignore */ }
+  } else if (splitMode) {
+    const raw = sStore(s => s.getItem(ORIGIN_KEY));
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed.v) marketingVisit = parsed.v;
+        attribution = pickAttr(parsed);
+      } catch { /* ignore */ }
+    }
+  }
+
   // It counts until the visitor moves on.
   let entry = arrival();
 
   const here = () => { const { pathname, hash } = at!, route = on("hash") && /^#!?\/([^?]*)/.exec(hash); return route ? `${pathname.replace(/\/$/, "")}/${route[1]}` : pathname; };
+  const isProduct = () => {
+    if (!productSite || !at) return false;
+    if (productHosts.length && hostIn(productHosts, at.hostname)) return true;
+    const path = here();
+    return productPaths.some(prefix => prefix === "/" || path === prefix || path.startsWith(`${prefix}/`));
+  };
+  const activeSite = () => (isProduct() ? productSite! : site);
+
   /** Ids, tokens and addresses never leave the page, and neither does the query string. */
   const scrub = (path: string) => path.split("/").map(part => {
     let text = part;
@@ -76,13 +141,28 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     return /@/.test(text) ? ":redacted" : /^[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}$/i.test(text) || /^\d{4,}$/.test(text) || /^[0-9a-f]{16,}$/i.test(text) || (text.length >= 20 && !/[-_.]/.test(text)) || (text.length >= 16 && /\d/.test(text) && /[A-Z]/.test(text) && /[a-z]/.test(text)) ? ":id" : part;
   }).join("/");
 
+  const syncApi = () => {
+    if (marketingVisit) api.marketingVisit = marketingVisit;
+    if (attribution) api.attribution = { ...attribution };
+  };
+
+  const withHandoff = (currentSite: string, base: Record<string, string | undefined>) => {
+    if (currentSite !== productSite || handoffUsed || !attribution) return base;
+    handoffUsed = true;
+    const merged = { ...base };
+    for (const k of ATTR_KEYS) if (!merged[k] && attribution[k]) merged[k] = attribution[k];
+    return merged;
+  };
+
   const send = (name: string, props?: object, key = id()) => {
     if (muted()) return;
     let zone: string | undefined;
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* old browser */ }
     const cid = vid ? pendingClicks : undefined;
     if (cid) pendingClicks = undefined;
-    const body = JSON.stringify({ s: site, n: name, u: location.origin + scrub(here()), p: props, uid, aid, vid, vn: justAgreed, cid, tz: zone, w: innerWidth, k: key, ...entry });
+    const targetSite = activeSite();
+    const carried = name === "$identify" || name === "$pageview" ? withHandoff(targetSite, entry) : entry;
+    const body = JSON.stringify({ s: targetSite, n: name, u: location.origin + scrub(here()), p: props, uid, aid, vid, vn: justAgreed, cid, tz: zone, w: innerWidth, k: key, ...carried });
     // A plain text request that outlives the page and brings no cookies. A beacon always brings them, and the usual block lists
     // stop every beacon to another domain while the browser says it was sent. Only browsers that lack keepalive still use one.
     if ("keepalive" in Request.prototype) fetch(endpoint, { method: "POST", body, keepalive: true, mode: "no-cors", credentials: "omit" }).catch(() => {});
@@ -93,13 +173,21 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     // Loaded ahead of time, and maybe never looked at.
     if ((document as any).prerendering) { document.addEventListener("prerenderingchange", () => page(again)); return; }
     if (!at) return;
-    const now = here();
-    if (now === last && !again) return;
+    const now = here(), currentSite = activeSite();
+    if (now === last && currentSite === lastSite && !again) return;
     entry = last ? {} : arrival();
     last = now;
+    lastSite = currentSite;
     const key = id();
     // Names this page view. Send it along with a signup or a payment, and the visit behind it is credited.
     api.visit = visit = `fs_visit_${key}`;
+    if (splitMode && currentSite === site) {
+      const freshAttr = pickAttr(entry);
+      if (!marketingVisit || freshAttr) marketingVisit = visit;
+      if (freshAttr) attribution = { ...(attribution || {}), ...freshAttr };
+      saveOrigin();
+    }
+    syncApi();
     send("$pageview", undefined, key);
     fresh();
   };
@@ -157,6 +245,7 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
 
   const queued = w.frondsight?.q || [];
   const api: Api = Object.assign(run, { loaded: true });
+  syncApi();
   w.frondsight = api;
   for (const args of queued) run(...(Array.from(args) as [string]));
 
@@ -172,6 +261,7 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
     page();
   }
 
+  const UTM_MAP: [string, string][] = [["us", "utm_source"], ["um", "utm_medium"], ["uc", "utm_campaign"], ["ut", "utm_content"], ["ux", "utm_term"]];
   const clicked = (event: MouseEvent) => {
     if (event.button > 1) return;
     const target = event.target as Element | null, near = (what: string) => target?.closest?.(what) as HTMLElement | null | undefined, marked = near("[data-frondsight-event]"), link = near("a[href]") as HTMLAnchorElement | null;
@@ -183,6 +273,12 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
       else if (way && wants("leads")) lead(way[1] ? "Email" : "Phone");
     }
     if (!link || !/^https?:$/.test(link.protocol)) return;
+    if (bridgeHosts.length && hostIn(bridgeHosts, link.hostname) && (marketingVisit || visit)) {
+      const url = new URL(link.href), given = url.searchParams;
+      if (!given.has("_fsv")) given.set("_fsv", marketingVisit || visit);
+      if (attribution) for (const [short, param] of UTM_MAP) if (attribution[short] && !given.has(param)) given.set(param, attribution[short]);
+      link.href = url.href;
+    }
     const polar = link.hostname === "buy.polar.sh";
     if (on("payments") && (polar || link.hostname === "buy.stripe.com" || "frondsightPay" in link.dataset) && (aid || visit)) {
       const url = new URL(link.href), given = url.searchParams, name = (polar ? "" : "client_") + "reference_id";
@@ -198,7 +294,7 @@ type Api = ((command: string, ...args: any[]) => void) & { q?: IArguments[]; loa
   document.addEventListener("submit", event => {
     const form = event.target as HTMLFormElement, wish = form.closest(MARK) as HTMLElement | null, field = form.querySelector("[name=frondsight_visit]") as HTMLInputElement | null;
     // With this hidden field, a form hands the name of the visit to your server, and the visit can be credited later.
-    if (field) field.value = visit;
+    if (field) field.value = marketingVisit || visit;
     if (wish) asked(wish);
     if (wants("forms")) send("form_submitted", { form: form.getAttribute("id") || form.getAttribute("name") || undefined });
   }, true);

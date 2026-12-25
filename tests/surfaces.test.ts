@@ -1,11 +1,16 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { transformSync } from "esbuild";
 import { signedIn } from "./signed-in.ts";
 import { from, hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { createProductSites, createSite, saveSite } from "../app/actions/site.ts";
 import { forgetSite, pairedSites, siteById } from "../lib/core/sites.ts";
 import { normalizeProductPaths } from "../lib/core/surfaces.ts";
 import { leftOutWritten, readRouteRules, whyOutsideRoute, writeRouteRules } from "../lib/ingest/left-out.ts";
-import { takeHit } from "../lib/ingest/record.ts";
+import { recordServerEvents, takeHit } from "../lib/ingest/record.ts";
+import { unifiedProductInstall } from "../lib/install.ts";
+import { resolveRange } from "../lib/query/range.ts";
+import { surfaceBridge } from "../lib/query/surfaces.ts";
+import { pathKey } from "../lib/through/path.ts";
 import { PER_WORKSPACE } from "../lib/workspace/caps.ts";
 
 const form = (fields: Record<string, string>) => {
@@ -186,5 +191,85 @@ describe("product pair creation and site settings", () => {
     expect(updated.surface).toBe("product");
     expect(updated.product_group).toBe("Voca Suite");
     expect(updated.route_rules).toEqual({ includeHosts: ["app.voca.test"], includePaths: ["/app/*"] });
+  });
+});
+
+describe("cross-surface bridge and unified install", () => {
+  it("computes surfaceBridge metrics across paired marketing and product portal sites", async () => {
+    const mkt = await makeSite("voca_mkt", { name: "Voca Marketing", surface: "marketing", product_group: "Voca", hostnames: ["voca.example"], currency: "EUR" });
+    const prod = await makeSite("voca_prod", { name: "Voca Portal", surface: "product", product_group: "Voca", hostnames: ["app.voca.example"], currency: "EUR" });
+
+    // Record 2 marketing visitors + 1 lead on marketing site
+    await takeHit(JSON.stringify({ s: mkt.id, n: "$pageview", u: "https://voca.example/pricing", us: "google", um: "cpc" }), from("10.1.1.1"));
+    await takeHit(JSON.stringify({ s: mkt.id, n: "lead", u: "https://voca.example/pricing", p: { kind: "Demo" } }), from("10.1.1.1"));
+    await takeHit(JSON.stringify({ s: mkt.id, n: "$pageview", u: "https://voca.example/", us: "newsletter", um: "email" }), from("10.1.1.2"));
+
+    // Record 1 new active paying account on portal site
+    await recordServerEvents(prod, [
+      { event: "signup_completed", accountId: "org_1", userId: "usr_1" },
+      { event: "payment_succeeded", accountId: "org_1", revenue: 99, currency: "EUR" },
+    ]);
+
+    const range = resolveRange({ range: "30d" }, mkt.timezone);
+    const bridge = await surfaceBridge(mkt, prod, range);
+    expect(bridge.productGroup).toBe("Voca");
+    expect(bridge.marketing.visitors).toBe(2);
+    expect(bridge.marketing.visits).toBe(2);
+    expect(bridge.marketing.leads).toBe(1);
+    expect(bridge.marketing.topChannels.length).toBeGreaterThan(0);
+    expect(bridge.product.activeAccounts).toBe(1);
+    expect(bridge.product.newAccounts).toBe(1);
+    expect(bridge.product.payingAccounts).toBe(1);
+    expect(bridge.product.revenue).toBe(99);
+    expect(bridge.bridge.visitorToNewAccountRate).toBe(0.5);
+    expect(bridge.bridge.visitToActiveAccountRate).toBe(0.5);
+  });
+
+  it("generates unified single-script install and working dual-site Next.js proxy route", async () => {
+    const mktKey = pathKey("voca_mkt");
+    const prodKey = pathKey("voca_prod");
+    const unified = unifiedProductInstall({
+      origin: "https://stats.example.com",
+      marketingSiteId: "voca_mkt",
+      productSiteId: "voca_prod",
+      marketingHostnames: ["voca.example"],
+      productHostnames: ["voca.example"],
+      productPaths: ["/portal/*", "/app/*"],
+      marketingPathKey: mktKey,
+      productPathKey: prodKey,
+    });
+
+    expect(unified.split).toBe("path");
+    expect(unified.scriptTag).toContain('data-site="voca_mkt"');
+    expect(unified.scriptTag).toContain('data-product-site="voca_prod"');
+    expect(unified.scriptTag).toContain('data-product-paths="/portal,/app"');
+    expect(unified.serverSdk).toContain("FRONDSIGHT_MARKETING_WRITE_KEY");
+    expect(unified.serverSdk).toContain("FRONDSIGHT_PRODUCT_WRITE_KEY");
+
+    // Verify generated proxy route dispatches marketing vs portal payloads to the right upstream pathKey and rejects unknown sites.
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      return new Response(url.endsWith("/f.js") ? "/*js*/" : null, { status: url.endsWith("/f.js") ? 200 : 202 });
+    });
+    try {
+      const { code } = transformSync(unified.proxyRoute, { loader: "ts", format: "esm" });
+      const mod = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+      const getScript = await mod.GET(new Request("https://voca.example/stats/f.js"), { params: Promise.resolve({ file: "f.js" }) });
+      expect(getScript.status).toBe(200);
+      const postMkt = await mod.POST(new Request("https://voca.example/stats/e", { method: "POST", body: JSON.stringify({ s: "voca_mkt", n: "$pageview" }) }), { params: Promise.resolve({ file: "e" }) });
+      expect(postMkt.status).toBe(202);
+      const postProd = await mod.POST(new Request("https://voca.example/stats/e", { method: "POST", body: JSON.stringify({ s: "voca_prod", n: "$pageview" }) }), { params: Promise.resolve({ file: "e" }) });
+      expect(postProd.status).toBe(202);
+      const postUnknown = await mod.POST(new Request("https://voca.example/stats/e", { method: "POST", body: JSON.stringify({ s: "evil_site", n: "$pageview" }) }), { params: Promise.resolve({ file: "e" }) });
+      expect(postUnknown.status).toBe(404);
+      expect(calls).toEqual([
+        `https://stats.example.com/p/${mktKey}/f.js`,
+        `https://stats.example.com/p/${mktKey}/e`,
+        `https://stats.example.com/p/${prodKey}/e`,
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

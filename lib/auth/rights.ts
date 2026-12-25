@@ -1,5 +1,5 @@
 import { isUuid, one, sql } from "../core/db.ts";
-import { siteById, type Site } from "../core/sites.ts";
+import { siteById, type Site, type SiteSurface } from "../core/sites.ts";
 import type { Workspace } from "../workspace/workspaces.ts";
 import { can, type Right, type Role } from "./roles.ts";
 import type { Member } from "./session.ts";
@@ -23,9 +23,9 @@ export async function siteFor(memberId: string, siteId: string, fresh = false): 
   return site && { site, role: place.role };
 }
 
-export interface SiteEntry { id: string; name: string; hostnames: string[]; workspace_id: string; workspace: string; role: Role }
+export interface SiteEntry { id: string; name: string; hostnames: string[]; workspace_id: string; workspace: string; role: Role; surface: SiteSurface; product_group: string | null }
 /** All they may open, the oldest first. */
-export const sitesFor = (memberId: string) => sql<SiteEntry>(`select s.id, s.name, s.hostnames, s.workspace_id, w.name as workspace, p.role from frondsight.workspace_members p
+export const sitesFor = (memberId: string) => sql<SiteEntry>(`select s.id, s.name, s.hostnames, s.workspace_id, w.name as workspace, p.role, s.surface, s.product_group from frondsight.workspace_members p
   join frondsight.workspaces w on w.id = p.workspace_id join frondsight.sites s on s.workspace_id = w.id
   where p.member_id = $1 and w.closed_at is null and s.closed_at is null and (p.only_sites is null or s.id = any(p.only_sites)) order by s.created_at, s.id`, [memberId]);
 

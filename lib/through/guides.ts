@@ -184,3 +184,63 @@ const handle = ({ request, params }: { request: Request; params: { file?: string
 export { handle as loader, handle as action };`,
   },
 ];
+
+/** Hardened Next.js App Router first-party proxy supporting both a Marketing site and its paired Portal site. */
+export function unifiedNextProxy({
+  marketingSiteId,
+  productSiteId,
+  marketingTarget,
+  productTarget,
+}: {
+  marketingSiteId: string;
+  productSiteId: string;
+  marketingTarget: string;
+  productTarget: string;
+}): string {
+  return `${PROXIES}
+const TARGETS: Record<string, string> = {
+  ${JSON.stringify(marketingSiteId)}: ${JSON.stringify(marketingTarget)},
+  ${JSON.stringify(productSiteId)}: ${JSON.stringify(productTarget)},
+};
+const SCRIPT_TARGET = ${JSON.stringify(marketingTarget)};
+
+async function pass(request: Request, file?: string, address?: string | null) {
+  if (file !== "f.js" && file !== "e") return new Response(null, { status: 404 });
+  const visit = request.method === "POST";
+  if ((file === "e") !== visit) return new Response(null, { status: 405 });
+  const body = visit ? await request.text() : undefined;
+  if (body && body.length > 16_384) return new Response(null, { status: 413 });
+
+  let target = SCRIPT_TARGET;
+  if (visit) {
+    let siteId = new URL(request.url).searchParams.get("s") ?? "";
+    if (!siteId && body) {
+      try { const parsed = JSON.parse(body) as { s?: unknown }; if (typeof parsed?.s === "string") siteId = parsed.s; } catch { /* invalid json */ }
+    }
+    target = TARGETS[siteId] ?? "";
+    if (!target) return new Response(null, { status: 404 });
+  }
+
+  const answer = await fetch(target + "/" + file, {
+    method: visit ? "POST" : "GET",
+    signal: AbortSignal.timeout(5_000),
+    headers: {
+      "content-type": "text/plain",
+      "user-agent": request.headers.get("user-agent") ?? "",
+      "x-frondsight-address": address ?? "",
+    },
+    body,
+  });
+  return new Response(visit ? null : answer.body, {
+    status: answer.status,
+    headers: {
+      "content-type": visit ? "text/plain" : "text/javascript; charset=utf-8",
+      "cache-control": visit ? "no-store" : "public, max-age=3600",
+    },
+  });
+}
+
+const handle = async (request: Request, { params }: { params: Promise<{ file: string }> }) =>
+  pass(request, (await params).file, ${FIRST});
+export { handle as GET, handle as POST };`;
+}

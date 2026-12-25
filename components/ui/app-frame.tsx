@@ -45,6 +45,8 @@ export interface ScreenShellWorkspaceOption {
   name: string;
   detail?: string;
   mark?: ReactNode;
+  group?: string;
+  badge?: string;
 }
 
 export interface ScreenShellWorkspace {
@@ -95,6 +97,7 @@ export interface ScreenShellProps {
   onNavigate?: (id: string, item: ScreenShellNavItem | ScreenShellSectionItem) => void;
   itemHref?: (id: string) => string;
   account?: ScreenShellAccount;
+  sidebarHeader?: ReactNode;
   sidebarFooter?: ReactNode;
   search?: false;
   collapsed?: boolean;
@@ -141,6 +144,7 @@ export function ScreenShell({
   onNavigate,
   itemHref,
   account,
+  sidebarHeader,
   sidebarFooter,
   collapsed: collapsedProp,
   defaultCollapsed = false,
@@ -382,6 +386,8 @@ export function ScreenShell({
             )}
           </div>
 
+          {sidebarHeader && !collapsed && <div className={styles.headerSlot}>{sidebarHeader}</div>}
+
           <nav className={styles.scroll} aria-label={ariaLabel}>
             {nav.length > 0 && <div className={styles.list}>{nav.map(renderItem)}</div>}
             {sections.map(section => {
@@ -466,28 +472,37 @@ export function ScreenShell({
           >
             {popover.kind === "workspace" && (
               <>
-                {options.map(opt => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={opt.id === workspace.activeId}
-                    className={styles.menuItem}
-                    onClick={() => {
-                      setPopover(null);
-                      workspace.onSelect?.(opt.id);
-                    }}
-                  >
-                    {opt.mark}
-                    <span className={styles.menuText}>
-                      <span className={styles.menuLabel}>{opt.name}</span>
-                      {opt.detail && <span className={styles.menuSub}>{opt.detail}</span>}
-                    </span>
-                    {opt.id === workspace.activeId && (
-                      <span className={styles.menuCheck} aria-hidden="true"><ArcIcon icon={Tick02Icon} size={14} /></span>
-                    )}
-                  </button>
-                ))}
+                {options.map((opt, idx) => {
+                  const prevGroup = idx > 0 ? options[idx - 1]?.group : undefined;
+                  const showGroup = Boolean(opt.group && opt.group !== prevGroup);
+                  return (
+                    <div key={opt.id}>
+                      {showGroup && <div className={styles.menuGroup}>{opt.group}</div>}
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={opt.id === workspace.activeId}
+                        className={styles.menuItem}
+                        onClick={() => {
+                          setPopover(null);
+                          workspace.onSelect?.(opt.id);
+                        }}
+                      >
+                        {opt.mark}
+                        <span className={styles.menuText}>
+                          <span className={styles.menuLabelRow}>
+                            <span className={styles.menuLabel}>{opt.name}</span>
+                            {opt.badge && <span className={styles.menuBadge}>{opt.badge}</span>}
+                          </span>
+                          {opt.detail && <span className={styles.menuSub}>{opt.detail}</span>}
+                        </span>
+                        {opt.id === workspace.activeId && (
+                          <span className={styles.menuCheck} aria-hidden="true"><ArcIcon icon={Tick02Icon} size={14} /></span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
                 {options.length > 0 && workspace.actions?.length ? <div className={styles.menuDivider} role="separator" /> : null}
                 {workspace.actions?.map(action => {
                   const ActionIcon = action.icon;

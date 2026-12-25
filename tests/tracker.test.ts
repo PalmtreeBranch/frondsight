@@ -6,10 +6,10 @@ import { LEAD_TAGS, leadTrail } from "../lib/lead-tags.ts";
 import { QUEUE } from "../lib/snippet.ts";
 
 const code = transformSync(readFileSync(new URL("../tracker/tracker.ts", import.meta.url), "utf8"), { loader: "ts" }).code;
-type Options = { referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean; /** Loaded ahead of time. */ early?: boolean; /** What is on the page. */ body?: any };
+type Options = { referrer?: string; data?: Record<string, string>; storage?: Map<string, string>; session?: Map<string, string>; gpc?: boolean; robot?: boolean; before?: string; old?: boolean; /** Loaded ahead of time. */ early?: boolean; /** What is on the page. */ body?: any };
 
 /** As much of a browser as the script needs. `sent` holds every message, in the order it left. */
-function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc, robot, before = "", old, early, body }: Options = {}) {
+function open(url: string, { referrer = "", data = {}, storage = new Map(), session = new Map(), gpc, robot, before = "", old, early, body }: Options = {}) {
   const sent: any[] = [], requests: any[] = [], said: string[] = [], listeners: Record<string, ((event: any) => void)[]> = {};
   const listen = (name: string, handler: (event: any) => void) => { (listeners[name] ??= []).push(handler); };
   const location = { href: url } as any, move = (to: string) => { const next = new URL(to, location.href || url); for (const key of ["href", "origin", "pathname", "search", "hash", "hostname", "protocol"] as const) location[key] = next[key]; };
@@ -18,15 +18,16 @@ function open(url: string, { referrer = "", data = {}, storage = new Map(), gpc,
   const window: any = {
     location, innerWidth: 1200, URL, URLSearchParams, Intl, crypto, JSON, setTimeout: (run: () => void) => run(), addEventListener: listen, Blob: class { constructor(public parts: string[]) {} },
     console: { info: (text: string) => said.push(text), warn: (text: string) => said.push(text) }, fetch: post, Request: old ? class {} : class { get keepalive() { return true; } },
-    history: { pushState: (_: unknown, __: string, to: string) => move(to), replaceState: (_: unknown, __: string, to: string) => move(to) },
+    history: { state: null, pushState: (_: unknown, __: string, to: string) => move(to), replaceState: (_: unknown, __: string, to: string) => move(to) },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
+    sessionStorage: { getItem: (key: string) => session.get(key) ?? null, setItem: (key: string, value: string) => session.set(key, value), removeItem: (key: string) => session.delete(key) },
     navigator: { globalPrivacyControl: gpc, webdriver: robot, sendBeacon: (address: string, blob: any) => { requests.push({ address, beacon: true }); sent.push(JSON.parse(blob.parts[0])); return true; } },
     document: { referrer, prerendering: early, visibilityState: "visible", currentScript: { src: "https://stats.example.com/f.js", dataset: { site: "s1", ...data } }, addEventListener: listen, querySelectorAll: (what: string) => body?.querySelectorAll(what) ?? [] },
   };
   window.window = window;
   runInNewContext(`${before}\n${code}`, window);
   const fire = (name: string, event: any = {}) => { for (const handler of listeners[name] ?? []) handler(event); };
-  return { sent, requests, said, storage, window, api: (...args: unknown[]) => window.frondsight(...args), go: (to: string) => window.history.pushState(null, "", to), fire, hide: () => { window.document.visibilityState = "hidden"; fire("visibilitychange"); } };
+  return { sent, requests, said, storage, session, window, api: (...args: unknown[]) => window.frondsight(...args), go: (to: string) => window.history.pushState(null, "", to), fire, hide: () => { window.document.visibilityState = "hidden"; fire("visibilitychange"); } };
 }
 /** As much of an element as the script looks at: its name, its attributes, and what is around and inside it. */
 function el(tag: string, attributes: Record<string, string> = {}, ...children: any[]) {
@@ -227,4 +228,71 @@ describe("a part of a page that somebody sees", () => {
     show(page, tall, 0.05, 300); pass(page); expect(names(page)).toEqual([]); show(page, tall, 0.1, 400); page.go("/next"); pass(page); expect(names(page)).toEqual([]); show(page, tall, 0.1, 400); pass(page); expect(names(page)).toEqual(["article_read"]);
   });
   it("does nothing in a browser that cannot tell", () => { expect(names(open("https://shop.example/", { body: el("body", {}, el("p", { "data-frondsight-seen": "x" })) }))).toEqual([]); });
+});
+
+describe("split marketing and product portal routing", () => {
+  it("routes same-domain SPA transitions dynamically and carries first-touch attribution cookie-free", () => {
+    const session = new Map<string, string>();
+    const page = open("https://voca.example/?utm_source=google&utm_medium=cpc&utm_campaign=launch", {
+      referrer: "https://google.com/search",
+      data: { productSite: "p1", productPaths: "/portal,/app" },
+      session,
+    });
+    expect(page.sent).toHaveLength(1);
+    expect(page.sent[0]).toMatchObject({ s: "s1", n: "$pageview", u: "https://voca.example/", us: "google", um: "cpc", uc: "launch" });
+    const marketingVisit = page.window.frondsight.marketingVisit;
+    expect(marketingVisit).toMatch(/^fs_visit_/);
+    expect(page.window.frondsight.attribution).toMatchObject({ us: "google", um: "cpc", uc: "launch" });
+    expect(page.storage.size).toBe(0); // zero localStorage writes
+
+    // SPA navigation into portal routes to p1 and hands off marketing attribution once
+    page.go("/portal/dashboard");
+    expect(page.sent).toHaveLength(2);
+    expect(page.sent[1]).toMatchObject({ s: "p1", n: "$pageview", u: "https://voca.example/portal/dashboard", us: "google", um: "cpc", uc: "launch" });
+    expect(page.window.frondsight.marketingVisit).toBe(marketingVisit);
+
+    // Subsequent portal pageview stays on p1 without duplicating UTM attribution
+    page.go("/portal/settings");
+    expect(page.sent[2]).toMatchObject({ s: "p1", n: "$pageview", u: "https://voca.example/portal/settings" });
+    expect(page.sent[2].us).toBeUndefined();
+
+    // Navigating back to marketing routes back to s1
+    page.go("/pricing");
+    expect(page.sent[3]).toMatchObject({ s: "s1", n: "$pageview", u: "https://voca.example/pricing" });
+
+    // Full reload on portal recovers marketingVisit and attribution from sessionStorage
+    const reload = open("https://voca.example/app/projects", {
+      data: { productSite: "p1", productPaths: "/portal,/app" },
+      session,
+    });
+    expect(reload.sent[0]).toMatchObject({ s: "p1", n: "$pageview", u: "https://voca.example/app/projects", us: "google", um: "cpc", uc: "launch" });
+    expect(reload.window.frondsight.marketingVisit).toBe(marketingVisit);
+  });
+
+  it("bridges cross-subdomain links via data-bridge-hosts and strips _fsv on portal arrival", () => {
+    const mkt = open("https://voca.example/?utm_source=newsletter&utm_campaign=q1", {
+      data: { productSite: "p1", productHosts: "app.voca.example", bridgeHosts: "app.voca.example" },
+    });
+    const mktVisit = mkt.window.frondsight.marketingVisit;
+    expect(mkt.sent[0].s).toBe("s1");
+
+    const cta = link("https://app.voca.example/signup?plan=pro");
+    mkt.fire("click", cta.event);
+    const decorated = new URL(cta.a.href);
+    expect(decorated.searchParams.get("_fsv")).toBe(mktVisit);
+    expect(decorated.searchParams.get("utm_source")).toBe("newsletter");
+    expect(decorated.searchParams.get("utm_campaign")).toBe("q1");
+    expect(decorated.searchParams.get("plan")).toBe("pro");
+
+    // Portal page receives decorated URL, strips _fsv via replaceState, routes to p1, and exposes marketingVisit
+    const portal = open(cta.a.href, {
+      data: { productSite: "p1", productHosts: "app.voca.example", bridgeHosts: "app.voca.example" },
+    });
+    expect(portal.sent).toHaveLength(1);
+    expect(portal.sent[0]).toMatchObject({ s: "p1", n: "$pageview", u: "https://app.voca.example/signup", us: "newsletter", uc: "q1" });
+    expect(portal.window.location.search).not.toContain("_fsv");
+    expect(portal.window.location.search).toContain("plan=pro");
+    expect(portal.window.frondsight.marketingVisit).toBe(mktVisit);
+    expect(portal.window.frondsight.attribution).toMatchObject({ us: "newsletter", uc: "q1" });
+  });
 });

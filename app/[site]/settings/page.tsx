@@ -35,13 +35,14 @@ import { StripeSettings } from "@/components/settings/stripe";
 import { TeamSettings } from "@/components/settings/team";
 import { listKeys, type ApiKey } from "@/lib/auth/keys.ts";
 import { listApps, mcpAddress, receiver } from "@/lib/auth/oauth.ts";
-import type { Insider } from "@/lib/auth/rights.ts";
+import { siteFor, type Insider } from "@/lib/auth/rights.ts";
 import { CLOSE_DAYS, HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { isPublic, serverChecks } from "@/lib/checks.ts";
 import { askOne } from "@/lib/query/ask.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { plural, type Site } from "@/lib/core/sites.ts";
+import { pairedSites, plural, type Site } from "@/lib/core/sites.ts";
 import { ago, count, date, several } from "@/lib/format.ts";
+import { unifiedProductInstall } from "@/lib/install.ts";
 import { requestOrigin } from "@/lib/origin.ts";
 import { openPage, text, type Search } from "@/lib/page.ts";
 import { signals } from "@/lib/ingest/signals.ts";
@@ -77,7 +78,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
       <SingleVisits siteId={site.id} on={site.single_visits} />
       <Section title="History from another tool"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Bring your history</strong><span className={ui.hint}>What DataFast, Plausible, Google Analytics, Umami or any other tool counted before FrondSight.</span></div><LinkButton href={`/${site.id}/import`} variant="secondary">Open</LinkButton></div></div></Section>
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span></div><DeleteSite siteId={site.id} name={site.name} /></div></div></Section></>}
-    {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
+    {tab === "install" && <Install site={site} memberId={member.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} keys={keys.filter(key => key.kind === "write")} editable={editable} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}
     {tab === "stripe" && <><StripeSettings site={site} member={member} /><OtherPayments site={site} origin={origin} /></>}
     {tab === "exclusions" && <Exclusions key={JSON.stringify(site.left_out)} siteId={site.id} lists={writeLeftOut(site.left_out)} mine={isIP(ownAddress) && !isPrivate(ownAddress) ? ownAddress : null} lately={await lately(site.id)} />}
@@ -113,9 +114,45 @@ async function Claude({ siteId, origin, member, keys, now }: { siteId: string; o
   </>;
 }
 
-async function Install({ siteId, stopped, origin, signup, noun, keys, editable }: { siteId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
-  const [seen, refused] = await Promise.all([askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]), signals(siteId, "host")]);
+async function Install({ site, memberId, stopped, origin, signup, noun, keys, editable }: { site: Site; memberId: string; /** Why nothing is taken in right now. */ stopped?: string; origin: string; signup: string; noun: string; keys: KeyRow[]; editable: boolean }) {
+  const siteId = site.id;
+  const [seen, refused, siblings] = await Promise.all([
+    askOne(siteId, "select count(*) as n from frondsight.events where site_id = $1 and source = 'browser' and ts > now() - interval '7 days'", [siteId]),
+    signals(siteId, "host"),
+    pairedSites(site),
+  ]);
+  const wantedSibling = site.surface === "marketing" ? siblings.find(s => s.surface === "product") : site.surface === "product" ? siblings.find(s => s.surface === "marketing") : undefined;
+  const sibling = wantedSibling ? (await siteFor(memberId, wantedSibling.id))?.site : undefined;
+  const mkt = sibling ? (site.surface === "marketing" ? site : sibling) : undefined;
+  const prod = sibling ? (site.surface === "product" ? site : sibling) : undefined;
+  const unified = mkt && prod ? unifiedProductInstall({
+    origin,
+    marketingSiteId: mkt.id,
+    productSiteId: prod.id,
+    marketingHostnames: mkt.hostnames,
+    productHostnames: prod.hostnames,
+    productPaths: prod.route_rules?.includePaths,
+    signupEvent: prod.signup_event,
+    marketingPathKey: editable ? pathKey(mkt.id) : undefined,
+    productPathKey: editable ? pathKey(prod.id) : undefined,
+  }) : null;
+
   return <>
+    {unified && mkt && prod && (
+      <Section title="Unified Product Install (Marketing + Portal)" hint={`One script for ${site.product_group || mkt.name}: routes public pages to ${mkt.name} and portal pages to ${prod.name} with cookie-free attribution handoff.`}>
+        <CodeBlock language="html" filename="Single script (HTML)" code={unified.scriptTag} />
+        <details><summary className={ui.link}>Next.js App Router, first-party proxy &amp; server SDK</summary>
+          <div className={ui.stack} style={{ marginTop: 12 }}>
+            <CodeBlock language="tsx" filename="app/layout.tsx" code={unified.nextLayout} />
+            {editable && <>
+              <CodeBlock language="html" filename="Using first-party proxy" code={unified.proxyScriptTag} />
+              <CodeBlock language="ts" filename="app/stats/[file]/route.ts" code={unified.proxyRoute} />
+            </>}
+            <CodeBlock language="ts" filename="lib/analytics.ts" code={unified.serverSdk} />
+          </div>
+        </details>
+      </Section>
+    )}
     <Section title="On your website" hint={seen!.n ? `${count(seen!.n)} ${seen!.n === 1 ? "event" : "events"} from browsers in the last 7 days.` : "It sets no cookies, stores nothing on the device and is under 4 KB."}>
       {seen!.n > 0 && refused.length > 0 && <RefusedHosts siteId={siteId} hosts={refused.map(item => item.detail)} editable={editable} />}
       <InstallGuide siteId={siteId} origin={origin} noun={noun} signup={signup} />{seen!.n ? stopped && <Alert tone="warning" title={stopped} /> : <InstallStatus siteId={siteId} origin={origin} editable={editable} stopped={stopped} />}
