@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { history } from "../lib/chores/history.ts";
 import type { Site } from "../lib/core/sites.ts";
 import { resolveRange } from "../lib/query/range.ts";
 import { signedIn } from "./signed-in.ts";
@@ -6,7 +7,7 @@ import pg from "pg";
 import { admin, at, inDays, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 
 const { dropOldData } = await import("../lib/core/scheduler.ts"), { siteById, forgetSite } = await import("../lib/core/sites.ts");
-const { keptTotals, letGo, LISTED, makeAhead, QUIET } = await import("../lib/history/totals.ts"), { breakdown, webOverview } = await import("../lib/query/web.ts"), { visitorsBy } = await import("../lib/query/returning.ts");
+const { keptTotals, letGo, LISTED, makeAhead, QUIET, LARGE } = await import("../lib/history/totals.ts"), { breakdown, webOverview } = await import("../lib/query/web.ts"), { visitorsBy } = await import("../lib/query/returning.ts");
 const { deleteTotals, saveKeep, whatGoes } = await import("../app/actions/keep.ts");
 type Key = import("../lib/query/web.ts").BreakdownKey;
 
@@ -171,6 +172,13 @@ describe("totals of a large site, made ahead", () => {
     await insert("events", { site_id: "s1", ts: noon(12), name: "paid", source: "stripe", account_id: "acme", revenue: 5 }); expect(await redo()).toBe(day(13)); await again(); await sql("update frondsight.events set revenue = 4 where name = 'paid'"); expect(await redo()).toBeNull();
     await sql("update frondsight.accounts set props = '{}'"); expect(await redo()).toBeNull(); await sql("update frondsight.accounts set excluded = true"); expect(await redo()).toBe(day(20)); await again(); expect(await visits(20)).toBeUndefined(); expect(await visits(19)).toEqual({ visits: 1, visitors: 1 });
     await sql("update frondsight.sites set name = 'Other'"); expect(await redo()).toBeNull(); await sql("update frondsight.sites set timezone = 'Asia/Kathmandu'"); expect(await redo()).toBe(day(40)); expect(await again()).toBeNull();
+  });
+
+  it("are only made for a site that has so many visits", async () => {
+    await makeSite("s1", { timezone: "UTC", retention_months: 24 }); for (let ago = 12; ago >= 5; ago--) await came(inDays(-ago)); const run = async () => history.run(await site(), { state: {}, now: new Date(), signal: new AbortController().signal } as never);
+    expect(await run()).toBeUndefined(); expect(await gone()).toBeUndefined();
+    await sql("insert into frondsight.events (site_id, ts, name, source, visitor_id) select 's1', now() - interval '1 minute', '$pageview', 'browser', 'v' from generate_series(1, $1::int)", [LARGE]);
+    expect(await run()).toBeUndefined(); expect((await sql("select sum(visits)::int as n from frondsight.imported where kind = 'all'"))[0].n).toBe(8);
   });
 
   it("wait for a change that is not committed yet, and one that comes while a day is made is not missed", async () => {

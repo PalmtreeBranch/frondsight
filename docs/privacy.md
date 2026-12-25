@@ -46,7 +46,7 @@ Account and user ids are still personal data under GDPR when you can connect the
 
 Under **Settings → Site → How long data is kept** you choose when visits and events are deleted. They go a day at a time, by the time zone of the site.
 
-**Totals by day** stay after that, unless you switch them off there: how many visitors and visits a day had, and its largest pages, sources, countries, devices and events. Nobody can be recognised in them. On a day with fewer than ten visitors, country, device, browser and system are not kept. So the overview still shows a year whose visits are long gone. Totals know one thing at a time and no hours, so a filter for a country and a device at once finds only visits. Funnels, visits and retention look at visits alone.
+**Totals by day** stay after that, unless you switch them off there: how many visitors and visits a day had, and its largest pages, sources, countries, devices and events. There is no visitor, account or person in them. On a day with fewer than ten visitors, country, device, browser and system are not kept. So the overview still shows a year whose visits are long gone. Totals know one thing at a time and no hours, so a filter for a country and a device at once finds only visits. Funnels, visits and retention look at visits alone.
 
 Choose less than 24 months, and the switch turns itself off, because then you probably want nothing to stay. You can turn it on again before you save. Totals that are there already can be deleted in the same place.
 
