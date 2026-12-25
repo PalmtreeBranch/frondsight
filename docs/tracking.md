@@ -212,7 +212,7 @@ Sometimes a program opens a site thousands of times in an hour, to get its own a
 - **On** keeps it on until somebody switches it off.
 - **Off** counts everything.
 
-While it is on, a visit counts as soon as somebody really looks at the page: once it was in view for a second, or somebody touched it, clicked or pressed a key. So your visitors notice nothing, and only somebody who leaves within a second is missing. A program that opens your pages in a real browser still gets through. What was held back does not count towards a plan.
+While it is on, a visit counts as soon as somebody really looks at the page: once it was in view for a second, or somebody touched it, clicked or pressed a key. So your visitors notice nothing, and only somebody who leaves within a second is missing. A program that opens your pages in a real browser still gets through. On a service, what was held back does not count towards the plan.
 
 The overview says when the protection is on and how much it held back, and an [alert](alerts.md) can tell you. What was counted before it went on can be [removed](#remove-visits-that-were-counted).
 
@@ -220,7 +220,7 @@ The overview says when the protection is on and how much it held back, and an [a
 
 **Settings → Exclusions → Remove visits** takes out visits that should never have been counted, such as fake ones or your own tests. Say from when until when, and if you like from which source or country, on which page or host, or only those of one page that lasted less than a second. FrondSight counts them first. An admin then writes the name of the site, and they go, a few thousand at a time. You can stop it halfway. What is gone stays gone.
 
-Page views and events of the page go with a visit. Payments, leads and whatever your server sent stay, without the visit, and accounts keep where they came from. The month of a plan does not get the events back.
+Page views and events of the page go with a visit. Payments, leads and whatever your server sent stay, without the visit, and accounts keep where they came from. On a service, the month does not get the events back.
 
 For one event alone, such as a test, see [Delete one](events.md#delete-one). A program does the same with `/api/v1/changes/remove_visits` and a key that may delete, see [the API](api.md#reports-and-addresses).
 

@@ -149,7 +149,8 @@ const CREDIT = { credit: { type: "string", enum: Object.keys(MODELS), descriptio
 const GOAL = { goal: { type: "string", description: "An event name from list_events, to count everybody who did it next to signups and payments." } }, goalOf = (value: unknown) => (value ? String(value).slice(0, 80) : null);
 const RESULTS = "leads, signups, customers (paid for the first time), recurring (what new customers pay a month), payments (how many) and revenue, credited to the first visit of whoever did it unless credit says otherwise";
 /** Shared credit gives long fractions, which only cost an assistant tokens. */
-const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_, item) => (typeof item === "number" ? Math.round(item * 100) / 100 : item)));
+/** Amounts with two digits, and shares from 0 to 1 with four, or one of 0.4% would be none at all. */
+const tidy = <T>(value: T): T => JSON.parse(JSON.stringify(value, (name, item) => { const digits = /Rate$|^share/.test(name) ? 10_000 : 100; return typeof item === "number" ? Math.round(item * digits) / digits : item; }));
 const linkNames = async (siteId: string) => Object.fromEntries((await sql<{ id: string; name: string }>("select id, name from frondsight.links where site_id = $1", [siteId])).map(link => [link.id, link.name]));
 
 /** What the page about recurring revenue shows, in words an assistant cannot read wrong. */
@@ -374,8 +375,8 @@ const every: Report[] = [
     async run(site, args, viewer) {
       const by = args.by || "channel", range = await rangeOf(site, args);
       if (!isSourceBy(by)) throw new Wrong("wrong_value", `by must be one of ${Object.keys(SOURCE_BY).join(", ")}.`, { field: "by" });
-      const { filters, note } = await narrowedBy(site, args, "money", viewer), renewals = withLater(args), [{ rows, totals, aside, direct, truncated, known, lines: _, ...rest }, names] = await Promise.all([sourceReport(site, range, { by, model: modelOf(args.credit), goal: goalOf(args.goal), filters, known: true, renewals }), by === "link" ? linkNames(site.id) : {}]);
-      return { ...tidy({ ...rest, currency: site.currency, period: said(range, site), ...await estimatedFor(by), ...note, ...(known ? { known: { newAccounts: seenFigures(known.signups), newCustomers: seenFigures(known.customers) } } : {}), ...await nothingFits(site, range, filters, "visitors", !rows.length), visitorsWithoutSource: direct, ...(renewals ? {} : { leftOutUnlinked: aside }), truncated }), totals: { ...tidy(totals), ...perVisitor(totals, totals.visitors, !!rest.goal) }, rows: (viewer.money ? rows : withoutPaid(rows)).slice(0, limitOf(args.limit, 50, MOST_ASKED)).map(({ value, ...row }) => ({ ...named(by, value, names), ...tidy(row), ...perVisitor(row, row.visitors, !!rest.goal) })) };
+      const { filters, note } = await narrowedBy(site, args, "money", viewer), renewals = withLater(args), asked = { model: modelOf(args.credit), goal: goalOf(args.goal), filters, renewals }, [{ rows, totals, aside, direct, truncated, known, lines: _, ...rest }, names, part] = await Promise.all([sourceReport(site, range, { by, ...asked, known: true }), by === "link" ? linkNames(site.id) : {}, ratedOf(site, range, asked)]);
+      return { ...tidy({ ...rest, currency: site.currency, period: said(range, site), ...await estimatedFor(by), ...note, ...(known ? { known: { newAccounts: seenFigures(known.signups), newCustomers: seenFigures(known.customers) } } : {}), ...await nothingFits(site, range, filters, "visitors", !rows.length), visitorsWithoutSource: direct, ...(renewals ? {} : { leftOutUnlinked: aside }), truncated }), totals: { ...tidy(totals), ...perVisitor(part?.totals ?? totals, totals.visitors, !!rest.goal) }, ...(part ? { ratesSince: part.since } : {}), rows: (viewer.money ? rows : withoutPaid(rows)).slice(0, limitOf(args.limit, 50, MOST_ASKED)).map(({ value, ...row }) => ({ ...named(by, value, names), ...tidy(row), ...perVisitor(row, row.visitors, !!rest.goal) })) };
     },
   },
   {

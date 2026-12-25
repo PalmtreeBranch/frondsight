@@ -3,6 +3,7 @@ import { accountName } from "../names.ts";
 import { sourceReport } from "../query/attribution.ts";
 import { boughtIn, BUYERS_BY, doneBefore, ENOUGH, isBuyersBy, likelyNext, onlyDates, originsOf, PEAK_FROM, peakOf, takenOf, type Cell, type Origin } from "../query/buyers.ts";
 import { alsoFor, type Filters } from "../query/filters.ts";
+import { ratedOf } from "../query/outcomes.ts";
 import { slotsOf, type Range } from "../query/range.ts";
 import { visitorsBy } from "../query/returning.ts";
 import { notSingly } from "../query/singly.ts";
@@ -22,14 +23,14 @@ export async function buyersAnswer(site: Site, range: Range, viewer: Viewer, fil
   if (wrong !== undefined) throw new Error(`parts can hold ${BUYER_PARTS.join(", ")}, and not ${String(wrong).slice(0, 40)}.`);
   const has = (...names: PartName[]) => names.some(name => parts.includes(name)), own = alsoFor("accounts", viewer, filters), [left] = own.left;
   const theirs = has("before", "likely") && !left ? await whom(site, viewer, own.filters) : null, listed = notSingly(filters);
-  const [report, bought, dates, back, likely] = await Promise.all([
+  const [report, bought, dates, back, likely, part] = await Promise.all([
     sourceReport(site, range, { by, filters }), has("before", "when", "time") ? boughtIn(site, range, filters) : null, has("when") && onlyDates(site, range),
-    has("back") ? visitorsBy(site, range, filters) : null, has("likely") && theirs && !listed ? likelyNext(site, theirs) : null,
+    has("back") ? visitorsBy(site, range, filters) : null, has("likely") && theirs && !listed ? likelyNext(site, theirs) : null, has("where") ? ratedOf(site, range, { filters }) : null,
   ]), before = bought && has("before") ? await doneBefore(site, range, bought.buyers, theirs) : null;
   const { visitors, customers, payments, revenue } = report.totals, share = (value: number | null) => (value === null ? null : Math.round(value * 10_000) / 100), out: Record<string, unknown> = {};
   if (has("where")) {
-    const { rows, few, most, best, usual, untold } = originsOf(report, "revenue"), said = ({ value, visitors, customers, revenue, paid, share: part, perVisitor }: Origin) => ({ value, visitors, customers, percentPaid: share(paid), revenue, percentOfRevenue: share(part), revenuePerVisitor: perVisitor });
-    out.where = { by, percentPaidOfAll: share(usual), mostRevenue: most?.value ?? null, largestSharePaid: best?.value ?? null, rows: rows.slice(0, 50).map(said), tooFewToTell: few.slice(0, 50).map(said), withoutKnownVisit: untold };
+    const { rows, few, most, best, usual, untold } = originsOf(report, "revenue", part?.totals.customers), said = ({ value, visitors, customers, revenue, paid, share: part, perVisitor }: Origin) => ({ value, visitors, customers, percentPaid: share(paid), revenue, percentOfRevenue: share(part), revenuePerVisitor: perVisitor });
+    out.where = { by, percentPaidOfAll: share(usual), ...(part ? { ratesSince: part.since } : {}), mostRevenue: most?.value ?? null, largestSharePaid: best?.value ?? null, rows: rows.slice(0, 50).map(said), tooFewToTell: few.slice(0, 50).map(said), withoutKnownVisit: untold };
   }
   if (before) out.before = { customers: before.customers, compared: before.compared && { paidLater: before.compared.paid, others: before.compared.others, firstHours: before.compared.hours, enough: !before.compared.thin }, rows: before.rows.map(({ label, share: part, customers, times, revenue, beside }) => ({ what: label, customers, percentOfCustomers: share(part), timesEach: times, revenue, besideOthers: beside && { percentOfThosePaidLater: share(beside.paid), percentOfOthers: share(beside.others), says: beside.says > 0 ? "more often" : beside.says < 0 ? "less often" : "no difference" } })) };
   if (bought && has("when")) {

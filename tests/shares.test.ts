@@ -117,6 +117,17 @@ describe("what a link shows", () => {
     await insert("accounts", { site_id: "s1", id: `c${i}`, created_at: at(28), first_seen_at: at(28), last_seen_at: at(1) }); await sql("update frondsight.sessions set account_id = $1 where visitor_id = $2", [`c${i}`, `w${i}`]);
     await insert("events", { site_id: "s1", ts: at(27), name: "invoice_paid", source: "server", account_id: `c${i}`, revenue: amount, currency: "EUR" });
   };
+
+  it("says so when nothing that it may show has been counted", async () => {
+    const id = await make(); for (const table of ["sessions", "events", "accounts"]) await sql(`delete from frondsight.${table}`);
+    await insert("events", { site_id: "s1", ts: at(3), name: "report_exported", source: "server" }); expect(await see(id)).toContain("Nothing has been counted yet.");
+  });
+
+  it("does not say that nobody came where it was too few to list", async () => {
+    await come(500, 2, {}, 24 * 60); const id = await make(), day = at(24 * 60).toISOString().slice(0, 10), before = at(24 * 61).toISOString().slice(0, 10);
+    const few = String(await see(id, nobody, { from: day, to: day })); expect(few).toContain("Nothing that 3 visitors or more share."); expect(few).not.toContain("No visits in this period."); expect(few).not.toContain("Norway");
+    expect(String(await see(id, nobody, { from: before, to: before }))).toContain("No visits in this period.");
+  });
   const list = async (id: string, by: string, more = "", who = nobody) => { const answer = await who.run(() => readList(new Request(`http://localhost:3000/share/${id}/list?range=30d&by=${by}${more}`), { params: Promise.resolve({ id }) })) as Response; return answer.status === 200 ? answer.json() : answer.status; };
   const now = async (id: string, more = "", who = nobody) => { const answer = await who.run(() => readNow(new Request(`http://localhost:3000/share/${id}/now${more}`), { params: Promise.resolve({ id }) })) as Response; return answer.status === 200 ? answer.json() : answer.status; };
   const values = (rows: { value: string }[]) => rows.map(row => row.value);

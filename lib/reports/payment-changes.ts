@@ -42,7 +42,7 @@ export const paymentRemovals: Change[] = [{
     from: { type: "string", description: "The first day, such as 2026-05-01 by the clock of the site, or a moment such as 2026-05-01T14:30:00Z." }, to: { type: "string", description: "The last day, which counts as a whole one, or the moment before which it ends." },
     source: { type: "string", description: "Only those that this one tells of: server, sync for your database, or a payment company such as stripe." }, confirm: { type: "string", description: "The name of the site, written out. Not needed with dry, and not for a single payment." },
   }),
-  description: `Takes payments out of every number, with their refunds: one by its id, or all of an account, of a visit, of a period or from one origin. ${GONE} The month of a plan does not get the events back. list_exclusions says how far it is. Ask with dry first: it says how many there are and what they come to, and takes nothing out.`,
+  description: `Takes payments out of every number, with their refunds: one by its id, or all of an account, of a visit, of a period or from one origin. ${GONE} On a service, the month does not get the events back. list_exclusions says how far it is. Ask with dry first: it says how many there are and what they come to, and takes nothing out.`,
   async run(site, { id, confirm, ...given }, _by, { dry }) {
     if (id !== undefined) {
       if (typeof id !== "string" || !id.trim()) throw new Wrong("wrong_value", "id must be text.", { field: "id" });

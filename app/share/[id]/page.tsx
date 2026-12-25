@@ -80,7 +80,7 @@ export default async function Shared({ params, searchParams }: { params: Params;
     {shown.lines.map(line => <p key={line} className={ui.hint}>{line}</p>)}
     {shown.apart && <p className={ui.hint}>The amounts are in {site.currency}. What was paid in another currency is not in them.</p>}
     {shown.lists.length > 0 && <>
-      <BreakdownGrid>{cards.map((card, i) => <BreakdownCard key={card.name} {...shared} {...card} by={card.tabs[0].key} first={{ address: `/share/${id}`, come: Promise.resolve({ list: shown.lists[i] }) }} />)}</BreakdownGrid>
+      <BreakdownGrid>{cards.map((card, i) => <BreakdownCard key={card.name} {...shared} {...card} empty={shown.board.totals.visitors ? `Nothing that ${FEWEST} visitors or more share.` : card.empty} by={card.tabs[0].key} first={{ address: `/share/${id}`, come: Promise.resolve({ list: shown.lists[i] }) }} />)}</BreakdownGrid>
       <p className={ui.hint}>What fewer than {FEWEST} visitors share is left out of the lists.{paid && ` Where fewer than ${FEWEST} customers paid, neither their number nor an amount stands there. An amount is missing as well where it would tell, together with the total, what one or two others paid.`}{shown.unpaid && " A page with a filter says nothing about money, because it could be the bill of a single customer."}</p>
       <PlacesCredit />
     </>}

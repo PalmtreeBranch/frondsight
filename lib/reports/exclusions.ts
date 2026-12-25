@@ -48,7 +48,7 @@ export const exclusionChanges: Change[] = [
   {
     name: "leave_out", title: "Leave visits out", right: "manage",
     input: object({ kind: { type: "string", enum: Object.keys(LISTS), description: "Which list." }, add: { type: "array", items: { type: "string" }, description: "Entries to put on it: /pricing or /admin/*, staging.example.com or *.example.com, 203.0.113.7 or 203.0.113.0/24, SE or Sweden." }, remove: { type: "array", items: { type: "string" }, description: "Entries to take off it." } }, ["kind"]),
-    description: "Changes what the site does not count: pages, hosts, addresses or countries. It holds from now on, and what was counted before stays. What is left out does not count towards a plan. The answer holds the list as it is then, and for addresses only how many there are.",
+    description: "Changes what the site does not count: pages, hosts, addresses or countries. It holds from now on, and what was counted before stays. On a service, what is left out does not count towards the plan. The answer holds the list as it is then, and for addresses only how many there are.",
     async run(site, { kind, add, remove }, _by, { dry }) {
       if (typeof kind !== "string" || !Object.hasOwn(LISTS, kind)) throw new Error(`kind must be one of ${Object.keys(LISTS).join(", ")}.`);
       const on = texts(add, "add"), off = texts(remove, "remove"), list = kind as keyof typeof LISTS;
@@ -59,7 +59,7 @@ export const exclusionChanges: Change[] = [
   {
     name: "remove_visits", title: "Remove visits", right: "remove", destroys: true,
     input: object({ ...period, ...narrowBy("visits"), short: { type: "boolean", description: "Only visits of one page that lasted less than a second. Default false." }, confirm: { type: "string", description: "The name of the site, written out. Not needed with dry." } }, ["from", "to"]),
-    description: `Removes visits that should never have been counted, such as fake ones, with their page views and events, for good. Payments, leads and what a server sent stay, without the visit, and accounts keep where they came from. The month of a plan does not get the events back. list_exclusions says how far it is. ${dryly}`,
+    description: `Removes visits that should never have been counted, such as fake ones, with their page views and events, for good. Payments, leads and what a server sent stay, without the visit, and accounts keep where they came from. On a service, the month does not get the events back. list_exclusions says how far it is. ${dryly}`,
     async run(site, args, _by, { dry }) {
       const { filters } = await narrowedBy(site, args, "visits", keyView(["read", "visits"]));
       return take(site, wantVisits(site, { from: args.from, to: args.to, filters, short: args.short }), { confirm: args.confirm, name: site.name, dry });

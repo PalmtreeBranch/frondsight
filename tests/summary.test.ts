@@ -108,7 +108,7 @@ describe("what a summary says", () => {
     const site = await makeSite(), { id } = await insert("imports", { site_id: "s1", source: "csv", first_day: "2026-12-01", last_day: "2026-12-15", ready: true });
     for (const [day, visitors] of [["2026-12-01", 5], ["2026-12-08", 40], ["2026-12-15", 30]] as const) for (const row of [{ kind: "all" }, { kind: "source", channel: "Organic search", auto_channel: "Organic search" }]) await insert("imported", { import_id: id, site_id: "s1", day, visitors, visits: visitors, pageviews: visitors, bounces: 0, seconds: 0, ...row });
     await come(noon(17), 3); await join(site, "ann", noon(17), {}, 90); const message = await said(site), all = texts(message).map(text => text.replace(/\s/g, " "));
-    expect(all).toEqual(expect.arrayContaining(["34 visitors, 40 the week before", "SEK 22.50 in revenue per visitor", "25.0% of visitors became paying"])); expect(all.find(text => text.startsWith("Channels"))).toBe("Channels: Direct (4 visitors, SEK 90), Organic search (30 visitors)"); expect(message.footer).toBeUndefined();
+    expect(all).toEqual(expect.arrayContaining(["34 visitors, 40 the week before", "SEK 22.50 in revenue per visitor since 17 Dec", "25.0% of visitors since 17 Dec became paying"])); expect(all.find(text => text.startsWith("Channels"))).toBe("Channels: Direct (4 visitors, SEK 90), Organic search (30 visitors)"); expect(message.footer).toBeUndefined();
   });
   it("shows the goal of the site, its ads, what subscriptions are worth, and the notes of the week", async () => {
     const site = await makeSite("s1", { aim: "event:demo_booked" }); await come(noon(1), 1); await come(noon(15), 9); await join(site, "ann", noon(17), { channel: "Paid search", source: "google" }, 300);

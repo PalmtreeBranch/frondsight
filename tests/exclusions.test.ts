@@ -1,11 +1,17 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { from, hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import Settings from "../app/[site]/settings/page.tsx";
 import { saveExclusions } from "../app/actions/exclusions.ts";
+import { Providers } from "../components/app/providers.tsx";
+import { Exclusions } from "../components/settings/exclusions.tsx";
 import { fits, leftOutWritten, readLeftOut, whyLeftOut, writeLeftOut } from "../lib/ingest/left-out.ts";
 import { takeHit } from "../lib/ingest/record.ts";
 import { forgetSite } from "../lib/core/sites.ts";
+import { exclusionChanges } from "../lib/reports/exclusions.ts";
+import { paymentRemovals } from "../lib/reports/payment-changes.ts";
 import { written } from "../lib/usage/meter.ts";
 
 const EMPTY = { paths: "", addresses: "", countries: "", hosts: "" };
@@ -67,6 +73,11 @@ describe("the tab in the settings", () => {
   beforeEach(async () => { await makeSite("s1"); ann = await signedIn(await makeMember("ann@example.com")); vic = await signedIn(await makeMember("vic@example.com", "viewer")); });
   const page = async (who: Browser) => String(await who.show(Settings, { site: "s1" }, { tab: "exclusions" })).replaceAll("<!-- -->", "");
 
+  it("speaks of a plan only on a service", async () => {
+    expect(await page(ann)).not.toMatch(/\bplans?\b/i); for (const { description } of [...exclusionChanges, ...paymentRemovals]) expect(description).not.toMatch(/a plan\b/);
+    const shown = (hosted: boolean) => renderToStaticMarkup(createElement(Providers as any, { service: { hosted, support: null } }, createElement(Exclusions, { siteId: "s1", lists: EMPTY, mine: null, lately: EMPTY })));
+    expect(shown(true)).toContain("does not count towards your plan either"); expect(shown(false)).not.toContain("plan");
+  });
   it("is for admins, keeps what they write, and holds at once", async () => {
     expect(await page(ann)).toContain("What is not counted"); expect(await page(vic)).not.toContain("What is not counted");
     expect(await vic.run(() => saveExclusions("s1", { ...EMPTY, paths: "/x" }))).toMatchObject({ ok: false }); expect(await ann.run(() => saveExclusions("s1", { ...EMPTY, addresses: "home" }))).toMatchObject({ ok: false, error: expect.stringContaining("is not an address") });

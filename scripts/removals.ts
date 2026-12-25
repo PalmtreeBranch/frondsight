@@ -129,6 +129,9 @@ async function work(db: Queryable, file: Record<string, unknown[]>, since: Date)
   let events = await run("delete from frondsight.events e using erased_now g where g.kind = 'lead' and e.site_id = g.site_id and e.dedupe_key = 'l:' || g.id");
   // What was given back of a payment goes with it, or it would stand there as a loss.
   await db.query(`insert into erased_now select b.site_id, 'payment', b.dedupe_key from erased_now g join frondsight.events p on p.site_id = g.site_id and p.dedupe_key = g.id join frondsight.events b on b.site_id = p.site_id and b.source = p.source and b.name = 'refund' and b.props->>'payment' = coalesce(p.props->>'payment', p.dedupe_key) where g.kind = 'payment'`);
+  // Pages of their visits that do not say who is signed in. Their visits still have to be there for that.
+  const unnamed = "t.account_id is null and t.user_id is null and t.session_id in (select v.id from frondsight.sessions v join erased_now g on g.site_id = v.site_id and (g.kind = 'account' and v.account_id = g.id or g.kind = 'user' and v.user_id = g.id))";
+  events += await run(`delete from frondsight.events t where ${unnamed}`); await run(`delete from frondsight.leads t where ${unnamed}`);
   for (const { kind, table, id, only, tie } of HOLDS) {
     const theirs = `erased_now g where g.kind = '${kind}' and t.site_id = g.site_id and t.${id} = g.id${only ? ` and ${only}` : ""}`;
     if (tie) await run(`update frondsight.${table} t set visitor_id = null, session_id = null from ${theirs}`);
