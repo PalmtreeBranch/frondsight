@@ -49,6 +49,9 @@ export async function saveRules(siteId: string, rules: RuleInput[]) {
     await roomFor("rules", siteId, db, rules.length);
     // It holds the site, so two who save at once come one after the other.
     await unsort(db, siteId);
+    // Totals of days whose visits are gone do not know the first page. Where the same rule names another channel now, they follow it here, because afterwards nobody can tell which they were.
+    const was = (await db.query("select op, value, channel from frondsight.channel_rules where site_id = $1 and field = 'landing_path'", [siteId])).rows, moved = was.flatMap(old => { const now = rules.find(rule => rule.field === "landing_path" && rule.op === old.op && comparable("landing_path", rule.value) === comparable("landing_path", old.value)); return now && now.channel !== old.channel ? [[old.channel, now.channel]] : []; });
+    if (moved.length) await db.query("update frondsight.imported d set channel = x.now from unnest($2::text[], $3::text[]) as x (was, now), frondsight.imports i where i.site_id = $1 and i.source = 'own' and d.site_id = $1 and d.import_id = i.id and d.kind = 'source' and not d.rest and d.channel = x.was", [siteId, moved.map(([from]) => from), moved.map(([, to]) => to)]);
     await db.query("delete from frondsight.channel_rules where site_id = $1", [siteId]);
     for (const [position, rule] of rules.entries()) await db.query("insert into frondsight.channel_rules (site_id, field, op, value, channel, position) values ($1, $2, $3, $4, $5, $6)", [siteId, rule.field, rule.op, rule.value, rule.channel, position]);
   });

@@ -1182,7 +1182,7 @@ begin
   return null;
 end $$;
 create constraint trigger redo_totals_new after insert on frondsight.sessions deferrable initially deferred for each row when (new.started_at < now() - interval '2 days') execute function frondsight.redo_totals();
-create constraint trigger redo_totals_changed after update of visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path on frondsight.sessions deferrable initially deferred for each row when (old.started_at < now() - interval '2 days') execute function frondsight.redo_totals();
+create constraint trigger redo_totals_changed after update of visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os on frondsight.sessions deferrable initially deferred for each row when (old.started_at < now() - interval '2 days') execute function frondsight.redo_totals();
 create constraint trigger redo_totals_gone after delete on frondsight.sessions deferrable initially deferred for each row when (old.started_at < now() - interval '2 days') execute function frondsight.redo_totals();
 create constraint trigger redo_totals_new after insert on frondsight.events deferrable initially deferred for each row when (new.ts < now() - interval '2 days') execute function frondsight.redo_totals();
 create constraint trigger redo_totals_changed after update of ts, name, path, session_id, visitor_id, user_id, account_id on frondsight.events deferrable initially deferred for each row when (least(old.ts, new.ts) < now() - interval '2 days') execute function frondsight.redo_totals();

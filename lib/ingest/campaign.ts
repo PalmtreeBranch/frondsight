@@ -53,11 +53,16 @@ export const nameRows = async (db: Queryable, siteId: string, table: Kept, ids: 
   `update frondsight.${table} x set utm_campaign = c.name from frondsight.campaigns c
    where x.site_id = $1 and x.id = any($2) and ${ORIGINS[table]} and c.site_id = $1 and c.id = x.campaign_id and x.utm_campaign is distinct from c.name`, [siteId, ids])).rowCount ?? 0;
 
-/** Brings the visits, the customers and the leads of these campaigns under the names they have now, step by step. Says whether any got another one. */
+/** Brings the visits, the customers, the leads and the totals by day of these campaigns under the names they have now, step by step. Says whether any got another one. */
 export async function spread(siteId: string, ids: string[]): Promise<boolean> {
   let changed = 0;
   const other = (table: Kept) => (params: Params) => `x.campaign_id = any(${params.add(ids)}) and ${ORIGINS[table]} and exists (select 1 from frondsight.campaigns c where c.site_id = x.site_id and c.id = x.campaign_id and c.name is distinct from x.utm_campaign)`;
-  if (ids.length) for (const table of Object.keys(ORIGINS) as Kept[]) for await (const some of idsOf(siteId, table, other(table))) changed += await step(siteId, db => nameRows(db, siteId, table, some));
+  if (!ids.length) return false;
+  for (const table of Object.keys(ORIGINS) as Kept[]) for await (const some of idsOf(siteId, table, other(table))) changed += await step(siteId, db => nameRows(db, siteId, table, some));
+  // The totals of days whose visits are gone hold no numbers of campaigns. One that is still called by its number can only be this one.
+  changed += await step(siteId, async db => (await db.query(
+    `update frondsight.imported d set utm_campaign = c.name from frondsight.imports i, frondsight.campaigns c
+     where i.site_id = $1 and i.source = 'own' and d.site_id = $1 and d.import_id = i.id and d.kind = 'source' and c.site_id = $1 and c.id = any($2) and d.utm_campaign = c.id and c.name <> c.id`, [siteId, ids])).rowCount ?? 0);
   return changed > 0;
 }
 
