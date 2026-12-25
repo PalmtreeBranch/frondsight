@@ -145,6 +145,11 @@ describe("what a link shows", () => {
     forget(); await sql("delete from frondsight.events where account_id = 'acme' and revenue is not null"); for (const [by, value] of all) expect(await row(by, value), by).toMatchObject({ visitors: 6, brought: { customers: 3, revenue: 123 } });
     expect(JSON.stringify(await list(await make(), "country"))).not.toMatch(/revenue|customers|123/);
   });
+  it("does not put a row into a list for what it earned, unless amounts were chosen", async () => {
+    const names = Array.from({ length: 11 }, (_, i) => `launch-${i + 10}`); for (const [i, utm_campaign] of names.entries()) await come(i * 4, 4, { utm_campaign });
+    await come(50, 3, { utm_campaign: "quiet" }); for (const i of [50, 51, 52]) await buys(i, 500); await sql("update frondsight.accounts set created_at = null");
+    expect(values(await list(await make({ shows: ["web", "sources"] }), "utm_campaign"))).toEqual(names); expect(values(await list(await make({ shows: ["web", "sources", "money"] }), "utm_campaign"))).toEqual([...names, "quiet"]);
+  });
 
   it("says as many amounts as it can without telling what is left over", () => {
     const told = (numbers: Record<string, number>, whole: number) => [...speak(Object.entries(numbers), whole)].sort().join("");
