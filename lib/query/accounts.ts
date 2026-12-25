@@ -34,10 +34,10 @@ const STATUS: Record<AccountStatus, string> = {
   quiet: "not a.excluded and a.last_seen_at <= now() - interval '7 days' and a.last_seen_at > now() - interval '30 days'",
   inactive: "not a.excluded and (a.last_seen_at is null or a.last_seen_at <= now() - interval '30 days')", excluded: "a.excluded",
 };
-/** The subscriptions of account `a`. One that costs nothing is none that somebody pays for. */
+/** The subscriptions of account `a`. One that costs nothing is none that somebody pays for, and one whose first payment after the trial has not come in is none yet. */
 const subs = (test: string) => `exists (select 1 from frondsight.subscriptions s where s.site_id = a.site_id and s.account_id = a.id and ${test})`, TRIES = "s.status = 'trial' and s.canceled_at is null and s.ends_at is null and (s.trial_ends_at is null or s.trial_ends_at > now())";
 const COST = "exists (select 1 from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.monthly > 0 and c.how <> 'planned' and c.at <= now())";
-const payTests = (params: Params, siteId: string, pays: Pays, currency: string): string[] => pays === "customers" ? accountSql(params, siteId, { reached: "paid" }) : pays === "subscribed" ? [subs(`s.status in ('active', 'late') and s.monthly > 0 and s.currency = ${params.add(currency)}`)]
+const payTests = (params: Params, siteId: string, pays: Pays, currency: string): string[] => pays === "customers" ? accountSql(params, siteId, { reached: "paid" }) : pays === "subscribed" ? [subs(`s.status in ('active', 'late') and s.monthly > 0 and s.currency = ${params.add(currency)} and ${COST}`)]
   : pays === "trial" ? [subs(TRIES)] : [subs(COST), `not ${subs(`${COST} and s.status <> 'ended' and s.canceled_at is null and s.ends_at is null`)}`];
 /** When accounts paid first, by the same rule as the path of one. */
 const firstPaid = (site: string, which = "") => `(select account_id, min(at) as value from (select e.account_id, e.ts as at from frondsight.events e where e.site_id = ${site} and e.revenue > 0 and e.account_id is not null${which && ` and e.account_id = ${which}`}

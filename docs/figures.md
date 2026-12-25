@@ -67,7 +67,7 @@ These stand under **Revenue → Recurring revenue**, below what [came and went](
 | In a year, as it is now | Recurring revenue of a month, times twelve. |
 | Trials now | Trials that still run today, and what they bring in a month if all of them stay. |
 | Subscriptions that will end | Cancelled already, and paid until a day that is still to come. |
-| Late payments | Subscriptions whose last payment has not come in. They count until they end. |
+| Late payments | Subscriptions whose last payment has not come in. They count until they end. One whose first payment after the trial is missing does not count yet, and is no part of the amount at risk. |
 
 ## Leads
 

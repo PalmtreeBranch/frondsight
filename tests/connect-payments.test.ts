@@ -11,9 +11,11 @@ import { siteById } from "../lib/core/sites.ts";
 import { askProviderSoon, connectProvider, disconnectProvider, providerStates, saveHookSecret } from "../lib/payments/connect.ts";
 import { readProviders } from "../lib/payments/read.ts";
 import type { Other } from "../lib/payments/types.ts";
-import { example, FAKES, FakePolar, FakeWooCommerce, type FakeProvider } from "./fake-providers.ts";
+import { countUsage } from "../lib/usage/meter.ts";
+import { forgetStanding } from "../lib/workspace/standing.ts";
+import { example, FakeCreem, FAKES, FakePolar, FakeShopify, FakeWooCommerce, type FakeProvider } from "./fake-providers.ts";
 import { form } from "./signed-in.ts";
-import { makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { hostedOn, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 
 /* Connecting Polar, Paddle and the others, and what is read from then on. What a payment means is told in providers.test.ts and payments.test.ts. */
 
@@ -54,7 +56,35 @@ it.each(Object.keys(FAKES) as Other[])("%s: pastes a key, reads everything, and 
   expect(said.join("\n")).not.toMatch(/buyer\d|example\.com/i);
 }, 30_000);
 
+/** Our addresses over there, at the two that take them from a program. */
+const madeAt = (shop: FakeProvider) => (shop instanceof FakeCreem ? shop.hooks.map(({ url }) => url) : shop instanceof FakeShopify ? shop.hooks.map(({ uri }) => uri) : []);
+
+it.each(Object.keys(FAKES) as Other[])("%s: tries a key without a change, here or over there", async provider => {
+  const shop = await start(new FAKES[provider](false)), stands = async () => JSON.stringify([await sql("select to_jsonb(c) as c from frondsight.payment_connections c"), madeAt(shop)]), tried = (given: Record<string, string> = shop.given) => connectProvider("s1", provider, given, ann, HERE, undefined, true); shop.sell(3, Date.now() - 5 * DAY, DAY);
+  expect(await tried()).toBeUndefined(); expect(await stands()).toBe("[[],[]]"); await expect(tried(Object.fromEntries(Object.entries(shop.given).map(([name, value]) => [name, name === "shop" ? value : `${value.slice(0, -4)}0000`])))).rejects.toThrow(/know|belong|key/i);
+  await connect(provider, shop.given, HERE); await read(); const before = await stands(); expect(await tried()).toBeUndefined(); expect(await stands()).toBe(before); expect(await total()).toEqual({ n: 3, sum: 37.5 });
+});
+
 describe("a connection", () => {
+  it.each(["creem", "shopify"] as const)("has our address at %s once, however often a key is pasted, and takes it along when it goes", async provider => {
+    const shop = await start(new FAKES[provider](false)), once = Array(provider === "creem" ? 1 : 2).fill(`${HERE}/api/payments/s1/${provider}`);
+    for (let turn = 0; turn < 3; turn++) { await connect(provider, shop.given, HERE); expect(madeAt(shop)).toEqual(once); expect((await state(provider)).hook).toBe("made"); }
+    await disconnectProvider("s1", provider); expect(madeAt(shop)).toEqual([]);
+  });
+  it("of an install that nobody can reach has one queue at Creem, and an address once it can be reached", async () => {
+    const shop = await start(new FakeCreem(false)); for (let turn = 0; turn < 3; turn++) { await connect("creem", shop.given); expect(madeAt(shop)).toEqual([null]); expect((await state("creem")).hook).toBe("waits"); }
+    await connect("creem", shop.given, HERE); expect(madeAt(shop)).toEqual([`${HERE}/api/payments/s1/creem`]); expect((await state("creem")).hook).toBe("made"); await connect("creem", shop.given); expect(madeAt(shop)).toEqual([null]);
+    await disconnectProvider("s1", "creem"); expect(shop.hooks).toEqual([]);
+  });
+  it("can be made in a full month. A workspace that takes nothing in asks nobody, and one has only so many tries", async () => {
+    const off = hostedOn(); try {
+      const shop = await start(new FakePolar(false)), workspace = await workspaceIn("active"), to = (id: string, given = shop.given) => connectProvider(id, "polar", given, ann, HERE).then(() => "", (error: Error) => error.message); for (const [id, place] of [["shut", await workspaceIn("suspended")], ["full", workspace], ["other", await workspaceIn("active")]]) await makeSite(id, { workspace_id: place });
+      expect(await to("shut")).toMatch(/suspended/); expect(shop.asked).toEqual([]); countUsage(workspace, new Date(), { events: 2_000_000 }); expect(await to("full")).toBe(""); expect((await providerStates((await siteById("full"))!))[0]).toMatchObject({ stopped: true, reading: true, error: expect.stringMatching(/nothing more is taken in until/) });
+      const guess = { key: `polar_oat_${"x".repeat(43)}` }; for (let turn = 0; turn < 19; turn++) expect(await to("full", guess)).toMatch(/know|key/); shop.asked.length = 0; expect(await to("full", guess)).toBe("Too many tries. Wait a minute and try again."); expect(shop.asked).toEqual([]); expect(await to("other")).toBe("");
+      // Asking at once goes by the same rule.
+      await askProviderSoon("other", "polar"); await sql("update frondsight.workspaces set suspended_at = now() where id = (select workspace_id from frondsight.sites where id = 'other')"); forgetStanding((await siteById("other"))!.workspace_id); await expect(askProviderSoon("other", "polar")).rejects.toThrow(/suspended/);
+    } finally { off(); }
+  });
   it("is read in the background, and tells the team once when its key stops working", async () => {
     const shop = await start(new FakePolar());
     await connect("polar", shop.given); await runChores("outside", { chores: [chore], fresh: true }); const before = await total(); expect(before.n).toBeGreaterThan(0); expect((await state("polar")).subscriptions).toBeGreaterThan(0);
@@ -66,6 +96,7 @@ describe("a connection", () => {
   });
   it("takes no key of a sandbox where real money is counted, and leaves nothing of a sandbox behind", async () => {
     const shop = await start(new FakePolar(false)); shop.sell(2, Date.now() - DAY); const sandbox = `polar_oat_${"c".repeat(43)}`; shop.keys.set(sandbox, { test: true, rights: ["orders:read", "subscriptions:read", "refunds:read", "disputes:read"] });
+    await connect("polar", { key: sandbox }); await read(); expect(await state("polar")).toMatchObject({ test: true, payments: 2 }); await disconnectProvider("s1", "polar"); expect(await total()).toEqual({ n: 0, sum: 0 });
     await connect("polar", { key: sandbox }); await read(); expect(await state("polar")).toMatchObject({ test: true, payments: 2 });
     await connect("polar", shop.given); await read(); expect(await state("polar")).toMatchObject({ test: false, payments: 2 }); expect(await total()).toEqual({ n: 2, sum: 25 });
     await expect(connect("polar", { key: sandbox })).rejects.toThrow("This key is for a sandbox, and this site already has real payments."); await disconnectProvider("s1", "polar"); await expect(connect("polar", { key: sandbox })).rejects.toThrow("sandbox");

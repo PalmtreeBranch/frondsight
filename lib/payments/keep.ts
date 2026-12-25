@@ -19,7 +19,7 @@ import { touchAccount } from "../ingest/identity.ts";
 import type { Props } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
 import { dayOf } from "../money/rates.ts";
-import { dropSubscriptions, factsOf, namePast, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
+import { dropSubscriptions, factsOf, firstPaid, namePast, nowPaid, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { monthsIn } from "../stripe/amounts.ts";
 import { grown, storing, tallyRoom } from "../usage/meter.ts";
 import { goneAmong } from "../ingest/erase.ts";
@@ -497,7 +497,7 @@ class Keeper {
 
   // ---- What subscriptions were worth ----
 
-  /** Bills are written down as they are. `settle` puts them together with what is known today. */
+  /** Bills are written down as they are. `settle` puts them together with what is known today. Where a provider tells none, the first payment after a trial says that it was paid for. */
   private async bills() {
     const touched = new Set<string>();
     for (const bill of this.told.bills) {
@@ -517,7 +517,9 @@ class Keeper {
       tallyRoom(this.db, rows.reduce((sum, row) => sum + row.grown, 0));
       touched.add(id);
     }
-    if (!this.options.past) await settle(this.db, this.site.id, [...touched], this.now);
+    if (this.options.past) return;
+    await settle(this.db, this.site.id, [...touched], this.now);
+    await nowPaid(this.db, this.site.id, unique([...this.said.keys()].flatMap(key => { const line = this.lines.get(key); return line ? partsOf(line) : []; })), this.now);
   }
 }
 /** What a row says, to tell whether anything changed. */
@@ -540,7 +542,7 @@ export async function settle(db: Queryable, siteId: string, ids: string[], now =
     }
     // Nobody says when an old one was paused. It was paid for until the end of its last period.
     if (sub.status === "paused" && paid) sub.pausedAt = new Date(Math.min(now.getTime(), paid.at.getTime() + monthsIn(sub.props?.interval as string | undefined) * MONTH));
-    await saveFacts(db, siteId, sub, known, settled(known, sub, now), now);
+    await saveFacts(db, siteId, sub, known, settled(known, sub, now, undefined, await firstPaid(db, siteId, sub)), now);
   }
   // Bills were written down in the currency that they are paid in.
   await countSubscriptions(db, siteId, ids, now);
@@ -553,8 +555,9 @@ export const save = (site: Site, provider: Other, told: Told, options: Keeping =
 /** Two hundred at a time, after the past was read. Gives back where to go on, or null when all are done. Begin with "". */
 export const settlePage = (site: Site, provider: Other, after: string, now = new Date()): Promise<string | null> => storing(site, async db => {
   await inTurn(db, site.id, provider);
-  const ids = (await db.query("select id from frondsight.subscriptions s where s.site_id = $1 and s.source = $2 and s.id > $3 and exists (select 1 from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.how = 'bill') order by s.id limit 200", [site.id, provider, after])).rows.map(row => row.id as string);
+  const ids = (await db.query("select id from frondsight.subscriptions s where s.site_id = $1 and s.source = $2 and s.id > $3 and (s.trial_ends_at > s.started_at or exists (select 1 from frondsight.subscription_changes c where c.site_id = s.site_id and c.subscription_id = s.id and c.how = 'bill')) order by s.id limit 200", [site.id, provider, after])).rows.map(row => row.id as string);
   await settle(db, site.id, ids, now);
+  await nowPaid(db, site.id, ids, now);
   return ids.length < 200 ? null : ids.at(-1)!;
 });
 

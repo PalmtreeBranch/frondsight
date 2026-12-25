@@ -124,7 +124,8 @@ Split it by plan, by what you know about the account, such as who sold it, or by
 
 - An account becomes a customer with its first payment, or on the day a subscription starts to cost something, whichever is earlier.
 - Trials and free plans count as nothing until somebody pays. The trials that end next, the subscriptions that will end and the payments that are late stand under **What comes next**.
-- A customer who is late with a payment still counts, until the subscription ends.
+- A payment provider calls a subscription active before the first payment after the trial went through. FrondSight waits for that payment. When nothing is said about it for a day, the subscription counts all the same.
+- A customer who is late with a payment still counts, until the subscription ends. Somebody whose first payment after a trial failed is no customer yet.
 - "Lost per month" compares those who left with those who could have, so a short period and a long one give numbers of the same kind. It stays empty where only a few pay.
 - "Value of an account" is what one pays on average before leaving, at the pace of the period: what it pays a month, divided by the share that leaves in one. For a source or a plan it needs ten customers in the row and five who left. Below that the page says "Too few to tell".
 - If you make subscriptions for tests or take back mistakes, the page asks whether to leave out those that ended within two weeks. **Settings → Site** has other limits.

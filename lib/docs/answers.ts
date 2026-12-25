@@ -428,7 +428,7 @@ export const ANSWERS: Record<string, Answered> = {
       subscriptionDetails: list("What else subscriptions can be split by. `interval` in this list is `by=sub:interval`.", "text"),
       trials: group("Trials that ended in the period.", { ended: number("How many."), wentOnToPay: number("How many of those pay now.") }),
       coming: group("What is known to come from today on, whatever the period.", {
-        trialsThatEnd: SUM("Trials that go on now."), subscriptionsThatEnd: SUM("Subscriptions that somebody has cancelled and that still run."), latePayments: SUM("Subscriptions whose last payment has not come in."),
+        trialsThatEnd: SUM("Trials that go on now."), subscriptionsThatEnd: SUM("Subscriptions that somebody has cancelled and that still run. One that was never paid for adds nothing to the amount."), latePayments: SUM("Subscriptions whose last payment has not come in. One that was never paid for adds nothing to the amount."),
         next: maybe(list("The first of them. Null when `notListed` is there.", { at: maybe(moment("When. Null for a late payment.")), what: text("`trial`, `ends` or `late`."), accountId: maybe(text("The account.")), customer: maybe(text("Its id at the company that takes the payments.")), plan: maybe(text("The plan.")), monthly: number("What it is worth a month.") })),
       }),
       changes: number("How many changes the period had."),

@@ -122,10 +122,10 @@ async function get(link: Pick<Link, "key" | "test">, path: string, params: Param
   return said;
 }
 
-/** The newest order with an amount of each of these subscriptions, fifty at a time. One list can hold several of the same, so whoever is missing is asked for again. */
+/** The newest order with an amount of each of these subscriptions, thirty at a time, because an address with more of them is too long to be called. One list can hold several of the same, so whoever is missing is asked for again. */
 async function lastOrders(link: Link, ids: string[], question: Question, place: Place): Promise<Map<string, any>> {
   const found = new Map<string, any>();
-  for (let index = 0; index < ids.length; index += 50) for (let left = ids.slice(index, index + 50); left.length;) {
+  for (let index = 0; index < ids.length; index += 30) for (let left = ids.slice(index, index + 30); left.length;) {
     const { items } = await get(link, "orders", [...left.map((id): Params[number] => ["subscription_id", id]), ...statuses, ["sorting", "-created_at"], ["limit", String(LIMIT)]], question, place);
     for (const item of items) { const id = idOf(item?.subscription_id); if (id && !found.has(id) && (minorOf(item.net_amount) ?? 0) > 0) found.set(id, item); }
     const missing = left.filter(id => !found.has(id));
@@ -143,6 +143,8 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   const pages = (): Params => [["page", String(place.page)], ["limit", String(LIMIT)]], next = (then: Place["list"]) => { place.list = then; place.page = 1; };
   let done = false, at: Date | null = null;
   if (place.list === "subscriptions") {
+    // A round begins with its first question. The place for it was written when the last one ended, and that can be weeks ago: the plan had ended, or the key.
+    if (place.page === 1) place.began = now.toISOString();
     const said = await get(link, "subscriptions", [["sorting", "started_at"], ...pages()], question, place);
     // Only a price with tax inside needs its last order, and only when something happened. For the others the amount stays what it is.
     const changed = (item: any) => !place.last || !(Date.parse(item.modified_at) < Date.parse(place.last) - DAY);

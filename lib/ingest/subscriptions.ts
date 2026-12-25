@@ -3,6 +3,7 @@ import { grown, sizeOf, tallyRoom } from "../usage/meter.ts";
 import { countSubscriptions, exchangeOf, type Exchange } from "../money/counted.ts";
 import { dropEvents, insertEvent } from "./event.ts";
 import { nameInTable } from "../payments/theirs.ts";
+import { monthsIn } from "../stripe/amounts.ts";
 import type { LIFECYCLE } from "./lifecycle.ts";
 import type { Props } from "./privacy.ts";
 
@@ -21,6 +22,7 @@ export interface Subscription {
 /** From `at` on it was worth this much a month. Without an amount, a bill has only told that something changed. */
 export interface Fact { at: Date; monthly: number | null; plan: string | null; how: "start" | "bill" | "seen" | "planned" }
 
+const DAY = 86_400_000, MONTH = 30.4375 * DAY;
 const byTime = (a: Fact, b: Fact) => a.at.getTime() - b.at.getTime();
 const same = (a: number, b: number) => Math.abs(a - b) < .005;
 /** Two ways to work out one amount can differ by a rounding or by a little tax. */
@@ -30,26 +32,62 @@ const later = (a: Date | null | undefined, b: Date) => (a && a > b ? a : b);
 const paidFrom = (sub: Subscription) => later(sub.trialEndsAt, sub.startedAt);
 const runs = (sub: Subscription, at: Date) => (sub.status === "active" || sub.status === "late") && paidFrom(sub) <= at;
 const endOf = (sub: Subscription, at: Date) => (sub.status === "ended" ? sub.endedAt ?? at : null);
+const tried = (sub: Subscription) => !!sub.trialEndsAt && sub.trialEndsAt > sub.startedAt;
+/** What happens within a day after the end of the trial belongs to that end. A bill is made and paid then, or a job over there ends what was called off. */
+const dayAfter = (sub: Subscription) => new Date(paidFrom(sub).getTime() + DAY);
+/** What it cost after its trial. A free month can come in the middle as well, and what was paid before that one stays. */
+const costSince = (sub: Subscription) => (item: Fact) => !!item.monthly && item.at.getTime() >= paidFrom(sub).getTime() - DAY;
+const costsNothing = (known: Fact[]) => !known.findLast(item => item.how !== "planned")?.monthly;
+/** Whether it cost something from its first day on. Then a "trial" that ends later is free time for somebody who paid before, as Stripe gives it, and wins nobody. */
+const paidAtOnce = (first: Date | null | undefined, sub: Subscription) =>
+  !!first && !!sub.trialEndsAt && Math.abs(first.getTime() - sub.startedAt.getTime()) < DAY && first.getTime() < sub.trialEndsAt.getTime() - DAY;
 
-/** What is known of its worth over time, once this is what it looks like at the moment `at`. */
-export function timeline(known: Fact[], sub: Subscription, at: Date): Fact[] {
-  const from = paidFrom(sub), ended = endOf(sub, at), until = ended ?? at, fact = (when: Date, monthly: number, how: Fact["how"]): Fact => ({ at: when, monthly, plan: sub.plan, how });
-  let past = known.filter(item => item.at <= until).map((item): Fact => (item.how === "planned" ? { ...item, how: "seen" } : item)).sort(byTime);
+/**
+ * Whether its trial is over and nobody paid for it yet. A provider calls such a one active from the last moment of the trial on,
+ * says an hour later that the card was empty, and gives up after two weeks. Or it tells the end some minutes after that of the
+ * trial. Both would look like a trial that won a customer. `paid` is when money first came in after the trial, null when none is
+ * here, and nothing where nobody can know.
+ */
+function unpaid(known: Fact[], sub: Subscription, at: Date, paid: Date | null | undefined): boolean {
+  const since = known.filter(costSince(sub));
+  if (!tried(sub) || sub.status === "trial" || paid || since.some(item => item.how === "bill")) return false;
+  const until = endOf(sub, at) ?? (sub.status === "paused" ? sub.pausedAt : null) ?? at, soon = until < dayAfter(sub);
+  // The payment can be on its way. A day later its provider is believed.
+  if (sub.status === "active") return soon && paid === null && costsNothing(known);
+  // It was followed until here, and has cost nothing since.
+  if (known.length && !since.length) return true;
+  // In the first period it can only be the first payment that is missing. What a table of your own calls late the first time it is read can be a later one.
+  return paid === null ? until.getTime() < paidFrom(sub).getTime() + monthsIn(sub.props?.interval) * MONTH : soon && (sub.status === "ended" || known.length > 0);
+}
+
+/** What is known of its worth over time, once this is what it looks like at the moment `at`. For `paid` see `unpaid`. */
+export function timeline(known: Fact[], sub: Subscription, at: Date, paid?: Date | null): Fact[] {
+  const ended = endOf(sub, at), until = ended ?? at, fact = (when: Date, monthly: number, how: Fact["how"]): Fact => ({ at: when, monthly, plan: sub.plan, how }), free = unpaid(known, sub, at, paid);
+  // It costs something from the end of the trial on. When the first payment came days after that, it does so from then on.
+  const slow = !!paid && tried(sub) && paid >= dayAfter(sub), from = slow ? paid : paidFrom(sub), since = costSince(sub);
+  let past = known.filter(item => item.at <= until && !(since(item) && (free || (paid && item.how === "planned")))).map((item): Fact => (item.how === "planned" ? { ...item, how: "seen" } : item)).sort(byTime);
+  const first = past.findLast(item => item.monthly);
   // As long as only its dates are known, the start follows them when somebody corrects one. The plan and the amount it began with stay.
-  if (past.every(item => item.how === "start")) {
+  if (past.every(item => item.how === "start") && !(paid !== undefined && paidAtOnce(first?.at, sub))) {
     // Nobody knows whether one that was already paused when it was first seen was ever paid for.
-    const paid = past.findLast(item => item.monthly), plan = paid?.plan ?? sub.plan, began = paid?.monthly ?? (sub.status === "trial" || sub.status === "paused" ? null : sub.monthly);
-    past = [...(from > sub.startedAt ? [{ ...fact(sub.startedAt, 0, "start"), plan }] : []), ...(began !== null && sub.status !== "trial" ? [{ ...fact(from, began, "start"), plan }] : [])].filter(item => item.at < until || (!ended && item.at <= until));
+    const plan = first?.plan ?? sub.plan, began = free ? null : first?.monthly ?? (slow || sub.status === "trial" || sub.status === "paused" ? null : sub.monthly);
+    past = [...(paidFrom(sub) > sub.startedAt ? [{ ...fact(sub.startedAt, 0, "start"), plan }] : []), ...(began !== null && sub.status !== "trial" ? [{ ...fact(paidFrom(sub), began, "start"), plan }] : [])].filter(item => item.at < until || (!ended && item.at <= until));
   }
   const last = past.at(-1), before = last?.monthly ?? 0;
-  if (ended) { if (before > 0) past.push(fact(ended, 0, "seen")); }
-  else {
-    const amount = runs(sub, at) ? sub.monthly : 0;
+  if (ended) {
+    // It was paid for after its trial and ended, and nobody had seen it in between.
+    const missed = !!paid && !before && !!last && from > last.at && from < ended;
+    if (missed) past.push(fact(from, sub.monthly, "seen"));
+    if (before > 0 || missed) past.push(fact(ended, 0, "seen"));
+  } else {
+    const amount = runs(sub, at) && !free ? sub.monthly : 0;
     // A trial that became paid did so when the trial ended, not when somebody looked.
     const when = amount > 0 && !before && last && from > last.at ? from : !amount ? later(sub.pausedAt, last?.at ?? sub.startedAt) : at;
     if (!same(before, amount) || (amount > 0 && last?.plan !== sub.plan)) past.push(fact(when <= at && (!last || when > last.at) ? when : at, amount, "seen"));
-    if (from > at && sub.byDates && !(sub.endsAt && sub.endsAt <= from)) past.push(fact(from, sub.monthly, "planned"));
-    if (sub.endsAt && sub.endsAt > at && (amount > 0 || (sub.byDates && sub.endsAt > from))) past.push(fact(sub.endsAt, 0, "planned"));
+    // Where the payment can be seen, it is waited for. Without one, and without a word against it, it began all the same.
+    const begins = paid === null ? dayAfter(sub) : from;
+    if (((from > at && sub.byDates) || (free && sub.status === "active")) && !(sub.endsAt && sub.endsAt < dayAfter(sub))) past.push(fact(begins, sub.monthly, "planned"));
+    if (sub.endsAt && sub.endsAt > at && (amount > 0 || (sub.byDates && sub.endsAt > begins))) past.push(fact(sub.endsAt, 0, "planned"));
   }
   return tidy(past);
 }
@@ -69,15 +107,20 @@ function tidy(facts: Fact[]): Fact[] {
  * Puts what old bills told together with what is known today. A bill for a whole period has the amount, and one for the rest of
  * a period has the day on which it changed. `changedAt` is when Stripe last spoke of a change, if it did in the last 30 days.
  */
-export function settled(facts: Fact[], sub: Subscription, now: Date, changedAt?: Date): Fact[] {
+export function settled(facts: Fact[], sub: Subscription, now: Date, changedAt?: Date, paid: Date | null = null): Fact[] {
   if (!facts.some(item => item.how === "bill" && item.monthly !== null)) return tidy(facts.filter(item => item.monthly !== null));
-  const ended = endOf(sub, now), running = runs(sub, now), planned = facts.filter(item => item.how === "planned" && item.at > now);
+  // All bills are here. Without one after the trial, and without a payment, nobody paid.
+  const ended = endOf(sub, now), free = unpaid(facts.filter(item => item.how !== "start"), sub, now, paid), running = runs(sub, now) && !free, planned = facts.filter(item => item.how === "planned" && item.at > now && !(item.monthly && running));
   let next: Fact | null = running ? { at: now, monthly: sub.monthly, plan: sub.plan, how: "bill" } : null;
-  const past: Fact[] = [];
+  const past: Fact[] = [], since = costSince(sub);
   // From the newest to the oldest, so a day without an amount takes the one of the next bill.
-  for (const item of facts.filter(item => item.how !== "start" && item.at <= now && (!ended || item.at < ended)).sort(byTime).reverse()) {
-    const full: Fact | null = item.monthly !== null ? item : next && { ...item, monthly: next.monthly, plan: next.plan };
-    if (full) { past.unshift(full); next = full; }
+  for (const item of facts.filter(item => item.how !== "start" && item.at <= now && (!ended || item.at < ended) && !(since(item) && (free || item.how === "planned"))).sort(byTime).reverse()) {
+    // One that names no plan was for the same as the next one, as long as it brought as much.
+    const full: Fact | null = item.monthly === null ? next && { ...item, monthly: next.monthly, plan: next.plan } : item.monthly && !item.plan && next && close(item.monthly, next.monthly!) ? { ...item, plan: next.plan } : item;
+    if (!full) continue;
+    past.unshift(full);
+    // An end or a pause says nothing about what was paid before it.
+    next = full.monthly || full.how === "bill" ? full : null;
   }
   const kept: Fact[] = [];
   for (const item of past) { const before = kept.at(-1); if (!before || !close(before.monthly!, item.monthly!) || (item.monthly! > 0 && before.plan !== item.plan)) kept.push(item); }
@@ -85,6 +128,8 @@ export function settled(facts: Fact[], sub: Subscription, now: Date, changedAt?:
   if (running && last && (!same(last.monthly!, sub.monthly) || last.plan !== sub.plan)) {
     // Nobody can tell any more when an older change was made. It is put at the last bill, and not at today.
     if (changedAt && changedAt > last.at && changedAt <= now && !close(last.monthly!, sub.monthly)) kept.push({ at: changedAt, monthly: sub.monthly, plan: sub.plan, how: "seen" });
+    // The last bill was the one over nothing that a trial begins with.
+    else if (!last.monthly && last.at < paidFrom(sub)) kept.push({ at: paidFrom(sub), monthly: sub.monthly, plan: sub.plan, how: "seen" });
     else kept[kept.length - 1] = { ...last, monthly: sub.monthly, plan: sub.plan };
   }
   if (ended && kept.at(-1)?.monthly) kept.push({ at: ended, monthly: 0, plan: sub.plan, how: "seen" });
@@ -111,8 +156,8 @@ const rounded = (amount: number) => Math.round(amount * 100) / 100;
 export function toldBy(sub: Subscription, facts: Fact[], now: Date): Told[] {
   const told: Told[] = [], tell = (key: string, name: Told["name"], at: Date, props: Props) => { if (at <= now) told.push({ key: `${sub.id}@${key}`, name, at, props: { ...(sub.customerId ? { customer: sub.customerId } : {}), ...props } }); };
   const plan = (name: string | null): Props => (name ? { plan: name } : {}), length: Props = sub.props?.interval ? { interval: sub.props.interval } : {};
-  const tried = !!sub.trialEndsAt && sub.trialEndsAt > sub.startedAt, kept = sub.kept ?? [], then = (at: Date) => plan(facts.findLast(fact => fact.at <= at && fact.plan)?.plan ?? sub.plan);
-  if (sub.status === "trial" || tried) tell("trial", "trial_started", sub.startedAt, { ...plan(sub.plan), ...length });
+  const given = !!facts[0]?.monthly && paidAtOnce(facts[0].at, sub), trial = !given && tried(sub), kept = sub.kept ?? [], then = (at: Date) => plan(facts.findLast(fact => fact.at <= at && fact.plan)?.plan ?? sub.plan);
+  if (trial || (sub.status === "trial" && !given)) tell("trial", "trial_started", sub.startedAt, { ...plan(sub.plan), ...length });
   for (let index = 0; index < kept.length / 2; index++) {
     const no = kept[2 * index], back = kept[2 * index + 1];
     if (no) tell(`no${nth(index)}`, "subscription_canceled", no, then(no));
@@ -123,7 +168,7 @@ export function toldBy(sub: Subscription, facts: Fact[], now: Date): Told[] {
   for (const { at, monthly, plan: name } of facts) {
     if (monthly === null) continue;
     const kind = same(before, monthly) ? null : !monthly ? "subscription_ended" : !before ? (best ? "subscription_resumed" : "subscription_started") : monthly > before ? "subscription_upgraded" : "subscription_downgraded";
-    if (kind) tell(String(at.getTime()), kind, at, { ...plan(name), ...(monthly ? length : {}), ...(monthly ? { monthly: rounded(monthly) } : {}), ...(before ? { before: rounded(before) } : {}), ...(tried && kind === "subscription_started" ? { trial: true } : {}) });
+    if (kind) tell(String(at.getTime()), kind, at, { ...plan(name), ...(monthly ? length : {}), ...(monthly ? { monthly: rounded(monthly) } : {}), ...(before ? { before: rounded(before) } : {}), ...(trial && kind === "subscription_started" ? { trial: true } : {}) });
     before = monthly; best = Math.max(best, monthly);
   }
   return told;
@@ -149,6 +194,16 @@ export async function namePast(db: Queryable, siteId: string, id: string, plan: 
   tallyRoom(db, rows.reduce((sum, row) => sum + row.grown, 0));
 }
 
+/** When money for it first came in after its trial, or null when none is here. Nothing where nobody can know: your own database and your server never say which payment was for what. */
+export async function firstPaid(db: Queryable, siteId: string, sub: Subscription): Promise<Date | null | undefined> {
+  if (!tried(sub) || !sub.customerId || sub.source === "sync" || sub.source === "server") return undefined;
+  if (sub.status === "trial") return null;
+  // A provider that counts a trial in whole days can ask for the money some hours before we say that it is over. What is paid when a trial of one day begins is not that.
+  const ends = sub.trialEndsAt!.getTime(), since = new Date(Math.max(ends - DAY, (ends + sub.startedAt.getTime()) / 2));
+  return (await db.query(`select min(e.ts) as at from frondsight.events e where e.site_id = $1 and e.props ->> 'customer' = $2 and e.source not in ('browser', 'server', 'sync') and e.source = $3 and coalesce(e.was, e.revenue) > 0
+    and e.ts >= $4 and $5 = any(string_to_array(e.props ->> 'subscription', ' '))`, [siteId, sub.customerId, sub.source, since, sub.id])).rows[0].at;
+}
+
 /** Stores what a subscription is now, and what that says about its past and its future. `at` is when it became like this. Amounts are in the currency that it is paid in. */
 export async function saveSubscription(db: Queryable, siteId: string, sub: Subscription, at: Date, now = new Date()) {
   const ours = (source: string) => source === "sync" || source === "server", stored = (await db.query("select id, source, account_id, status, canceled_at, kept from frondsight.subscriptions where site_id = $1 and id = any($2) order by id for update", [siteId, [...new Set([sub.id, nameInTable(sub.id)])]])).rows;
@@ -166,9 +221,19 @@ export async function saveSubscription(db: Queryable, siteId: string, sub: Subsc
     [siteId, sub.id, sub.source, sub.accountId, sub.customerId ?? null, sub.plan, sub.status, worth.currency, worth.amount, sub.startedAt, sub.trialEndsAt ?? null, sub.canceledAt ?? null, sub.endsAt ?? null, sub.endedAt ?? null, sub.props ?? {}, sub.lasting ?? [], worth.was, worth.wasCurrency, kept]);
   tallyRoom(db, written.grown);
   const known = await factsOf(db, siteId, sub.id);
-  await saveFacts(db, siteId, { ...sub, accountId: written.account_id, kept }, known, timeline(known, sub, at), now, by);
+  // One that was late until now was paid for just now, also where nobody sees the payment.
+  const first = await firstPaid(db, siteId, sub), paid = first ?? (sub.status === "active" && (old?.status === "late" || old?.status === "paused") && costsNothing(known) ? at : first);
+  await saveFacts(db, siteId, { ...sub, accountId: written.account_id, kept }, known, timeline(known, sub, at, paid), now, by);
   // What did not change in its past was not written again, and may still stand there by another rate.
   if (by.how === "counted") await countSubscriptions(db, siteId, [sub.id], now);
+}
+
+/** Money came in for these. One whose trial was over without it costs something only now. */
+export async function nowPaid(db: Queryable, siteId: string, ids: string[], now = new Date()) {
+  for (const id of ids) {
+    const sub = await subscriptionById(db, siteId, id), known = sub && tried(sub) ? await factsOf(db, siteId, id) : [], paid = known.length && costsNothing(known) ? await firstPaid(db, siteId, sub!) : null;
+    if (sub && paid) await saveFacts(db, siteId, sub, known, timeline(known, sub, now, paid), now);
+  }
 }
 
 /** Writes what changed in the timeline, and brings the events that tell about it in line. */

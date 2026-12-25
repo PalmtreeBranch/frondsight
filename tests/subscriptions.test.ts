@@ -156,5 +156,105 @@ describe("what a subscription was worth over time", () => {
     expect(written(settled([bill("2026-05-01", 300)], sub({ status: "ended", endedAt: day("2026-05-20") }), day("2026-06-01")))).toEqual(["2026-05-01 300 Basic bill", "2026-05-20 0 Basic seen"]);
     // Without a single bill, its own dates are all there is.
     expect(written(settled([start], sub({ monthly: 900, plan: "Pro" }), day("2026-06-01")))).toEqual(["2026-03-01 900 Pro start"]);
+    // One that names no plan was for the plan that brought as much after it.
+    expect(written(settled([{ ...bill("2026-05-01", 300), plan: null }, { ...bill("2026-05-10", 300), how: "seen" }], sub(), day("2026-06-01")))).toEqual(["2026-05-01 300 Basic bill"]);
+    expect(written(settled([{ ...bill("2026-05-01", 100), plan: null }, { ...bill("2026-05-10", 300), how: "seen" }], sub(), day("2026-06-01")))).toEqual(["2026-05-01 100 null bill", "2026-05-10 300 Basic seen"]);
+  });
+
+  it("lets nobody end before they did, also when their plan changed shortly before", () => {
+    const bill = (at: string, monthly: number | null): Fact => ({ at: day(at), monthly, plan: "Basic", how: "bill" }), stop: Fact = { at: day("2026-05-20"), monthly: 0, plan: "Basic", how: "seen" }, left = ["2026-05-01 300 Basic bill", "2026-05-20 0 Basic seen"];
+    // On the 10th something changed, and there is no bill after it that says what it cost from then on.
+    expect(written(settled([bill("2026-05-01", 300), bill("2026-05-10", null), stop], sub({ status: "ended", endedAt: day("2026-05-21") }), day("2026-06-01")))).toEqual(left);
+    expect(written(settled([bill("2026-05-01", 300), bill("2026-05-10", null), stop], sub({ status: "paused", pausedAt: day("2026-05-20") }), day("2026-06-01")))).toEqual(left);
+    // A bill over nothing does say something: from the change on it was free.
+    expect(written(settled([bill("2026-05-01", 300), bill("2026-05-10", null), bill("2026-05-20", 0)], sub({ status: "paused", pausedAt: day("2026-05-20") }), day("2026-06-01")))).toEqual(["2026-05-01 300 Basic bill", "2026-05-10 0 Basic bill"]);
+  });
+});
+
+describe("a trial that is over", () => {
+  const T = "2026-03-15", at = (text: string) => new Date(`${text}:00Z`), trial = (more: Partial<Subscription> = {}): Subscription => ({ id: "st:1", source: "stripe", accountId: "org_a", plan: "Basic", status: "active", currency: "SEK", monthly: 300, startedAt: day("2026-03-01"), trialEndsAt: day(T), props: { interval: "month" }, ...more });
+  const written = (facts: Fact[]) => facts.map(fact => `${fact.at.toISOString().slice(0, 10)} ${fact.monthly} ${fact.how}`), names = (sub: Subscription, facts: Fact[], now: Date) => toldBy(sub, facts, now).map(event => event.name);
+  const running = timeline([], trial({ status: "trial" }), day("2026-03-02"), null), nothing = ["2026-03-01 0 start"];
+
+  it("waits a day for the first payment, and believes its provider after that", () => {
+    expect(written(running)).toEqual(nothing);
+    const held = timeline(running, trial(), at("2026-03-15T06:00"), null);
+    expect(written(held)).toEqual([...nothing, "2026-03-16 300 planned"]);
+    expect(names(trial(), held, at("2026-03-15T06:00"))).toEqual(["trial_started"]);
+    // It was paid, and that is known a moment later, or only once the day is over.
+    for (const moment of [at("2026-03-15T07:00"), day("2026-03-17")]) expect(written(timeline(held, trial(), moment, at("2026-03-15T06:30")))).toEqual([...nothing, "2026-03-15 300 start"]);
+    // Nobody told of a payment, and nobody says that it is late.
+    const believed = timeline(held, trial(), at("2026-03-16T03:00"), null);
+    expect(written(believed)).toEqual([...nothing, "2026-03-16 300 seen"]);
+    expect(names(trial(), believed, at("2026-03-16T03:00"))).toEqual(["trial_started", "subscription_started"]);
+    expect(written(timeline(running, trial(), day("2026-03-20"), null))).toEqual([...nothing, "2026-03-15 300 start"]);
+    // Whoever has called it off already, with the end of the trial, will not pay.
+    expect(written(timeline(running, trial({ endsAt: at("2026-03-15T00:10") }), at("2026-03-15T00:01"), null))).toEqual(nothing);
+  });
+
+  it("won nobody when the first payment never came, however long its provider waits", () => {
+    const held = timeline(running, trial(), at("2026-03-15T00:30"), null);
+    for (const known of [[], running, held]) {
+      expect(written(timeline(known, trial({ status: "late" }), at("2026-03-15T01:30"), null))).toEqual(nothing);
+      expect(written(timeline(known, trial({ status: "late" }), day("2026-04-10"), null))).toEqual(nothing);
+      expect(written(timeline(known, trial({ status: "ended", endedAt: day("2026-03-29") }), day("2026-06-01"), null))).toEqual(nothing);
+      expect(written(timeline(known, trial({ status: "paused", pausedAt: day("2026-03-20") }), day("2026-06-01"), null))).toEqual(nothing);
+    }
+    // It was believed for a while, because a payment by bank takes days. This one bounced.
+    const believed = timeline(held, trial(), day("2026-03-17"), null);
+    expect(written(believed)).toEqual([...nothing, "2026-03-16 300 seen"]);
+    expect(written(timeline(believed, trial({ status: "late" }), day("2026-03-19"), null))).toEqual(nothing);
+    // In a later period it is another payment that is missing.
+    expect(written(timeline(believed, trial({ status: "late" }), day("2026-04-20"), null))).toEqual(written(believed));
+    expect(written(timeline([], trial({ status: "late" }), day("2026-04-20"), null))).toEqual([...nothing, "2026-03-15 300 start"]);
+    expect(written(timeline([], trial({ status: "late", props: { interval: "year" } }), day("2026-04-20"), null))).toEqual(nothing);
+  });
+
+  it("counts from the day on which the first payment came, when that was later", () => {
+    const late = timeline(running, trial({ status: "late" }), day("2026-03-16"), null);
+    expect(written(timeline(late, trial(), day("2026-03-20"), day("2026-03-18")))).toEqual([...nothing, "2026-03-18 300 seen"]);
+    expect(written(timeline(late, trial({ status: "late" }), day("2026-04-20"), day("2026-03-18")))).toEqual([...nothing, "2026-03-18 300 seen"]);
+    // Paid and left, and nobody looked in between.
+    expect(written(timeline(running, trial({ status: "ended", endedAt: at("2026-03-15T09:00") }), day("2026-03-16"), at("2026-03-15T01:00")))).toEqual([...nothing, "2026-03-15 300 start", "2026-03-15 0 seen"]);
+    expect(written(timeline(late, trial({ status: "ended", endedAt: day("2026-03-25") }), day("2026-04-20"), day("2026-03-18")))).toEqual([...nothing, "2026-03-18 300 seen", "2026-03-25 0 seen"]);
+  });
+
+  it("is none when it was free time for somebody who paid before", () => {
+    const sub = (more: Partial<Subscription> = {}) => trial({ startedAt: day("2026-01-01"), ...more }), paying = timeline([], sub({ trialEndsAt: null }), day("2026-02-01")), given = timeline(paying, sub({ status: "trial" }), day("2026-02-15"), null), before = ["2026-01-01 300 start", "2026-02-15 0 seen"];
+    expect(written(given)).toEqual(before);
+    expect(names(sub({ status: "trial" }), given, day("2026-02-16"))).toEqual(["subscription_started", "subscription_ended"]);
+    expect(written(timeline(given, sub({ status: "late" }), day("2026-03-20"), null))).toEqual(before);
+    const back = timeline(given, sub(), day("2026-03-20"), at("2026-03-15T01:00"));
+    expect(written(back)).toEqual([...before, "2026-03-15 300 seen"]);
+    expect(toldBy(sub(), back, day("2026-03-20")).map(event => [event.name, event.props.trial])).toEqual([["subscription_started", undefined], ["subscription_ended", undefined], ["subscription_resumed", undefined]]);
+    // Nobody looked while it was free, and nothing says that it was.
+    for (const moment of [at("2026-03-15T00:30"), day("2026-03-20")]) expect(written(timeline(paying, sub(), moment, null))).toEqual(["2026-01-01 300 start"]);
+    // The row of a table can only have been put right.
+    expect(written(timeline(paying, sub({ status: "trial" }), day("2026-02-15")))).toEqual(["2026-01-01 0 start"]);
+  });
+
+  it("is told by a table of your own without its payments, so only what it says at that moment counts", () => {
+    const own = (more: Partial<Subscription> = {}) => trial({ id: "y:1", source: "sync", byDates: true, ...more }), known = timeline([], own({ status: "trial" }), day("2026-03-02"));
+    expect(written(known)).toEqual([...nothing, "2026-03-15 300 planned"]);
+    // Its plan to begin is all that speaks for it, and an hour later the row says something else.
+    for (const status of ["late", "paused"] as const) expect(written(timeline(known, own({ status }), at("2026-03-15T01:00")))).toEqual(nothing);
+    for (const facts of [known, []]) expect(written(timeline(facts, own({ status: "ended", endedAt: at("2026-03-15T01:00") }), day("2026-03-16")))).toEqual(nothing);
+    expect(written(timeline(known, own(), at("2026-03-15T01:00")))).toEqual([...nothing, "2026-03-15 300 seen"]);
+    // Late a week later is a payment that came, and then another that did not.
+    expect(written(timeline(known, own({ status: "late" }), day("2026-03-22")))).toEqual([...nothing, "2026-03-15 300 seen"]);
+    // The first time a row is read, nobody knows how long it has been late.
+    expect(written(timeline([], own({ status: "late" }), at("2026-03-15T01:00")))).toEqual([...nothing, "2026-03-15 300 start"]);
+  });
+
+  it("needs a bill or a payment after it, where all bills are here", () => {
+    const free: Fact = { at: day("2026-03-01"), monthly: 0, plan: "Basic", how: "bill" }, planned: Fact = { at: day("2026-03-16"), monthly: 300, plan: "Basic", how: "planned" }, none = ["2026-03-01 0 bill"], won = [...none, "2026-03-15 300 bill"], bill: Fact = { ...free, at: day(T), monthly: 300 };
+    for (const more of [{ status: "late" }, { status: "ended", endedAt: day("2026-03-29") }] as Partial<Subscription>[]) expect(written(settled([free], trial(more), day("2026-04-02")))).toEqual(none);
+    expect(written(settled([free, planned], trial(), at("2026-03-15T06:00")))).toEqual([...none, "2026-03-16 300 planned"]);
+    // Since when it is paid, the bill says. Without one it is not the day on which the trial began.
+    expect(written(settled([free, planned, bill], trial(), at("2026-03-15T06:00")))).toEqual(won);
+    expect(written(settled([free, planned, { ...bill, at: day("2026-03-18") }], trial(), day("2026-03-20")))).toEqual([...none, "2026-03-18 300 bill"]);
+    expect(written(settled([free, planned, { ...bill, monthly: 400 }], trial({ monthly: 400 }), at("2026-03-15T06:00")))).toEqual([...none, "2026-03-15 400 bill"]);
+    expect(written(settled([free], trial(), day("2026-04-02")))).toEqual([...none, "2026-03-15 300 seen"]);
+    expect(written(settled([free], trial({ status: "late" }), day("2026-05-02"), undefined, at("2026-03-15T01:00")))).toEqual([...none, "2026-03-15 300 seen"]);
   });
 });

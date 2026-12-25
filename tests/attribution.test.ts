@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { at, from, makeSite, reset, sql, stop } from "./helpers.ts";
 import { recordBrowserHit, recordIdentify, recordServerEvents } from "../lib/ingest/record.ts";
-import { accountPath, moneyReport, sourceReport, UNKNOWN } from "../lib/query/attribution.ts";
+import { accountPath, latestPayments, moneyReport, sourceReport, UNKNOWN } from "../lib/query/attribution.ts";
 import { collapse, credit, median, MODELS, type Model } from "../lib/query/attribution-math.ts";
+import { accountText } from "../lib/query/as-text.ts";
 import { resolveRange } from "../lib/query/range.ts";
 
 beforeEach(reset);
@@ -140,6 +141,21 @@ describe("where the money came from", () => {
     const site = await story();
     await sql("update frondsight.accounts set props = '{\"plan\": \"pro\"}' where id = 'org1'");
     for (const model of names) expect((await moneyReport(site, range, { by: "prop:plan", model })).rows.map(row => [row.value, row.revenue])).toEqual([["pro", 180], ["(none)", 80]]);
+  });
+
+  it("says beside each payment where the sums put it, also when nobody told the signup", async () => {
+    // Many sites only ever name who is signed in. Whoever paid before their first visit here was won by none of them.
+    const site = await makeSite(), paid = (accountId: string, day: string) => ({ event: "paid", accountId, revenue: 10, timestamp: `2026-12-${day}T10:00:00Z` });
+    await visit(site, "03", { us: "podcast", um: "audio", uc: "member", aid: "org1", uid: "u1" }); await visit(site, "04", { r: "https://www.google.com", vid: "bcdefabcdefabcdefa", aid: "org1", uid: "u1" });
+    await visit(site, "08", { r: "https://www.google.com", vid: "cdefabcdefabcdefab", aid: "old", uid: "u2" });
+    await recordServerEvents(site, [paid("org1", "05"), paid("org1", "20"), paid("old", "06"), paid("old", "09"), paid("never", "10")], NOW);
+    const report = await moneyReport(site, range), says = (rows: typeof report.recent) => rows.map(row => [row.account_id, row.channel, row.utm_campaign, row.landing_path, row.visited]);
+    expect(report.rows.filter(row => row.revenue).map(row => [row.value, row.revenue])).toEqual([[UNKNOWN, 30], ["Other campaign", 20]]);
+    expect(says(report.recent)).toEqual([["org1", "Other campaign", "member", "/", true], ["never", null, null, null, false], ["old", null, null, null, true], ["old", null, null, null, true], ["org1", "Other campaign", "member", "/", true]]);
+    for (const renewals of [true, false]) expect(says(await latestPayments(site, range, { renewals, limit: 9 })).filter(([who]) => who === "org1")).toEqual(Array(renewals ? 2 : 1).fill(["org1", "Other campaign", "member", "/", true]));
+    // The page of the account shows the visit, so it cannot say in the same breath that there is none.
+    expect(await accountText(site, "org1")).toContain("Its source is unknown. Nobody said when this account signed up, so it may be older than its first visit here."); expect(await accountText(site, "never")).toContain("Its source is unknown. No visit was linked to this account.");
+    await recordIdentify(site, { accountId: "old", accountCreatedAt: "2025-03-01T10:00:00Z" }, NOW); expect(await accountText(site, "old")).toContain("Its source is unknown. This account is older than its first visit here.");
   });
 
   it("answers for an empty site", async () => {

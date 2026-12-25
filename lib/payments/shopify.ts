@@ -115,7 +115,7 @@ const second = (at: number) => `${new Date(at).toISOString().slice(0, 19)}Z`;
 const begin = (now: Date, from: string, last?: Place): Place => ({ list: "orders", from, read: 0, past: !last, began: now.toISOString(), day: last?.day, daily: last?.day !== now.toISOString().slice(0, 10), ...(last?.less ? { less: true } : {}) });
 
 async function list(link: Link, text: string | null, { since = null, now = new Date(), signal }: Asking = {}): Promise<Page> {
-  const place = keptPlace<Place>(text) ?? begin(now, since ? second(since.getTime()) : EARLY), told = nothing(), { past } = place, line = lineFor("shopify", link.settings.shop), question = { signal, past }, back = Math.max(Date.parse(place.began) - 180 * DAY, since?.getTime() ?? 0);
+  const place = keptPlace<Place>(text) ?? begin(now, since ? second(since.getTime()) : EARLY), told = nothing(), { past } = place, line = lineFor("shopify", link.settings.shop), question = { signal, past }, back = Math.max(Date.parse(place.day ?? place.began) - 180 * DAY, since?.getTime() ?? 0);
   let data: any;
   for (let size = sizeFor(line, 100); ;) {
     const search = place.list === "orders" ? `updated_at:>='${place.from}'` : `(chargeback_status:lost OR chargeback_status:accepted) created_at:>='${second(back)}'`;

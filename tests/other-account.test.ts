@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { form, signedIn } from "./signed-in.ts";
+import { linkProvider, linkStripe } from "../app/actions/payments.ts";
 import { sendDue } from "../lib/alerts/due.ts";
 import type { Outside } from "../lib/core/outside.ts";
 import { siteById, type Site } from "../lib/core/sites.ts";
@@ -53,6 +55,11 @@ describe.each(Object.keys(FAKES) as Other[])("%s", provider => {
     // Nothing is read again, and nobody is asked anything.
     expect(await connect(provider, shop.given)).toBeUndefined(); expect(await state(provider)).toMatchObject({ reading: false, waiting: true, payments: 5 }); shop.sold(6, Date.now() - 60_000); await read(); expect(await total()).toEqual({ n: 6, sum: 75 });
     await disconnectProvider("s1", provider); expect(await connect(provider, shop.given)).toBeUndefined(); expect(await state(provider)).toMatchObject({ reading: true, payments: 6 }); await read(); expect(await total()).toEqual({ n: 6, sum: 75 }); await expectCounted(workspace);
+  });
+
+  it("is known by its payments, also when nothing but refunds has come since", async () => {
+    const shop = await only(new FAKES[provider](false)), paid = [1, 2, 3, 4].map(number => shop.sold(number, Date.now() - (40 - number) * DAY)); for (const one of paid.slice(1)) shop.giveBack(one, Date.now() - 2 * DAY); await connect(provider, shop.given); await read(); expect(await total()).toEqual({ n: 7, sum: 35 });
+    await disconnectProvider("s1", provider); expect(await connect(provider, shop.given)).toBeUndefined(); expect(await state(provider)).toMatchObject({ payments: 4, refunds: 3 });
   });
 
   it("has those tables of yours read from the start that can name its subscriptions and customers, when it comes and when it goes", async () => {
@@ -144,6 +151,12 @@ describe("Stripe", () => {
       shop.denied.clear(); expect(await read()).toEqual({ more: false }); for (let turn = 0; turn < 3; turn++) { shop.trouble.push(500, 500, 500, 500, 500); expect(await read()).toHaveProperty("error"); } expect(await letters()).toEqual([]); await read();
     }
   });
+  it("says whether whoever pasted the key may take the payments before out, here as with the others", async () => {
+    const people = [[await signedIn(await makeMember("ed@example.com", "editor", workspace)), true], [await signedIn(await makeMember("al@example.com", "admin", workspace)), false]] as const, shop = await at(); WAYS.checkouts(shop, 20); await link(); await read(); WAYS.checkouts(await at(), 10);
+    for (const [who, keeps] of people) expect(await who.run(() => linkStripe("s1", form({ key: OTHER })))).toEqual({ ok: true, others: 1, mixes: false, keeps });
+    const old = await only(new FakePolar(false)); old.sell(2, Date.now() - 20 * DAY, DAY); await connect("polar", old.given); for (let turn = 0; turn < 5; turn++) await readProviders(site, { signal: new AbortController().signal }); const next = await only(new FakePolar(false)); next.sell(1, Date.now() - 5 * DAY, DAY, 101);
+    for (const [who, keeps] of people) expect(await who.run(() => linkProvider("s1", "polar", form(next.given)))).toEqual({ ok: true, others: 2, mixes: false, keeps });
+  });
   it("asks nobody about a sandbox, whose payments go with it", async () => {
     const shop = await at(); shop.keys.add(TEST); WAYS.checkouts(shop, 20); await link(TEST); await read(); expect(await total()).toEqual({ n: 1, sum: 9 });
     const next = await at(); WAYS.checkouts(next, 10); WAYS.checkouts(next, 9); expect(await link()).toBeUndefined(); expect(await total()).toEqual({ n: 0, sum: 0 }); await read(); expect(await total()).toEqual({ n: 2, sum: 18 }); await expectCounted(workspace);
@@ -173,13 +186,13 @@ describe("Stripe", () => {
   });
 });
 
-/** Two people paste a key at the same moment, and one of them is wrong. */
 it("tells the team two weeks before a key ends, once, and what to do about it", async () => {
   Object.assign(process.env, { SMTP_URL: box.url, MAIL_FROM: "stats@example.com", PUBLIC_URL: HERE }); await sql("update frondsight.sites set alert_emails = '{ann@example.com}'"); const shop = await only(new FakePolar(false)); shop.sell(1, Date.now() - DAY); await connect("polar", shop.given); await read();
   let told: Record<string, string> = {}; const until = async (days: number) => { await sql("update frondsight.payment_connections set key_until = $1", [before(-days)]); }, letters = async (days: number) => { ({ told } = await readProviders((await siteById("s1", true))!, { signal: new AbortController().signal, now: before(-days), told })); await sendDue(async () => {}); return box.letters.splice(0).map(letter => `${letter.to}: ${letter.headers.subject}\n${letter.text}`); };
   await until(20); expect(await letters(5)).toEqual([]); const [letter, ...more] = await letters(7); expect(more).toEqual([]); expect(letter).toContain("The key for Polar ends soon"); expect(letter).toMatch(/The key ends on .+\. Make a new one, and paste it under Use another key\./); expect(letter).toContain("/s1/settings?tab=payments&open=polar"); expect(letter).not.toMatch(/polar_oat/);
   expect(await letters(8)).toEqual([]); await until(60); expect(await letters(9)).toEqual([]); expect(await letters(50)).toEqual([expect.stringContaining("The key for Polar ends soon")]);
 });
+/** Two people paste a key at the same moment, and one of them is wrong. */
 it("ends with one of two keys that come at once, and with the payments of that one", async () => {
   const shop = await only(new FakePolar(false)), second = `polar_oat_${"d".repeat(43)}`; shop.sell(3, Date.now() - 10 * DAY, DAY); shop.keys.set(second, { rights: ["orders:read", "subscriptions:read", "refunds:read", "disputes:read"] });
   const both = await Promise.allSettled([connect("polar", shop.given), connect("polar", { key: second })]); expect(both.some(({ status }) => status === "fulfilled")).toBe(true); await read(); expect(await total()).toEqual({ n: 3, sum: 37.5 }); expect(await sql("select count(*)::int as n from frondsight.payment_connections")).toEqual([{ n: 1 }]); await expectCounted(workspace);

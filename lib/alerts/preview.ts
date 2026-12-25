@@ -4,6 +4,7 @@ import { hosted } from "../core/env.ts";
 import type { Site } from "../core/sites.ts";
 import { limitKey, limits } from "../ingest/ratelimit.ts";
 import { ask } from "../query/ask.ts";
+import { among, isMoneyWord } from "../query/conditions.ts";
 import { creditFor, hasOthers, lay, sendOnce, type Tried } from "./due.ts";
 import { checkWords, EXAMPLES, type Part } from "./fill.ts";
 import { TRIAL_EVENTS, type Happens, type LikelyNow, type Only } from "./kinds.ts";
@@ -57,10 +58,12 @@ async function latest(site: Site, rule: Happens): Promise<Happening | undefined>
 function madeUp(site: Site, rule: Happens, now: Date): Happening {
   const wants = (field: string) => (rule.config.only as Only[]).find(one => one.field === field && one.op !== "is_not")?.value, page = rule.kind === "event" ? rule.config.event.page : undefined, trial = rule.kind === "trial" ? rule.config.what : null;
   const day = (n: number) => new Date(now.getTime() + n * 86_400_000), paid = rule.kind === "payment", least = Math.max(49, paid ? rule.config.from ?? 0 : 0, Number(wants("amount") ?? 0)), source = wants("source");
+  // A word such as "Paid" is always about an amount.
+  const word = rule.kind === "event" ? rule.config.event.event : undefined, money = paid || !!wants("amount") || (isMoneyWord(word) && among(word!) === null), back = paid ? rule.config.which === "refund" : word === "refunded";
   return {
     id: 0, ts: now, at: now, name: page ? "$pageview" : rule.kind === "event" ? rule.config.event.event! : paid ? "payment" : TRIAL_EVENTS[trial!] ?? "trial_started", title: null, account_id: EXAMPLES.account, user_id: null, visitor_id: null, session_id: null,
     path: page ? page.replace(/\*$/, "example") : wants("page")?.replace(/\*$/, "example") ?? null, props: Object.fromEntries((rule.config.only as Only[]).filter(one => one.field.startsWith("property:") && one.op !== "is_not").map(one => [one.field.slice(9), one.value])), account_props: null,
-    revenue: paid ? (rule.config.which === "refund" ? -least : least) : wants("amount") ? least : null, currency: site.currency, country: wants("country") ?? "SE", region: null, city: null, device: wants("device") ?? "Desktop", browser: EXAMPLES.browser, os: EXAMPLES.os,
+    revenue: money ? (back ? -least : least) : null, currency: site.currency, country: wants("country") ?? "SE", region: null, city: null, device: wants("device") ?? "Desktop", browser: EXAMPLES.browser, os: EXAMPLES.os,
     channel: "Referral", referrer_host: source ? null : EXAMPLES.source, utm_source: source ?? null, utm_medium: null, utm_campaign: null, utm_content: null, utm_term: null, first_visit: day(-3), plan: wants("plan") ?? (rule.kind === "event" ? null : EXAMPLES.plan), monthly: trial ? 49 : null, monthly_currency: trial ? site.currency : null,
     trial_ends_at: trial ? day(3) : null, ends_at: trial ? day(12) : null, first: !paid || rule.config.which === "first",
   };

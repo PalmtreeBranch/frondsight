@@ -77,7 +77,7 @@ export function sayHappened(site: Site, rule: Pick<Head, "id" | "name" | "kind" 
   const known = (name: keyof typeof values) => values[name] !== null && values[name] !== undefined && values[name] !== "";
   // Built of the fields that are known, so nothing of ours ever says "an unknown country".
   const who = known("account") ? { from: " from {{account}}", to: " to {{account}}", is: ": {{account}}" } : { from: "", to: "", is: "" };
-  const subject = rule.kind === "payment" ? `{{event}}: {{amount}}${(it.revenue ?? 0) < 0 ? who.to : who.from}` : paid && known("amount") ? `{{event}}: {{amount}}${who.from}` : `{{event}}${who.is}`;
+  const subject = rule.kind === "payment" || (paid && known("amount")) ? `{{event}}: {{amount}}${(it.revenue ?? 0) < 0 ? who.to : who.from}` : `{{event}}${who.is}`;
   const until = trial && (rule.config as TrialConfig).what === "canceled" ? it.ends_at : trial && (rule.config as TrialConfig).what === "ends" ? it.trial_ends_at : null;
   const first = known("first_visit"), way = !known("source") ? (first ? "First visit on {{first_visit}}." : "") : `${it.channel === "Direct" && !raw ? "Came directly" : "Came from {{source}}"}${known("campaign") ? ", campaign {{campaign}}" : ""}${first ? ", first visit on {{first_visit}}" : ""}.`;
   // Only our own words for a device stand in it as they are.

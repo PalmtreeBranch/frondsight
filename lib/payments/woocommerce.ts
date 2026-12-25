@@ -15,6 +15,7 @@
  */
 import { signedBy } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
+import { plain as shown } from "../notes/texts.ts";
 import { ask, askForLess, because, jsonOf, lineFor, PaymentProblem, sizeFor, type Question } from "./ask.ts";
 import { numbersIn } from "./charge.ts";
 import { currencyOf, idOf, listOf, must, periodOf, productOf, round, thing, timeOf, visitFrom, whoseOf, wholeOf } from "./common.ts";
@@ -38,7 +39,8 @@ function stripeOf(object: any): { stripe?: { ids: string[] } } {
   const way = String(object.payment_method ?? ""), ids = numbersIn(...INTENTS.map(name => metaOf(object, name)), object.transaction_id);
   return !way.startsWith("woocommerce_payments") && (/stripe/i.test(way) || numbersIn(object.transaction_id).length) ? { stripe: { ids } } : {};
 }
-const soldIn = (object: any) => listOf(object.line_items).map(thing).sort((a, b) => (wholeOf(b.total) ?? 0) - (wholeOf(a.total) ?? 0)).flatMap(line => productOf(line.product_id, line.name));
+/** WordPress keeps a name the way a page would write it, so "Tea & Coffee" comes as "Tea &amp; Coffee". */
+const soldIn = (object: any) => listOf(object.line_items).map(thing).sort((a, b) => (wholeOf(b.total) ?? 0) - (wholeOf(a.total) ?? 0)).flatMap(line => productOf(line.product_id, typeof line.name === "string" ? shown(line.name.slice(0, 2_000)) : null));
 
 /** `dates` says when a refund was made. The order names its refunds without that. */
 export function readOrder(told: Told, object: any, dates?: ReadonlyMap<string, Date>) {
@@ -93,8 +95,8 @@ async function get(link: Pick<Link, "key" | "settings">, path: string, params: P
   if (answer.ok) return { said, headers: answer.headers };
   if (answer.status === 401 && said.code === "woocommerce_rest_authentication_error") throw new PaymentProblem(/permission/i.test(String(said.message)) ? "rights" : "key", /permission/i.test(String(said.message)) ? "This key may only write. Make one with the permission Read." : "The secret does not belong to this key. Copy both again, or make a new key.");
   if (answer.status === 401) throw new PaymentProblem("key", "The shop does not know this key any more. It was deleted there. Make a new one and paste it here.");
-  if (answer.status === 403) throw new PaymentProblem("rights", "The user that the key belongs to may not read orders. Make a key for an administrator or a shop manager.");
-  if (answer.status === 404) throw new PaymentProblem("shop", "WordPress answers at this address, and WooCommerce does not. Look whether it is switched on there.");
+  if (answer.status === 403) throw new PaymentProblem("rights", "The user that the key belongs to may not read orders. Make a key for an administrator or a shop manager.", null, 403);
+  if (answer.status === 404) throw new PaymentProblem("shop", "WordPress answers at this address, and WooCommerce does not. Look whether it is switched on there.", null, 404);
   throw new PaymentProblem("strange", `The shop answered with ${answer.status}.`);
 }
 /** `pages` is how many there are. A page can be short although more follow, because a shop leaves out what the user of the key may not see. */
@@ -147,7 +149,12 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   let done = false, at: Date | null = null;
   if (place.list === "subscriptions") {
     // They belong to a plugin that most shops do not have. Whatever it does not know in a question, it leaves aside, and then all of them come.
-    const found = await pageOf("subscriptions", [["orderby", "id"], ["order", "asc"], ["status", "any"], ...(place.all || !place.last ? [] : [["dates_are_gmt", "true"], ["modified_after", plain(Date.parse(place.last) - 3_600_000)]] as Params), ["include_meta", VISITS], ["_fields", SUBSCRIPTION]]).catch(error => { if (because(error, "shop") || because(error, "rights")) return null; throw error; });
+    const found = await pageOf("subscriptions", [["orderby", "id"], ["order", "asc"], ["status", "any"], ...(place.all || !place.last ? [] : [["dates_are_gmt", "true"], ["modified_after", plain(Date.parse(place.last) - 3_600_000)]] as Params), ["include_meta", VISITS], ["_fields", SUBSCRIPTION]]).catch(error => {
+      if (!because(error, "shop") && !because(error, "rights")) throw error;
+      // The page of a firewall does not say whether there is a plugin. All of them are asked for again in the next round then.
+      if (!error.status) place.day = undefined;
+      return null;
+    });
     for (const item of found?.items ?? []) reading(told, "subscription", item, () => readSubscription(told, item, now));
     place.none = found === null;
     if (found?.more) place.page++; else { place.list = "orders"; place.page = 1; }
