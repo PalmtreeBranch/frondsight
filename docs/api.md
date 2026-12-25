@@ -177,6 +177,8 @@ For a warehouse of your own, take the rows and not the reports. The key needs th
 
 `from` and `to` are days, both included. Accounts and subscriptions always come whole and take neither. The answer has one JSON object in a line, at most 5,000 of them. When there are more, the header `x-after` says where to go on: send it as `after`. It is missing on the last page.
 
+The file that tells Google Ads or Microsoft Advertising which clicks on ads became customers has an address of its own, [`/api/v1/export/conversions`](ads.md#which-clicks-became-customers).
+
 Save this as `rows.mjs` and run it every night with `node rows.mjs`:
 
 ```js

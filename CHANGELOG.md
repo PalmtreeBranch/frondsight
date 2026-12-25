@@ -151,6 +151,8 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - **Search terms on a visit.** With Search Console connected, a visit from Google shows what people typed most often who came to the same page. It never claims to know what this person typed.
 - **Bots compared.** Tick companies, single bots or pages on the page Bots, and each gets a line of its own.
 - **More about bots for programs.** `get_bots` has the fetches over time and works for one page, `get_bot_pages` lists up to 1,000 pages and goes on, `save_bots` changes what is counted, and `get_plan` says how much of the month's room for bots is taken.
+- **The return on ad spend stands among the first figures.** It is written as `1.42x`, with its change against the period before, on the overview, on Sources and on Revenue, and it is in `get_overview`.
+- **Tell your ad account who became a customer.** Under Sources, Ad spend, an admin can switch on that the click ids of Google and Microsoft are kept for visitors who agreed. From them comes a file for Google Ads or Microsoft Advertising, on the page and at `/api/v1/export/conversions`. [What ads cost](docs/ads.md#which-clicks-became-customers) has the steps.
 
 ## 0.2.0, 22 December 2026
 

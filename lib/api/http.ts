@@ -49,7 +49,7 @@ export async function forKey(request: Request, right: Right, { may, loose, known
   catch (error) { if (!(error instanceof Refused)) throw error; return opened.reach?.length === 1 && error.code === "unknown_site" && !new URL(request.url).searchParams.get("site") ? noKey(request) : json({ error: error.message, code: error.code, ...(error.known ? { known: error.known } : {}) }, error.status); }
 }
 
-const OPEN = { "access-control-allow-origin": "*", "access-control-expose-headers": "www-authenticate, retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, x-after, x-places-from" };
+const OPEN = { "access-control-allow-origin": "*", "access-control-expose-headers": "www-authenticate, retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, x-after, x-places-from, x-conversions, x-notes" };
 /** Lets a page on any site call this address. That is safe only where no cookie is read, so a caller has nothing but what it sends itself. */
 export function open(response: Response): Response { for (const [name, value] of Object.entries(OPEN)) response.headers.set(name, value); return response; }
 /** What a browser asks before such a call. */

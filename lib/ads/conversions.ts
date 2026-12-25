@@ -2,6 +2,7 @@ import type { Site } from "../core/sites.ts";
 import { several } from "../format.ts";
 import { ask, askOne, step } from "../query/ask.ts";
 import { isoDate, localMidnight } from "../query/range.ts";
+import { Wrong } from "../reports/wrong.ts";
 
 /**
  * The file that tells Google Ads or Microsoft Advertising which clicks on ads became customers. We send it to nobody. Whoever
@@ -18,7 +19,7 @@ const FILE: Record<ConversionPlatform, { label: string; column: string; id: stri
   microsoft: { label: "Microsoft Advertising", column: "Microsoft Click ID", id: "msclkid", others: [] },
 };
 export const CONVERSIONS_NONE = "No customer of these days came from an ad with a kept click id.";
-export const CONVERSIONS_OFF = "This site does not keep the click ids of ads. Switch that on first, in Settings, Ads.";
+export const CONVERSIONS_OFF = "This site does not keep the click ids of ads. An admin can switch that on under Sources, Ad spend.";
 
 export interface ConversionAsk {
   platform: ConversionPlatform;
@@ -35,15 +36,15 @@ export interface ConversionFile {
 interface Row { kind: "signup" | "purchase"; at: Date; amount: number | null; currency: string | null; click: string | null; back: boolean }
 
 /** A name that the ad platform looks up. It must not turn into a formula when somebody opens the file. */
-function nameOf(value: string | null | undefined): string | null {
+function nameOf(field: "signup" | "purchase", value: string | null | undefined): string | null {
   const name = (value ?? "").trim();
   if (!name) return null;
-  if (name.length > 100 || /[\p{Cc}\p{Cf}]/u.test(name) || /^[=+\-@]/.test(name)) throw new Error("Give the conversion the name that it has in the ad account: up to 100 letters, and none of = + - @ at the beginning.");
+  if (name.length > 100 || /[\p{Cc}\p{Cf}]/u.test(name) || /^[=+\-@]/.test(name)) throw new Wrong("wrong_value", "Give the conversion the name that it has in the ad account: up to 100 letters, and none of = + - @ at the beginning.", { field });
   return name;
 }
-const midnight = (day: string, after: number, zone: string): Date => {
+const midnight = (field: "from" | "to", day: string, after: number, zone: string): Date => {
   const [, year, month, date] = /^(\d{4})-(\d\d)-(\d\d)$/.exec(day) ?? [];
-  if (!year || Number.isNaN(Date.parse(day))) throw new Error("Give the days as 2026-12-31.");
+  if (!year || Number.isNaN(Date.parse(day))) throw new Wrong("wrong_value", "Give the days as 2026-12-31.", { field });
   return localMidnight(+year, +month, +date + after, zone);
 };
 const cell = (value: string | number | null) => (value === null ? "" : /[",\r\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value));
@@ -55,12 +56,12 @@ const time = (at: Date) => `${at.toISOString().slice(0, 19).replace("T", " ")}+0
  * the ninety days before. Whoever may export and see money may have it. Throws a sentence when something was asked that cannot be.
  */
 export async function conversionFile(site: Site, { platform, from, to, names = { signup: "Signup", purchase: "Purchase" }, consent = false, now = new Date() }: ConversionAsk): Promise<ConversionFile> {
-  if (!(site as Site & { keep_click_ids?: boolean }).keep_click_ids) throw new Error(CONVERSIONS_OFF);
-  const { label, column, id, others } = FILE[platform], begin = midnight(from, 0, site.timezone), end = new Date(Math.min(midnight(to, 1, site.timezone).getTime(), now.getTime())), called = { signup: nameOf(names.signup), purchase: nameOf(names.purchase) };
+  if (!site.keep_click_ids) throw new Wrong("switched_off", CONVERSIONS_OFF);
+  const { label, column, id, others } = FILE[platform], begin = midnight("from", from, 0, site.timezone), end = new Date(Math.min(midnight("to", to, 1, site.timezone).getTime(), now.getTime())), called = { signup: nameOf("signup", names.signup), purchase: nameOf("purchase", names.purchase) };
   const oldest = isoDate(new Date(now.getTime() - CLICK_DAYS * DAY), site.timezone);
-  if (from < oldest) throw new Error(`Click ids are kept for ${CLICK_DAYS} days, so the first day can be ${oldest} at the earliest.`);
-  if (begin >= end) throw new Error("The first day has to come before the last one, and before today is over.");
-  if (!called.signup && !called.purchase) throw new Error("Say what a signup or a purchase is called in the ad account.");
+  if (from < oldest) throw new Wrong("wrong_value", `Click ids are kept for ${CLICK_DAYS} days, so the first day can be ${oldest} at the earliest.`, { field: "from" });
+  if (begin >= end) throw new Wrong("wrong_value", "The first day has to come before the last one, and before today is over.", { field: "to" });
+  if (!called.signup && !called.purchase) throw new Wrong("missing", "Say what a signup or a purchase is called in the ad account.", { field: "purchase" });
   // The visits with a click are few beside all others, so everything begins with them. What somebody paid stays in the currency they paid in.
   const rows = await ask<Row>(site.id, `with clicks as materialized (
       select v.who, s.started_at as at, case when ${RIGHT} then s.click_ids ->> $4 end as click
@@ -81,7 +82,7 @@ export async function conversionFile(site: Site, { platform, from, to, names = {
       select distinct on (d.kind, d.who) d.kind, d.who, d.at, d.amount, d.currency, d.back, c.click from done d join clicks c on c.who = d.who and c.at < d.at and c.at >= d.at - interval '${CLICK_DAYS} days'
       order by d.kind, d.who, (c.click is null), c.at desc) f
     order by at, who, kind limit ${MOST + 1}`, [site.id, begin, end, id, others, !!called.signup, !!called.purchase]);
-  if (rows.length > MOST) throw new Error(`These are more than ${MOST.toLocaleString("en")} conversions, and ${label} takes no more at a time. Choose fewer days.`);
+  if (rows.length > MOST) throw new Wrong("too_large", `These are more than ${MOST.toLocaleString("en")} conversions, and ${label} takes no more at a time. Choose fewer days.`);
 
   const kept = rows.filter(({ click, back }) => click && !back), back = rows.filter(row => row.back).length, unnamed = rows.filter(row => !row.click && !row.back).length, granted = consent && platform === "google";
   const signups = kept.filter(({ kind }) => kind === "signup").length, head = [column, "Conversion Name", "Conversion Time", "Conversion Value", "Conversion Currency", ...(granted ? ["Ad User Data", "Ad Personalization"] : [])];

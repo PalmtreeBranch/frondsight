@@ -19,6 +19,7 @@ import { SeenBefore, UnknownVisit } from "@/components/app/seen-before";
 import { SeriesChart } from "@/components/app/series-chart";
 import { Sorting } from "@/components/app/sorting";
 import { Behind, SourceName } from "@/components/app/source-name";
+import { Conversions } from "@/components/app/conversions";
 import { AdSource, CostScript, MetaAds, NameOffer, PartNames, type MetaRow } from "@/components/app/ad-sources";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
@@ -45,6 +46,9 @@ import { requestOrigin } from "@/lib/origin.ts";
 import { narrowed, openPage, rangeProps, text, type Query, type Search } from "@/lib/page.ts";
 import { adsUnsplit } from "@/lib/meanings.ts";
 import { isModel, MODELS, UNKNOWN } from "@/lib/query/attribution-math.ts";
+import { countClickIds } from "@/lib/ads/conversions.ts";
+import { lastDays } from "@/lib/ads/taking.ts";
+import { tagOrigin } from "@/lib/domain/names.ts";
 import { costsCannot, isSourceBy, LINES, SOURCE_BY, sourceReport, spendIn, type Followed, type SourceFigures } from "@/lib/query/attribution.ts";
 import { eventTitle } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, filterLabel, type Filters } from "@/lib/query/filters.ts";
@@ -57,6 +61,7 @@ import { differentNames, joinedNames, WHY } from "@/lib/ads/names.ts";
 import { costSources, type CostSource } from "@/lib/ads/quiet.ts";
 import { dayText } from "@/lib/history/plan.ts";
 import { asLeft, fill } from "@/lib/remember.ts";
+import { OWN_NAME, scriptTag } from "@/lib/snippet.ts";
 import { listSpend } from "@/lib/spend.ts";
 import { headings, inOrder, type Column } from "@/lib/tables/order.ts";
 
@@ -181,6 +186,7 @@ async function Spend({ site, member, query, editable, connects, joins }: { site:
   const today = isoDate(new Date(), site.timezone), channels = [...new Set(["Paid search", "Paid social", ...CHANNELS.filter(name => name !== "Direct"), ...site.channel_rules.map(rule => rule.channel)])], write = (amount: number) => money(amount, site.currency);
   const how = (one: CostSource | undefined, never: string) => (!one ? never : one.last ? `Costs until ${dayText(one.last)}. ${write(one.amount)} in the last 30 days${one.campaigns ? `, for ${several(one.campaigns, "campaign")}` : ""}.` : "Nothing was spent so far."), others = sources.filter(one => one.by === "program" && !BY_ITSELF.some(([platform]) => platform === one.platform)), together = joined.filter(({ kept }) => !kept), seen = groups.some(group => group.clicks !== null || group.impressions !== null);
   const row: MetaRow = { label: meta.label, connected: meta.connected, accounts: meta.accounts.map(({ id, name, currency, chosen, last }) => ({ id, name, currency, chosen, last: last && dayText(last) })), problem: meta.problem?.text ?? null, reading: meta.reading, rest: meta.rest && `The campaigns add up to less than the account on ${several(meta.rest.days, "day")}. The rest, ${write(meta.rest.amount)}, stands as a cost without a campaign.`, doubled: meta.doubled.map(one => `${[one.channel, one.source, one.campaign].filter(Boolean).join(", ")}: ${one.amount === null ? "" : `${write(one.amount)}, `}${one.from === one.to ? dayText(one.from) : `${dayText(one.from)} to ${dayText(one.to)}`}`), costs: amounts };
+  const takes = can(member.role, "export"), [clicks, tag] = editable && takes && site.keep_click_ids ? await Promise.all([countClickIds(site.id), tagOrigin(site.id, origin)]) : [0, origin];
   return <>
     <Section title="Costs that come by themselves" hint="What ads cost stands beside what they brought when both have the same campaign." action={<Link className={ui.link} href={carry(`/${site.id}/sources`, query, { view: "links" })}>The line for your ads</Link>}><div className={ui.group}>
       {BY_ITSELF.map(([platform, name, never]) => { const one = sources.find(source => source.platform === platform), on = platform === "meta" && meta.connected; return <AdSource key={platform} siteId={site.id} name={name} source={one?.source ?? null} said={on && meta.reading ? "Reading the costs. This takes a few minutes." : how(one, on ? "Connected. Nothing was spent so far." : never)} quiet={one?.quiet ?? null} waited={joins && one?.by === "program"} open={(platform === "meta" ? connects : editable) ? (on ? "Manage" : "Set up") : undefined}>
@@ -195,6 +201,7 @@ async function Spend({ site, member, query, editable, connects, joins }: { site:
       {groups.map(group => <tr key={JSON.stringify([group.channel, group.source, group.campaign])}><td>{group.channel}</td><td>{group.source ?? <span className={ui.muted}>None</span>}</td><td><span className={ui.itemText}><span className={ui.truncate}>{group.campaign ?? <span className={ui.muted}>None</span>}</span>{group.title && <span className={ui.hint}>{group.title} in the ad account</span>}</span></td><td className={ui.nowrap}>{group.from === group.to ? group.from : `${group.from} to ${group.to}`}</td>{seen && <><td className={ui.num}>{group.impressions !== null && count(group.impressions)}</td><td className={ui.num}>{group.clicks !== null && count(group.clicks)}</td><td className={ui.num}>{!!group.clicks && write(group.clicked / group.clicks)}</td></>}<td className={ui.num}>{write(group.amount)}</td><td className={ui.num}>{editable && <RemoveSpend siteId={site.id} group={{ channel: group.channel, source: group.source, campaign: group.campaign }} />}</td></tr>)}
     </Table> : <p className={ui.card}>No ad spend yet.{editable ? "" : " An editor or an admin can add it."}</p>}</Section>
     {joins && together.length > 0 && <Section title="Joined names" hint="These costs are called what your visits are called."><div className={ui.group}>{together.map(({ id, says, name }) => <div key={id} className={ui.item}><span className={ui.itemText}>{says} counts as {name}</span><PartNames siteId={site.id} id={id} label={`${says} counts as ${name}`} /></div>)}</div></Section>}
+    {editable && <Conversions siteId={site.id} on={site.keep_click_ids} kept={clicks} days={lastDays(site)} line={scriptTag(tag, site.id, `${tag === origin ? "" : ` ${OWN_NAME[0]}="${OWN_NAME[1]}"`} data-click-ids="true"`)} ask={takes ? undefined : <AskAdmin workspace={site.workspace_id} right="export" />} />}
     {editable && <Section title="Send it from a program of your own" hint="With a key from Settings, API and assistants. The same day and campaign sent again replaces the amount, and 0 takes it away."><CodeBlock language="bash" filename="Terminal" code={`curl ${origin}/api/v1/spend \\\n  -H "Authorization: Bearer $FRONDSIGHT_WRITE_KEY" -H "Content-Type: application/json" \\\n  -d '{"rows":[{"date":"${today}","source":"google","campaign":"spring-launch","amount":250,"clicks":120,"impressions":4100}]}'`} /></Section>}
   </>;
 }

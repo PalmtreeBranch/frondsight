@@ -2,13 +2,17 @@
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import { connectMeta, disconnectMeta, readMetaSoon, setMetaAccounts } from "@/lib/ads/meta.ts";
+import { countClickIds, dropClickIds } from "@/lib/ads/conversions.ts";
 import { acceptName, keepName, partNames } from "@/lib/ads/names.ts";
 import { stopWaiting } from "@/lib/ads/quiet.ts";
 import type { ScriptPlatform } from "@/lib/ads/scripts.ts";
+import { isPlatform, takeConversions } from "@/lib/ads/taking.ts";
 import { openSite } from "@/lib/auth/access.ts";
 import { createKey } from "@/lib/auth/keys.ts";
-import { tx } from "@/lib/core/db.ts";
+import { runSoon } from "@/lib/chores/soon.ts";
+import { sql, tx } from "@/lib/core/db.ts";
 import { applyRulesSoon } from "@/lib/core/rules.ts";
+import { forgetSite } from "@/lib/core/sites.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
 import { run, word } from "./run";
 
@@ -40,3 +44,19 @@ export const joinCosts = async (siteId: string, offer: Said, name: string) => ru
 /** They are two different things, and nobody asks again. */
 export const keepCosts = async (siteId: string, offer: Said) => run(async () => { const { site } = await openSite(siteId, "manage"); sortWhen(site.id, await keepName(site.id, said(offer))); });
 export const partCosts = async (siteId: string, id: string) => run(async () => { const { site } = await openSite(siteId, "manage"); sortWhen(site.id, await partNames(site.id, word(id, 400))); });
+
+/** Whether the ids of clicks on ads are kept, for visitors who agreed. Switched off, those that are there go at once, and a chore takes what is left of many. */
+export const keepClicks = async (siteId: string, on: boolean) => run(async () => {
+  const { site } = await openSite(siteId, "export");
+  await sql("update frondsight.sites set keep_click_ids = $2 where id = $1", [site.id, on === true]); forgetSite(site.id);
+  const gone = on === true ? 0 : await countClickIds(site.id);
+  if (gone && (await dropClickIds(site.id)).left) await runSoon("ads", site.id);
+  refresh();
+  return { gone };
+});
+/** The file for an ad account. The page saves it, and nothing is sent to anybody. */
+export const makeConversions = async (siteId: string, asked: { platform: string; from: string; to: string; signup: string; purchase: string; consent: boolean }) => run(async () => {
+  const { site } = await openSite(siteId, "export"), { platform, from, to, signup, purchase, consent } = asked;
+  if (!isPlatform(platform)) throw new Error("Choose Google Ads or Microsoft Advertising.");
+  return { file: await takeConversions(site, { platform, from: word(from, 10), to: word(to, 10), names: { signup: word(signup, 200), purchase: word(purchase, 200) }, consent: consent === true }) };
+});

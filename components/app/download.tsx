@@ -3,6 +3,13 @@ import { useState, type MouseEvent } from "react";
 import styles from "./ui.module.css";
 
 const LOST = "The file did not arrive. Try again in a moment.";
+/** Hands a file that is already here to the browser, as if somebody had clicked a link to it. */
+export function saveFile(name: string, file: Blob) {
+  const url = URL.createObjectURL(file);
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** The file and its name, or an error with the sentence to show. A table can be too large, or its turn does not come, and a plain link has nowhere to say so. */
 export async function fileFrom(href: string): Promise<{ name: string; file: Blob }> {
   let answer: Response, file: Blob;
@@ -23,9 +30,8 @@ function DownloadLink({ href }: { href: string }) {
     if (busy) return;
     setBusy(true); setError(undefined);
     try {
-      const { name, file } = await fileFrom(href), url = URL.createObjectURL(file);
-      Object.assign(document.createElement("a"), { href: url, download: name }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const { name, file } = await fileFrom(href);
+      saveFile(name, file);
     } catch (problem) { setError((problem as Error).message); }
     setBusy(false);
   };

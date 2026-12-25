@@ -73,7 +73,7 @@ export function facts() {
     changes: `We write to all admins at least ${many(NOTICE_DAYS, "day")} before our terms change, or another company gets to handle your data.`,
 
     // What is seen of a visitor. Annex II in dpa.ts names the same things in full.
-    visit: "Of each visit we keep the time, the pages, where it came from with its campaign and the kind of ad click, the country, the region and the city, the device, the browser and the operating system. Once your site says who is signed in, the person and the account too. What is typed into a form is not recorded, and there are no recordings of sessions.",
+    visit: "Of each visit we keep the time, the pages, where it came from with its campaign and the kind of ad click, the country, the region and the city, the device, the browser and the operating system. Where the site keeps the ids of clicks on ads and the visitor agreed, we keep that id for 90 days. Once your site says who is signed in, the person and the account too. What is typed into a form is not recorded, and there are no recordings of sessions.",
     // Without an agreed id, the first visit of the day gets the credit for a signup. `attributeAccounts` in lib/ingest/identity.ts does that.
     ties: "One more line of yours says who is signed in, and ties a customer to the visit that brought them.",
     cookies: "The script sets no cookies. Only when you tell it that a visitor agreed does it keep an id in their browser. Without that, whoever comes back on another day counts as new, and only the day of the signup is known.",

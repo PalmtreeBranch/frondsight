@@ -18,7 +18,7 @@ FrondSight works with ids instead of people.
 
 **Between your own domains** the id of a visitor who agreed goes along when you [name the domains](tracking.md#one-visitor-on-several-domains), and never without that. It stands behind the `#` of the address, which browsers send to no server, and the next page takes it out before anything is counted.
 
-**The id of a click on an ad**, which ad platforms put into the address, stays in the browser. FrondSight hears which platform it was. Google's and Microsoft's are sent only where the tag has [`data-click-ids`](tracking.md#script-settings) and the visitor agreed.
+**The id of a click on an ad**, which ad platforms put into the address, stays in the browser. FrondSight hears which platform it was. Google's and Microsoft's are sent only where the tag has [`data-click-ids`](tracking.md#script-settings) and the visitor agreed, and kept only while an admin has [switched that on](ads.md#which-clicks-became-customers), for 90 days.
 
 **The country** comes from a header of your proxy or host, such as Cloudflare's or Vercel's, and otherwise from the browser's time zone.
 

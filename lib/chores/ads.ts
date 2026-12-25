@@ -25,7 +25,7 @@ export const adsChores: Chore[] = [
     // The ids of clicks go after ninety days, and what is left of them when a site keeps them no more. The oldest one says whether there is anything to do.
     id: "ads", everyMinutes: 60, sites: `select s.id from frondsight.sites s where s.closed_at is null and (select v.started_at from frondsight.sessions v where v.site_id = s.id and v.click_ids is not null order by v.started_at limit 1)
       < case when s.keep_click_ids then now() - interval '${CLICK_DAYS} days' else 'infinity' end`,
-    async run(site, { now }) { if (site && (await dropClickIds(site.id, { before: (site as Site & { keep_click_ids?: boolean }).keep_click_ids ? new Date(now.getTime() - CLICK_DAYS * DAY) : null })).left) return { again: 0 }; },
+    async run(site, { now }) { if (site && (await dropClickIds(site.id, { before: site.keep_click_ids ? new Date(now.getTime() - CLICK_DAYS * DAY) : null })).left) return { again: 0 }; },
   },
   {
     // Meta is read in the night after a day is over, and in pieces when there is much. How long to wait stands with the connection.
