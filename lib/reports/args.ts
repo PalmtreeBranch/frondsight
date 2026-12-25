@@ -3,7 +3,7 @@ import type { Viewer } from "../share/view.ts";
 import { silentAccounts, silentWords, type Silent } from "../query/accounts.ts";
 import { placesTold } from "../places/told.ts";
 import { cleanValue, FILTER_KEYS, filtersFor, isFilterName, MOST_SIGNS, MOST_VALUES, NONE, parseName, propOf, testsOf, whyNot, type Filters, type Said, type Subject } from "../query/filters.ts";
-import { fitWithout, neverSeen, type Counted } from "../query/nothing.ts";
+import { fitWithout, neverSeen, type Asks, type Counted } from "../query/nothing.ts";
 import type { Range } from "../query/range.ts";
 import { isBreakdownKey } from "../query/web.ts";
 import { whom } from "../query/whom.ts";
@@ -112,12 +112,12 @@ export const notKnown = async (site: Site, filters: Filters) => unknownIn(await 
 
 /**
  * For an answer that came out `empty`: which filter is in the way. Whoever reads a zero otherwise cannot tell a page that they
- * wrote wrong from one that nobody opened. `named` is the one event that the answer is about.
+ * wrote wrong from one that nobody opened.
  */
-export async function nothingFits(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, of: Counted, empty: boolean, named?: string): Promise<{ nothingFits?: string }> {
+export async function nothingFits(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, of: Counted, empty: boolean, asks: Asks = {}): Promise<{ nothingFits?: string }> {
   const tests = testsOf(filters);
   if (!empty || !tests.length) return {};
-  const names = tests.find(item => item.name === "event")?.values ?? [], [{ all, without, some }, from] = await Promise.all([fitWithout(site, range, filters, of, named), names.length && of !== "accounts" ? neverSeen(site.id, names) : null]);
+  const names = tests.find(item => item.name === "event")?.values ?? [], [{ all, without, some }, from] = await Promise.all([fitWithout(site, range, filters, of, asks), names.length && of !== "accounts" ? neverSeen(site.id, names) : null]);
   if (all) return {};
   if (from) return { nothingFits: `${LIST.format(names)} ${names.length > 1 ? "come" : "comes"} from ${from} and ${names.length > 1 ? "belong" : "belongs"} to no visit. The filter reached finds everybody who ever did it.` };
   if (!without) return { nothingFits: some ? "Whichever filter is left out, nothing fits the others." : `Without filters there is nothing${of === "accounts" ? "" : " in this period"} either.` };

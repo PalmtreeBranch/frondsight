@@ -120,7 +120,21 @@ export interface Told {
   /** Days that are in the numbers as sums, by who counted them. */ counted: { source: Source; days: Days }[];
   /** Days of ours that were added up ahead, because the period is long. */ ahead: Days;
   /** Days that have nothing but sums, and those cannot say what was asked for. Their visitors are missing, which is not the same as none. */ missing: Days;
+  /** How many visitors these sums have in a row for the rest, so nobody knows whether the filters fit them. */ unplaced?: number;
 }
+/**
+ * What is too small for a row of its own is in none, and on a quiet day neither country nor device is kept. So a filter for Sweden
+ * finds nobody there, which is not the same as nobody from Sweden. A value that has its row on a day has all its visitors of that day in it.
+ */
+async function unplaced(site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, filters: Filters, ahead: string | null): Promise<number> {
+  const tests = testsOf(filters), asked = tests.filter(({ key }) => key !== "channel"), only = tests.length === 1 && asked[0]?.test === "is" && PLACE[asked[0].key]![1] === "value" ? asked[0] : null;
+  const params = new Params(), { from } = pastSql(params, site, range, { list: tests[0].key, ahead });
+  // The rest of a source still has its channel, unless another tool did not tell it.
+  const channel = asked.length ? tests.filter(({ key }) => key === "channel").map(test => `(d.channel is null or ${passes(params, "d.channel", test)})`) : ["d.channel is null"];
+  const lone = only ? [`(select count(*) from frondsight.imported k where k.site_id = d.site_id and k.kind = d.kind and k.day = d.day and k.import_id = d.import_id and not k.rest and ${passes(params, "k.value", only)}) < ${params.add(only.values.length)}::int`] : [];
+  return Number((await askOne<{ n: number }>(site.id, `select coalesce(sum(d.visitors), 0)::bigint as n from ${[from, "d.rest", ...channel, ...lone].join(" and ")}`, params.values))!.n);
+}
+
 /** The same choice as in `pastSql`, in words that a page and a program can show. */
 export async function toldBy(site: Pick<Site, "id" | "timezone">, range: Pick<Range, "from" | "to">, asked: Asked = {}): Promise<Told> {
   const [first, last] = wholeDays(range, site.timezone), begins = isoDate(range.from, site.timezone), ends = isoDate(new Date(range.to.getTime() - 1), site.timezone);
@@ -128,5 +142,6 @@ export async function toldBy(site: Pick<Site, "id" | "timezone">, range: Pick<Ra
   const kind = home?.timezone === site.timezone ? kindFor(asked.filters ?? {}, asked.per ?? "day", asked.list) : null, whole: Days = last < first ? [] : [[first, last]];
   const told = all.map(({ source, days }) => ({ source, days: kind && (source !== "own" || kind !== "host") ? shared(days, whole) : [] })).filter(({ days }) => days.length);
   const inside = told.flatMap(({ days }) => days), start = all.filter(({ source }) => source === "own").flatMap(({ days }) => days);
-  return { counted: told, ahead: ahead ? without([[first, ahead]], start) : [], missing: without(all.flatMap(({ days }) => days), inside) };
+  const filters = asked.filters ?? {}, rest = (told.length || ahead) && testsOf(filters).length ? await unplaced(site, range, filters, ahead) : 0;
+  return { counted: told, ahead: ahead ? without([[first, ahead]], start) : [], missing: without(all.flatMap(({ days }) => days), inside), ...(rest ? { unplaced: rest } : {}) };
 }

@@ -85,7 +85,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     {sorting && <Sorting siteId={site.id} text={sorting} />}
     {seen && !only && !isOpenDemo(site.id) && <KeepOverview person={member.id} site={{ id: site.id, name: site.name }} period={range.label} at={Date.now()}
       figures={[{ label: "Visitors", value: count(web.totals.visitors) }, { label: "Visits", value: count(web.totals.visits) }, ...(any.paid && came ? [{ label: renewals ? "Revenue" : "Revenue without renewals", value: write(came.totals.revenue) }] : [])]} />}
-    {seen && only && !told.missing.length && !web.totals.visitors && !Object.values(came?.totals ?? {}).some(Boolean) && <NothingFits site={site} range={range} query={query} path={`/${site.id}`} filters={filters} none="No visits in this period." />}
+    {seen && only && !told.missing.length && !web.totals.visitors && !Object.values(came?.totals ?? {}).some(Boolean) && <NothingFits site={site} range={range} query={query} path={`/${site.id}`} filters={filters} sums none="No visits in this period." />}
     {seen ? <>
       <Section title={results.length ? "Visits and what they brought" : "Website"}>
         <NotedBoard {...board} label={results.length ? "Visits and what they brought" : "Website"} metrics={METRICS} results={results} aim={aim} remembers />

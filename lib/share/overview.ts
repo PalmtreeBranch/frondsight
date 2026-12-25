@@ -1,4 +1,4 @@
-import { toldBy } from "../history/read.ts";
+import { aheadTo, pastSql, toldBy, visitsSince } from "../history/read.ts";
 import { gapsOf, linesOf, turnPoints, undrawnPoints } from "../history/words.ts";
 import { aimEvent, mainResult, resultsOf, type Result } from "../aim.ts";
 import { cardsOf, type Card } from "../cards.ts";
@@ -65,8 +65,9 @@ export async function sharedFilters({ site, shows }: Pick<Asked, "site" | "shows
 const unsaidEvents = async (site: Pick<Site, "id">): Promise<Set<string>> => new Set([...PAYING, ...(await hiddenEvents(site.id))]);
 async function isFew(site: Site, range: Range, filters: Filters): Promise<boolean> {
   if (!Object.keys(filters).length) return false;
-  const params = new Params(), zone = params.add(site.timezone), where = sessionWhere(params, site.id, range.from, range.to, filters);
-  const day = await askOne<{ n: number }>(site.id, `select coalesce(max(n), 0)::int as n from (select count(distinct s.visitor_id) as n from frondsight.sessions s where ${where} group by (s.started_at at time zone ${zone})::date) d`, params.values);
+  // The same days are read from totals as in the numbers themselves.
+  const ahead = await aheadTo(site, range, { filters }), params = new Params(), zone = params.add(site.timezone), where = sessionWhere(params, site.id, visitsSince(site, range.from, ahead), range.to, filters), past = pastSql(params, site, range, { filters, ahead });
+  const day = await askOne<{ n: number }>(site.id, `select coalesce(max(n), 0)::int as n from (select count(distinct s.visitor_id) as n from frondsight.sessions s where ${where} group by (s.started_at at time zone ${zone})::date union all select sum(d.visitors) from ${past.from} group by d.day) d`, params.values);
   return day!.n < CROWD;
 }
 

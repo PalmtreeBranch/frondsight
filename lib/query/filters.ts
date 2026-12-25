@@ -95,6 +95,7 @@ export type FilterName = Named | `~${Named}`;
  */
 export type Filters = { [name in FilterName]?: string | string[] };
 const OF_SEGMENT = "~";
+export const withSegment = (name: string) => name.startsWith(OF_SEGMENT);
 export interface FilterTest { name: FilterName; key: FilterKey; test: Test; values: string[]; /** It came with a segment. */ segment?: true }
 
 /** A property can itself be called "plan.not". Then a filter that wants the value says so: "account:plan.not.is". */

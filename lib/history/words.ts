@@ -1,4 +1,5 @@
 import type { Site } from "../core/sites.ts";
+import { several } from "../format.ts";
 import { besides, filterLabel, testsOf, type FilterKey, type Filters } from "../query/filters.ts";
 import { isoDate, slotsOf, type Bucket, type Range } from "../query/range.ts";
 import { daysText, dayText } from "./plan.ts";
@@ -10,14 +11,19 @@ const together = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const daysOf = (told: Pick<Told, "counted">, own = true): Days => joined(told.counted.filter(({ source }) => !own || source === "own").flatMap(({ days }) => days));
 const byHour = (per: Bucket) => per === "hour" || per === "minute";
 
+const namesOf = (filters: Filters, noun = "account") => [...new Set(testsOf(filters).map(({ key }) => filterLabel(key, noun).toLowerCase()))], labels = (filters: Filters, noun?: string) => together.format(namesOf(filters, noun));
 /** What totals would have to be split by, and cannot. */
 export function whyMissing(filters: Filters, noun = "account"): string {
-  const names = [...new Set(testsOf(filters).map(({ key }) => filterLabel(key, noun).toLowerCase()))];
+  const names = namesOf(filters, noun);
   return names.length ? `those cannot be split by ${together.format(names)}${names.length > 1 ? " at once" : ""}` : "a total cannot be cut into parts of a day";
 }
 /** The days that have only totals, when those cannot answer. The numbers are too low then, and nobody should take them for a quiet time. */
 export const missingText = ({ missing }: Pick<Told, "missing">, filters: Filters, noun?: string): string | null =>
   missing.length ? `Visitors of ${daysText(missing)} are not in these numbers. ${howMany(missing) === 1 ? "That day is" : "Those days are"} kept only as totals by day, and ${whyMissing(filters, noun)}.` : null;
+
+/** What a filter cannot find in totals. On most days of a small site that is everybody, so a zero there would be a guess. */
+const unplacedText = ({ unplaced }: Pick<Told, "unplaced">, filters: Filters, noun?: string): string | null =>
+  unplaced ? `The totals do not know the ${labels(filters, noun)} of ${several(unplaced, "visitor")}, so these numbers can be off by that many. ${testsOf(filters).some(({ key }) => ["country", "device", "browser", "os"].includes(key)) ? "It is not kept for days with fewer than ten visitors, and what is small has no row of its own." : "What is small has no row of its own there."}` : null;
 
 /** For whatever looks at single visits and events. Null when the period begins with the first that is kept, or later. */
 export const visitsSinceText = ({ gone_until: gone, retention_months: months, timezone }: Pick<Site, "gone_until" | "retention_months" | "timezone">, from: Date): string | null => {
@@ -31,8 +37,9 @@ export interface Line { text: string; /** By the hour there is nothing to see, a
 export function linesOf({ now, was, filters, per, noun }: { now: Told; was: Told | null; filters: Filters; per: Bucket; noun?: string }): Line[] {
   const lines: Line[] = [], add = (text: string | null | false, byDay?: true) => { if (text) lines.push(byDay ? { text, byDay } : { text }); };
   if (now.counted.length) add(`${now.counted.map(({ source, days }) => (source === "own" ? `Visits from ${daysText(days)} are kept as totals of each day.` : `${daysText(days)} ${howMany(days) === 1 ? "comes" : "come"} from ${SOURCES[source]}, as totals of each day.`)).join(" ")} Nobody knows what those visitors did later, so rates leave them out.`);
-  if (now.ahead.length) add("Visitors are counted by day, because this period is long. Somebody who came on three days counts three times.");
+  if (now.ahead.length) add("Visitors are counted by day, because this period is long. Somebody who came on three days counts three times, also in rates.");
   add(missingText(now, filters, noun));
+  add(unplacedText(now, filters, noun));
   if (now.counted.length && byHour(per)) add("Days that are kept as totals have no hours, so the chart leaves them out.", true);
   if (!was) return lines;
   // One line is enough where both are counted in the same way.
@@ -83,8 +90,8 @@ export function unknownPoints(points: { day: string }[], days: Days, last: strin
   });
 }
 
-/** For programs: which days were not counted from visits, and which are not in the numbers at all. */
-export function forPrograms(told: Told): { totals?: { source: Source; from: string; to: string }[]; daysLeftOut?: { from: string; to: string }[]; since?: string } {
+/** For programs: which days were not counted from visits, which are not in the numbers at all, and how many visitors no filter can find. */
+export function forPrograms(told: Told): { totals?: { source: Source; from: string; to: string }[]; daysLeftOut?: { from: string; to: string }[]; since?: string; notPlaced?: number } {
   const all = [...told.counted, ...(told.ahead.length ? [{ source: "own" as const, days: told.ahead }] : [])].flatMap(({ source, days }) => days.map(([from, to]) => ({ source, from, to }))).sort((a, b) => (a.from < b.from ? -1 : 1));
-  return { ...(all.length ? { totals: all } : {}), ...(told.missing.length ? { daysLeftOut: told.missing.map(([from, to]) => ({ from, to })), since: moveDay(told.missing.at(-1)![1], 1) } : {}) };
+  return { ...(all.length ? { totals: all } : {}), ...(told.missing.length ? { daysLeftOut: told.missing.map(([from, to]) => ({ from, to })), since: moveDay(told.missing.at(-1)![1], 1) } : {}), ...(told.unplaced ? { notPlaced: told.unplaced } : {}) };
 }

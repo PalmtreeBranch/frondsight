@@ -38,7 +38,7 @@ describe("a long period of a large site", () => {
     expect((await webOverview(await site(), period)).totals.visits).toBe(before.totals.visits + 2);
     for (const [key, rows] of Object.entries(await lists())) if (key !== "page" && key !== "event") expect(new Set(rows.map(({ value }) => value)), key).toEqual(new Set([...channels[key].map(({ value }) => value), ...(key === "channel" ? ["Direct"] : key === "entry" || key === "exit" ? ["/"] : key === "referrer" || key === "utm_campaign" ? [] : ["(others)", "(none)"].filter(value => rows.some(row => row.value === value)))]));
     expect(told).toMatchObject({ counted: [], missing: [], ahead: [["2026-09-01", "2026-12-19"]] });
-    expect(linesOf({ now: told, was: null, filters: {}, per: "month" }).map(({ text }) => text)).toEqual(["Visitors are counted by day, because this period is long. Somebody who came on three days counts three times."]);
+    expect(linesOf({ now: told, was: null, filters: {}, per: "month" }).map(({ text }) => text)).toEqual(["Visitors are counted by day, because this period is long. Somebody who came on three days counts three times, also in rates."]);
     // Whoever came since has been seen, so a rate counts all of them.
     const cameOf = await outcomes(s, period, {}); expect(await ratedOf(s, period, {}, cameOf)).toMatchObject({ since: expect.any(Date) });
   });
