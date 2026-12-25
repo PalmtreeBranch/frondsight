@@ -6,7 +6,7 @@ import { count } from "../format.ts";
 import { ask, askOne } from "./ask.ts";
 import { accountSql, accountsWhere, filterLabel, groupOf, isActivity, silentSql, silentTests, type FilterKey, type Filters } from "./filters.ts";
 import { doneAt, gapsOf, isWaiting, listFunnels, stepLabel } from "./funnels.ts";
-import { accountDays, type ActiveDay } from "./timeline.ts";
+import { accountDays, stepsOf, type ActiveDay } from "./timeline.ts";
 
 export interface AccountRow {
   id: string; props: Record<string, string | number | boolean>; created_at: Date | null; first_seen_at: Date | null; last_seen_at: Date | null; excluded: boolean; channel: string | null;
@@ -93,12 +93,8 @@ export async function accountCounts(site: Site, filters: Filters = {}, pays?: Pa
 export interface TimelineEvent { id: number; ts: Date; name: string; source: string; path: string | null; props: Record<string, unknown>; user_id: string | null; revenue: number | null; currency: string | null; device: string | null; country: string | null }
 
 export async function accountTimeline(site: Site, accountId: string, options: { before?: number; limit?: number; hidePages?: boolean; user?: string } = {}): Promise<TimelineEvent[]> {
-  const params = new Params(), { before, limit = 100, hidePages, user } = options;
-  return ask<TimelineEvent>(site.id, `
-    select id, ts, name, source, path, props, user_id, revenue, currency, device, country from frondsight.events
-    where site_id = ${params.add(site.id)} and account_id = ${params.add(accountId)} ${hidePages ? "and name <> '$pageview'" : ""} ${user ? `and user_id = ${params.add(user)}` : ""}
-      ${before ? `and (ts, id) < (select ts, id from frondsight.events where id = ${params.add(before)} and site_id = $1)` : ""}
-    order by ts desc, id desc limit ${params.add(limit)}`, params.values);
+  const params = new Params(), { before, limit = 100, hidePages, user } = options, steps = stepsOf(params, site, accountId, { user, hidePages, after: before }, "e.id, e.ts, e.name, e.source, e.path, e.props, e.user_id, e.revenue, e.currency, e.device, e.country", limit);
+  return ask<TimelineEvent>(site.id, `select * from (${steps}) e order by ts desc, id desc limit ${params.add(limit)}`, params.values);
 }
 
 export interface AccountDetail {

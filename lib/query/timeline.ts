@@ -17,18 +17,29 @@ export interface WayQuestion { /** Only what this person did. */ user?: string |
 /** Nobody stays longer, and without an end Postgres would look at every visit there ever was. */
 const LONGEST = "1 day";
 
-/** Which events are asked for. */
-function wanted(params: Params, site: Site, accountId: string, { user, day, hidePages }: WayQuestion): string[] {
-  const tests = [`e.site_id = ${params.add(site.id)}`, `e.account_id = ${params.add(accountId)}`];
-  if (user) tests.push(`e.user_id = ${params.add(user)}`);
+/**
+ * The events of an account, as the inside of a `from (...) e`. Those of its visits from before somebody signed in belong to them.
+ * They carry no account, because it was not known yet, but the visit does, and it counts them among its pages.
+ *
+ * With `most` only so many are needed from one end, `after` a moment. Each half then stops early. A visit begins with something
+ * that happened, so no more visits have to be looked at than steps are needed, unless pages are left out.
+ */
+export function stepsOf(params: Params, site: Site, accountId: string, { user, day, hidePages, oldest = false, after }: WayQuestion, columns: string, most?: number): string {
+  const own = params.add(site.id), who = params.add(accountId), person = user ? params.add(user) : null, tests: string[] = [], near: string[] = [], way = oldest ? "asc" : "desc";
   if (hidePages) tests.push("e.name <> '$pageview'");
-  if (day) { const zone = params.add(site.timezone), on = params.add(day); tests.push(`e.ts >= (${on}::date)::timestamp at time zone ${zone}`, `e.ts < (${on}::date + 1)::timestamp at time zone ${zone}`); }
-  return tests;
+  if (day) {
+    const zone = params.add(site.timezone), on = params.add(day), [from, to] = [`(${on}::date)::timestamp at time zone ${zone}`, `(${on}::date + 1)::timestamp at time zone ${zone}`];
+    tests.push(`e.ts >= ${from}`, `e.ts < ${to}`); near.push(`s.last_at >= ${from}`, `s.started_at < ${to}`);
+  }
+  if (after) { const at = `from frondsight.events where id = ${params.add(after)} and site_id = ${own}`; tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id ${at})`); near.push(oldest ? `s.last_at >= (select ts ${at})` : `s.started_at <= (select ts ${at})`); }
+  const whose = (table: string) => `${table}.site_id = ${own} and ${table}.account_id = ${who}${person ? ` and ${table}.user_id = ${person}` : ""}`, rest = tests.map(test => ` and ${test}`).join(""), end = most ? ` order by e.ts ${way}, e.id ${way} limit ${most}` : "";
+  return `(select ${columns} from frondsight.events e where ${whose("e")}${rest}${end}) union all (select ${columns} from (select s.id from frondsight.sessions s where ${[whose("s"), ...near].join(" and ")}${most && !hidePages ? ` order by s.started_at ${way} limit ${most}` : ""}) s
+    join frondsight.events e on e.session_id = s.id where e.site_id = ${own} and e.account_id is null and e.user_id is null${rest}${end})`;
 }
 /** How many steps there are of it. */
 export async function countSteps(site: Site, accountId: string, asked: WayQuestion): Promise<number> {
-  const params = new Params(), tests = wanted(params, site, accountId, asked);
-  return (await askOne<{ n: number }>(site.id, `select count(*)::int as n from frondsight.events e where ${tests.join(" and ")}`, params.values))!.n;
+  const params = new Params(), steps = stepsOf(params, site, accountId, asked, "e.id");
+  return (await askOne<{ n: number }>(site.id, `select count(*)::int as n from (${steps}) e`, params.values))!.n;
 }
 
 /**
@@ -37,10 +48,9 @@ export async function countSteps(site: Site, accountId: string, asked: WayQuesti
  * Beside a payment stands who paid, because whoever may see an account may see its money.
  */
 export async function accountWay(site: Site, accountId: string, { user, day, oldest = false, hidePages, after, limit = 100 }: WayQuestion = {}): Promise<Way> {
-  const params = new Params(), tests = wanted(params, site, accountId, { user, day, hidePages }), way = oldest ? "asc" : "desc";
-  if (after) tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id from frondsight.events where id = ${params.add(after)} and site_id = $1)`);
+  const params = new Params(), way = oldest ? "asc" : "desc", steps = stepsOf(params, site, accountId, { user, day, hidePages, oldest, after }, `e.id, e.ts, e.site_id, e.account_id, e.session_id, e.name, e.source, e.path, e.props, e.user_id, e.revenue, e.currency, ${TRIAL} as trial`, limit + 1);
   const rows = await ask<Record<string, any> & { source: string }>(site.id, `select e.*, coalesce(e.session_id, (select s.id from frondsight.sessions s where ${meanwhile("e", "s")} and s.started_at > e.ts - interval '${LONGEST}' order by s.started_at desc limit 1)) as visit
-    from (select e.id, e.ts, e.site_id, e.account_id, e.session_id, e.name, e.source, e.path, e.props, e.user_id, e.revenue, e.currency, ${TRIAL} as trial from frondsight.events e where ${tests.join(" and ")} order by e.ts ${way}, e.id ${way} limit ${limit + 1}) e order by e.ts ${way}, e.id ${way}`, params.values);
+    from (select * from (${steps}) e order by e.ts ${way}, e.id ${way} limit ${limit + 1}) e order by e.ts ${way}, e.id ${way}`, params.values);
   const named = await titles(site.id), shown = rows.slice(0, limit), more = rows.length > limit;
   // Without its pages a visit may have nothing to show. It still says that somebody was there.
   const quiet = hidePages && (!after || shown.length > 0), edge = quiet && after ? await askOne<{ at: string }>(site.id, "select ts::text as at from frondsight.events where id = $1 and site_id = $2", [after, site.id]) : undefined, end = more ? shown[shown.length - 1].ts : null;
@@ -78,7 +88,7 @@ export const accountDays = (site: Site, accountId: string, user?: string | null)
   return ask<ActiveDay>(site.id, `select to_char(d, 'YYYY-MM-DD') as date, coalesce(x.events, 0) as events, coalesce(x.pages, 0) as pages, x.paid, coalesce(x.goal, false) or d::date = (select (a.created_at at time zone ${zone})::date from frondsight.accounts a where a.site_id = ${own} and a.id = ${who}) is true as goal
     from generate_series(${from}, ${today}, interval '1 day') d left join (
       select (e.ts at time zone ${zone})::date as day, count(*) filter (where e.name <> '$pageview' and ${isActivity("e")}) as events, count(*) filter (where e.name = '$pageview') as pages, sum(e.revenue) filter (where e.currency = ${params.add(site.currency)} and e.revenue <> 0)::float8 as paid, bool_or(e.name = any(${params.add([site.signup_event, aimEvent(site.aim)].filter(Boolean))}::text[])) as goal
-      from frondsight.events e where e.site_id = ${own} and e.account_id = ${who}${user ? ` and e.user_id = ${params.add(user)}` : ""} and e.ts >= ${from}::timestamp at time zone ${zone} group by 1) x on x.day = d::date order by d`, params.values);
+      from (${stepsOf(params, site, accountId, { user }, "e.ts, e.name, e.source, e.revenue, e.currency")}) e where e.ts >= ${from}::timestamp at time zone ${zone} group by 1) x on x.day = d::date order by d`, params.values);
 };
 
 export interface Until { days: number; visits: number }

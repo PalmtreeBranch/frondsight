@@ -4,7 +4,7 @@ import { signedIn } from "./signed-in.ts";
 import { siteById } from "../lib/core/sites.ts";
 import { accountCounts, listAccounts, loneUser } from "../lib/query/accounts.ts";
 import { accountText, visitText } from "../lib/query/as-text.ts";
-import { accountDays, accountVisits, accountWay, WEEKS } from "../lib/query/timeline.ts";
+import { accountDays, accountVisits, accountWay, countSteps, WEEKS } from "../lib/query/timeline.ts";
 import { findId, listVisits } from "../lib/query/visits.ts";
 import { shortId } from "../lib/names.ts";
 import { reportByName } from "../lib/reports/registry.ts";
@@ -41,6 +41,17 @@ describe("what an account did", () => {
     expect(blocks[0].steps.map(step => step.title).slice(0, 2)).toEqual(["/a", "/b"]);
     expect((await accountWay(await site(), "acme", { user: "bo" })).steps.map(step => step.title)).toEqual(["/c"]);
     expect((await accountWay(await site("s2"), "acme")).steps).toEqual([]);
+  });
+  it("shows the pages from before somebody signed in, in the visit that counts them, everywhere", async () => {
+    await insert("accounts", { site_id: "s1", id: "other", created_at: ago(500) }); const before = (n: number, at: number, name = "$pageview", path = "/") => insert("events", { site_id: "s1", session_id: id(n), visitor_id: `v${n}`, source: "browser", ts: ago(at), name, path });
+    await visit(1, 100, { pages: ["/app", "/app/team", "/app/plan"], user: "ann" }); await before(1, 102, "$pageview", "/pricing"); await before(1, 101, "$pageview", "/login"); await sql("update frondsight.sessions set started_at = $2, pageviews = 5 where id = $1", [id(1), ago(102)]);
+    // Of a visit of nobody and of one that belongs to another account, nothing is shown here.
+    await visit(2, 90, { pages: ["/stranger"], account: null }); await visit(3, 80, { pages: ["/theirs"], account: "other" }); await before(3, 81, "$pageview", "/theirs-before"); await visit(4, 70, { pages: ["/bo"], user: "bo" }); await before(4, 71, "$pageview", "/bo-before");
+    const here = await site(), all = ["/pricing", "/login", "/app", "/app/team", "/app/plan", "/bo-before", "/bo"], titlesOf = ({ steps }: { steps: { title: string }[] }) => steps.map(step => step.title), way = await accountWay(here, "acme", { oldest: true });
+    expect(titlesOf(way)).toEqual(all); expect(blocksOf(way, "UTC", true).map(({ head, steps }) => [head!.user, head!.pages, steps.length])).toEqual([["ann", 5, 5], ["bo", 1, 2]]); expect(way.steps[0]).toMatchObject({ user: null, visit: id(1) }); expect(titlesOf(await accountWay(here, "acme"))).toEqual(all.toReversed());
+    expect(titlesOf(await accountWay(here, "acme", { user: "ann", oldest: true }))).toEqual(all.slice(0, 5)); expect(await countSteps(here, "acme", {})).toBe(7); expect(await countSteps(here, "acme", { user: "bo" })).toBe(2); expect((await accountDays(here, "acme")).reduce((sum, one) => sum + one.pages, 0)).toBe(7);
+    for (const oldest of [true, false]) { const seen: string[] = []; for (let after: number | undefined, more = true; more;) { const part = await accountWay(here, "acme", { oldest, after, limit: 2 }); seen.push(...titlesOf(part)); after = Number(part.steps.at(-1)!.id); more = part.more; } expect(seen).toEqual(oldest ? all : all.toReversed()); }
+    const { timeline, visits } = await reportByName("get_account")!.run(here, { account_id: "acme" }, ALL) as any; expect(timeline.map((step: any) => step.path)).toEqual(all.toReversed()); expect(visits).toHaveLength(2); expect(((await reportByName("get_visit")!.run(here, { visit_id: id(1) }, ALL)) as any).entries.map((entry: any) => entry.path)).toEqual(all.slice(0, 5)); expect(await accountText(here, "acme")).toContain("/pricing");
   });
   it("goes on where it stopped, in both directions, and says nothing twice", async () => {
     for (let n = 0; n < 7; n++) await event(`e${n}`, new Date("2026-03-03T12:00:00Z"));
