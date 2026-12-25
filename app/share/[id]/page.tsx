@@ -73,10 +73,11 @@ export default async function Shared({ params, searchParams }: { params: Params;
   if (!shown.any) return <SharedFrame><Page {...frame} actions={tabs}><p className={ui.hint}>Nothing has been counted yet.</p></Page></SharedFrame>;
   const called = filters.event ? await titles(site.id) : {}, chosen = (Object.keys(filters) as FilterName[]).map(key => ({ key, label: filterLabel(key as Parameters<typeof filterLabel>[0]), values: namedIn(filters, key).map(value => ({ value, label: isDimension(key) || key === "page" ? valueLabel(key as Parameters<typeof valueLabel>[0], value) : eventTitle(value, called) })) }));
   if (shown.few) return <SharedFrame><Page {...frame}><Chosen filters={chosen} /><p className={ui.hint}>Fewer than {CROWD} visitors a day fit these filters. A shared page says nothing about so few.</p></Page></SharedFrame>;
-  const paid = shown.results.some(({ key }) => key === "customers" || key === "revenue" || key === "recurring"), shared = { address: `/share/${id}/list`, still: !shows.includes("filter"), results: shown.results, aim: shown.aim, currency: site.currency };
+  const paid = shown.results.some(({ key }) => key === "customers" || key === "revenue" || key === "recurring"), shared = { address: `/share/${id}/list`, still: !shows.includes("filter"), results: shown.results, aim: shown.aim, currency: site.currency, gaps: shown.gaps };
   return <SharedFrame><Page {...frame}>
     <Chosen filters={chosen} />
-    <MetricBoard label={shown.results.length ? "Visits and what they brought" : "Numbers"} metrics={shown.metrics} results={shown.results} aim={shown.aim} since={shown.since} {...shown.board} period={{ ...chartPeriod(range, site.timezone), start: undefined }} currency={site.currency} />
+    <MetricBoard label={shown.results.length ? "Visits and what they brought" : "Numbers"} metrics={shown.metrics} results={shown.results} aim={shown.aim} since={shown.since} {...shown.board} turns={shown.turns} period={{ ...chartPeriod(range, site.timezone), start: undefined }} currency={site.currency} />
+    {shown.lines.map(line => <p key={line} className={ui.hint}>{line}</p>)}
     {shown.apart && <p className={ui.hint}>The amounts are in {site.currency}. What was paid in another currency is not in them.</p>}
     {shown.lists.length > 0 && <>
       <BreakdownGrid>{cards.map((card, i) => <BreakdownCard key={card.name} {...shared} {...card} by={card.tabs[0].key} first={{ address: `/share/${id}`, come: Promise.resolve({ list: shown.lists[i] }) }} />)}</BreakdownGrid>

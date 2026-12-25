@@ -1,3 +1,5 @@
+import { aheadTo, pastSql, toldBy, visitsSince } from "../history/read.ts";
+import { gapsOf, linesOf, turnPoints, undrawnPoints } from "../history/words.ts";
 import { aimEvent, mainResult, resultsOf, type Result } from "../aim.ts";
 import { cardsOf, type Card } from "../cards.ts";
 import { Params } from "../core/db.ts";
@@ -63,8 +65,9 @@ export async function sharedFilters({ site, shows }: Pick<Asked, "site" | "shows
 const unsaidEvents = async (site: Pick<Site, "id">): Promise<Set<string>> => new Set([...PAYING, ...(await hiddenEvents(site.id))]);
 async function isFew(site: Site, range: Range, filters: Filters): Promise<boolean> {
   if (!Object.keys(filters).length) return false;
-  const params = new Params(), zone = params.add(site.timezone), where = sessionWhere(params, site.id, range.from, range.to, filters);
-  const day = await askOne<{ n: number }>(site.id, `select coalesce(max(n), 0)::int as n from (select count(distinct s.visitor_id) as n from frondsight.sessions s where ${where} group by (s.started_at at time zone ${zone})::date) d`, params.values);
+  // The same days are read from totals as in the numbers themselves.
+  const ahead = await aheadTo(site, range, { filters }), params = new Params(), zone = params.add(site.timezone), where = sessionWhere(params, site.id, visitsSince(site, range.from, ahead), range.to, filters), past = pastSql(params, site, range, { filters, ahead });
+  const day = await askOne<{ n: number }>(site.id, `select coalesce(max(n), 0)::int as n from (select count(distinct s.visitor_id) as n from frondsight.sessions s where ${where} group by (s.started_at at time zone ${zone})::date union all select sum(d.visitors) from ${past.from} group by d.day) d`, params.values);
   return day!.n < CROWD;
 }
 
@@ -112,6 +115,7 @@ async function rowsOf({ site, viewer }: Asked, range: Range, key: BreakdownKey, 
 export type SharedOverview = { any: false } | { any: true; few: true } | {
   any: true; few?: undefined; /** The amounts are left out, because the page is narrowed. */ unpaid: boolean; /** Something was paid in another currency and is in no sum. How much is not said, because it can be a single payment. */ apart: boolean; /** Whether visits were ever recorded, and not only what a server told. */ seen: boolean;
   metrics: { key: string; label: string; unit: "count" | "number" | "percent" | "seconds" | "money"; lowerIsBetter?: boolean; hint?: string }[]; results: Result[]; /** The day of the first visit, when the period began sooner. Rates count from there. */ since?: string; aim: string | null;
+  /** What has to be said about days that are kept as totals. */ lines: string[]; turns: { at: number; text: string }[]; gaps: ReturnType<typeof gapsOf<BreakdownKey>>;
   board: ReturnType<typeof boardOf>; /** The first list of each card. */ lists: ListRow[][];
 };
 /**
@@ -124,12 +128,13 @@ export const sharedOverview = (it: Asked, range: Range, cards: Card[], filters: 
   if (!any) return { any };
   if (await isFew(site, range, filters)) return { any, few: true };
   const [web, came, past] = await Promise.all([webOverview(site, range, filters), results.length ? outcomes(site, range, { by: keys, filters, goal, payers: true }) : null, results.length && held ? outcomes(site, before(range), { filters, goal }) : null]), [part, pastPart] = await Promise.all([came && ratedOf(site, range, { filters, goal }, came), past && ratedOf(site, before(range), { filters, goal }, past)]);
-  const [apart, ...lists] = await Promise.all([results.some(({ unit }) => unit === "money") ? missingIn(site, range) : null, ...keys.map(key => rowsOf(it, range, key, filters, 11, results, goal, came))]);
-  const board = boardOf(range, web, came, past, { came: part, past: pastPart }), shown = new Set<string>([...METRICS.map(({ key }) => key), "imported", ...results.flatMap(result => [result.key, `of:${result.key}`, ...(result.parts?.map(part => part.key) ?? [])])]);
+  const [told, was, apart, ...lists] = await Promise.all([toldBy(site, range, { filters }), held ? toldBy(site, before(range), { filters }) : null, results.some(({ unit }) => unit === "money") ? missingIn(site, range) : null, ...keys.map(key => rowsOf(it, range, key, filters, 11, results, goal, came))]);
+  const board = boardOf(range, web, came, past, { came: part, past: pastPart, unknown: undrawnPoints(range, site, told, was) }), shown = new Set<string>([...METRICS.map(({ key }) => key), "imported", ...results.flatMap(result => [result.key, `of:${result.key}`, ...(result.parts?.map(part => part.key) ?? [])])]);
   // The numbers of what is left out must not travel along unseen.
   const only = (values: Record<string, number>) => Object.fromEntries(Object.entries(values).filter(([key]) => shown.has(key)));
   return {
     any, unpaid, apart: !!apart, seen, metrics: seen ? METRICS : results.map(({ key, label, unit, hint }) => ({ key, label, unit, hint })), results: seen ? results : [], since: sinceText(part, web.totals.visitors, site.timezone), aim: mainResult(results, site.aim),
+    lines: seen ? linesOf({ now: told, was, filters, per: range.bucket, noun: site.account_noun }).map(({ text }) => text) : [], turns: seen ? turnPoints(range, site, told) : [], gaps: gapsOf(told, cards.flatMap(({ tabs }) => tabs.map(({ key }) => key)), filters),
     board: { totals: only(board.totals), previousTotals: only(board.previousTotals), points: board.points.map(point => ({ ...point, values: only(point.values), previous: only(point.previous) })) }, lists,
   };
 });

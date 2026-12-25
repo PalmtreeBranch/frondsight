@@ -1,8 +1,9 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
+import { pastSums, whoCounted } from "../history/read.ts";
 import { PROVIDERS } from "../payments/names.ts";
 import { ask, askOne } from "./ask.ts";
-import { accountSql, besideAccount, filterSql, notExcluded, testsOf, unseen, unseenTests, visitOf, visitsAround, type FilterName, type Filters } from "./filters.ts";
+import { accountSql, besideAccount, filterSql, notExcluded, testsOf, unseen, unseenTests, visitOf, visitsAround, withSegment, type FilterName, type Filters } from "./filters.ts";
 import { visitorsSql } from "./people.ts";
 import type { Range } from "./range.ts";
 
@@ -10,8 +11,9 @@ import type { Range } from "./range.ts";
 export type Counted = "visitors" | "accounts" | "events";
 export interface Fit { /** How many fit all filters. */ all: number; /** The filter without which the most fit, and how many. Null when it does not help to leave out one. A segment is taken away as a whole. */ without: { name: FilterName | "segment"; count: number } | null; /** Whether there is anything without filters. */ some: boolean }
 
-/** Asked only when a page has nothing to show: which filter is in the way. Everything is read once, with what each filter says about it. `named` is the one event that a page is about. */
-export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, what: Counted, named?: string): Promise<Fit> {
+export interface Asks { /** The one event that a page is about. */ named?: string; /** The page counts days that have only totals as well. One of single visits does not, and what it cannot show is no way out. */ sums?: boolean }
+/** Asked only when a page has nothing to show: which filter is in the way. Everything is read once, with what each filter says about it. */
+export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, filters: Filters, what: Counted, { named, sums = false }: Asks = {}): Promise<Fit> {
   const all = testsOf(filters), names = all.map(item => item.name), own = names.filter((_, i) => !all[i].segment), parts: { name: FilterName | "segment"; of: number[] }[] = [...own.map((name, i) => ({ name, of: [i] })), ...(own.length < names.length ? [{ name: "segment" as const, of: names.map((_, i) => i).slice(own.length) }] : [])], params = new Params(), id = params.add(site.id), many = what === "visitors" ? visitorsSql("v") : "count(*)";
   if (!names.length) return { all: 0, without: null, some: false };
   // Accounts are asked for without a time, and Postgres refuses a parameter that stands nowhere.
@@ -34,8 +36,9 @@ export async function fitWithout(site: Site, range: Pick<Range, "from" | "to">, 
   } else asked = `v as materialized (${what === "visitors" ? rows(filterSql(params, site.id, filters, "s", from), "s", table, where, "s.visitor_id, s.user_id, ") : rows(accountSql(params, site.id, filters, "a"), "a", table, where)})`;
   const found = (await askOne<{ all: number; each: number[]; some: boolean }>(site.id, `with ${asked}
     select (select ${many} from v where ${rest(-1)})::int as all, array[${parts.map((_, i) => `(select ${many} from v where ${rest(i)})`).join(", ")}]::int[] as each, exists (select from ${table} where ${where}) as some`, params.values))!;
-  const most = Math.max(...found.each);
-  return { all: found.all, without: most > found.all ? { name: parts[found.each.lastIndexOf(most)].name, count: most } : null, some: found.some };
+  const past = what === "accounts" || !(await whoCounted(site, range)).length ? null : await summed(site, range, sums ? parts.map(({ name }) => leftOf(filters, name)) : []);
+  const each = found.each.map((n, i) => n + (past?.[i + 1] ?? 0)), most = Math.max(...each);
+  return { all: found.all, without: most > found.all ? { name: parts[each.lastIndexOf(most)].name, count: most } : null, some: found.some || !!past?.[0] };
 }
 
 /** Where events come from that no browser ever sent, so that they belong to no visit. Null when one of them did come from a browser, or never came. */
@@ -46,3 +49,7 @@ export async function neverSeen(siteId: string, events: string[]): Promise<strin
   const sources = new Set(rows.flatMap(row => row.sources)), all = (names: string[]) => [...sources].every(source => names.includes(source));
   return all(Object.keys(PROVIDERS)) ? "your payment provider" : all(["sync"]) ? "your database" : all(["server"]) ? "your server" : "your server or your payment provider";
 }
+/** The filters without this one, or without those of the segment. */
+const leftOf = (filters: Filters, name: FilterName | "segment"): Filters => Object.fromEntries(Object.entries(filters).filter(([key]) => (name === "segment" ? !withSegment(key) : key !== name)));
+/** The visitors in totals by day: all of them, and those that pass each of these. No total can say two things at once, so such a one adds nobody. */
+const summed = (site: Site, range: Pick<Range, "from" | "to">, each: Filters[]) => Promise.all([{}, ...each].map(async filters => Number((await pastSums(site, range, { filters }))[0]?.visitors ?? 0)));

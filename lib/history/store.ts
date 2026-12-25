@@ -396,6 +396,8 @@ export async function takeBack(site: Site, id: number, { forMs = 20_000, refused
   return true;
 }
 
+/** Where a sum goes. No sum knows the first page of its visits, so one of our own that stands under the channel of a rule for first pages stays there for as long as there is such a rule. */
+const channelOf = (rules: ChannelRule[], row: { own: boolean; channel: string | null; auto_channel: string | null } & Record<"referrer_host" | "utm_source" | "utm_medium" | "utm_campaign", string | null>) => rules.find(rule => (rule.field === "landing_path" ? row.own && rule.channel === row.channel : ruleFor([rule], row)))?.channel ?? row.auto_channel;
 /** After the rules for channels were changed, the sources of imports stand under them too. Some days at a time, like every other row. Gives back how many rows moved. */
 export async function sortImported(siteId: string, rules: ChannelRule[]): Promise<number> {
   let moved = 0;
@@ -403,8 +405,8 @@ export async function sortImported(siteId: string, rules: ChannelRule[]): Promis
     const first: string = from, [some, next] = await step(siteId, async (db): Promise<[number, string | null]> => {
       const { day } = (await db.query("select min(day)::text as day from frondsight.imported where site_id = $1 and kind = 'source' and day >= $2", [siteId, first])).rows[0];
       if (!day) return [0, null];
-      const { rows } = await db.query("select d.channel, d.auto_channel, d.referrer_host, d.utm_source, d.utm_medium, d.utm_campaign, array_agg(d.id) as ids from frondsight.imported d where d.site_id = $1 and d.kind = 'source' and d.day between $2 and $3 and not d.rest group by 1, 2, 3, 4, 5, 6", [siteId, day, moveDay(day, 30)]);
-      const wrong = rows.map(row => ({ ids: row.ids as number[], channel: ruleFor(rules, row) ?? row.auto_channel, had: row.channel })).filter(({ channel, had }) => channel !== had);
+      const { rows } = await db.query("select i.source = 'own' as own, d.channel, d.auto_channel, d.referrer_host, d.utm_source, d.utm_medium, d.utm_campaign, array_agg(d.id) as ids from frondsight.imported d join frondsight.imports i on i.id = d.import_id where d.site_id = $1 and d.kind = 'source' and d.day between $2 and $3 and not d.rest group by 1, 2, 3, 4, 5, 6, 7", [siteId, day, moveDay(day, 30)]);
+      const wrong = rows.map(row => ({ ids: row.ids as number[], channel: channelOf(rules, row), had: row.channel })).filter(({ channel, had }) => channel !== had);
       if (wrong.length) await db.query("update frondsight.imported d set channel = x.channel from unnest($1::bigint[], $2::text[]) as x (id, channel) where d.id = x.id", [wrong.flatMap(({ ids }) => ids), wrong.flatMap(({ ids, channel }) => ids.map(() => channel))]);
       return [wrong.reduce((sum, { ids }) => sum + ids.length, 0), moveDay(day, 31)];
     });

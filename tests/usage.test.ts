@@ -512,7 +512,9 @@ describe("the doors that want a key, on a hosted install", () => {
   });
   it("go back to the last day of a month that is shorter than this one, like what deletes old data", () => {
     const now = at("2026-03-31T12:00:00Z"), site = { retention_months: 13 }, order = (iso: string) => ({ ts: at(iso), name: "order", revenue: null });
-    expect([tooOld(site, order("2025-02-28T11:00:00Z"), now), tooOld(site, order("2025-02-28T13:00:00Z"), now), tooOld(site, order("2025-03-01T00:00:00Z"), now)]).toEqual([true, false, false]);
+    expect([tooOld(site, order("2025-02-27T23:00:00Z"), now), tooOld(site, order("2025-02-28T00:00:00Z"), now), tooOld(site, order("2025-03-01T00:00:00Z"), now)]).toEqual([true, false, false]);
+    // The day begins where the site is, and what went once is not taken in again.
+    expect(tooOld({ ...site, timezone: "Europe/Stockholm" }, order("2025-02-27T23:00:00Z"), now)).toBe(false); expect(tooOld({ ...site, gone_until: at("2025-06-01T00:00:00Z") }, order("2025-05-31T23:00:00Z"), now)).toBe(true);
     expect(tooOld({ retention_months: null }, order("2001-01-01T00:00:00Z"), now)).toBe(false);
   });
   it("stay open for a customer whose script is being flooded", async () => {

@@ -22,7 +22,7 @@ import { resolveRange } from "../lib/query/range.ts";
 /* Payments and subscriptions from somebody's own server, in our words and in those of DataFast, and taking payments out again. */
 afterAll(stop);
 let key = "", browser: Browser;
-beforeEach(async () => { await reset(); await makeSite("s1", { currency: "USD" }); browser = new Browser(); key = await keyTo("s1", "send", "delete"); });
+beforeEach(async () => { await reset(); await makeSite("s1", { currency: "USD" }); browser = new Browser(); key = await keyTo("s1", "send", "remove"); });
 
 const ask = async (route: (request: Request, more?: any) => Promise<Response>, method: string, body?: unknown, query = "", more?: unknown) => {
   const answer = await browser.run(() => route(new Request(`http://localhost/api${query}`, { method, headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }), more));

@@ -57,7 +57,7 @@ export const exclusionChanges: Change[] = [
     },
   },
   {
-    name: "remove_visits", title: "Remove visits", right: "delete", destroys: true,
+    name: "remove_visits", title: "Remove visits", right: "remove", destroys: true,
     input: object({ ...period, ...narrowBy("visits"), short: { type: "boolean", description: "Only visits of one page that lasted less than a second. Default false." }, confirm: { type: "string", description: "The name of the site, written out. Not needed with dry." } }, ["from", "to"]),
     description: `Removes visits that should never have been counted, such as fake ones, with their page views and events, for good. Payments, leads and what a server sent stay, without the visit, and accounts keep where they came from. The month of a plan does not get the events back. list_exclusions says how far it is. ${dryly}`,
     async run(site, args, _by, { dry }) {
@@ -66,7 +66,7 @@ export const exclusionChanges: Change[] = [
     },
   },
   {
-    name: "delete_events", title: "Delete an event", right: "delete", destroys: true,
+    name: "delete_events", title: "Delete an event", right: "remove", destroys: true,
     input: object({ ...period, event: { type: "string", description: "The name of the event as it is sent, from list_events." }, visitor: { type: "string", description: "Only those of one visitor, by the id that the script keeps in the browser of somebody who agreed, as frondsight_id." }, confirm: { type: "string", description: "The name of the event, written out. Not needed with dry." } }, ["from", "to", "event"]),
     description: `Deletes one event between two days, such as a test, for good. Not for payments, subscriptions, leads and page views, and not for what a connected database or payment company would bring back. Visits and accounts stay. list_exclusions says how far it is. ${dryly}`,
     async run(site, { from, to, event, visitor, confirm }, _by, { dry }) {

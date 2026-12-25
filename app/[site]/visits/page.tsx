@@ -14,6 +14,7 @@ import { Badge } from "@/components/arc/badge/badge";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { Icon } from "@/components/arc/lib/icons";
+import { VisitsSince } from "@/components/app/visits-since";
 import { can } from "@/lib/auth/roles.ts";
 import { date, dateTime, duration, flag, money, several } from "@/lib/format.ts";
 import { carry, withQuery } from "@/lib/href.ts";
@@ -32,6 +33,7 @@ export default async function Visits({ params, searchParams }: { params: Promise
   const paid = visits.some(visit => visit.paid), likely = visits.some(visit => visit.chance), did = visits.some(visit => visit.did.length), one = aboutOne(filters), name = account ? visits[0]?.account?.name ?? account : user ? shortId(user) : visits[0]?.name ?? "one browser";
   return <Page title="Visits" lead="Names are made up here. A visitor gets another one every day, unless they signed in or agreed to be recognised." actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <FilterBar {...bar} />
+    <VisitsSince site={site} range={range} />
     <FindId failed={find ? "Nothing is stored under this id. A made-up name cannot be found, because it is stored nowhere." : undefined} first={find ?? ""} />
     {whose && <p className={ui.hint}>Only visits of {name}. <Link className={ui.link} href={withQuery(path, query, { account: null, user: null, visitor: null, after: null })}>Show everybody</Link></p>}
     {visits.length ? <Table label="Visits" head={[{ label: "Visitor" }, { label: "Came from" }, { label: "Pages" }, ...(did ? [{ label: "What happened" }] : []), ...(one ? [{ label: "Time to it", num: true }, { label: "Done at" }] : []), { label: "Length", num: true }, ...(paid ? [{ label: "Has paid", num: true }] : []), ...(likely ? [{ label: "Likely to pay" }] : []), { label: "Started" }]}>

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import type { Site } from "../lib/core/sites.ts";
 import { touchAccount } from "../lib/ingest/identity.ts";
 import { recordServerEvents } from "../lib/ingest/record.ts";
-import { saveSubscription } from "../lib/ingest/subscriptions.ts";
+import { saveSubscription, settlePlanned } from "../lib/ingest/subscriptions.ts";
 import { save, settlePage, type Keeping } from "../lib/payments/keep.ts";
 import type { Bill, Dispute, Other, Payment, Refund, Subscribed, Told } from "../lib/payments/types.ts";
 import { storing } from "../lib/usage/meter.ts";
@@ -28,7 +28,7 @@ const paid = (id: string, days: number, more: Partial<Payment> = {}): Payment =>
 const plan = (id: string, days: number, more: Partial<Subscribed> = {}): Subscribed => ({ ...nobody, customer: "c1", id, at: ago(days), status: "active", products: [{ id: "p1", name: "Pro" }], currency: "USD", monthly: 49, interval: "month", quantity: 1, startedAt: ago(days), trialEndsAt: null, canceledAt: null, endsAt: null, endedAt: null, pausedAt: null, why: null, lasting: [], before: null, test: false, ...more });
 const back = (id: string, payment: string, days: number, amount: number, more: Partial<Refund> = {}): Refund => ({ id, at: ago(days), amount, currency: "USD", payment, customer: "c1", state: "done", test: false, ...more });
 const bank = (id: string, payment: string, days: number, amount: number, state: Dispute["state"] = "lost"): Dispute => ({ id, at: ago(days), amount, currency: "USD", payment, customer: "c1", state, test: false });
-const bill = (subscription: string, days: number, monthly: number, name: string | null = "Pro"): Bill => ({ subscription, at: ago(days), monthly, plan: name, currency: "USD" });
+const bill = (subscription: string, days: number, monthly: number | null, name: string | null = "Pro"): Bill => ({ subscription, at: ago(days), monthly, plan: name, currency: "USD" });
 
 /** A page that was read with the key, and a message that came by itself. */
 const read = (more: Partial<Told>, options: Keeping = {}, provider: Other = "polar") => save(site, provider, told(more), { sure: true, ...options });
@@ -47,6 +47,33 @@ describe("the first payment of a subscription", () => {
     // Before the change it was another plan, and nobody says which.
     expect((await rows()).map(row => row.props.plan)).toEqual([undefined, undefined, "Pro", "Pro"]);
     expect((await sql("select props from frondsight.events where name = 'subscription_started'"))[0].props).toMatchObject({ trial: true, monthly: 49 });
+  });
+  it("wins a customer after a trial, whichever of the two messages comes first, and nobody is won without it", async () => {
+    const won = async () => (await sql("select account_id, ts, props from frondsight.events where name = 'subscription_started' order by ts, props ->> 'customer'")).map(row => [row.props.customer, row.ts, row.props.trial]), over = (id: string, customer: string, more: Partial<Subscribed> = {}) => ({ ...trial(14.02, { customer, ...more }), id }), end = ago(.02);
+    await hear({ subscriptions: [over("a", "c1"), over("b", "c2"), over("c", "c3", { status: "late" })] }); expect(await won()).toEqual([]);
+    await hear({ payments: [paid("o1", .01, { subscription: "a", reason: "renewal" })] }); expect(await won()).toEqual([["polar:c1", end, true]]);
+    // Whatever else the same customer pays for says nothing about it.
+    await hear({ payments: [paid("t1", .01, { customer: "c2" }), paid("t2", .01, { customer: "c2", subscription: "other", reason: "renewal" })] }); await hear({ subscriptions: [over("b", "c2", { quantity: 2 })] }); expect(await won()).toHaveLength(1);
+    await hear({ subscriptions: [over("d", "c4", { status: "trial" })] }); await hear({ payments: [paid("o4", .01, { customer: "c4", subscription: "d", reason: "renewal" })] }); expect(await won()).toHaveLength(1);
+    await hear({ subscriptions: [over("d", "c4")] }); expect(await won()).toEqual([["polar:c1", end, true], ["polar:c4", end, true]]);
+    // By the days that a provider names, the trial can end some hours after it asked for the money.
+    await hear({ payments: [paid("o5", .1, { customer: "c5", subscription: "e", reason: "renewal" })] }); await hear({ subscriptions: [over("e", "c5")] }); expect((await won()).at(-1)).toEqual(["polar:c5", end, true]);
+    // The card has money again, and which payment that was, nobody told.
+    vi.setSystemTime(new Date(NOW.getTime() + 3 * DAY)); await hear({ subscriptions: [over("c", "c3", { at: new Date(NOW.getTime() + 3 * DAY) })] });
+    expect((await won()).at(-1)).toEqual(["polar:c3", new Date(NOW.getTime() + 3 * DAY), true]);
+    // A day later the word of the provider is enough. A tidy night writes that down.
+    await storing(site, db => settlePlanned(db, "s1", new Date())); expect((await won()).map(([customer]) => customer)).toEqual(["polar:c1", "polar:c4", "polar:c5", "polar:c2", "polar:c3"]);
+  });
+  it("is not what a trial of one day costs when it begins", async () => {
+    const day = { subscriptions: [plan("sub", 1.02, { at: ago(0), trialEndsAt: ago(.02) })] }, started = () => sql("select ts from frondsight.events where name = 'subscription_started'");
+    await read({ ...day, payments: [paid("fee", 1.02, { subscription: "sub", reason: "new", amount: 1 })] }); await read(day); expect(await started()).toEqual([]);
+    await read({ payments: [paid("o1", .01, { subscription: "sub", reason: "renewal" })] }); expect(await started()).toEqual([{ ts: ago(.02) }]);
+  });
+  it("can be for a part of a month, and is told once however often its bill is read", async () => {
+    const left = plan("sub", 40, { at: ago(20), status: "ended", trialEndsAt: ago(26), canceledAt: ago(20), endedAt: ago(20) }), page = { subscriptions: [left], payments: [paid("o1", 26, { subscription: "sub", reason: "change", amount: 12 })], bills: [bill("sub", 40, 0), bill("sub", 26, null)] };
+    const told = () => sql("select id, name, ts from frondsight.events where name like 'subscription%' and name <> 'subscription_canceled' order by ts");
+    await read(page); const first = await told(); expect(first).toMatchObject([{ name: "subscription_started", ts: ago(26) }, { name: "subscription_ended", ts: ago(20) }]);
+    await read(page); expect(await told()).toEqual(first);
   });
   it("is found out at the end, when the newest page comes first", async () => {
     await read({ subscriptions: [trial(100)] }, { past: true });

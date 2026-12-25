@@ -2,6 +2,7 @@ import { AskAdmin } from "@/components/app/ask-admin";
 import { SingleVisits } from "@/components/settings/single-visits";
 import { ScoreSettings } from "@/components/settings/score";
 import { can, type Right } from "@/lib/auth/roles.ts";
+import { keptTotals } from "@/lib/history/totals.ts";
 import { scoreOn } from "@/lib/insights/score.ts";
 import { ratingOf } from "@/lib/insights/shown.ts";
 import { isIP } from "node:net";
@@ -30,6 +31,7 @@ import { keyPlace } from "@/components/settings/key-rows.ts";
 import { NewKey } from "@/components/settings/keys";
 import { NotificationSettings } from "@/components/settings/notifications";
 import { countingOf } from "@/lib/money/counted.ts";
+import { Keep } from "@/components/settings/keep";
 import { DeleteSite, SiteForm } from "@/components/settings/site";
 import { PaymentSettings } from "@/components/settings/payments";
 import { OneVisitor } from "@/components/settings/one-visitor";
@@ -85,10 +87,11 @@ export default async function Settings({ params, searchParams }: { params: Promi
   const asked = there.find(item => item.value === (WAS[text(query.tab) ?? ""] ?? text(query.tab)))?.value, barred = asked && !tabs.some(item => item.value === asked) ? asked : null, tab = barred ? "" : asked ?? first;
   return <Page narrow title="Settings" lead={hosted() && member.all && <>These are for this site. Its plan and its people are on <Link className={ui.link} href={`/workspace/${site.workspace_id}`}>the page of your workspace</Link>.</>}><div className={ui.tableScroll}><QueryTabs name="tab" label="Section" fallback={first} value={tab} options={tabs} /></div>
     {barred && <p className={ui.card}><AskAdmin workspace={site.workspace_id} right={neededFor(barred)} /></p>}
-    {tab === "site" && <><SiteForm key={site.id} ask={can(member.role, "plan") ? undefined : <AskAdmin workspace={site.workspace_id} right="plan" />} counting={await countingOf(site.id)} nouns={plural(site.account_noun)} events={(await known(site.id)).events} most={hosted() ? HISTORY_MONTHS : undefined} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, convert: site.convert, own_accounts: site.own_accounts, accounts_fixed: site.accounts_fixed, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, retention_months: site.retention_months, short_days: site.short_days, aim: site.aim }} />
+    {tab === "site" && <><SiteForm key={site.id} guard={!hosted() && can(member.role, "plan")} counting={await countingOf(site.id)} nouns={plural(site.account_noun)} events={(await known(site.id)).events} site={{ id: site.id, name: site.name, hostnames: site.hostnames.map(domainToUnicode), timezone: site.timezone, currency: site.currency, convert: site.convert, own_accounts: site.own_accounts, accounts_fixed: site.accounts_fixed, account_noun: site.account_noun, signup_event: site.signup_event, account_label_prop: site.account_label_prop, account_link_template: site.account_link_template, privacy_guard: site.privacy_guard, short_days: site.short_days, aim: site.aim }} />
       <ScoreSettings siteId={site.id} on={scoreOn(site)} noun={site.account_noun} nouns={plural(site.account_noun)} text={(await ratingOf(site))?.text} />
       <SingleVisits siteId={site.id} on={site.single_visits} />
       <Section title="History from another tool"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Bring your history</strong><span className={ui.hint}>What DataFast, Plausible, Google Analytics, Umami or any other tool counted before FrondSight.</span></div><LinkButton href={`/${site.id}/import`} variant="secondary">Open</LinkButton></div></div></Section>
+      <Keep key={`${site.retention_months} ${site.keep_totals}`} siteId={site.id} name={site.name} months={site.retention_months ?? 0} totals={site.keep_totals} most={hosted() ? HISTORY_MONTHS : undefined} kept={await keptTotals(site.id)} ask={can(member.role, "plan") ? undefined : <AskAdmin workspace={site.workspace_id} right="plan" />} gone={can(member.role, "remove") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} />
       <Section title="Delete"><div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>Delete this site</strong><span className={ui.hint}>{hosted() ? `It closes at once, and its data is deleted ${CLOSE_DAYS} days later.` : "Removes all of its data for good."}</span>{!can(member.role, "delete") && <span className={ui.hint}><AskAdmin workspace={site.workspace_id} gone /></span>}</div>{can(member.role, "delete") && <DeleteSite siteId={site.id} name={site.name} left={leftOf((await settledNames([site.id])).map(row => row.name))} />}</div></div></Section></>}
     {tab === "install" && <Install siteId={site.id} stopped={(await refusal(site, "browser"))?.text} origin={origin} signup={site.signup_event} noun={site.account_noun} member={member} editable={editable} workspace={site.workspace_id} joined={site.joined} own={site.hostnames} />}
     {tab === "database" && <DatabaseSettings site={site} member={member} />}

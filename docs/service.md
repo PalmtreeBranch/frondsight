@@ -513,6 +513,7 @@ Besides the reading, the alerts and the care for workspaces there is small work 
 | `notes-words` | Looks for the domains and names of customers on Hacker News and Bluesky, every word once an hour. | No new mentions from there. |
 | `payments` | Reads payments and subscriptions from Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. | Nothing new comes in from them. It goes on where it stopped. |
 | `twice` | Looks once a day whether a payment stands there twice, from a customer's own server and from the company that took the money. It takes nothing away. A person says which of the two counts. | Nobody hears that a payment counts twice. |
+| `history` | Adds up the finished days of sites with 250,000 page views and events a month or more. | Nothing is lost: long periods are counted from the visits, which takes longer. |
 | `remove` | Takes out the visits, events or payments that a customer no longer wants to have counted, a few thousand at a time. | What they chose goes on being counted. It goes on where it stopped. |
 | `shield` | Works out once a night how many visits each hour of a week usually brings to a site, by which a rush of made-up ones is noticed, and tells the customer when spam protection went on by itself. | Spam protection still goes on, by what was usual before, and nobody hears of it. A new site has to be flooded with more before it does. |
 | `icon` | Fetches the picture of each site from its first domain, as a browser does for its tabs. A new site is asked every day, one without a picture once a month after that, and one with a picture every three months. | New sites show the first letter of their name. |
@@ -747,4 +748,4 @@ What changes for its people:
 - **Settings → Team** and **Settings → Server** are gone. People stand on the page of the workspace, and the server is looked after with the commands of this page.
 - Alerts by mail go only to people of the workspace. Any other address stops getting them.
 - Databases that were connected through a setting of the server go on being read. New ones are connected by their address.
-- New sites keep their visits for 24 months.
+- New sites keep their visits for 24 months, and their totals by day after that.

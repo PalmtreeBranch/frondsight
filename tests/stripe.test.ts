@@ -139,6 +139,19 @@ describe("the past", () => {
     expect(await all()).toBe(before);
   });
 
+  it("finds a first payment after a trial that was for a part of a month", async () => {
+    await makeSite(); product("prod_basic", "Basic"); const plan = price(29900, { product: "prod_basic" }), trial = { trial_start: seconds("2026-11-28"), trial_end: seconds("2026-12-12") };
+    const [late, left] = [{ status: "past_due" }, { status: "canceled", canceled_at: seconds("2026-12-18"), ended_at: seconds("2026-12-18") }].map(more => {
+      const buyer = shop.add("/v1/customers", customer("2026-11-28")), sub = shop.add("/v1/subscriptions", subscription(buyer, [[plan]], "2026-11-28", { ...trial, ...more }));
+      shop.add("/v1/invoices", invoice(sub, [{ amount: 0, from: "2026-11-28", to: "2026-12-12", price: plan }], { billing_reason: "subscription_create" }), invoice(sub, [{ amount: 1200, from: "2026-12-12", to: "2026-12-20", price: plan, proration: true }], { billing_reason: "subscription_update" }));
+      return sub;
+    });
+    await connect(); await read(); const won = [`2026-11-28 trial_started {"plan":"Basic","interval":"month"}`, `2026-12-12 subscription_started {"plan":"Basic","trial":true,"monthly":299,"interval":"month"}`];
+    expect(await told(late.id)).toEqual(won); expect(await told(left.id)).toEqual([...won, `2026-12-18 subscription_canceled {"plan":"Basic"}`, `2026-12-18 subscription_ended {"plan":"Basic","before":299}`]);
+    // Read once more, none of it is written anew.
+    const ids = () => sql("select id, dedupe_key from frondsight.events order by id"), before = await ids(); await sql("update frondsight.stripe_connections set stage = 'customers', counts = '{}'"); await read(); expect(await ids()).toEqual(before);
+  });
+
   it("goes on where it stopped, and starts a list again when its last entry is gone", async () => {
     await makeSite();
     for (let day = 1; day <= 250; day++) shop.add("/v1/charges", charge(1000 + day, new Date(NOW.getTime() - day * DAY).toISOString()));
@@ -242,6 +255,27 @@ describe("what is new", () => {
     expect((await told(sub.id)).slice(2).map(line => line.split(" ")[1])).toEqual(["subscription_canceled", "subscription_kept", "subscription_canceled", "subscription_ended"]);
     expect((await told(sub.id)).at(-1)).toBe(`2027-02-01 subscription_ended {"plan":"Pro","before":599}`);
     expect(await sql("select status, ends_at, ended_at from frondsight.subscriptions")).toEqual([{ status: "ended", ends_at: new Date("2027-02-01T00:00:00Z"), ended_at: new Date("2027-02-01T00:00:10Z") }]);
+  });
+
+  it("gives free time to somebody who pays, and calls that no trial", async () => {
+    const { sub } = await begin(), change = (values: any) => { const before = Object.fromEntries(Object.keys(values).map(key => [key, sub[key]])); Object.assign(sub, values); shop.add("/v1/events", event("customer.subscription.updated", sub, new Date(), before)); };
+    const began = `2026-11-01 subscription_started {"plan":"Basic","monthly":299,"interval":"month"}`, stops = `2026-12-22 subscription_ended {"plan":"Basic","before":299}`;
+    later(60); change({ status: "trialing", trial_start: seconds(new Date()), trial_end: seconds("2027-01-21") }); later(30); await read();
+    expect(await worth(sub.id)).toEqual(["2026-11-01 299 Basic bill", "2026-12-22 0 Basic seen"]);
+    expect(await told(sub.id)).toEqual([began, stops]);
+    vi.setSystemTime(new Date("2027-01-21T00:10:00Z")); change({ status: "active" }); later(5); await read(); expect(await told(sub.id)).toEqual([began, stops]);
+    const paid = invoice(sub, [{ amount: 29900, from: "2027-01-21", to: "2027-02-21", price: sub.items.data[0].price }], { paid_at: "2027-01-21T01:00:00Z" }); shop.add("/v1/invoices", paid); shop.add("/v1/events", event("invoice.paid", paid, "2027-01-21T01:00:00Z"));
+    vi.setSystemTime(new Date("2027-01-21T01:30:00Z")); await read(); expect(await told(sub.id)).toEqual([began, stops, `2027-01-21 subscription_resumed {"plan":"Basic","monthly":299,"interval":"month"}`]);
+  });
+
+  it("takes no fee that goes back on the last day of a trial for its first payment", async () => {
+    const { plans } = await begin(), buyer = customer("2026-12-08", { account_id: "org_t" }), trial = { trial_start: seconds("2026-12-08"), trial_end: seconds("2026-12-22T11:00:00Z") }, sub = subscription(buyer, [[plans.basic]], "2026-12-08", trial);
+    const fee = invoice(sub, [{ amount: 1000, from: "2026-12-08", to: "2026-12-08", price: plans.basic, fee: true }], { billing_reason: "subscription_create" }), pays = charge(1000, "2026-12-08", { customer: buyer.id, payment_intent: fee.payments.data[0].payment.payment_intent, amount_refunded: 1000 }), back = refund(pays, 1000, "2026-12-22T09:00:00Z");
+    later(30); shop.add("/v1/customers", buyer); shop.add("/v1/subscriptions", sub); shop.add("/v1/invoices", fee); shop.add("/v1/charges", pays); shop.add("/v1/refunds", back);
+    shop.add("/v1/events", event("customer.created", buyer, ago(9 * MINUTE)), event("customer.subscription.updated", sub, ago(8 * MINUTE), { status: "trialing" }), event("invoice.paid", fee, ago(7 * MINUTE)), event("charge.refunded", pays, ago(6 * MINUTE), { amount_refunded: 0 }), event("refund.created", back, ago(6 * MINUTE)));
+    await read(); expect((await money()).slice(-2)).toEqual(["2026-12-08 invoice_paid 10 org_t", "2026-12-22 refund -10 org_t"]);
+    later(60); Object.assign(sub, { status: "past_due" }); shop.add("/v1/events", event("customer.subscription.updated", sub, ago(MINUTE), { status: "active" })); await read();
+    expect(await told(sub.id)).toEqual([`2026-12-08 trial_started {"plan":"Basic","interval":"month"}`]);
   });
 
   it("goes by the last of two things that were said about the same customer or plan", async () => {

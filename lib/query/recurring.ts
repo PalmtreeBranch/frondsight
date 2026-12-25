@@ -94,8 +94,11 @@ export async function recurringReport(site: Site, range: Range, options: { by?: 
     let over = 0, paid = 0;
     for (const sub of subs.values()) {
       if (sub.trial === null || sub.trial <= sub.started || mistaken.has(sub.id)) continue;
-      // Whoever still says "trial" a day after its last day will not pay by itself any more.
-      const began = paidFrom.get(sub.id), at = began ?? sub.ended ?? (sub.status === "trial" && sub.trial > now - DAY ? null : sub.trial);
+      const began = paidFrom.get(sub.id);
+      // It cost something from its first day on, so what ended there was free time for somebody who paid before.
+      if (began !== undefined && began < sub.started + DAY && began < sub.trial - DAY) continue;
+      // Whoever still says "trial" a day after its last day will not pay by itself any more. Until then a first payment can be on its way.
+      const at = began ?? sub.ended ?? ((sub.status === "trial" || sub.status === "active") && sub.trial > now - DAY ? null : sub.trial);
       if (at !== null && at >= start && at < end) { over++; if (began !== undefined) paid++; }
     }
     return { over, paid };
@@ -108,7 +111,8 @@ export async function recurringReport(site: Site, range: Range, options: { by?: 
     if (running && !sub.monthly) free++;
     if (!what || !sub.monthly) continue;
     const at = what === "trial" ? sub.trial : what === "ends" ? sub.ends : null;
-    sums[what].subscriptions++; sums[what].monthly += sub.monthly;
+    // What nobody has paid for since its trial counts as nothing until now, so nothing of it can be lost.
+    sums[what].subscriptions++; if (what === "trial" || paidFrom.get(sub.id) !== undefined) sums[what].monthly += sub.monthly;
     coming.push({ at: at === null ? null : new Date(at), what, accountId: sub.account, customer: sub.customer, plan: sub.plan, monthly: sub.monthly });
   }
   const first = coming.sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0) || b.monthly - a.monthly).slice(0, 12);

@@ -146,11 +146,14 @@ const netIn = (payment: any): number | undefined => { const total = minorOf(paym
 
 /** Subscriptions first, because a payment and a change belong to one. Then the payments, what went back, what a bank took back, and in the first round the taxes that nobody has to wait for. */
 async function list(link: Link, text: string | null, { since = null, now = new Date(), signal }: Asking = {}): Promise<Page> {
-  const place = keptPlace<Place>(text) ?? begin(now), told = nothing(), { past } = place, { test } = link, question = { signal, past }, brand: Params = link.settings.brand ? [["brand_id", link.settings.brand]] : [], day = Date.parse(place.began), oldest = since?.toISOString() ?? EARLY, all = past || place.daily || (place.many ?? 0) <= FEW;
+  const place = keptPlace<Place>(text) ?? begin(now), told = nothing(), { past } = place;
+  // A round begins with its first question. The place for it was written when the last one ended, and that can be weeks ago: the plan had ended, or the key.
+  if (place.list === "subscriptions" && !place.floor) Object.assign(place, { began: now.toISOString(), daily: place.day !== now.toISOString().slice(0, 10) });
+  const { test } = link, question = { signal, past }, brand: Params = link.settings.brand ? [["brand_id", link.settings.brand]] : [], day = Date.parse(place.began), oldest = since?.toISOString() ?? EARLY, all = past || place.daily || (place.many ?? 0) <= FEW;
   const back = (from: string | undefined, days: number) => { const at = from && iso(Date.parse(from) - days * DAY); return at && after(at, oldest) ? at : oldest; }, some = place.daily ? 14 : 2;
   // A subscription that began long ago can still run, so `since` is not about those.
   const floors: Record<List, () => string> = {
-    subscriptions: () => (all ? EARLY : iso(Date.parse(place.last!) - 2 * DAY)), taxes: () => EARLY, payments: () => back(place.paid, some), disputes: () => (past ? oldest : back(place.began, 180)),
+    subscriptions: () => (all ? EARLY : iso(Date.parse(place.last!) - 2 * DAY)), taxes: () => EARLY, payments: () => back(place.paid, some), disputes: () => (past ? oldest : back(place.last ?? place.began, 180)),
     refunds: () => { const from = back(place.back, some); return place.open && after(from, place.open) ? place.open : from; },
   };
   place.floor ??= floors[place.list]();

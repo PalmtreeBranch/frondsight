@@ -6,6 +6,10 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 
 ## Next
 
+- **Numbers stay when visits go.** A day whose visits are too old leaves its totals behind: visitors, page views, and its sources, pages, countries, devices and events, without anybody in them. So this year can still be compared with the one three years ago. Settings, Site, "How long data is kept" has a switch for it, and a button that deletes them. A site that already deleted visits after a time of its own choice keeps nothing until you switch it on.
+- **A year without waiting.** The finished days of large sites are added up in the background, and a period of more than 92 days reads those. With three million page views and events in a year, the figures take a tenth of a second and no longer one and a half, and the list of pages a quarter of a second and no longer five.
+- **Days that nobody can know are no zeros.** Where only totals are left and a filter asks for more than those can say, the page names the days, and the chart has a gap. The same goes for days whose visits were deleted without totals. Days with fewer than ten visitors keep no country and no device, so a filter by one says how many visitors nobody can place. By API, `totals`, `daysLeftOut`, `notPlaced` and `visitsSince` say the same.
+- **Visits are deleted by whole days.** Until now a day could be cut at noon.
 - **Keys and connected apps do what you tick for them.** Everybody makes keys under Settings, API and assistants: with rights, for one site, some or all, and with an end if you like. A key can be changed, renewed while the old secret goes on for a day or a week, and taken over from somebody who left. Claude and others can write notes and change settings when you allow it. What is connected now goes on as it did, and only reads.
 - **A key that is good for something else gets 403 and no longer 401.** `code` and `error` say which right is missing. A program that opens several sites says which one with `?site=`.
 - **The API guesses nothing.** A setting that is misspelt, empty, written twice or of the wrong kind is refused with a sentence, a word for programs and what was probably meant. Until now it was passed over. A wrong address is answered in the same way. Every answer says how many requests are left, and a key has 60 a minute on a service.
@@ -118,6 +122,7 @@ Make a [backup](docs/hosting.md#back-up) first. After an update from 0.2, that v
 - A key of another account asks first whether the payments of the former one stay or go.
 - An assistant can ask with `get_payment_connections` how every payment provider is doing.
 - An order in WooCommerce or Shopify that was paid through your own Stripe account counts once when both are connected. Until now it counted twice.
+- A trial counts as won when its first payment is here, and no longer because the provider calls the subscription active. Until now somebody who left with the trial, or whose card was empty, could look like a new customer in funnels, alerts and recurring revenue.
 - Whoever was erased stays away with their payments too. Those of a buyer without a number at the provider could come back without a name when it was read again.
 - A table of yours can name its subscriptions and customers by their ids at any payment provider, and not only at Stripe. A subscription at Paddle, Dodo Payments or Creem that also stood in your table counted twice, and is put right after the update.
 - Events says which payment provider an event came from, also when that is not Stripe, and splits payments by product before the number of the customer.

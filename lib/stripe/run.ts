@@ -11,7 +11,7 @@ import { siteById, type Site } from "../core/sites.ts";
 import { touchAccount } from "../ingest/identity.ts";
 import { cleanText } from "../ingest/privacy.ts";
 import { countSubscriptions } from "../money/counted.ts";
-import { dropSubscriptions, factsOf, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
+import { dropSubscriptions, factsOf, firstPaid, nowPaid, saveFacts, saveSubscription, settled, subscriptionById, type Subscription } from "../ingest/subscriptions.ts";
 import { supportEmail } from "../operator.ts";
 import { nameFor } from "../payments/common.ts";
 import { dropBuyers, settleSources } from "../payments/owner.ts";
@@ -286,7 +286,14 @@ class Reader {
     // What came with an invoice or a checkout that counts is here by now, or on this very page, and only the time is put right.
     return (alone?.get(payment) ?? await this.alone(item, payment)) ? ready : either(ready, this.without(item, payment, [payment]), async db => !!(await db.query(`select 1 where ${SOLD("$2")}`, [this.site.id, payment])).rowCount);
   }
-  private invoice(item: any): Ready { return { paid: invoiceMoney(item, "", timeOf(item.created) ?? new Date()).map(money => money.at), write: (db, room) => saveInvoice(db, this.site, item, { room, past: this.back, whole: this.whole }) }; }
+  private invoice(item: any): Ready {
+    return { paid: invoiceMoney(item, "", timeOf(item.created) ?? new Date()).map(money => money.at), write: async (db, room) => {
+      const subscription = subscriptionOf(item);
+      await saveInvoice(db, this.site, item, { room, past: this.back, whole: this.whole });
+      // Stripe calls a subscription active when its trial ends, and asks for the money an hour later. Old bills are put together at the end, see `worths`.
+      if (subscription && !this.back) await nowPaid(db, this.site.id, [subscription]);
+    } };
+  }
   private refund(items: any[], told?: Set<string>): Ready { return { paid: items.map(item => timeOf(item.created) ?? new Date()), told, write: (db, room) => saveRefunds(db, this.site, items, { room, past: this.back, some: !!this.link.chosen }) }; }
   private dispute(item: any): Ready { return { paid: [timeOf(item.created) ?? new Date()], told: new Set([idOf(item) ?? ""]), write: (db, room) => saveDispute(db, this.site, item, { room, past: this.back }) }; }
 
@@ -492,7 +499,9 @@ class Reader {
         // Nobody said when it stopped being paid. It was after the last period that was.
         const paid = facts.findLast(fact => fact.how === "bill" && fact.monthly);
         if (sub.status === "paused" && paid) sub.pausedAt = new Date(Math.min(now.getTime(), paid.at.getTime() + monthsIn(sub.props?.interval) * 30.4375 * DAY));
-        await saveFacts(db, this.site.id, sub, facts, settled(facts, sub, now, timeOf(this.link.counts.changed?.[id]) ?? undefined), now);
+        await saveFacts(db, this.site.id, sub, facts, settled(facts, sub, now, timeOf(this.link.counts.changed?.[id]) ?? undefined, await firstPaid(db, this.site.id, sub)), now);
+        // A bill for a part of a month pays for it as well, and does not say how much it costs.
+        if (sub.trialEndsAt) await nowPaid(db, this.site.id, [id], now);
         if (this.site.convert) await countSubscriptions(db, this.site.id, [id], now);
       } }), done => ({ after_id: done.at(-1), counts: { ...this.link.counts, history: (this.link.counts.history ?? 0) + done.length } }));
       if (this.over()) return false;

@@ -57,11 +57,14 @@ function besides(start: Date, months: number, moment: Date): number {
 function readSubscription(told: Told, object: any, test: boolean) {
   // What was begun and never paid is no subscription.
   if (object.status === "incomplete" || object.status === "incomplete_expired") return;
-  const id = must(idOf(object.id), "It has no id."), status = must(STATUS.get(object.status), "Its status is not known here."), startedAt = must(timeOf(object.created_at), "It has no date."), at = timeOf(object.updated_at) ?? startedAt, product = thing(object.product), discount = thing(object.discount), paid = thing(object.last_transaction);
+  const id = must(idOf(object.id), "It has no id."), known = must(STATUS.get(object.status), "Its status is not known here."), startedAt = must(timeOf(object.created_at), "It has no date."), at = timeOf(object.updated_at) ?? startedAt, product = thing(object.product), discount = thing(object.discount), paid = thing(object.last_transaction);
   const period = must(periodOf(product.recurring_interval ?? String(product.billing_period).replace(/^every-/, ""), product.recurring_interval_count ?? 1), "Its period is not known here."), currency = must(currencyOf(product.currency), "It has no currency."), price = must(minorOf(product.price), "It has no price."), units = minorOf(thing(listOf(object.items)[0]).units) ?? 1;
   const from = timeOf(object.current_period_start_date), until = timeOf(object.current_period_end_date), canceled = timeOf(object.canceled_at), days = minorOf(product.trial_period_days) ?? 0, planned = days > 0 ? new Date(startedAt.getTime() + days * DAY) : null, leaves = object.status === "scheduled_cancel";
   // Only the product says how long a trial is, and that can have changed since. There was one when the periods are counted from its end.
   const tried = planned && from && from.getTime() > startedAt.getTime() + DAY && besides(planned, period.months, from) < Math.min(1.5 * DAY, besides(startedAt, period.months, from)) ? planned : null;
+  // Once it is called off, or the card turned out to be empty, the status no longer says that this period is the trial. It is, when it lasts from the beginning until the trial ends. A month that was paid can be just as long, and has a payment.
+  const alike = from && until && Math.abs((until.getTime() - from.getTime()) / DAY - period.months * 30.4375) <= 3.5, first = known !== "trial" && object.status !== "active" && planned && from && until
+    && Math.abs(from.getTime() - startedAt.getTime()) < DAY && Math.abs(until.getTime() - planned.getTime()) < 1.5 * DAY && !(alike && (idOf(object.last_transaction_id) ?? idIn(object.last_transaction))) ? until : null, status: Status = first && leaves ? "trial" : known;
   const lasts = discount.duration === "forever", off = minorOf(discount.amount) ?? 0, full = price * units, left = !lasts ? full : discount.type === "percentage" ? full * (100 - Math.min(100, Math.max(0, off))) / 100 : Math.max(0, full - off);
   // With the tax inside of the price, the last payment tells how much of it that is.
   const inside = product.tax_mode === "inclusive", sum = minorOf(paid.amount_paid) ?? 0, tax = minorOf(paid.tax_amount), net = !inside ? 1 : sum > 0 && tax !== null && tax >= 0 && tax < sum ? 1 - tax / sum : null;
@@ -69,7 +72,7 @@ function readSubscription(told: Told, object: any, test: boolean) {
   const ended = status === "ended" ? (until && at >= until ? until : canceled ?? at) : null;
   told.subscriptions.push({
     ...whoseIs({ customer: object.customer, metadata: [object.metadata] }), id, at, status, products: productOf(idIn(object.product), product.name), currency, monthly: round(fromMinor(left, currency) * (net ?? 1) / period.months, 4), ...(net === null ? { rough: true } : {}), interval: period.interval, quantity: units,
-    startedAt, trialEndsAt: status === "trial" ? until : tried, canceledAt: canceled ?? (leaves ? at : null), endsAt: leaves ? until : null, endedAt: ended, pausedAt: status === "paused" ? at : null, why: null, lasting: lasts ? [CUT] : [], before: null, test: object.mode === undefined ? test : object.mode !== "prod",
+    startedAt, trialEndsAt: status === "trial" ? until : first ?? tried, canceledAt: canceled ?? (leaves ? at : null), endsAt: leaves ? until : null, endedAt: ended, pausedAt: status === "paused" ? at : null, why: null, lasting: lasts ? [CUT] : [], before: null, test: object.mode === undefined ? test : object.mode !== "prod",
   });
 }
 
@@ -155,7 +158,7 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   const place = keptPlace<Place>(text) ?? begin(now);
   // A round begins with its first question. The place for it was written when the last one ended, and what was bought since then would wait for the round after this one.
   if (place.list === "queue") Object.assign(place, { began: now.toISOString(), daily: place.day !== now.toISOString().slice(0, 10) });
-  const told = nothing(), { past } = place, { test, settings } = link, question = { signal, past }, day = Date.parse(place.began), later = (at: number) => iso(Math.max(at, since?.getTime() ?? 0));
+  const told = nothing(), { past } = place, { test, settings } = link, question = { signal, past }, later = (at: number) => iso(Math.max(at, since?.getTime() ?? 0));
   const next = (list: List) => { place.list = list; place.page = 1; place.up = undefined; }, whole = past || place.daily || (place.many ?? 0) <= FEW;
   let without: string[] | undefined;
   if (place.list === "queue" && (past || !settings.queue)) next(whole ? "subscriptions" : "transactions");
@@ -170,8 +173,8 @@ async function list(link: Link, text: string | null, { since = null, now = new D
     for (const item of items) reading(told, "subscription", item, () => readSubscription(told, item, test));
     if (more && items.length) place.page++; else { place.many = place.page; next("transactions"); }
   } else {
-    // A bank can take days, so what was not paid yet is looked at again, and once a day further back. A refund and a chargeback can come for half a year.
-    const from = past ? since?.toISOString() : later(day - (place.list !== "transactions" ? 180 : place.daily ? 14 : 2) * DAY), filter: Params = [["page_size", "100"], ...(from ? [["created_after", from]] : []) as Params, ["created_before", place.began], ...(place.list === "transactions" ? [] : [["status", place.list]]) as Params];
+    // A bank can take days, so what was not paid yet is looked at again, and once a day further back. A refund and a chargeback can come for half a year. All of that goes from the last round on, because nobody may have asked for weeks: the plan had ended, or the key.
+    const from = past ? since?.toISOString() : later(Date.parse(place.last ?? place.began) - (place.list !== "transactions" ? 180 : place.daily ? 14 : 2) * DAY), filter: Params = [["page_size", "100"], ...(from ? [["created_after", from]] : []) as Params, ["created_before", place.began], ...(place.list === "transactions" ? [] : [["status", place.list]]) as Params];
     const read = () => pageOf(link, "transactions/search", [...filter, ["page_number", String(place.page)]], question);
     let page = await read();
     // The newest come first. From the last page to the first, each payment finds the ones before it, and with a fixed end no page moves.

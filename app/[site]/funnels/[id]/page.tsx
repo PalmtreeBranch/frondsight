@@ -19,6 +19,7 @@ import { Part } from "@/components/app/part";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Delta, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
+import { VisitsSince } from "@/components/app/visits-since";
 import { can } from "@/lib/auth/roles.ts";
 import { plural, type Site } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
@@ -110,6 +111,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Par
     lead={<>{entered > 0 ? <>{count(completed)} of {count(entered)} {noun(entered)} finished{small ? "" : `, ${percent(completed / entered)}`}{result.medianSeconds !== null && `, usually after ${duration(result.medianSeconds)}`}. </> : !unsaid && `No ${names.many}${any ? " that fit your filters" : ""} started in this period. `}{revenue && entered > 0 && `${money(revenue[0] / entered, site.currency)} for each who began. `}{span(funnel.window_hours)} to finish, {funnel.ordering === "any" ? "in any order" : "in this order"}.</>}
     actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{editable && <FunnelActions siteId={site.id} id={id} name={funnel.name} off={!!funnel.off_at} copy={{ ...draft, name: `${funnel.name}, copy`.slice(0, 80) }} />}</>}>
     <FilterBar {...bar} />
+    <VisitsSince site={site} range={range} />
     {viewer.money && !renewals && <RenewalsNote />}
     {funnel.off_at && <Notice title="This funnel is switched off" action={editable && <SwitchOn siteId={site.id} id={id} />}>It is left out of the list, the pages of accounts and the weekly message. Here you see its numbers all the same.</Notice>}
     {beyond.length > 0 && <Notice tone="warning" title={beyondText(beyond[0].money)} action={editable && <FollowAccounts siteId={site.id} id={id} noun={site.account_noun} draft={draft} />}>This is about {beyond.map(({ step }) => `step ${step + 1}, "${steps[step].label}"`).join(", and ")}. It can be counted when visitors are followed into the {site.account_noun} they create.</Notice>}

@@ -103,12 +103,15 @@ describe("for programs", () => {
     const key = await keyTo("s1", "send"), send = async (name: string, body: object) => { const answer = await POST(new Request(`http://localhost/api/v1/changes/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ name }) }); return [answer.status, (await answer.json() as { error?: string }).error]; };
     await visits(1, 2); const asked = [["leave_out", { kind: "pages", add: ["/*"], dry: true }], ["remove_visits", { ...DAY, dry: true }], ["delete_events", { ...DAY, event: "tested", dry: true }]] as const;
     for (const [name, body] of asked) expect(await send(name, body), name).toEqual([403, expect.stringMatching(/^This key was not made for this\. Tick ".+" for it under Settings, API and assistants\.$/)]);
-    await sql("update frondsight.api_keys set rights = '{send,delete}'"); expect(await send("remove_visits", asked[1][1])).toEqual([200, undefined]); expect((await send("leave_out", asked[0][1]))[0]).toBe(403);
+    await sql("update frondsight.api_keys set rights = '{send,remove}'"); expect(await send("remove_visits", asked[1][1])).toEqual([200, undefined]); expect((await send("leave_out", asked[0][1]))[0]).toBe(403);
+    // Whoever may take a test out of the numbers may not end the whole site, and the other way round.
+    const ends = ["delete_site", { confirm: (await site()).name, dry: true }] as const; expect((await send(...ends))[0]).toBe(403);
+    await sql("update frondsight.api_keys set rights = '{delete}'"); expect(await send(...ends)).toEqual([200, undefined]); for (const [name, body] of asked) expect((await send(name, body))[0], name).toBe(403);
   });
   it("a removal is counted with dry, wants the name, and is followed in the report", async () => {
     await visits(1, 2); await event({}); const ask = { ...DAY, filters: { service: "spam.example" } }, { name } = await site();
     expect(await change("remove_visits", { ...ask, dry: true })).toMatchObject({ found: "2 visits with 2 events", removing: false }); await expect(change("remove_visits", ask)).rejects.toThrow("as confirm"); expect(await change("delete_events", { ...DAY, event: "tested", dry: true })).toMatchObject({ found: "1 event", removing: false });
     expect(await change("remove_visits", { ...ask, confirm: name })).toMatchObject({ found: "2 visits with 2 events", removing: true }); await all(); expect(await many("sessions")).toBe(0); expect(await reportByName("list_exclusions")!.run(await site(), {})).toMatchObject({ removal: { gone: 2, of: 2, over: expect.any(String) } });
-    for (const name of ["remove_visits", "delete_events"]) expect(changeByName(name)).toMatchObject({ right: "delete", destroys: true });
+    for (const name of ["remove_visits", "delete_events"]) expect(changeByName(name)).toMatchObject({ right: "remove", destroys: true });
   });
 });

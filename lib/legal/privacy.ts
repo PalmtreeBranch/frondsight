@@ -38,7 +38,7 @@ export function privacy({ who, changed }: Given): Text {
           "The same reaches us when you open a page that somebody shared with you by a link, or a website that shows one of our widgets. There we note how often the page was opened and when the widget was last seen, and not by whom.",
           `To show you the page, and to turn away floods and attacks.${counted ? " The count tells us which pages are read." : ""}`,
           `Our legitimate interest in a service that runs${counted ? " and in knowing which pages help" : ""} ${INTEREST}.`,
-          `Neither your IP address nor what you look for in the docs is written down. To turn away floods, the server keeps the address in its memory for a while, and loses it when it starts again.${counted ? ` Counted visits are deleted after ${many(HISTORY_MONTHS, "month")} at the latest.` : ""}`),
+          `Neither your IP address nor what you look for in the docs is written down. To turn away floods, the server keeps the address in its memory for a while, and loses it when it starts again.${counted ? ` Counted visits are deleted after ${many(HISTORY_MONTHS, "month")} at the latest. After that only totals by day are left, with nobody in them.` : ""}`),
         f.pages,
         `When a page that somebody shared with you asks for a password, your browser gets a cookie with the name frondsight_share once you typed the right one. It shows that you know the password, goes only to that page, and is gone after ${many(SHARE_DAYS, "day")}. It is needed for that and does nothing else.`,
         "When you choose how something looks, such as dark in place of light, or a globe in place of a map, your browser remembers it under a name that begins with frondsight. We do not see it.",

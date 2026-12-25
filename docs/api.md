@@ -110,6 +110,10 @@ Some fields say that a number is not what it seems. They are only there when the
 | `sorting` | Older visits are still being sorted by new channel rules. Ask again later. |
 | `truncated` | The period held more than one question reads, so the figures are too low. Ask for a shorter one. |
 | `small`, `thin` | Too few people to say anything in percent. Quote the counts. |
+| `totals` | Days that were read from [totals by day](reports.md#long-periods-and-old-days). Visitors are counted by day there. |
+| `daysLeftOut` | Days whose visits are deleted, when they have no totals or those cannot answer. Their visitors are missing, and `since` is the first day after them. |
+| `notPlaced` | How many visitors in totals nobody can say of whether your filters fit: on a day with fewer than ten visitors the country and the device are not kept, and small pages and sources have no row of their own. The numbers can be off by that many. |
+| `visitsSince` | The period begins before the first visit that is still kept. |
 | `estimated` | A part is worked out from sums of whole months. |
 | `waits` | This alert cannot be trusted right now, and why. |
 | `nothingFits` | Nothing matches your filters, and which of them is in the way. So `Organic` in place of `Organic search` is not taken for a channel without visitors. |

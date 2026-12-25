@@ -1146,4 +1146,57 @@ alter table frondsight.stripe_connections add column created_by uuid references 
 alter table frondsight.sites add column usual real[], add column removing jsonb;
 `,
   },
+  {
+    id: "023_totals",
+    sql: /* sql */ `
+-- Visits from before gone_until are gone, or going right now, and the totals of those days take their place. It is a moment and not a day, so another time zone changes nothing about it.
+alter table frondsight.sites add column gone_until timestamptz;
+-- Visits from before lost_until are gone too, and not every one of those days has totals. Who came on the others is not known, which is not the same as nobody.
+alter table frondsight.sites add column lost_until timestamptz;
+-- redo_from: totals of finished days whose visits are still there have to be made anew from this day on. Only the row 'own' has it.
+alter table frondsight.imports add column redo_from date;
+-- Who may see a total of an event: null for everybody. A shared page tells only what the browser sent, and what a payment or a subscription told is for whoever may see accounts.
+alter table frondsight.imported add column seen_by text check (seen_by in ('share', 'members', 'money'));
+
+-- Notes the first day whose totals are no longer right. The database does it, because an import, a refund, somebody who is erased and many others change what happened long ago, and
+-- one of them would be forgotten. It happens when the change is committed, so nobody holds the row while they wait for something else, and it costs nothing for what happens now.
+create function frondsight.redo_totals() returns trigger language plpgsql set search_path = pg_catalog as $$
+declare own frondsight.imports; zone text; gone timestamptz; at timestamptz; site text; behind int := 0; begins date;
+begin
+  if tg_table_name = 'sites' then site := new.id; elsif tg_op = 'DELETE' then site := old.site_id; else site := new.site_id; end if;
+  if not exists (select 1 from frondsight.imports where site_id = site and source = 'own') then return null; end if;
+  if tg_table_name = 'sessions' then
+    at := case tg_op when 'DELETE' then old.started_at when 'INSERT' then new.started_at else least(old.started_at, new.started_at) end;
+  elsif tg_table_name = 'events' then
+    -- It counts for the visit that it belongs to, which may have begun the day before.
+    at := case tg_op when 'DELETE' then old.ts when 'INSERT' then new.ts else least(old.ts, new.ts) end; behind := 1;
+  elsif tg_table_name = 'accounts' then
+    select min(s.started_at) into at from frondsight.sessions s where s.site_id = site and s.account_id = new.id;
+    if at is null then return null; end if;
+  end if;
+  -- Days whose visits are gone stay as they are. That is most of what is ever deleted, so it is asked before anybody waits.
+  select s.gone_until into gone from frondsight.sites s where s.id = site;
+  if tg_table_name in ('sessions', 'events') and at < gone then return null; end if;
+  -- Whoever makes totals right now is waited for. What happened after they looked is made anew then.
+  select * into own from frondsight.imports where site_id = site and source = 'own' for update;
+  select s.timezone, s.gone_until into zone, gone from frondsight.sites s where s.id = site;
+  if tg_table_name in ('sessions', 'events') and at < gone then return null; end if;
+  begins := greatest(coalesce((at at time zone zone)::date - behind, own.first_day), upper(own.days), own.first_day);
+  update frondsight.imports set redo_from = begins where id = own.id and begins <= last_day and (redo_from is null or redo_from > begins);
+  return null;
+end $$;
+create constraint trigger redo_totals_new after insert on frondsight.sessions deferrable initially deferred for each row when (new.started_at < now() - interval '2 days') execute function frondsight.redo_totals();
+create constraint trigger redo_totals_changed after update of visitor_id, user_id, account_id, started_at, last_at, pageviews, custom_events, entry_path, exit_path, channel, auto_channel, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, country, device, browser, os on frondsight.sessions deferrable initially deferred for each row when (old.started_at < now() - interval '2 days') execute function frondsight.redo_totals();
+create constraint trigger redo_totals_gone after delete on frondsight.sessions deferrable initially deferred for each row when (old.started_at < now() - interval '2 days') execute function frondsight.redo_totals();
+create constraint trigger redo_totals_new after insert on frondsight.events deferrable initially deferred for each row when (new.ts < now() - interval '2 days') execute function frondsight.redo_totals();
+create constraint trigger redo_totals_changed after update of ts, name, path, session_id, visitor_id, user_id, account_id on frondsight.events deferrable initially deferred for each row when (least(old.ts, new.ts) < now() - interval '2 days') execute function frondsight.redo_totals();
+create constraint trigger redo_totals_gone after delete on frondsight.events deferrable initially deferred for each row when (old.ts < now() - interval '2 days') execute function frondsight.redo_totals();
+create constraint trigger redo_totals_left_out after update of excluded on frondsight.accounts deferrable initially deferred for each row when (old.excluded is distinct from new.excluded) execute function frondsight.redo_totals();
+-- Every day is cut anew.
+create constraint trigger redo_totals_zone after update of timezone on frondsight.sites deferrable initially deferred for each row when (old.timezone is distinct from new.timezone) execute function frondsight.redo_totals();
+-- Until now nothing was written down when visits went. Where they reach right up to the day from which they are kept, there were older ones.
+update frondsight.sites s set lost_until = now() - make_interval(months => s.retention_months) where s.retention_months > 0
+  and exists (select 1 from frondsight.sessions v where v.site_id = s.id and v.started_at < now() - make_interval(months => s.retention_months) + interval '2 days');
+`,
+  },
 ];

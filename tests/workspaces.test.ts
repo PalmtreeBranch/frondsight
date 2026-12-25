@@ -9,6 +9,7 @@ import { askStripe, linkStripe } from "../app/actions/payments.ts";
 import { addMember, changeMember, removeMember as removeNow, resetPassword } from "../app/actions/people.ts";
 import { saveRule } from "../app/actions/alerts.ts";
 import { makeKey } from "../app/actions/keys.ts";
+import { saveKeep } from "../app/actions/keep.ts";
 import { createSite, deleteSite, saveFunnel, saveSite } from "../app/actions/site.ts";
 import { lookAtSource, saveSource, syncNow, testSource } from "../app/actions/sources.ts";
 import { onlyHosted, onlySelfHosted, openSite, openWorkspace, siteFor, sitesFor, workspaceFor, workspacesFor } from "../lib/auth/access.ts";
@@ -282,9 +283,9 @@ describe("the sites of a service", () => {
   });
   it("keep their guard and at most two years, unless they had more before", async () => {
     const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)); await makeSite("s1", { workspace_id: id, retention_months: 24 });
-    const save = (retention_months: string) => jo.run(() => saveSite("s1", form({ name: "Test", currency: "SEK", retention_months }))), has = async () => (({ retention_months, privacy_guard }) => [retention_months, privacy_guard])((await sql("select * from frondsight.sites"))[0]), most = refused("Visits and events are kept for at most 24 months.");
-    for (const months of ["0", "36", "x", ""]) expect(await save(months), months).toEqual(most); expect(await save("12")).toEqual({ ok: true }); expect(await has()).toEqual([12, true]); expect(await save("24")).toEqual({ ok: true });
-    for (const [before, months] of [[null, "0"], [36, "36"], [60, "60"]] as const) { await sql("update frondsight.sites set retention_months = $1, privacy_guard = false", [before]); expect(await save(months)).toEqual({ ok: true }); expect(await has()).toEqual([before, true]); expect(await save("48")).toEqual(most); }
+    const save = (months: string) => jo.run(() => saveKeep("s1", { months: months as never, totals: true })), has = async () => (({ retention_months, privacy_guard }) => [retention_months, privacy_guard])((await sql("select * from frondsight.sites"))[0]), most = refused("Visits and events are kept for at most 24 months.");
+    for (const months of ["0", "36", ""]) expect(await save(months), months).toEqual(most); for (const wrong of ["x", "-1", "2.5", "121", {}]) expect(await save(wrong as string)).toEqual(refused("Choose how long visits and events are kept.")); expect(await save("12")).toEqual({ ok: true }); expect(await has()).toEqual([12, true]); expect(await save("24")).toEqual({ ok: true });
+    for (const [before, months] of [[null, "0"], [36, "36"], [60, "60"]] as const) { await sql("update frondsight.sites set retention_months = $1, privacy_guard = false", [before]); expect(await save(months)).toEqual({ ok: true }); expect(await jo.run(() => saveSite("s1", form({ name: "Test", currency: "SEK" })))).toEqual({ ok: true }); expect(await has()).toEqual([before, true]); expect(await save("48")).toEqual(most); }
   });
   it("are closed first and deleted later, and need their name for it", async () => {
     const id = await workspaceIn("active"), jo = await signedIn(await makeMember("jo@example.com", "admin", id)); await makeSite("s1", { workspace_id: id });
@@ -293,7 +294,7 @@ describe("the sites of a service", () => {
   });
   it("are deleted at once on an install of one's own, which decides itself how long it keeps what", async () => {
     off(); off = () => {}; const jo = await signedIn(await makeMember()), id = (await add(jo)).slice(1); expect(id).toMatch(/^acme-shop-[a-z0-9]{4}$/); expect(await siteById(id)).toMatchObject({ retention_months: null });
-    expect(await jo.run(() => saveSite(id, form({ name: "Shop", currency: "SEK", retention_months: "60" })))).toEqual({ ok: true }); expect(await siteById(id)).toMatchObject({ retention_months: 60, privacy_guard: false });
+    expect(await jo.run(() => saveSite(id, form({ name: "Shop", currency: "SEK" })))).toEqual({ ok: true }); expect(await jo.run(() => saveKeep(id, { months: 60, totals: false }))).toEqual({ ok: true }); expect(await siteById(id)).toMatchObject({ retention_months: 60, privacy_guard: false });
     // It leaves the lists of people as well. Whoever was in for this one alone keeps it in theirs, because an empty list must never come to mean every site.
     await makeSite("s2"); for (const [email, only] of [["pat@example.com", [id]], ["sam@example.com", [id, "s2"]]] as const) await makeMember(email, "viewer", undefined, [...only]); const lists = async () => (await sql("select p.only_sites from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.only_sites is not null order by m.email")).map(row => row.only_sites);
     expect(await jo.run(() => deleteSite(id, "Shop"))).toBe("/"); expect(await count("sites")).toBe(1); expect(await lists()).toEqual([[id], ["s2"]]);

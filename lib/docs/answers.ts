@@ -33,6 +33,7 @@ const holes = (one: Field): Field => ({ ...one, holes: true });
 export const sometimes = (one: Field): Field => ({ ...one, sometimes: true });
 
 const GAP: Fields = {
+  visitsSince: sometimes(day("The first day that has visits and events, when the period begins before it. What came earlier is not in this answer.")),
   gap: sometimes(text("From which days of the period something is missing. Only on a service, after a full month or a day with too much at once.")),
   sorting: sometimes(text("Older visits are still being sorted by new channel rules. Ask again later.")),
 };
@@ -43,11 +44,16 @@ const PERIOD: Fields = {
     comparedWith: maybe(group("The earlier period. Null when there is none to compare with.", { from: moment("When it begins."), to: moment("When it ends.") })),
   }),
 };
+/** For the answers that can read totals by day. */
+const TOTALS: Fields = {
+  totals: sometimes(list("Days that were read from totals by day and not from visits. Somebody who came on three of them counts three times.", { source: text("`own` for our own totals, or the tool that they came from, such as `plausible`."), from: day("The first day."), to: day("The last day.") })),
+  daysLeftOut: sometimes(list("Days whose visits are deleted, when they have no totals or those cannot answer. Two different filters at once are such a case, and so are cities. Their visitors are missing in all numbers.", { from: day("The first day."), to: day("The last day.") })), since: sometimes(day("The first day after them.")), notPlaced: sometimes(number("How many visitors in those totals nobody can say of whether the filters fit, because their country, page or source has no row of its own there. The numbers can be off by that many.")),
+};
 const MONEY: Fields = { currency: text("The currency of every amount, such as `EUR`. It is the one of the site.") };
 const WEB: Fields = {
   visitors: number(MEANINGS.visitors), visits: number(MEANINGS.visits), pageviews: number(MEANINGS.pageviews), pagesPerVisitor: sometimes(number(MEANINGS.pagesPerVisitor)),
   bounceRate: number("The share of visits with one page and nothing else, from 0 to 1."), duration: number("How long a visit took on average, in seconds."),
-  imported: number("How many of the visitors are sums of another tool from before. Nobody knows what those did, so leave them out of a rate."),
+  imported: number("How many of the visitors came on days that have only totals, from another tool or because the visits became too old. Nobody knows what those did, so leave them out of a rate."),
 };
 /** What the visitors of a row were worth. */
 const WORTH: Fields = {
@@ -209,8 +215,8 @@ export const ANSWERS: Record<string, Answered> = {
     part: "Visitors", about: "Visitors, leads, signups, customers and revenue of a period, beside the one before.", ask: { range: "30d" },
     more: "[What the figures mean](../figures.md) says how each one is counted.",
     answer: {
-      site: text("The name of the site."), ...MONEY, timezone: text("The time zone in which its days begin."), ...PERIOD,
-      web: group("The visits to the website.", { ...WEB, visitorsBy: COMERS }), webBefore: sometimes(group("The same in the earlier period.", WEB)),
+      site: text("The name of the site."), ...MONEY, timezone: text("The time zone in which its days begin."), ...PERIOD, ...TOTALS,
+      web: group("The visits to the website.", { ...WEB, visitorsBy: COMERS }), webBefore: sometimes(group("The same in the earlier period.", WEB)), webBeforeLeftOut: sometimes(text("Why `webBefore` is not there: visits of the earlier period are deleted, and their totals are missing or cannot answer.")),
       results: group("What the visits brought. Each result stands with the visit that `credit` names, also when that visit was before the period.", RESULTS), resultsBefore: sometimes(group("The same in the earlier period.", RESULTS)),
       ratesSince: sometimes(maybe(moment("The first visit of all. It is there when the period begins sooner, because the rates count only what came since then. Null when there was no visit yet."))),
       ads: ADS, adsBefore: sometimes({ ...ADS, says: "The same in the earlier period." }),
@@ -226,10 +232,10 @@ export const ANSWERS: Record<string, Answered> = {
     part: "Visitors", about: "Visitors split by page, country, campaign, device and more, with what each row brought.", ask: { by: "page", range: "30d" },
     more: "[What came of visits](../figures.md#what-came-of-visits) explains the figures of a row.",
     answer: {
-      ...MONEY, ...PERIOD, ...IN_PART, ...NOTHING_FITS, ...BY_PLACE, places_from: PLACES_FROM, truncated: sometimes(yes(MORE_THAN_READ)),
+      ...MONEY, ...PERIOD, ...TOTALS, ...IN_PART, ...NOTHING_FITS, ...BY_PLACE, places_from: PLACES_FROM, truncated: sometimes(yes(MORE_THAN_READ)),
       rows: list("The ones with the most visitors, and then those that brought the most.", {
         value: text("The page, the country, or whatever you asked for. `(unknown)` is what came without a recorded visit."), visitors: number("Visitors, each counted once."), share: number("Their part of all visitors, from 0 to 1."),
-        ...LINK_PARTS, extra: sometimes(number("Page views or events. Only with `by=page` and `by=event`.")), imported: sometimes(number("How many of the visitors are sums of another tool from before.")), ...BROUGHT,
+        ...LINK_PARTS, extra: sometimes(number("Page views or events. Only with `by=page` and `by=event`.")), imported: sometimes(number("How many of the visitors came on days that have only totals.")), ...BROUGHT,
       }),
     },
   },
@@ -425,7 +431,7 @@ export const ANSWERS: Record<string, Answered> = {
       subscriptionDetails: list("What else subscriptions can be split by. `interval` in this list is `by=sub:interval`.", "text"),
       trials: group("Trials that ended in the period.", { ended: number("How many."), wentOnToPay: number("How many of those pay now.") }),
       coming: group("What is known to come from today on, whatever the period.", {
-        trialsThatEnd: SUM("Trials that go on now."), subscriptionsThatEnd: SUM("Subscriptions that somebody has cancelled and that still run."), latePayments: SUM("Subscriptions whose last payment has not come in."),
+        trialsThatEnd: SUM("Trials that go on now."), subscriptionsThatEnd: SUM("Subscriptions that somebody has cancelled and that still run. One that was never paid for adds nothing to the amount."), latePayments: SUM("Subscriptions whose last payment has not come in. One that was never paid for adds nothing to the amount."),
         next: maybe(list("The first of them. Null when `notListed` is there.", { at: maybe(moment("When. Null for a late payment.")), what: text("`trial`, `ends` or `late`."), accountId: maybe(text("The account.")), customer: maybe(text("Its id at the company that takes the payments.")), plan: maybe(text("The plan.")), monthly: number("What it is worth a month.") })),
       }),
       changes: number("How many changes the period had."),
@@ -692,7 +698,7 @@ export const ANSWERS: Record<string, Answered> = {
     part: "Everything else", about: "Whether connected databases and payments are up to date.", ask: {}, list: true,
     more: "[Read from your own Postgres](../database.md) explains what a database tells.",
     answer: {
-      name: text("The database, `Stripe`, a name of your own such as `stats.example.com`, or `Events` when some of those are missing."), enabled: yes("Whether it is switched on."), last_ok_at: maybe(moment("When it was last read to its end.")), last_error: maybe(text("What went wrong since.")),
+      name: text("The database, `Stripe`, a name of your own such as `stats.example.com`, `Events` when some of those are missing, or `Visits` when old ones are kept as totals by day."), enabled: yes("Whether it is switched on."), last_ok_at: maybe(moment("When it was last read to its end.")), last_error: maybe(text("What went wrong since.")),
       warnings: list("What is missing or was left out, in sentences.", "text"),
     },
   },

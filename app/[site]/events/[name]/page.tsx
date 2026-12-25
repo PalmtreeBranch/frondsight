@@ -16,6 +16,7 @@ import { Part } from "@/components/app/part";
 import { PlacesCredit } from "@/components/app/places-credit";
 import { cx, Download, Page, Section, Table, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
+import { VisitsSince } from "@/components/app/visits-since";
 import { can } from "@/lib/auth/roles.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { aimEvent } from "@/lib/aim.ts";
@@ -78,6 +79,7 @@ export default async function EventPage({ params, searchParams }: { params: Para
     {named.note && <p className={lines.told}>{named.note}</p>}
     {named.hidden && <p className={ui.hint}>This event is hidden from lists, menus and charts. It is still counted.</p>}
     <FilterBar {...bar} />
+    <VisitsSince site={site} range={range} />
     <UnknownAccounts silent={silent} noun="event" empty={!totals.count} />
     {told && <p className={lines.told}>{told}</p>}
     {any && nothing}

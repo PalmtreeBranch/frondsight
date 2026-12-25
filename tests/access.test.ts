@@ -6,6 +6,7 @@ import { from, hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspa
 import * as ads from "../app/actions/ads.ts";
 import * as alerts from "../app/actions/alerts.ts";
 import * as apps from "../app/actions/apps.ts";
+import * as keep from "../app/actions/keep.ts";
 import * as keys from "../app/actions/keys.ts";
 import { setUp, signIn, signOut } from "../app/actions/auth.ts";
 import * as bots from "../app/actions/bots.ts";
@@ -122,7 +123,7 @@ const VISITS = { from: "2026-01-01", to: "2026-01-02", service: "", country: "",
 /** Every action about a site, with the ids of things that may belong to another one. */
 const ACTIONS: Record<string, (site: string, of: Home) => unknown> = {
   countedAnew: site => sites.countedAnew(site), countIn: site => sites.countIn(site, "EUR"), keepCurrency: site => sites.keepCurrency(site),
-  rateAccounts: site => sites.rateAccounts(site, true), showVisits: site => sites.showVisits(site, false), saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), joinHosts: site => sites.joinHosts(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
+  rateAccounts: site => sites.rateAccounts(site, true), showVisits: site => sites.showVisits(site, false), saveSite: site => sites.saveSite(site, form({ name: "Taken", currency: "EUR", retention_months: "12" })), whatGoes: site => keep.whatGoes(site, 6), saveKeep: site => keep.saveKeep(site, { months: 6, totals: false, typed: "Taken" }), deleteTotals: site => keep.deleteTotals(site, "Taken"), leaveOutShort: site => sites.leaveOutShort(site, 9), acceptHost: site => sites.acceptHost(site, "acme.app"), joinHosts: site => sites.joinHosts(site, "acme.app"), hideSetup: site => sites.hideSetup(site, true),
   saveFunnel: (site, of) => sites.saveFunnel(site, of.funnel, { name: "Taken", entity: "account", ordering: "strict", window_hours: 24, steps: [{ event: "a" }, { event: "b" }] }), switchFunnel: (site, of) => sites.switchFunnel(site, of.funnel, false), orderFunnels: (site, of) => sites.orderFunnels(site, [of.funnel]), deleteFunnel: (site, of) => sites.deleteFunnel(site, of.funnel),
   setExcluded: site => sites.setExcluded(site, "acme", true), saveRule: (site, of) => alerts.saveRule(site, quiet, of.rule), toggleRule: (site, of) => alerts.toggleRule(site, of.rule, false), deleteRule: (site, of) => alerts.deleteRule(site, of.rule), testRule: site => alerts.testRule(site, quiet), sendAgain: (site, of) => alerts.sendAgain(site, Number(of.sent)),
   lookAtSource: (site, of) => sources.lookAtSource(site, of.source, "SOURCE_MAIN_URL"), testSource: site => sources.testSource(site, input), saveSource: (site, of) => sources.saveSource(site, of.source, input), syncNow: (site, of) => sources.syncNow(site, of.source), toggleSource: (site, of) => sources.toggleSource(site, of.source, false), deleteSource: (site, of) => sources.deleteSource(site, of.source, true),
@@ -156,7 +157,7 @@ const NEEDS: Record<Right, string[]> = {
   manage: ["countedAnew", "countIn", "keepCurrency", "countPayments", "rateAccounts", "showVisits", "saveSite", "leaveOutShort", "acceptHost", "joinHosts", "hideSetup", "saveFunnel", "deleteFunnel", "switchFunnel", "orderFunnels", "setExcluded", "saveRule", "toggleRule", "deleteRule", "testRule", "sendAgain", "saveLink", "deleteLink", "nameCampaign", "saveChannelRules", "leadAccounts", "tieLead", "switchNewSites", "saveBots", "forgetCosts", "joinCosts", "keepCosts", "partCosts", "saveExclusions", "saveSegment", "editSegment", "shiftSegment", "removeSegment", "renameEvent", "hideEvent", "aimAtEvent", "switchShield", "countVisits", "countEvents"],
   share: ["addOwnName", "checkOwnName", "removeOwnName", "testPath", "lookAtSource", "testSource", "saveSource", "syncNow", "toggleSource", "linkStripe", "askStripe", "saveStripe", "unlinkStripe", "saveDelivery", "sendTest", "addAddress", "saveAddress", "switchAddress", "testAddress", "newSecretFor", "removeAddress", "linkProvider", "askProvider", "unlinkProvider", "readEverythingAgain", "saveProducts", "saveProviderSecret", "countOnlyTheirs", "countBothAgain", "keepBoth",
     "beginUpload", "finishUpload", "lookAtTool", "readTool", "goOnImport", "countImport", "undoImport", "addNoteSource", "changeNoteSource", "showConnection", "removeNoteSource", "lookAtFeed", "lookForWords", "connectMetaAds", "chooseMetaAds", "readMetaAds", "endMetaAds", "makeWidget", "shareSite", "changeSharing", "endSharing", "connectSearchWithKey", "searchChoices", "chooseSearch", "checkSearchNow", "takeInSearch", "letSearchOut", "endSearchConsole"],
-  export: ["askDownload", "keepClicks", "makeConversions"], erase: ["removeLead", "eraseAccount", "erasePerson"], delete: ["deleteSource", "removeSite", "deleteSite", "removeVisits", "deleteEvents", "stopRemoving", "removePayments", "takeOutPayment", "countPaymentAgain", "countAllPaymentsAgain"], people: [], keys: [], plan: [],
+  export: ["askDownload", "keepClicks", "makeConversions"], erase: ["removeLead", "eraseAccount", "erasePerson"], remove: ["deleteSource", "removeVisits", "deleteEvents", "stopRemoving", "removePayments", "takeOutPayment", "countPaymentAgain", "countAllPaymentsAgain", "deleteTotals"], delete: ["removeSite", "deleteSite"], people: [], keys: [], plan: ["whatGoes", "saveKeep"],
 };
 const neededFor = (name: string) => (Object.keys(NEEDS) as Right[]).find(right => NEEDS[right].includes(name))!;
 
@@ -166,7 +167,7 @@ describe("an action about a site", () => {
   const call = (who: Browser, name: string, site: string, of: Home) => { who.finishes = false; who.later = []; return who.run(() => ACTIONS[name](site, of)); };
 
   it("is known to this test, whichever file it is in", () => {
-    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, removals, alerts, names, segments, event].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
+    const all = [sites, sources, payments, delivery, growth, care, hooks, bots, imports, notes, ads, shares, search, exclusions, removals, alerts, names, segments, event, keep].flatMap(Object.keys); expect(Object.keys(ACTIONS).sort()).toEqual(all.filter(name => !["createSite", "deleteWorkspace", "saveDetails", "readAgreement"].includes(name)).sort());
   });
   it("does nothing for a stranger, for whoever is in for another site, for a viewer, or for somebody who is not signed in", async () => {
     const pat = await beside(), before = await everything(ours); expect(Object.values(NEEDS).flat().sort()).toEqual(Object.keys(ACTIONS).sort());
@@ -202,8 +203,10 @@ describe("an action about a site", () => {
     const saved = async () => (await sql("select name, retention_months, privacy_guard from frondsight.sites where id = 'ours'"))[0], fields = { name: "Shop", currency: "SEK", timezone: "Europe/Stockholm", hostnames: "acme.com" }; await sql("update frondsight.sites set retention_months = 12 where id = 'ours'"); forgetSite("ours");
     // Their form does not have the field, and nothing changes behind their back. One that was made up is refused.
     expect(await eve.run(() => sites.saveSite("ours", form(fields)))).toEqual({ ok: true }); expect(await saved()).toEqual({ name: "Shop", retention_months: 12, privacy_guard: true });
-    for (const months of ["6", "24", "0"]) expect(await eve.run(() => sites.saveSite("ours", form({ ...fields, name: "Other", retention_months: months })))).toEqual(only("plan")); expect(await saved()).toEqual({ name: "Shop", retention_months: 12, privacy_guard: true });
-    expect(await ann.run(() => sites.saveSite("ours", form({ ...fields, retention_months: "6" })))).toEqual({ ok: true }); expect((await saved()).retention_months).toBe(6);
+    for (const months of [6, 24, 0]) expect(await eve.run(() => keep.saveKeep("ours", { months, totals: true }))).toEqual(only("plan"));
+    // A page from before the update still has the field, and must not say that it was saved.
+    expect(await ann.run(() => sites.saveSite("ours", form({ ...fields, name: "Other", retention_months: "6" })))).toMatchObject({ ok: false, error: expect.stringMatching(/Load this page again/) }); expect(await saved()).toEqual({ name: "Shop", retention_months: 12, privacy_guard: true });
+    expect(await ann.run(() => keep.saveKeep("ours", { months: 6, totals: true }))).toEqual({ ok: true }); expect((await saved()).retention_months).toBe(6);
   });
   it("finds nothing of another site by its id", async () => {
     const pat = await beside(), before = await everything(ours);
@@ -371,7 +374,7 @@ describe("a page", () => {
   });
   it("offers an editor what editors may do, and says who does the rest", async () => {
     const { load } = pages["settings/page.tsx"], open = async (who: Browser, tab: string) => String(await who.show((await load()).default, { site: "ours" }, { tab })), told = "An admin has to do this. Ask ann@example.com.";
-    const site = await open(eve, "site"); expect(site).toContain("Save changes"); expect(site).toContain("Delete this site"); expect(text(site)).toContain(told); expect(site).not.toContain(">Delete site<"); expect(site).not.toContain('name="retention_months"'); expect(text(site)).toContain("Keep visits and events"); expect(await open(ann, "site")).toContain(">Delete site<");
+    const site = await open(eve, "site"); expect(site).toContain("Save changes"); expect(site).toContain("Delete this site"); expect(text(site)).toContain(told); expect(site).not.toContain(">Delete site<"); expect(site).not.toContain("Keep totals by day"); expect(text(site)).toContain("How long data is kept"); expect(await open(ann, "site")).toContain(">Delete site<");
     for (const tab of ["database", "payments", "exclusions", "bots", "sharing", "notifications"]) expect(text(await open(eve, tab)), tab).not.toMatch(/Only an |has to do this/);
     // Apps and keys of others are for whoever manages keys.
     expect(await open(eve, "api")).toContain("The apps that you connected."); expect(await open(ann, "claude")).toContain("You see all of them.");

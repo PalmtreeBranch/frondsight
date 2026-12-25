@@ -261,7 +261,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   spend: ["dpa", "Ad spend: Days, channel, campaign and amount", "id site_id first_day last_day channel auto_channel utm_source utm_campaign title campaign_id amount external_id created_at was_currency impressions clicks"],
   notes: ["dpa", "Notes: What somebody of yours writes about a day, with a link if they like", "id site_id day at kind body link key source_id made_by member_id hidden created_at link_id word"],
   seen_hosts: ["dpa", "Which sites have sent you visitors, so that a new one can be told", "site_id host first_day"],
-  imported: ["dpa", "History from another tool: If you bring it along: how many visitors, visits, page views and bounces there were on each day", "id import_id site_id day kind value rest channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term visitors visits pageviews bounces seconds events"],
+  imported: ["dpa", "History from another tool: If you bring it along: how many visitors, visits, page views and bounces there were on each day", "id import_id site_id day kind value rest channel auto_channel referrer_host utm_source utm_medium utm_campaign utm_content utm_term visitors visits pageviews bounces seconds events seen_by"],
   alert_firings: ["dpa", "Alerts: Which rule went off, when and for which account", "id rule_id site_id account_id dedupe since fired_at delivered_at attempts last_error tried_at"],
   erased: ["dpa", "Marks of what you erased: A hash of each erased id", "site_id kind hash erased_at"],
   segments: ["dpa", "Filters that you give a name, with the values that you chose", "id site_id name filters position created_by created_at"],
@@ -284,9 +284,9 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   outside: ["dpa", "of your ad account at Meta, of Google Search Console", "site_id service kind secret_enc settings key_until created_by created_at asked_at ok_at error"],
   site_names: ["privacy", "If you enter a name of your own for a site, such as stats.example.com, we keep the name and that you entered it", "site_id name state error certificate_until good_until checked_at try_at created_by created_at gone_at found absent_at asked_at waits misses seen_at"],
   note_sources: ["privacy", "which sources of notes you added", "id site_id kind settings secret_enc enabled last_at created_by created_at asked_at ok_at error state"],
-  imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
+  imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error redo_from"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
-  sites: ["privacy", "whether you get alerts and summaries", "keep_click_ids joined left_out score own_accounts accounts_fixed own_payments shield_since usual removing id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days shield shield_until workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
+  sites: ["privacy", "whether you get alerts and summaries", "keep_click_ids keep_totals gone_until lost_until joined left_out score own_accounts accounts_fixed own_payments shield_since usual removing id name hostnames timezone currency privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days shield shield_until workspace_id closed_at delete_after unsorted_at bots new_sites monthly_summary last_monthly_on summaries_ended_at"],
   mail_links: ["privacy", "The links and digits that we send for signing up, for signing in, for a new password, for a new address or to ask whether it is you", "id kind email member_id token_hash created_at expires_at about browser_hash"],
   member_logins: ["privacy", "the number of a Google account that signs you in and since when it does", "provider subject member_id created_at"],
   invitations: ["privacy", "Your email address, the workspace, the role and the sites you would have, the page that the invitation leads to, and who invites you", "id workspace_id email role only_sites token_hash invited_by created_at expires_at opens"],
@@ -300,7 +300,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
 /** Settings, sums and dates. There is nothing about people in them, or only what somebody wrote into a name. */
 const NOBODY = "alert_queue alert_rules campaigns channel_rules chores crawl_ids crawls event_names former_sources funnels leases links migrations notices rates site_icons source_cursors sources stripe_connections usage usage_sites".split(" ");
 /** Columns that the migration 012_parity brings and that no feature uses yet. The test cannot see that by itself, because these words stand in the code for other reasons. Whoever builds the feature names them in the text, and moves them up to their table. */
-const NOT_YET = "alert_firings.about alert_firings.sent events.was sites.color sites.convert sites.keep_totals sites.single_visits spend.was".split(" ");
+const NOT_YET = "alert_firings.about alert_firings.sent events.was sites.color sites.convert sites.single_visits spend.was".split(" ");
 
 test("every table is told about, and every column of those that keep something about people", async () => {
   await reset(); service();
@@ -419,6 +419,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("1401d0ad2c6815e7ca24b18efaa1045924ae15804a78446ba527ddc55d0b111c");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("1b242a40b419fdef548eef9c5a4546ea017a733b49f594b4209c2f307a93dade");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

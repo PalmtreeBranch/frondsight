@@ -8,6 +8,7 @@ import { NothingFits } from "@/components/app/nothing-fits";
 import { RetentionControls } from "@/components/app/retention-controls";
 import { cx, Page, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
+import { VisitsSince } from "@/components/app/visits-since";
 import { plural } from "@/lib/core/sites.ts";
 import { count, percent } from "@/lib/format.ts";
 import { withQuery } from "@/lib/href.ts";
@@ -26,6 +27,7 @@ export default async function Retention({ params, searchParams }: { params: Prom
   const people = entity === "user" ? "users" : nouns, name = period.charAt(0).toUpperCase() + period.slice(1);
   return <Page title="Retention" lead={`Of the ${people} that started in a ${period}, how many came back in the ${period}s after it.`} actions={<>{result.cohorts.length > 0 && <Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "retention" })} />}<FilterButton {...bar} /></>}>
     <FilterBar {...bar} />
+    <VisitsSince site={site} range={{ from: new Date(Date.now() - cohorts * { day: 1, week: 7, month: 31 }[period] * 86_400_000) }} />
     <UnknownAccounts silent={silent} noun={site.account_noun} empty={!result.cohorts.length} />
     <RetentionControls entity={entity} period={period} start={start} back={back} mode={mode} events={names.events} noun={site.account_noun} nouns={nouns} />
     {!result.cohorts.length ? any ? <NothingFits site={site} range={range} query={query} path={`/${site.id}/retention`} filters={filters} of="accounts" none={`Nobody started in these ${cohorts} ${period}s.`} silent={silent} /> : <EmptyState icon={<Icon icon={RepeatIcon} size={20} />} title="Nothing to compare yet" description={start === "created" ? `No ${site.account_noun} has a creation date in these ${cohorts} ${period}s. Send it with identify, or sync it from your database.` : `Nobody started in these ${cohorts} ${period}s.`} />

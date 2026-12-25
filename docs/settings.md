@@ -19,10 +19,9 @@ Three fields are worth a look on the first day: the time zone, the currency and 
 | Signup event | The event that you send when somebody signs up. It gives an account its first day and ties it to the visit before. Change it before the first signups arrive, because it holds for those that come after. |
 | Property shown with the id, and the link to a customer | Make [a list of accounts](accounts.md) easier to read. |
 | Main figure of the overview | What visitors are held against: revenue, signups, leads or an event of yours. Everybody can choose another one while they look. |
-| Keep visits and events | Older ones are deleted. Payments, leads and accounts stay. |
 | A subscription that ends soon after it began | A test that ended the same day looks like a customer who left. This leaves it out. |
 
-Below the form you switch [the score](score.md) and [single visits](visits.md) on or off, bring [the history of another tool](history.md) along, and delete the site.
+Below the form you switch [the score](score.md) and [single visits](visits.md) on or off, bring [the history of another tool](history.md) along, say [how long data is kept](privacy.md#keep-less), and delete the site.
 
 ## The other tabs
 

@@ -11,7 +11,6 @@ import { readAim } from "@/lib/aim.ts";
 import { ADDS, mayAddSite, openSite, openWorkspace, refusedText, sitesFor, workspacesFor } from "@/lib/auth/access.ts";
 import { keepPref } from "@/lib/auth/prefs.ts";
 import { requireMember } from "@/lib/auth/session.ts";
-import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { sql, type Queryable } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
@@ -81,14 +80,11 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   const link = word(form.get("account_link_template"), 300);
   if (link && (!/^https?:\/\//.test(link) || !link.includes("{id}"))) throw new Error("The account link must start with https:// and contain {id}.");
   const name = siteName(form.get("name"));
-  const months = Math.trunc(Number(form.get("retention_months"))), wanted = months >= 1 && months <= 120 ? months : null, kept = plans ? wanted : site.retention_months;
-  // How long data is kept and the guard for personal data belong to whoever looks after the plan. A form without them changes neither.
-  if (!plans && form.has("retention_months") && wanted !== kept) throw new Error(await refusedText(site.workspace_id, "plan"));
-  // A site from before the install had many customers keeps what it has.
-  if (hosted() && (kept ?? Infinity) > HISTORY_MONTHS && kept !== site.retention_months) throw new Error(`Visits and events are kept for at most ${HISTORY_MONTHS} months.`);
+  // Both belong to whoever looks after the plan, and how long data is kept has an action of its own. A page from before that would seem to save it.
+  if (form.has("retention_months") && (Math.trunc(Number(form.get("retention_months"))) || null) !== site.retention_months) throw new Error("How long data is kept has a place of its own now. Load this page again.");
   await storeSite(site, {
     name, hostnames: hostnamesOf(form.get("hostnames")), timezone: await timezoneOf(form.get("timezone")), currency: currencyOf(form.get("currency")), account_noun: word(form.get("account_noun"), 24).toLowerCase() || "account", signup_event: word(form.get("signup_event"), 80) || "signup_completed",
-    account_label_prop: word(form.get("account_label_prop"), 64) || null, account_link_template: link || null, privacy_guard: hosted() || (plans ? form.get("privacy_guard") === "on" : site.privacy_guard), retention_months: kept, short_days: shortDays(form.get("short_days")), aim: readAim(form.get("aim")), convert: form.get("convert") === "on",
+    account_label_prop: word(form.get("account_label_prop"), 64) || null, account_link_template: link || null, privacy_guard: hosted() || (plans ? form.get("privacy_guard") === "on" : site.privacy_guard), short_days: shortDays(form.get("short_days")), aim: readAim(form.get("aim")), convert: form.get("convert") === "on",
   }, db => shared(form.get("shares"), site.id, db) ?? Promise.resolve());
   refresh();
 });

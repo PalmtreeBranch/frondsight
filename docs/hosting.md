@@ -186,6 +186,8 @@ An event takes about 730 bytes in the database, with its share of the visits and
 | 5 million | 88 GB |
 | 10 million | 175 GB |
 
+The [totals by day](privacy.md#keep-less) that stay after that take little: about 30 MB a year for a site with 250,000 events a month.
+
 Keep a quarter of the disk free beside that, for what Postgres writes while it works. Backups on the same disk come on top.
 
 ## Update
