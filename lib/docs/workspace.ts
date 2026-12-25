@@ -18,10 +18,10 @@ export const PLACES: Record<string, Answered & { given: unknown }> = {
     part: "Everything else", about: "What this key may do, which sites it opens, and when it ends.", ask: {}, more: `${KEYS} Any key may ask this.`,
     answer: {
       kind: text("`key`, or `app` for an assistant that somebody connected."), id: text("Its id, as `list_keys` has it."), name: text("What somebody called it."), rights: list("Everything it may do.", { right: text("The word for it, such as `read`."), means: text("The same as in the settings.") }),
-      everySite: yes("Whether it opens every site of the workspace, also new ones."), sites: list("The sites it opens now.", NAMED), endsAt: maybe(moment("When it ends. Null for never.")),
+      everySite: yes("Whether it opens every site of the workspace, also new ones."), sites: list("The sites it opens now.", { ...NAMED, domains: sometimes(list("Its domains, the first one first. Only with the right to read.", "text")), timezone: sometimes(text("Where its days begin and end. Only with the right to read.")) }), endsAt: maybe(moment("When it ends. Null for never.")),
       workspace: group("Where it belongs.", { id: text("The id of the workspace."), name: maybe(text("Its name.")) }),
     },
-    given: { kind: "key", id: KEY, name: "Reports", rights: [{ right: "read", means: "Read sums" }], everySite: false, sites: [{ id: SITE, name: "Acme" }], endsAt: null, workspace: { id: "0d1c9ad2-3ad4-4f0c-9a26-6f2a4a4b1d11", name: "Acme" } },
+    given: { kind: "key", id: KEY, name: "Reports", rights: [{ right: "read", means: "Read sums" }], everySite: false, sites: [{ id: SITE, name: "Acme", domains: ["example.com"], timezone: "Europe/Stockholm" }], endsAt: null, workspace: { id: "0d1c9ad2-3ad4-4f0c-9a26-6f2a4a4b1d11", name: "Acme" } },
   },
   list_sites: {
     part: "Everything else", about: "Every site that this key opens, with its settings and its tag.", ask: {}, list: true, more: "`GET /api/v1/sites` answers the same.",

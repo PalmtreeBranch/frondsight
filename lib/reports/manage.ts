@@ -36,7 +36,7 @@ export const placeReports: WorkspaceReport[] = [
     description: "What this key or connected app may do, which sites it opens, and until when. Ask it first to see whether a key works.",
     async run({ opened, sites }) {
       const { kind, id, name, workspaceId, reach, rights } = opened, about = await one<{ name: string; ends: Date | null }>("select w.name, (select expires_at from frondsight.api_keys where id = $2) as ends from frondsight.workspaces w where w.id = $1", [workspaceId, kind === "key" ? id : null]);
-      return { kind, id, name, rights: rights.map(right => ({ right, means: RIGHTS[right].label })), everySite: !reach, sites: sites.map(({ id, name }) => ({ id, name })), endsAt: about?.ends ?? null, workspace: { id: workspaceId, name: about?.name ?? null } };
+      return { kind, id, name, rights: rights.map(right => ({ right, means: RIGHTS[right].label })), everySite: !reach, sites: sites.map(({ id, name, hostnames, timezone }) => ({ id, name, ...(rights.includes("read") ? { domains: hostnames, timezone } : {}) })), endsAt: about?.ends ?? null, workspace: { id: workspaceId, name: about?.name ?? null } };
     },
   },
   {

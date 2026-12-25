@@ -46,6 +46,8 @@ describe("what there is", () => {
   it("is about the key that asks, and about its sites alone", async () => {
     const one = await make({ name: "One", rights: ["read"], sites: ["s2"], ends: inDays(9).toISOString().slice(0, 10) });
     expect((await ask("whoami", one)).body).toMatchObject({ kind: "key", name: "One", rights: [{ right: "read" }], everySite: false, sites: [{ id: "s2", name: "Beta" }], workspace: { id: ws } }); expect((await ask("whoami", one)).body.endsAt).toBeTruthy();
+    // Where a site stands on the web is told to whoever may read there, and to nobody else.
+    expect((await ask("whoami", one)).body.sites[0]).toMatchObject({ domains: expect.any(Array), timezone: expect.any(String) }); expect((await ask("whoami", await make({ rights: ["notes"] }))).body.sites.every((site: object) => Object.keys(site).join() === "id,name")).toBe(true);
     expect((await ask("list_sites", one)).body.map((site: any) => site.id)).toEqual(["s2"]); expect((await ask("list_sites")).body).toHaveLength(2); expect((await said(await siteList(new Request("https://stats.example.com/api/v1/sites", init(key))))).body).toEqual((await ask("list_sites")).body);
     expect((await ask("list_sites", await make({ rights: ["spend"] }))).body).toMatchObject({ code: "no_right" }); expect((await ask("list_sites", key, "?site=s1")).body).toMatchObject({ code: "unknown_argument" });
     expect(JSON.stringify([(await ask("whoami")).body, (await ask("list_keys")).body])).not.toContain("@");
