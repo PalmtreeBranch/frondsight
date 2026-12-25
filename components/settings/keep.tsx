@@ -40,7 +40,7 @@ export function Keep({ siteId, name, months, totals, most, kept, ask, gone }: { 
     {kept && <div className={ui.group}><div className={ui.item}><div className={ui.itemText}><strong>{`Totals of ${several(kept.days, "day")} are kept`}</strong><span className={ui.hint}>{`${daysText([[kept.first, kept.last]])}. The visits of these days are gone.`}</span>{gone && !ask && <span className={ui.hint}>{gone}</span>}</div>{!gone && <DeleteTotals siteId={siteId} name={name} days={kept.days} />}</div></div>}
     <Dialog open={!!goes} onOpenChange={open => { if (!open && !busy) { setGoes(undefined); setTyped(""); } }}>{goes && <DialogContent title={`Keep visits for ${timeText(time)} only?`} description={`Visits from before ${dayText(goes.since)} are deleted: ${several(goes.visits, "visit")}. ${on ? "Their totals by day stay." : "Nothing of those days stays in the reports."} Payments, leads and accounts stay, and accounts keep where they came from.`}>
       <form className={ui.form} onSubmit={event => { event.preventDefault(); save(); }}>
-        <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" />{error && <Alert tone="danger" title={error} />}
+        <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" autoFocus />{error && <Alert tone="danger" title={error} />}
         <div className={ui.row}><Button type="submit" variant="danger" loading={busy} disabled={typed.trim() !== name}>Delete these visits</Button><Button variant="secondary" disabled={busy} onClick={() => { setGoes(undefined); setTyped(""); }}>Cancel</Button></div>
       </form></DialogContent>}</Dialog>
   </Section>;
@@ -50,7 +50,7 @@ function DeleteTotals({ siteId, name, days }: { siteId: string; name: string; da
   const [open, setOpen] = useState(false), [typed, setTyped] = useState(""), { busy, error, act } = useAct(), toast = useToast();
   return <Dialog open={open} onOpenChange={next => { if (!busy) { setOpen(next); setTyped(""); } }}><DialogTrigger asChild><Button variant="danger" size="sm">Delete them</Button></DialogTrigger><DialogContent title={`Delete the totals of ${several(days, "day")}?`} description="Their visits are gone already, so nothing can make these numbers again. The overview then begins with the first day that still has visits.">
     <form className={ui.form} onSubmit={event => { event.preventDefault(); act(() => deleteTotals(siteId, typed), () => { setOpen(false); toast("The totals are deleted"); }); }}>
-      <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" />{error && <Alert tone="danger" title={error} />}
+      <Input label={`Write "${name}" to confirm`} value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" autoFocus />{error && <Alert tone="danger" title={error} />}
       <div><Button type="submit" variant="danger" loading={busy} disabled={typed.trim() !== name}>Delete the totals</Button></div>
     </form></DialogContent></Dialog>;
 }
