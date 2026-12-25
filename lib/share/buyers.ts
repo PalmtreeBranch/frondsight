@@ -1,6 +1,7 @@
 import { kept } from "../core/kept.ts";
 import { sourceReport } from "../query/attribution.ts";
 import { boughtIn, BUYERS_BY, doneBefore, isBuyersBy, onlyDates, originsOf, PEAK_FROM, peakOf, takenOf, type Band, type BuyersBy, type Cell, type Origin } from "../query/buyers.ts";
+import { ratedOf } from "../query/outcomes.ts";
 import type { Range } from "../query/range.ts";
 import { visitorsBy, type Comers } from "../query/returning.ts";
 import { anew, asked, CROWD, FEWEST, FROM, speak, type Asked } from "./overview.ts";
@@ -21,8 +22,8 @@ export interface SharedBuyers {
 const sum = (row: Cell[]) => row.reduce((all, cell) => all + cell.payments, 0), enough = (bands: Band[]) => bands.filter(({ customers }) => customers >= FEWEST);
 export const sharedBuyers = (it: Asked, range: Range, by: BuyersBy): Promise<SharedBuyers> => kept(it.site.id, asked("share buyers", it, range, {}, by), 60, async () => {
   anew(it);
-  const { site } = it, [report, bought, dates, back] = await Promise.all([sourceReport(site, range, { by, filters: {}, payers: true }), boughtIn(site, range), onlyDates(site, range), visitorsBy(site, range)]);
-  const { rows: before, compared } = await doneBefore(site, range, bought.buyers), { rows, most, best, usual } = originsOf(report, "revenue"), { visitors, customers, revenue } = report.totals, taken = takenOf(bought.buyers);
+  const { site } = it, [report, bought, dates, back, part] = await Promise.all([sourceReport(site, range, { by, filters: {}, payers: true }), boughtIn(site, range), onlyDates(site, range), visitorsBy(site, range), ratedOf(site, range, {})]);
+  const { rows: before, compared } = await doneBefore(site, range, bought.buyers), { rows, most, best, usual } = originsOf(report, "revenue", part?.totals.customers), { visitors, customers, revenue } = report.totals, taken = takenOf(bought.buyers);
   const amounts = speak([...report.payers!.by].map(([value, who]) => [value, who.size]), report.payers!.all.size);
   const told = (n: number) => (n && n < FEWEST ? null : n), payments = bought.first.reduce((all, row) => all + sum(row), 0);
   // Where most of them came alone in their four hours, whole days say more.

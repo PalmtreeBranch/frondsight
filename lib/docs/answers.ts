@@ -183,6 +183,7 @@ const PAID: Fields = {
   ...LEFT_OUT,
   unlinked: number("The part of `revenue` from payments that name no account."), payers: number("Accounts that paid."), customers: number("Accounts that paid for the first time."),
 };
+const RATES_SINCE = sometimes(maybe(moment("The first visit of all. It is there when the period begins sooner, because the rates count only what came since then. Null when there was no visit yet.")));
 const PAID_RATES: Fields = { conversionRate: WORTH.conversionRate, revenuePerVisitor: WORTH.revenuePerVisitor };
 const WHAT_FOR = text("What it was for: `new`, `renewal`, `upgrade`, `other` or `refund`.");
 const MOVE = (says: string): Field => group(says, { payers: number("How many customers."), monthly: number("The change in what they pay a month.") });
@@ -210,7 +211,7 @@ export const ANSWERS: Record<string, Answered> = {
       site: text("The name of the site."), ...MONEY, timezone: text("The time zone in which its days begin."), ...PERIOD,
       web: group("The visits to the website.", { ...WEB, visitorsBy: COMERS }), webBefore: sometimes(group("The same in the earlier period.", WEB)),
       results: group("What the visits brought. Each result stands with the visit that `credit` names, also when that visit was before the period.", RESULTS), resultsBefore: sometimes(group("The same in the earlier period.", RESULTS)),
-      ratesSince: sometimes(maybe(moment("The first visit of all. It is there when the period begins sooner, because the rates count only what came since then. Null when there was no visit yet."))),
+      ratesSince: RATES_SINCE,
       notCounted: sometimes(list("What was paid in other currencies in the period and is in no sum. Only without `filters`.", { currency: text("The currency."), payments: number("How many payments."), amount: number("What they add up to, in that currency.") })),
       notCountedWhy: sometimes(text("`off` when the site does not convert, `later` when the rates are still to come, `none` when the central bank has no rate for it.")), ...LEFT_OUT,
       product: sometimes(group("The whole business, whatever brought it. With filters it is the accounts that fit, without `leads` and `revenue`.", { ...PRODUCT, leads: sometimes(PRODUCT.leads), revenue: sometimes(PRODUCT.revenue) })),
@@ -294,7 +295,7 @@ export const ANSWERS: Record<string, Answered> = {
     answer: {
       by: text("What the rows stand for."), model: text("Which visit got the credit, as in `credit`."), goal: maybe(text("The event that you named in `goal`.")),
       ads: maybe(group("What ads cost and brought. Null when no cost is known.", { spent: number("What was spent."), earned: number("Revenue of the channels that it was spent on.") })), ...MONEY, ...PERIOD,
-      totals: group("All rows together.", { visitors: number("Visitors, each counted once."), ...BROUGHT, goals: number("Everybody who did the event that you named in `goal`. 0 when you named none.") }),
+      totals: group("All rows together.", { visitors: number("Visitors, each counted once."), ...BROUGHT, goals: number("Everybody who did the event that you named in `goal`. 0 when you named none.") }), ratesSince: RATES_SINCE,
       ...IN_PART, ...NOTHING_FITS, ...BY_PLACE, visitorsWithoutSource: number("Visitors who came without a link, who opened the site by its address, for example."), ...LEFT_OUT,
       known: sometimes(group("How complete the rows are: of how many new accounts and customers a visit is known. Not there with a filter about a visit, because then everybody who is left has one.", { newAccounts: group("Accounts that were created in the period.", SEEN), newCustomers: group("Accounts that paid for the first time in it.", SEEN) })), truncated: yes(MORE_THAN_READ),
       rows: list("One for each source. Shared credit makes fractions of customers.", { value: text("The channel, the campaign, or whatever you asked for. `(unknown)` is what came without a recorded visit."), visitors: number("Visitors, each counted once."), ...LINK_PARTS, ...BROUGHT, goals: number("Everybody who did the event that you named in `goal`."), cost: COST }),
@@ -307,7 +308,7 @@ export const ANSWERS: Record<string, Answered> = {
       ...MONEY, ...PERIOD, ...IN_PART, ...NOTHING_FITS, visitors: number("Visitors, each counted once."), customers: number("Accounts that paid for the first time."), payments: number("How many payments."), revenue: number("What was paid, less what was paid back."),
       enough: yes("Whether there are enough visitors and payments to go by."), needs: group("How many that takes.", { visitors: number("Visitors."), payments: number("Payments.") }),
       where: sometimes(group("Where buyers come from. The credit goes to the first visit.", {
-        by: text("What the rows stand for."), percentPaidOfAll: maybe(number("Of a hundred visitors of all kinds, how many became customers.")), mostRevenue: maybe(text("The row with the most revenue.")), largestSharePaid: maybe(text("The row with the largest share of visitors who paid. Null when the difference can be chance.")),
+        by: text("What the rows stand for."), percentPaidOfAll: maybe(number("Of a hundred visitors of all kinds, how many became customers.")), ratesSince: RATES_SINCE, mostRevenue: maybe(text("The row with the most revenue.")), largestSharePaid: maybe(text("The row with the largest share of visitors who paid. Null when the difference can be chance.")),
         rows: list("Rows with at least 30 visitors and 3 customers, the most revenue first.", ORIGIN), tooFewToTell: list("The other rows.", ORIGIN), withoutKnownVisit: group("Customers of whom no visit is known. They stand in no row.", { customers: number("How many."), revenue: number("What they paid, less what was paid back.") }),
       })),
       before: sometimes(group("What customers did in the 90 days before their first payment.", {
@@ -355,7 +356,7 @@ export const ANSWERS: Record<string, Answered> = {
     part: "Customers and money", about: "Revenue by source, the visits before a first payment, and the latest payments.", ask: { by: "channel", range: "30d" },
     more: "[Payments and what led to them](../revenue.md) goes through the same page by page.",
     answer: {
-      by: text("What the rows stand for."), model: text("Which visit got the credit, as in `credit`."), totals: group("The money of the period.", { ...PAID, ...PAID_RATES }), ratesSince: sometimes(maybe(moment("The first visit of all, when the period begins sooner. The rates count only what came since then."))),
+      by: text("What the rows stand for."), model: text("Which visit got the credit, as in `credit`."), totals: group("The money of the period.", { ...PAID, ...PAID_RATES }), ratesSince: RATES_SINCE,
       per: PER, series: list("The money over time, the oldest first.", { at: AT, revenue: PAID.revenue, fresh: PAID.fresh, repeat: PAID.repeat, ...PAID_FOR, refunds: PAID.refunds, payments: PAID.payments, ...PAID_RATES }), truncated: yes(MORE_THAN_READ),
       unknown: number("Money without a recorded visit behind it."), otherCurrencies: list("Money that is not in `totals`, because it came in another currency that the site does not convert.", { currency: text("The currency."), revenue: number("How much, in that currency.") }),
       ads: maybe(group("What ads cost and brought. Null when no cost is known.", { spent: number("What was spent."), earned: number("Revenue of the channels that it was spent on.") })),

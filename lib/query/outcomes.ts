@@ -55,8 +55,9 @@ const firstVisit = async (siteId: string) => (await ask<{ at: Date | null }>(sit
 /**
  * A rate counts only the days of which both sides are known. Sales of three years against the visitors since this morning would
  * say nothing, so what came before the first visit stays out of it. Null when that is nothing, because the period began later.
+ * Whoever needs only the sums leaves `came` out.
  */
-export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "filters" | "goal" | "model" | "renewals">, came: Outcomes): Promise<Rated | null> {
+export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "filters" | "goal" | "model" | "renewals">, came: Pick<Outcomes, "points"> = { points: [] }): Promise<Rated | null> {
   const since = await firstVisit(site.id);
   if (since && since <= range.from) return null;
   const none = came.points.map(blank);

@@ -19,6 +19,7 @@ import { text, type Query } from "@/lib/page.ts";
 import { SOURCE_BY, sourceReport, type SourceReport } from "@/lib/query/attribution.ts";
 import { BLOCKS, BUYERS_BY, boughtIn, doneBefore, ENOUGH, isBuyersBy, likelyNext, onlyDates, originsOf, PEAK_FROM, peakOf, takenOf, type Before, type Bought, type BuyersBy, type Cell, type Origin } from "@/lib/query/buyers.ts";
 import { alsoFor, type Filters } from "@/lib/query/filters.ts";
+import { ratedOf, sinceText, type Rated } from "@/lib/query/outcomes.ts";
 import { isRunning, slotsOf, type Range } from "@/lib/query/range.ts";
 import { visitorsBy } from "@/lib/query/returning.ts";
 import { notSingly } from "@/lib/query/singly.ts";
@@ -36,14 +37,14 @@ const Waiting = (busy?: string) => <div className={ui.card} aria-busy={!busy}><p
 /** The figures first, and then each part in its own place, so that none waits for another. */
 export function Parts(props: Props) {
   const { address, site, range, query, filters, viewer } = props, by = isBuyersBy(query.by) ? query.by : "channel";
-  const report = sourceReport(site, range, { by, filters }), bought = boughtIn(site, range, filters), own = alsoFor("accounts", viewer, filters), [left] = own.left, theirs = left ? Promise.resolve(null) : whom(site, viewer, own.filters);
+  const report = sourceReport(site, range, { by, filters }), rated = ratedOf(site, range, { filters }), bought = boughtIn(site, range, filters), own = alsoFor("accounts", viewer, filters), [left] = own.left, theirs = left ? Promise.resolve(null) : whom(site, viewer, own.filters);
   // Whoever waits for them says what is wrong. Until then nobody listens, and that is no fault.
-  for (const work of [report, bought, theirs]) work.catch(() => {});
+  for (const work of [report, rated, bought, theirs]) work.catch(() => {});
   const noun = site.account_noun, nouns = plural(noun);
   return <>
-    <Part address={address} instead={Waiting}>{async () => <Figures {...props} report={await report} />}</Part>
+    <Part address={address} instead={Waiting}>{async () => <Figures {...props} report={await report} rated={await rated} />}</Part>
     <Section title="Where they come from" hint="Of the visitors in this period, who paid for the first time. The credit goes to the first visit, as on Sources.">
-      <Part address={address} instead={Waiting}>{async () => <Where {...props} by={by} report={await report} />}</Part>
+      <Part address={address} instead={Waiting}>{async () => <Where {...props} by={by} report={await report} rated={await rated} />}</Part>
     </Section>
     <Section title="What they did before" hint={`What customers did in the 90 days before their first payment, beside ${nouns} that did not pay.`}>
       <Part address={address} instead={Waiting}>{async () => <Did {...props} found={await doneBefore(site, range, (await bought).buyers, await theirs)} nouns={nouns} />}</Part>
@@ -63,15 +64,17 @@ export function Parts(props: Props) {
   </>;
 }
 
-function Figures({ site, range, query, filters, report: { totals } }: Props & { report: SourceReport }) {
+function Figures({ site, range, query, filters, report: { totals }, rated }: Props & { report: SourceReport; rated: Rated | null }) {
   const long = (range.to.getTime() - range.from.getTime()) / 86_400_000, daily = (value: string) => (long >= 2 ? `${value} a day` : undefined), write = (value: number) => money(value, site.currency), few = totals.visitors < ENOUGH.visitors || totals.payments < ENOUGH.payments;
+  // As on the overview: what was sold before the first visit has no visitors beside it.
+  const { customers, revenue } = rated?.totals ?? totals, since = sinceText(rated, totals.visitors, site.timezone);
   if (Object.keys(filters).length && !totals.visitors && !totals.customers && !totals.payments) return <NothingFits site={site} range={range} query={query} path={`/${site.id}/buyers`} filters={filters} none="Nobody in this period." />;
   return <>
     <Stats>
       <Stat label="Visitors" value={count(totals.visitors)} note={daily(part(totals.visitors / long))} />
-      <Stat label="New customers" value={part(totals.customers)} note={totals.visitors && totals.customers <= totals.visitors ? `${percent(totals.customers / totals.visitors, 1)} of visitors` : undefined} />
+      <Stat label="New customers" value={part(totals.customers)} note={totals.visitors && customers <= totals.visitors ? `${percent(customers / totals.visitors, 1)} of visitors${since ? ` since ${since}` : ""}` : undefined} />
       <Stat label="Revenue" value={write(Math.round(totals.revenue))} note={daily(write(Math.round(totals.revenue / long)))} />
-      {totals.visitors > 0 && <Stat label="Per visitor" value={write(Math.round((totals.revenue / totals.visitors) * 100) / 100)} />}
+      {totals.visitors > 0 && <Stat label="Per visitor" value={write(Math.round((revenue / totals.visitors) * 100) / 100)} note={since && `Since ${since}`} />}
     </Stats>
     {few && <div className={cx(ui.card, ui.stack)}>
       <div><h2 className={ui.cardTitle}>It is early to tell</h2><p className={ui.hint}>From {count(ENOUGH.visitors)} visitors and {ENOUGH.payments} payments on, this page says something you can go by. Until then it shows what is there.</p></div>
@@ -82,8 +85,8 @@ function Figures({ site, range, query, filters, report: { totals } }: Props & { 
 }
 
 const TABS = BUYERS_BY.map(value => ({ value, label: SOURCE_BY[value].label }));
-function Where({ site, query, filters, by, report }: Props & { by: BuyersBy; report: SourceReport }) {
-  const order = text(query.order) === "paid" ? "paid" : "revenue", path = `/${site.id}/buyers`, found = originsOf(report, order), write = (value: number) => money(value, site.currency), called = (row: Origin) => valueLabel(by, row.value);
+function Where({ site, query, filters, by, report, rated }: Props & { by: BuyersBy; report: SourceReport; rated: Rated | null }) {
+  const order = text(query.order) === "paid" ? "paid" : "revenue", path = `/${site.id}/buyers`, found = originsOf(report, order, rated?.totals.customers), write = (value: number) => money(value, site.currency), called = (row: Origin) => valueLabel(by, row.value);
   const row = (item: Origin) => { const step = narrow(by, item.value, filters, { saved: [] }); return <tr key={item.value}>
     <td><SourceName by={by} value={item.value} href={step && withQuery(path, query, step)} /></td><td className={ui.num}>{count(item.visitors)}</td><td className={ui.num}>{part(item.customers)}</td><td className={ui.num}>{item.paid === null ? "" : percent(item.paid, 1)}</td>
     <td className={ui.num}>{write(Math.round(item.revenue))}</td><td className={ui.num}>{item.share === null ? "" : percent(item.share)}</td><td className={ui.num}>{item.perVisitor === null ? "" : write(Math.round(item.perVisitor * 100) / 100)}</td>
