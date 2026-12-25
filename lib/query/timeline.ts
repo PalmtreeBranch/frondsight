@@ -21,20 +21,25 @@ const LONGEST = "1 day";
  * The events of an account, as the inside of a `from (...) e`. Those of its visits from before somebody signed in belong to them.
  * They carry no account, because it was not known yet, but the visit does, and it counts them among its pages.
  *
- * With `most` only so many are needed from one end, `after` a moment. Each half then stops early. A visit begins with something
- * that happened, so no more visits have to be looked at than steps are needed, unless pages are left out.
+ * With `most` only so many are needed from one end, `after` a moment. The last of so many of its own is as far as anybody has to
+ * look for the others: visits lie over each other, so a long one can hold a later step than many that began after it.
  */
 export function stepsOf(params: Params, site: Site, accountId: string, { user, day, hidePages, oldest = false, after }: WayQuestion, columns: string, most?: number): string {
   const own = params.add(site.id), who = params.add(accountId), person = user ? params.add(user) : null, tests: string[] = [], near: string[] = [], way = oldest ? "asc" : "desc";
+  /** Visits that were still going on at this moment, or began after it. By their beginning alone the index finds them. */
+  const from = (at: string) => near.push(`s.last_at >= ${at}`, `s.started_at >= ${at} - interval '${LONGEST}'`), to = (at: string, sign = "<=") => near.push(`s.started_at ${sign} ${at}`);
   if (hidePages) tests.push("e.name <> '$pageview'");
   if (day) {
-    const zone = params.add(site.timezone), on = params.add(day), [from, to] = [`(${on}::date)::timestamp at time zone ${zone}`, `(${on}::date + 1)::timestamp at time zone ${zone}`];
-    tests.push(`e.ts >= ${from}`, `e.ts < ${to}`); near.push(`s.last_at >= ${from}`, `s.started_at < ${to}`);
+    const zone = params.add(site.timezone), on = params.add(day), [begins, ends] = [`(${on}::date)::timestamp at time zone ${zone}`, `(${on}::date + 1)::timestamp at time zone ${zone}`];
+    tests.push(`e.ts >= ${begins}`, `e.ts < ${ends}`); from(`(${begins})`); to(`(${ends})`, "<");
   }
-  if (after) { const at = `from frondsight.events where id = ${params.add(after)} and site_id = ${own}`; tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id ${at})`); near.push(oldest ? `s.last_at >= (select ts ${at})` : `s.started_at <= (select ts ${at})`); }
-  const whose = (table: string) => `${table}.site_id = ${own} and ${table}.account_id = ${who}${person ? ` and ${table}.user_id = ${person}` : ""}`, rest = tests.map(test => ` and ${test}`).join(""), end = most ? ` order by e.ts ${way}, e.id ${way} limit ${most}` : "";
-  return `(select ${columns} from frondsight.events e where ${whose("e")}${rest}${end}) union all (select ${columns} from (select s.id from frondsight.sessions s where ${[whose("s"), ...near].join(" and ")}${most && !hidePages ? ` order by s.started_at ${way} limit ${most}` : ""}) s
-    join frondsight.events e on e.session_id = s.id where e.site_id = ${own} and e.account_id is null and e.user_id is null${rest}${end})`;
+  if (after) { const at = `from frondsight.events where id = ${params.add(after)} and site_id = ${own}`; tests.push(`(e.ts, e.id) ${oldest ? ">" : "<"} (select ts, id ${at})`); (oldest ? from : to)(`(select ts ${at})`); }
+  const whose = (table: string) => `${table}.site_id = ${own} and ${table}.account_id = ${who}${person ? ` and ${table}.user_id = ${person}` : ""}`, rest = tests.map(test => ` and ${test}`).join(""), ordered = ` order by e.ts ${way}, e.id ${way}`, end = most ? `${ordered} limit ${most}` : "";
+  const theirs = `from frondsight.events e where ${whose("e")}${rest}`;
+  if (most) (oldest ? to : from)(`coalesce((select e.ts ${theirs}${ordered} offset ${most - 1} limit 1), '${oldest ? "" : "-"}infinity')`);
+  // `offset 0` keeps Postgres from beginning with the events, of which the site can have millions, in place of the visits.
+  return `(select ${columns} ${theirs}${end}) union all (select ${columns} from frondsight.sessions s cross join lateral (select * from frondsight.events e where e.session_id = s.id offset 0) e
+    where ${[whose("s"), ...near].join(" and ")} and e.site_id = ${own} and e.account_id is null and e.user_id is null${rest}${end})`;
 }
 /** How many steps there are of it. */
 export async function countSteps(site: Site, accountId: string, asked: WayQuestion): Promise<number> {

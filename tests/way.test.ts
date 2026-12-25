@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { signedIn } from "./signed-in.ts";
 import { siteById } from "../lib/core/sites.ts";
-import { accountCounts, listAccounts, loneUser } from "../lib/query/accounts.ts";
+import { accountCounts, accountTimeline, listAccounts, loneUser } from "../lib/query/accounts.ts";
 import { accountText, visitText } from "../lib/query/as-text.ts";
 import { accountDays, accountVisits, accountWay, countSteps, WEEKS } from "../lib/query/timeline.ts";
 import { findId, listVisits } from "../lib/query/visits.ts";
@@ -52,6 +52,21 @@ describe("what an account did", () => {
     expect(titlesOf(await accountWay(here, "acme", { user: "ann", oldest: true }))).toEqual(all.slice(0, 5)); expect(await countSteps(here, "acme", {})).toBe(7); expect(await countSteps(here, "acme", { user: "bo" })).toBe(2); expect((await accountDays(here, "acme")).reduce((sum, one) => sum + one.pages, 0)).toBe(7);
     for (const oldest of [true, false]) { const seen: string[] = []; for (let after: number | undefined, more = true; more;) { const part = await accountWay(here, "acme", { oldest, after, limit: 2 }); seen.push(...titlesOf(part)); after = Number(part.steps.at(-1)!.id); more = part.more; } expect(seen).toEqual(oldest ? all : all.toReversed()); }
     const { timeline, visits } = await reportByName("get_account")!.run(here, { account_id: "acme" }, ALL) as any; expect(timeline.map((step: any) => step.path)).toEqual(all.toReversed()); expect(visits).toHaveLength(2); expect(((await reportByName("get_visit")!.run(here, { visit_id: id(1) }, ALL)) as any).entries.map((entry: any) => entry.path)).toEqual(all.slice(0, 5)); expect(await accountText(here, "acme")).toContain("/pricing");
+  });
+  it("misses no page from before somebody signed in while many others come and go, however few steps are asked for", async () => {
+    // Forty visits that lie over each other, some of them long. The first pages of each are from before its person signed in.
+    let seed = 7; const chance = (most: number) => (seed = seed * 48_271 % 2_147_483_647) % most;
+    for (let n = 1; n <= 40; n++) {
+      const from = 30 + chance(300), long = 1 + chance(12) ** 2, times = [from, ...Array.from({ length: chance(6) }, () => from - chance(long * 60) / 60)].sort((a, b) => b - a), known = chance(times.length + 1), user = n % 3 ? `u${n % 5}` : "ann";
+      await insert("sessions", { id: id(n), site_id: "s1", visitor_id: `v${n}`, account_id: "acme", user_id: user, started_at: ago(from), last_at: ago(times.at(-1)!), pageviews: times.length, channel: "Direct" });
+      for (const [i, at] of times.entries()) await insert("events", { site_id: "s1", session_id: id(n), visitor_id: `v${n}`, ...(i < known ? {} : { account_id: "acme", user_id: user }), source: "browser", ts: ago(at), name: i % 4 === 3 ? "clicked" : "$pageview", path: `/${n}/${i}` });
+    }
+    const here = await site();
+    for (const user of [undefined, "ann"]) for (const hidePages of [false, true]) for (const oldest of [true, false]) {
+      const all = (await sql(`select e.id::int as id from frondsight.events e join frondsight.sessions s on s.id = e.session_id where e.site_id = 's1' ${user ? "and s.user_id = 'ann'" : ""} ${hidePages ? "and e.name <> '$pageview'" : ""} order by e.ts ${oldest ? "" : "desc"}, e.id ${oldest ? "" : "desc"}`)).map(row => row.id);
+      for (const limit of [1, 2, 7, 50]) { const seen: number[] = []; for (let after: number | undefined, more = true; more;) { const part = await accountWay(here, "acme", { user, hidePages, oldest, after, limit }); seen.push(...part.steps.map(step => Number(step.id))); after = seen.at(-1); more = part.more; } expect(seen, `${user} ${hidePages} ${oldest} ${limit}`).toEqual(all); }
+      if (!oldest) for (const limit of [1, 5, 30]) expect((await accountTimeline(here, "acme", { user, hidePages, limit })).map(row => Number(row.id))).toEqual(all.slice(0, limit));
+    }
   });
   it("goes on where it stopped, in both directions, and says nothing twice", async () => {
     for (let n = 0; n < 7; n++) await event(`e${n}`, new Date("2026-03-03T12:00:00Z"));
