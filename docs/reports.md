@@ -42,7 +42,7 @@ Days whose visits are [too old](privacy.md#keep-less) have only totals. In the c
 - Its channels, sources, campaigns, pages, countries, devices, browsers, systems and events, one of them at a time. A filter for a country works, and one for a country and a device at once does not. Days with fewer than ten visitors do not know the country, device, browser and system, and the page says how many visitors that leaves out.
 - Nothing about hours, regions, cities, hosts or a single visit.
 
-Where totals cannot answer, or a site keeps none, the page names the days that are missing, and the chart has a gap there and no zero. Funnels, journeys, visits, retention, sources, events and buyers are made of single visits and events, so they begin with the first ones that are still kept.
+Where totals cannot answer, or a site keeps none, the page names the days that are missing, and the chart has a gap there and no zero. When such days lie in the time before, its visits are not compared. Funnels, journeys, visits, retention, sources, events and buyers are made of single visits and events, so they begin with the first ones that are still kept.
 
 ## Filters
 

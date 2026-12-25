@@ -120,7 +120,7 @@ export interface Told {
   /** Days that are in the numbers as sums, by who counted them. */ counted: { source: Source; days: Days }[];
   /** Days of ours that were added up ahead, because the period is long. */ ahead: Days;
   /** Days that have nothing but sums, and those cannot say what was asked for. Their visitors are missing, which is not the same as none. */ missing: Days;
-  /** Days whose visits are deleted, and that have nothing in their place. Whoever came then is missing. */ lost: Days;
+  /** Days whose visits are deleted, and that have nothing in their place. Whoever came then is missing. */ lost: Days; /** The first day after them, which can be after the period. */ lostUntil?: string;
   /** How many visitors these sums have in a row for the rest, so nobody knows whether the filters fit them. */ unplaced?: number;
   /** The days on which that is everybody. */ blank?: Days;
 }
@@ -147,6 +147,6 @@ export async function toldBy(site: Pick<Site, "id" | "timezone">, range: Pick<Ra
   const told = all.map(({ source, days }) => ({ source, days: kind && (source !== "own" || kind !== "host") ? shared(days, whole) : [] })).filter(({ days }) => days.length);
   const inside = told.flatMap(({ days }) => days), start = all.filter(({ source }) => source === "own").flatMap(({ days }) => days);
   const filters = asked.filters ?? {}, rest = (told.length || ahead) && testsOf(filters).length ? await unplaced(site, range, filters, ahead) : {};
-  const end = home?.lost_until ? moveDay(isoDate(home.lost_until, site.timezone), -1) : "", lost: Days = end < begins ? [] : [[begins, end < ends ? end : ends]];
-  return { counted: told, ahead: ahead ? without([[first, ahead]], start) : [], missing: without(all.flatMap(({ days }) => days), inside), lost: without(lost, all.flatMap(({ days }) => days)), ...rest };
+  const until = home?.lost_until ? isoDate(home.lost_until, site.timezone) : "", lost = without(until <= begins ? [] : [[begins, until <= ends ? moveDay(until, -1) : ends]], all.flatMap(({ days }) => days));
+  return { counted: told, ahead: ahead ? without([[first, ahead]], start) : [], missing: without(all.flatMap(({ days }) => days), inside), lost, ...(lost.length ? { lostUntil: until } : {}), ...rest };
 }

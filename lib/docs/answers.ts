@@ -214,7 +214,7 @@ export const ANSWERS: Record<string, Answered> = {
     more: "[What the figures mean](../figures.md) says how each one is counted.",
     answer: {
       site: text("The name of the site."), ...MONEY, timezone: text("The time zone in which its days begin."), ...PERIOD, ...TOTALS,
-      web: group("The visits to the website.", { ...WEB, visitorsBy: COMERS }), webBefore: sometimes(group("The same in the earlier period.", WEB)),
+      web: group("The visits to the website.", { ...WEB, visitorsBy: COMERS }), webBefore: sometimes(group("The same in the earlier period.", WEB)), webBeforeLeftOut: sometimes(text("Why `webBefore` is not there: visits of the earlier period are deleted, and their totals are missing or cannot answer.")),
       results: group("What the visits brought. Each result stands with the visit that `credit` names, also when that visit was before the period.", RESULTS), resultsBefore: sometimes(group("The same in the earlier period.", RESULTS)),
       ratesSince: sometimes(maybe(moment("The first visit of all. It is there when the period begins sooner, because the rates count only what came since then. Null when there was no visit yet."))),
       notCounted: sometimes(list("What was paid in other currencies in the period and is in no sum. Only without `filters`.", { currency: text("The currency."), payments: number("How many payments."), amount: number("What they add up to, in that currency.") })),

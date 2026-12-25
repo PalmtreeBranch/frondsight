@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { at, insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { at, insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
+import { signedIn } from "./signed-in.ts";
 import { came, NOW, site, world, ZONE } from "./totals-days.ts";
 
 const { dropOldData } = await import("../lib/core/scheduler.ts"), { applyRules, saveRules } = await import("../lib/core/rules.ts"), { renameCampaign } = await import("../lib/spend.ts");
@@ -152,11 +153,19 @@ describe("visits that went and left nothing", () => {
     await start({ keep_totals: false }); await go();
     const { drawn, board, lines, programs } = await over("2026-11-19", "2026-11-25"); expect(drawn).toEqual([undefined, undefined, undefined, undefined, 0, 1, 0]); expect(board.totals.visitors).toBe(1);
     expect(lines).toEqual(["Visits from before 23 November 2026 are deleted, and no totals of them were kept. These numbers are without them."]); expect(programs).toEqual({ daysLeftOut: [{ from: "2026-11-19", to: "2026-11-22" }], since: "2026-11-23" });
-    const gone = await over("2026-10-01", "2026-10-07"); expect(gone.board.totals.visitors).toBeUndefined(); expect(gone.drawn.every(n => n === undefined)).toBe(true);
+    const gone = await over("2026-10-01", "2026-10-07"); expect(gone.lines).toEqual(lines); expect(gone.board.totals.visitors).toBeUndefined(); expect(gone.drawn.every(n => n === undefined)).toBe(true);
     // The week before is the one that is not whole.
-    const later = await over("2026-11-25", "2026-12-01"); expect(later.board.points.map(({ previous }) => previous.visitors)).toEqual([undefined, undefined, undefined, undefined, undefined, 0, 1].slice(0, 7)); expect(later.lines).toEqual(["The time before is not whole: visits from before 23 November 2026 are deleted, and no totals of them were kept."]);
+    const later = await over("2026-11-25", "2026-12-01"); expect(later.board.points.map(({ previous }) => previous.visitors)).toEqual([undefined, undefined, undefined, undefined, undefined, 0, 1].slice(0, 7)); expect(later.lines).toEqual(["The time before is not whole, so its visits are not compared: those from before 23 November 2026 are deleted, and no totals of them were kept."]);
+    expect(later.board.totals.visitors).toBe(1); expect(later.board.previousTotals).toEqual({}); const told = await reportByName("get_overview")!.run(await site(), { from: "2026-11-25", to: "2026-12-01" }) as Record<string, unknown>; expect(told.webBefore).toBeUndefined(); expect(told.webBeforeLeftOut).toBe(later.lines[0]);
+    expect(Object.keys((await reportByName("get_overview")!.run(await site(), { from: "2026-12-01", to: "2026-12-07" })) as object)).toContain("webBefore");
     expect((await over("2026-12-01", "2026-12-07")).lines).toEqual([]);
     const answer = await reportByName("get_overview")!.run(await site(), { from: "2026-10-01", to: "2026-10-07", filters: { country: "SE" } }) as Record<string, unknown>; expect(answer).toMatchObject({ daysLeftOut: [{ from: "2026-10-01", to: "2026-10-07" }], nothingFits: "Without filters there is nothing in what is kept of this period either." });
+  });
+  it("are held against nothing on the page", async () => {
+    await start({ keep_totals: false }); await go(); const { default: Overview } = await import("../app/[site]/page.tsx"), jo = await signedIn(await makeMember());
+    const page = async (query: Record<string, string>) => String(await jo.show(Overview, { site: "s1" }, query)).replaceAll("<!-- -->", "").replace(/<script[^]*?<\/script>/g, "");
+    const cut = await page({ from: "2026-11-25", to: "2026-12-01" }); expect(cut).toContain("its visits are not compared"); expect(cut).toContain("No earlier data"); expect(cut).not.toMatch(/Period before/); const none = await page({ from: "2026-10-01", to: "2026-10-07" }); expect(none).toMatch(/Visits from before 23 November 2026 are deleted/); expect(none).not.toMatch(/>0<[^>]*>visitors/);
+    const whole = await page({ from: "2026-12-01", to: "2026-12-07" }); expect(whole).not.toMatch(/deleted|not compared/);
   });
   it("are nothing to speak of while there were none", async () => {
     await makeSite("s1", { timezone: ZONE, retention_months: 24, keep_totals: false }); await came("2026-12-01T12:00:00Z"); await go();

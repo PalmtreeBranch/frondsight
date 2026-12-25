@@ -26,8 +26,12 @@ const unplacedText = ({ unplaced }: Pick<Told, "unplaced">, filters: Filters, no
   unplaced ? `The totals do not know the ${labels(filters, noun)} of ${several(unplaced, "visitor")}, so these numbers can be off by that many. ${testsOf(filters).some(({ key }) => ["country", "device", "browser", "os"].includes(key)) ? "It is not kept for days with fewer than ten visitors, and what is small has no row of its own." : "What is small has no row of its own there."}` : null;
 
 /** Visits that went before anything was written down about them. A zero there would say that nobody came. */
-const lostText = ({ lost, counted }: Told): string | null =>
-  lost.length ? `${counted.some(({ source }) => source === "own") ? "Other visits" : "Visits"} from before ${dayText(moveDay(lost.at(-1)![1], 1))} are deleted, and no totals of them were kept. These numbers are without them.` : null;
+const lostText = ({ lostUntil: day, counted }: Told): string | null =>
+  day ? `${counted.some(({ source }) => source === "own") ? "Other visits" : "Visits"} from before ${dayText(day)} are deleted, and no totals of them were kept. These numbers are without them.` : null;
+/** Why the visits of now are held against nothing. The time before has fewer in it than came, and any growth would be made up. */
+export const beforeText = ({ lostUntil: day, missing }: Told, filters: Filters, noun?: string): string | null =>
+  missing.length ? `The time before is not whole, so its visits are not compared: ${daysText(missing)} ${howMany(missing) === 1 ? "is" : "are"} kept only as totals by day, and ${whyMissing(filters, noun)}.`
+    : day ? `The time before is not whole, so its visits are not compared: those from before ${dayText(day)} are deleted, and no totals of them were kept.` : null;
 
 /** For whatever looks at single visits and events. Null when the period begins with the first that is kept, or later. */
 export const visitsSinceText = ({ gone_until: gone, retention_months: months, timezone }: Pick<Site, "gone_until" | "retention_months" | "timezone">, from: Date): string | null => {
@@ -49,8 +53,8 @@ export function linesOf({ now, was, filters, per, noun }: { now: Told; was: Told
   if (!was) return lines;
   // One line is enough where both are counted in the same way.
   if ((was.counted.length || was.ahead.length) && !now.counted.length && !now.ahead.length) add("Visitors of the time before are counted by day, so somebody who came on three days counts three times there.");
-  if (was.lost.length && !now.lost.length) add(`The time before is not whole: visits from before ${dayText(moveDay(was.lost.at(-1)![1], 1))} are deleted, and no totals of them were kept.`);
-  if (was.missing.length) add(`The time before is not whole: ${daysText(was.missing)} ${howMany(was.missing) === 1 ? "is" : "are"} kept only as totals by day, and ${whyMissing(filters, noun)}. So a comparison says little here.`);
+  // Where the period itself is without them, everybody knows that the time before is too.
+  if (was.missing.length || !now.lost.length) add(beforeText(was, filters, noun));
   return lines;
 }
 
@@ -79,8 +83,8 @@ export const undrawn = ({ counted, missing, lost, blank = [] }: Told, per: Bucke
 export function undrawnPoints(range: Pick<Range, "from" | "to" | "bucket" | "previousFrom" | "previousTo">, { timezone }: { timezone: string }, now: Told, was: Told | null) {
   const of = (told: Told | null, from: Date, to: Date) => (told ? unknownPoints(slotsOf({ from, to, bucket: range.bucket }, timezone).map(({ at }) => ({ day: at.slice(0, 10) })), undrawn(told, range.bucket), isoDate(new Date(to.getTime() - 1), timezone)) : []);
   // Some days cannot answer, so nobody in the others is not nobody at all.
-  const partly = (told: Told | null) => !!told && (told.missing.length > 0 || told.lost.length > 0 || !!told.unplaced);
-  return { now: of(now, range.from, range.to), was: of(was, range.previousFrom, range.previousTo), partly: { now: partly(now), was: partly(was) } };
+  const short = (told: Told | null) => !!told && told.missing.length + told.lost.length > 0, partly = (told: Told | null) => short(told) || !!told?.unplaced;
+  return { now: of(now, range.from, range.to), was: of(was, range.previousFrom, range.previousTo), partly: { now: partly(now), was: partly(was) }, short: short(was) };
 }
 /** Where `turnsOf` stand in the chart. The days before the first point have none. */
 export function turnPoints(range: Pick<Range, "from" | "to" | "bucket">, { timezone }: { timezone: string }, now: Told): { at: number; text: string }[] {

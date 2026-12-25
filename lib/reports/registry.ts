@@ -2,7 +2,7 @@ import { dayText } from "../history/plan.ts";
 import { toldBy, type ListKey } from "../history/read.ts";
 import { moveDay } from "../history/rows.ts";
 import { keptTotals } from "../history/totals.ts";
-import { forPrograms } from "../history/words.ts";
+import { beforeText, forPrograms } from "../history/words.ts";
 import { likelyFor, likelyOf, ratingOf } from "../insights/shown.ts";
 import type { Site } from "../core/sites.ts";
 import { isUuid, sql } from "../core/db.ts";
@@ -230,8 +230,9 @@ const every: Report[] = [
       const visits = webOverview(site, range, filters), [web, comers, missing, came, past, product, earlier, unknown] = await Promise.all([visits, visitorsBy(site, range, filters, visits), any ? null : missingIn(site, range), rated(range), range.versus === "none" ? null : rated(before(range)), stood(range.from, range.to), stood(range.previousFrom, range.previousTo), left ? {} : notKnown(site, theirs)]);
       // A rate holds only what came since the first visit against the visitors.
       const figures = ({ goals, fresh, repeat, ...all }: OutcomePoint, part: OutcomePoint | undefined, { visitors, imported }: { visitors: number; imported: number }) => ({ ...tidy({ ...paidFor(all), ...(options.goal ? { goals } : {}), firstPayments: fresh, laterPayments: repeat }), ...perVisitor(part ?? { ...all, goals }, visitors - imported, !!options.goal) }), pages = <T extends { pageviews: number; visitors: number }>(of: T) => ({ ...of, pagesPerVisitor: Math.round(pagesEach(of) * 100) / 100 });
+      const [told, was] = await Promise.all([toldBy(site, range, { filters }), range.versus === "none" ? null : toldBy(site, before(range), { filters })]), short = was && beforeText(was, filters, site.account_noun);
       return {
-        site: site.name, currency: site.currency, timezone: site.timezone, period: said(range, site), ...forPrograms(await toldBy(site, range, { filters })), web: { ...pages(web.totals), visitorsBy: comers.totals }, ...held(range, { webBefore: pages(web.previous) }), results: figures(came.totals, came.part?.totals, web.totals), ...(past ? { resultsBefore: figures(past.totals, past.part?.totals, web.previous) } : {}), ...(came.part ? { ratesSince: came.part.since } : {}), ...(missing ? { notCounted: missing.amounts, notCountedWhy: missing.why } : {}), ...(options.renewals ? {} : { leftOutUnlinked: came.aside }), ...(product && earlier ? { product, ...held(range, { productBefore: earlier }), ...unknown } : { productLeftOut: left.why }), ...note, ...await nothingFits(site, range, filters, "visitors", !web.totals.visitors && !Object.values(came.totals).some(Boolean), { sums: true }),
+        site: site.name, currency: site.currency, timezone: site.timezone, period: said(range, site), ...forPrograms(told), web: { ...pages(web.totals), visitorsBy: comers.totals }, ...(short ? { webBeforeLeftOut: short } : held(range, { webBefore: pages(web.previous) })), results: figures(came.totals, came.part?.totals, web.totals), ...(past ? { resultsBefore: figures(past.totals, past.part?.totals, web.previous) } : {}), ...(came.part ? { ratesSince: came.part.since } : {}), ...(missing ? { notCounted: missing.amounts, notCountedWhy: missing.why } : {}), ...(options.renewals ? {} : { leftOutUnlinked: came.aside }), ...(product && earlier ? { product, ...held(range, { productBefore: earlier }), ...unknown } : { productLeftOut: left.why }), ...note, ...await nothingFits(site, range, filters, "visitors", !web.totals.visitors && !Object.values(came.totals).some(Boolean), { sums: true }),
         ...(came.truncated ? { truncated: true } : {}), per: range.bucket, series: web.series.map((point, i) => ({ ...pages(point), visitorsBy: comers.points[i], ...figures(came.points[i], came.part?.points[i], point) })),
       };
     },
