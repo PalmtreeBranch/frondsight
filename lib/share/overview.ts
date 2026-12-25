@@ -121,7 +121,8 @@ export type SharedOverview = { any: false } | { any: true; few: true } | {
 export const sharedOverview = (it: Asked, range: Range, cards: Card[], filters: Filters = {}): Promise<SharedOverview> => kept(it.site.id, asked("share", it, range, filters), 60, async () => {
   anew(it);
   const { site } = it, { any, seen, goal, results, unpaid } = await resultsFor(it, filters), held = range.versus !== "none", keys = seen ? cards.map(({ tabs }) => tabs[0].key) : [];
-  if (!any) return { any };
+  // Events of a server alone are none of these numbers.
+  if (!any || (!seen && !results.length)) return { any: false };
   if (await isFew(site, range, filters)) return { any, few: true };
   const [web, came, past] = await Promise.all([webOverview(site, range, filters), results.length ? outcomes(site, range, { by: keys, filters, goal, payers: true }) : null, results.length && held ? outcomes(site, before(range), { filters, goal }) : null]), [part, pastPart] = await Promise.all([came && ratedOf(site, range, { filters, goal }, came), past && ratedOf(site, before(range), { filters, goal }, past)]);
   const [apart, ...lists] = await Promise.all([results.some(({ unit }) => unit === "money") ? missingIn(site, range) : null, ...keys.map(key => rowsOf(it, range, key, filters, 11, results, goal, came))]);

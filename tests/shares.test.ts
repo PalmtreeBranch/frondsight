@@ -118,6 +118,11 @@ describe("what a link shows", () => {
     await insert("events", { site_id: "s1", ts: at(27), name: "invoice_paid", source: "server", account_id: `c${i}`, revenue: amount, currency: "EUR" });
   };
 
+  it("says so when nothing that it may show has been counted", async () => {
+    const id = await make(); for (const table of ["sessions", "events", "accounts"]) await sql(`delete from frondsight.${table}`);
+    await insert("events", { site_id: "s1", ts: at(3), name: "report_exported", source: "server" }); expect(await see(id)).toContain("Nothing has been counted yet.");
+  });
+
   it("does not say that nobody came where it was too few to list", async () => {
     await come(500, 2, {}, 24 * 60); const id = await make(), day = at(24 * 60).toISOString().slice(0, 10), before = at(24 * 61).toISOString().slice(0, 10);
     const few = String(await see(id, nobody, { from: day, to: day })); expect(few).toContain("Nothing that 3 visitors or more share."); expect(few).not.toContain("No visits in this period."); expect(few).not.toContain("Norway");
