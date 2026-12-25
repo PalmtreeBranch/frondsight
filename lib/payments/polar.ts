@@ -122,10 +122,10 @@ async function get(link: Pick<Link, "key" | "test">, path: string, params: Param
   return said;
 }
 
-/** The newest order with an amount of each of these subscriptions, fifty at a time. One list can hold several of the same, so whoever is missing is asked for again. */
+/** The newest order with an amount of each of these subscriptions, thirty at a time, because an address with more of them is too long to be called. One list can hold several of the same, so whoever is missing is asked for again. */
 async function lastOrders(link: Link, ids: string[], question: Question, place: Place): Promise<Map<string, any>> {
   const found = new Map<string, any>();
-  for (let index = 0; index < ids.length; index += 50) for (let left = ids.slice(index, index + 50); left.length;) {
+  for (let index = 0; index < ids.length; index += 30) for (let left = ids.slice(index, index + 30); left.length;) {
     const { items } = await get(link, "orders", [...left.map((id): Params[number] => ["subscription_id", id]), ...statuses, ["sorting", "-created_at"], ["limit", String(LIMIT)]], question, place);
     for (const item of items) { const id = idOf(item?.subscription_id); if (id && !found.has(id) && (minorOf(item.net_amount) ?? 0) > 0) found.set(id, item); }
     const missing = left.filter(id => !found.has(id));
