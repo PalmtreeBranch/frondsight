@@ -77,6 +77,8 @@ Use one of these, or all of them together. They meet in the account id.
 
 ## License
 
-[MIT](LICENSE).
+- **Server and application code:** [GNU AGPL-3.0-only](LICENSE). You can self-host and modify FrondSight freely, including for internal commercial use, under AGPLv3. Commercial whitelabelling or offering a modified version as a hosted service without releasing your modifications requires a separate commercial license.
+- **Tracking script (`tracker/`, `public/f.js`) and server SDK (`sdk/`):** [MIT](tracker/LICENSE) ([`sdk/LICENSE`](sdk/LICENSE)). Embedding `f.js` or importing `sdk/frondsight.mjs` in any proprietary website or application does not trigger AGPL obligations.
+- **Arc UI primitives (`components/arc/`):** [MIT](components/arc/LICENSE) (Copyright (c) 2026 Elia Kuratli).
 
 [Contributing](CONTRIBUTING.md), [changes](CHANGELOG.md), [security](SECURITY.md). FrondSight comes from the same tree as [frond](https://github.com/PalmtreeBranch/frond), a set of skills for coding agents.

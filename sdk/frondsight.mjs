@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 /**
  * FrondSight server client. One file, no dependencies, Node 18 or newer, Deno, Bun and edge runtimes.
  * Copy it into your project, or import it from your FrondSight address at /sdk/frondsight.mjs.

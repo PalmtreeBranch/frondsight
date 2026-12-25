@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 /**
  * The tracking script. No cookies and nothing stored on the device, unless the page calls frondsight("consent", true).
  * URLs are scrubbed here before they are sent, and once more on the server.

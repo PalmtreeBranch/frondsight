@@ -4,7 +4,7 @@ Create a write key under **Settings → Tracking**. It can send events and erase
 
 ## JavaScript
 
-Copy [`sdk/frondsight.mjs`](../sdk/frondsight.mjs) into your project. It is one file without dependencies, for Node 18 or newer, Deno, Bun and edge runtimes, and the types are in [`sdk/frondsight.d.mts`](../sdk/frondsight.d.mts). Your FrondSight serves the same file at `/sdk/frondsight.mjs`.
+Copy [`sdk/frondsight.mjs`](../sdk/frondsight.mjs) into your project. It is one file without dependencies, for Node 18 or newer, Deno, Bun and edge runtimes, and the types are in [`sdk/frondsight.d.mts`](../sdk/frondsight.d.mts). Your FrondSight serves the same file at `/sdk/frondsight.mjs`. The SDK is [MIT-licensed](../sdk/LICENSE), so copying or importing it into any proprietary application carries no AGPL obligations.
 
 ```js
 import { createFrondSight } from "./frondsight.mjs";

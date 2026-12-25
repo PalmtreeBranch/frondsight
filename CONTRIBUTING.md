@@ -31,7 +31,7 @@ npm run typecheck && npm test
 
 | Folder | |
 | --- | --- |
-| `tracker/`, `sdk/` | What runs in other people's products. Keep both small and free of dependencies. |
+| `tracker/`, `sdk/` | What runs in other people's products (explicitly [MIT-licensed](tracker/LICENSE) / [`sdk/LICENSE`](sdk/LICENSE) so host apps have no AGPL obligations). Keep both small and free of dependencies. |
 | `lib/ingest/` | Everything that comes in. `privacy.ts` decides what may be stored. |
 | `lib/query/` | The reports. `attribution.ts` gives credit for signups and payments, `funnels.ts` runs funnels. |
 | `lib/reports/registry.ts` | The list of reports that the HTTP API and MCP offer. A new report goes here once and shows up in both. |
@@ -40,7 +40,11 @@ npm run typecheck && npm test
 | `lib/core/migrations.ts` | The tables. Add a new migration at the end, and never change an old one. The version before has to work with the new tables too, because both run side by side during an update, and `./service.sh back` leads back to it. So add first, and take away only in a later version. |
 | `deploy/hosted/`, `scripts/operator.ts` | Everything that runs the service on one server, and the commands for it. |
 | `app/`, `components/app/` | The dashboard. |
-| `components/arc/`, `components/ui/`, `components/charts/` | MIT-licensed interface primitives from [Arc](https://uiarc.dev) plus FrondSight's own app shell and chart components. |
+| `components/arc/`, `components/ui/`, `components/charts/` | [MIT-licensed](components/arc/LICENSE) interface primitives from [Arc](https://uiarc.dev) plus FrondSight's own app shell and chart components. |
 | `docs/` | The guides. A test checks their links, settings and examples. |
+
+## License
+
+The FrondSight server and dashboard are licensed under [AGPL-3.0-only](LICENSE) (no commercial whitelabelling without releasing modifications or obtaining a commercial license). Contributions to `tracker/` and `sdk/` are licensed under [MIT](tracker/LICENSE) ([`sdk/LICENSE`](sdk/LICENSE)) so embedding `public/f.js` or `sdk/frondsight.mjs` in proprietary websites and apps never triggers AGPL.
 
 Two rules decide most questions: nothing that identifies a person gets stored, and a report that cannot be trusted says so instead of showing a number.

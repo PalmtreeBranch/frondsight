@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 export * from "./frondsight.d.mts";
 import type { Props } from "./frondsight.d.mts";
 
