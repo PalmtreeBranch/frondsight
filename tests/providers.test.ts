@@ -7,7 +7,7 @@ import { dodo } from "../lib/payments/dodo.ts";
 import { paddle } from "../lib/payments/paddle.ts";
 import { polar } from "../lib/payments/polar.ts";
 import { nothing, type Link, type PaymentProvider, type Told, type Whose } from "../lib/payments/types.ts";
-import { woocommerce } from "../lib/payments/woocommerce.ts";
+import { readSubscription, woocommerce } from "../lib/payments/woocommerce.ts";
 import { toMinor } from "../lib/stripe/amounts.ts";
 import { example, FakeDodo, FakePaddle, FakePolar, type FakeProvider } from "./fake-providers.ts";
 
@@ -185,6 +185,31 @@ describe("Creem, beside what its documentation shows", () => {
   });
 });
 
+describe("Dodo Payments, beside what its documentation shows", () => {
+  const files = example("dodo"), changed = (name: string, over: object) => dodo.read(message({ ...files[name], data: { ...files[name].data, ...over } }), link("x"));
+  it("knows how fine each currency is, for payments, refunds and disputes", () => {
+    for (const [currency, amount] of [["EUR", 50], ["JPY", 5000], ["KWD", 5]] as const) expect([changed("cli-payment.succeeded", { currency, total_amount: 5000 }).payments[0].amount, changed("cli-refund.succeeded", { currency, amount: 5000 }).refunds[0].amount, changed("cli-dispute.opened", { currency, amount: "5000" }).disputes[0].amount, changed("cli-subscription.active", { currency, recurring_pre_tax_amount: 5000 }).subscriptions[0].monthly], currency).toEqual(Array(4).fill(amount));
+  });
+  it("counts only what came through, and names every subscription that a payment was for", () => {
+    for (const status of ["failed", "cancelled", "processing", "requires_customer_action", null]) expect(lines(changed("cli-payment.succeeded", { status })), String(status)).toEqual([]);
+    expect(changed("cli-payment.succeeded", { subscription_id: "sub_a", subscription_ids: ["sub_a", "sub_b"], charge_type: "renewal" }).payments).toMatchObject([{ subscription: "sub_a", others: ["sub_b"], reason: "renewal" }]);
+    for (const [status, state] of [["succeeded", "done"], ["pending", "open"], ["review", "open"], ["failed", "off"]]) expect(changed("cli-refund.succeeded", { status }).refunds[0].state, status).toBe(state);
+    for (const [status, state] of [["dispute_lost", "lost"], ["dispute_accepted", "lost"], ["dispute_expired", "lost"], ["dispute_won", "won"], ["dispute_cancelled", "won"], ["dispute_challenged", "open"]]) expect(changed("cli-dispute.opened", { dispute_status: status }).disputes[0].state, status).toBe(state);
+  });
+  it("follows a subscription through its trial, a bill that nobody pays, and its end", () => {
+    const stands = (over: object, timestamp = "2027-01-21T10:00:00.000Z") => { const { subscriptions: [sub] } = dodo.read(message({ ...files["cli-subscription.active"], timestamp, data: { ...files["cli-subscription.active"].data, ...over } }), link("x")); return [sub.status, ...[sub.trialEndsAt, sub.endsAt, sub.pausedAt].map(at => at?.toISOString().slice(0, 10) ?? null)]; };
+    const trial = { trial_period_days: 14, next_billing_date: "2027-01-03T10:00:00.000Z" };
+    expect(stands(trial, "2026-12-28T10:00:00.000Z")).toEqual(["trial", "2027-01-03", null, null]); expect(stands({ ...trial, previous_billing_date: "2027-01-03T10:00:00.000Z", next_billing_date: "2027-02-03T10:00:00.000Z" })).toEqual(["active", "2027-01-03", null, null]);
+    // Nobody ever paid for the first one. The second had a month, and has thirty days to pay for the next.
+    expect(stands({ ...trial, status: "on_hold" })).toEqual(["paused", "2027-01-03", null, "2027-01-03"]); expect(stands({ status: "on_hold" })).toEqual(["late", null, null, null]); expect(stands({ status: "on_hold" }, "2027-02-20T10:00:00.000Z")).toEqual(["paused", null, null, "2027-02-19"]);
+    expect(stands({ cancel_at_next_billing_date: true })).toEqual(["active", null, "2027-01-20", null]);
+  });
+  it("puts back on what a discount that ends takes off, and leaves off one that stays", () => {
+    const worth = (discounts: object[]) => { const { subscriptions: [sub] } = changed("cli-subscription.active", { discounts }); return [sub.monthly, sub.rough ?? false]; };
+    expect(worth([{ type: "percentage", amount: 5000, cycles_remaining: 2, position: 0 }])).toEqual([8, false]); expect(worth([{ type: "percentage", amount: 5000, cycles_remaining: null, position: 0 }])).toEqual([4, false]); expect(worth([{ type: "flat", amount: 100, cycles_remaining: 2, position: 0 }])).toEqual([4, true]);
+  });
+});
+
 describe("Dodo Payments, after a change of plan", () => {
   it("says what the plan before was worth without tax, out of what was paid for it", async () => {
     const shop = await start(new FakeDodo());
@@ -195,9 +220,35 @@ describe("Dodo Payments, after a change of plan", () => {
     expect(told.bills.map(({ subscription, at, monthly, currency }) => [subscription, at.toISOString().slice(0, 10), monthly, currency])).toEqual([["sub_7EeHq2ewQuadeGyZ5Uw3P", "2026-10-01", 30, "EUR"], ["sub_7EeHq2ewQuadeGyZ5Uw3P", "2026-11-16", null, "EUR"]]);
     expect(told.subscriptions.find(({ id }) => id === "sub_7EeHq2ewQuadeGyZ5Uw3P")).toMatchObject({ monthly: 80 });
   });
+  it("does not take the difference, or a part of a month, for the price of a plan", async () => {
+    const shop = await start(new FakeDodo()), change = shop.payments.find(({ payment_id }) => payment_id === "pay_A3planchange00000000"), more = (payment_id: string, charge_type: string, from: string, total_amount: number, proration_factor: string) => { shop.payments.push({ ...change, payment_id, charge_type, created_at: from, total_amount, service_periods: [{ ...change.service_periods[0], starts_at: from, ends_at: "2027-01-16T09:00:00Z", proration_factor }] }); shop.more.set(payment_id, { tax: 0 }); };
+    const middle = async () => (await all(dodo, link(shop.key))).told.bills.filter(({ at }) => at.toISOString().startsWith("2026-11-16")).map(({ monthly }) => monthly).at(-1); shop.more.set("pay_A1first0000000000000", { tax: 0 }); shop.more.set("pay_A2renewal00000000000", { tax: 0 }); shop.more.set("pay_A3planchange00000000", { tax: 0 });
+    // Between two changes there was no whole month here, so nobody knows what that plan cost.
+    more("pay_A5change000000000000", "plan_change", "2026-12-20T09:00:00Z", 5_000, "1"); expect(await middle()).toBeNull();
+    more("pay_A4half00000000000000", "renewal", "2026-12-10T09:00:00Z", 4_760, "0.5"); expect(await middle()).toBeNull();
+    more("pay_A4whole0000000000000", "renewal", "2026-12-16T09:00:00Z", 9_000, "1"); expect(await middle()).toBe(90);
+  });
 });
 
 describe("WooCommerce", () => {
+  const { order, subscription } = example("woocommerce"), orderWith = (over: object) => woocommerce.read(message({ ...order, ...over }, { "x-wc-webhook-topic": "order.updated" }), link("x", { settings: { shop: "https://shop.example.com" } })), meta = (key: string, value: string) => ({ meta_data: [{ id: 1, key, value }] });
+  it("counts an order from the moment it was paid, and says what it was for", () => {
+    // A transfer and cash on delivery have no such moment before the shop sees the money.
+    for (const status of ["pending", "on-hold", "processing"]) expect(lines(orderWith({ status, date_paid_gmt: null })), status).toEqual([]);
+    expect(orderWith({ total: "0.00", customer_id: 26 })).toMatchObject({ payments: [], people: [{ customer: "26" }] });
+    expect([{}, meta("_subscription_renewal", "1300"), meta("_subscription_switch", "1300")].map(over => { const { payments: [{ reason, subscription }] } = orderWith(over); return [reason, subscription]; })).toEqual([[null, null], ["renewal", "1300"], ["change", "1300"]]);
+  });
+  it("takes off what went back, and says that the day is not known where the order alone tells of it", () => {
+    const { refunds, payments } = orderWith({ date_modified_gmt: "2017-03-25T08:00:00", refunds: [{ id: 726, reason: "", total: "-10.00" }] });
+    expect(refunds).toMatchObject([{ id: "727:refund:726", payment: "727", amount: 10, currency: "USD", rough: true, state: "done", at: new Date("2017-03-25T08:00:00Z") }]); expect(payments[0]).toMatchObject({ amount: 29.35, back: ["727:refund:726"] });
+  });
+  it("follows a subscription through its trial, a bill that nobody pays, and its end", () => {
+    const stands = (over: object, now = "2021-05-01T00:00:00Z") => { const told = nothing(); readSubscription(told, { ...subscription, ...over }, new Date(now)); return told.subscriptions.map(sub => [sub.status, ...[sub.trialEndsAt, sub.canceledAt, sub.endsAt, sub.endedAt, sub.pausedAt].map(at => at?.toISOString().slice(0, 10) ?? null)].join()); }, trial = { trial_end_date_gmt: "2021-05-06T10:44:41" };
+    expect(stands({ status: "pending" })).toEqual([]); expect(stands(trial)).toEqual(["trial,2021-05-06,,,,"]); expect(stands(trial, "2021-05-07T00:00:00Z")).toEqual(["active,2021-05-06,,,,"]);
+    // It runs until what was paid for is over, so it is worth its money until then.
+    expect(stands({ status: "pending-cancel", cancelled_date_gmt: "2021-04-24T10:00:00", end_date_gmt: "2021-04-29T10:44:41" }, "2021-04-25T00:00:00Z")).toEqual(["active,,2021-04-24,2021-04-29,,"]); expect(stands({ status: "cancelled", cancelled_date_gmt: "2021-04-24T10:00:00", end_date_gmt: "2021-04-29T10:44:41" })).toEqual(["ended,,2021-04-24,,2021-04-29,"]);
+    expect(stands({ status: "on-hold" })).toEqual(["late,,,,,"]); expect(stands({ status: "on-hold" }, "2021-06-01T00:00:00Z")).toEqual(["paused,,,,,2021-05-22"]);
+  });
   it("writes a name the way the shop shows it", () => {
     const order = example("woocommerce").order, name = (name: string) => woocommerce.read(message({ ...order, line_items: [{ ...order.line_items[0], name }] }, { "x-wc-webhook-topic": "order.updated" }), link("x", { settings: { shop: "https://shop.example.com" } })).payments[0].products[0].name;
     expect(["Tea &amp; Coffee", "Shirt &#8211; Large", "12&quot; pan", "<em>New</em> shoe", "R&D kit", "Size < 10"].map(name)).toEqual(["Tea & Coffee", "Shirt \u2013 Large", "12\" pan", "New shoe", "R&D kit", "Size < 10"]);
