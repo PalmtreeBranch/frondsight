@@ -49,8 +49,11 @@ const patiently = (until: number): Patience => async run => {
   }
 };
 
-// Only the route of the script has this line, so there is one of it.
-const PER_SITE = 1_000, IN_ALL = 5_000, hits = { gate: new Gate({ each: 4, all: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), patience: MINUTE }), visitors: new Map<string, Promise<void>>(), sites: new Map<string, number>(), all: 0 };
+// Both /api/e and /p/[key]/e share this line, and Next can bundle each route separately, so it stands on globalThis.
+const PER_SITE = 1_000, IN_ALL = 5_000;
+interface HitLine { gate: Gate; visitors: Map<string, Promise<void>>; sites: Map<string, number>; all: number }
+const hitHolder = globalThis as unknown as { __frondsightHitLine?: HitLine };
+const hits: HitLine = (hitHolder.__frondsightHitLine ??= { gate: new Gate({ each: 4, all: numberEnv("DATABASE_POOL_SIZE", 10, 1, 200), patience: MINUTE }), visitors: new Map<string, Promise<void>>(), sites: new Map<string, number>(), all: 0 });
 /**
  * A page view is sent once and never again, so one that is turned away is lost. It waits for its turn for up to a minute, and
  * just as long for a database that is away. Four of a site are at the database at once, so the traffic of one customer leaves

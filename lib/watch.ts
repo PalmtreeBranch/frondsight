@@ -58,5 +58,7 @@ async function chores() {
 
 /** Tells the operator before the disk is full, when a restore would no longer bring back what it should, and when some work never succeeds. Care asks once an hour. */
 export async function watchServer(): Promise<void> {
-  for (const look of [disks, backups, archive, chores]) await look().catch(error => console.error("[frondsight] could not look after the server:", error instanceof Error ? error.message : error));
+  const managed = process.env.MANAGED_DB?.trim().toLowerCase() === "on";
+  const checks = managed ? [chores] : [disks, backups, archive, chores];
+  for (const look of checks) await look().catch(error => console.error("[frondsight] could not look after the server:", error instanceof Error ? error.message : error));
 }

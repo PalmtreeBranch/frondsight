@@ -9,12 +9,12 @@ import { written } from "@/lib/usage/meter.ts";
 
 export async function POST(request: Request, { params }: { params: Promise<{ site: string }> }) {
   const site = await siteById((await params).site), secret = site && stripeSecret(site);
-  if (!site || !secret) return json({ error: "Stripe is not connected for this site." }, 404);
   // Stripe sends again after a refusal, so nothing is lost when a burst is slowed down.
-  const few = () => limits.stripe.allow(limitKey(site)), busy = () => json({ error: "Too many requests." }, 429, { "retry-after": "30" });
+  const few = () => !site || limits.stripe.allow(limitKey(site)), busy = () => json({ error: "Too many requests." }, 429, { "retry-after": "30" });
   if (!hosted() && !few()) return busy();
   const body = await readBody(request, 1_000_000);
-  if (body === null || !verifyStripe(body, request.headers.get("stripe-signature"), secret)) {
+  // Whether there is such a site, and whether Stripe is connected, is nobody's business.
+  if (!site || !secret || body === null || !verifyStripe(body, request.headers.get("stripe-signature"), secret)) {
     if (hosted() && !limits.badKey.allow(callerOf(request))) return json({ error: "Too many tries with a wrong signature." }, 429, { "retry-after": "60" });
     return json({ error: "The signature does not match." }, 400);
   }

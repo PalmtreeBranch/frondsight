@@ -91,7 +91,7 @@ export function whyLeftOut(lists: LeftOut | null | undefined, visit: { path: str
 }
 
 // How many were left out. A rush of them must not become a rush of writes, so they are gathered for some seconds.
-interface Gathered { hits: Map<string, number>; timer?: NodeJS.Timeout }
+interface Gathered { hits: Map<string, number>; timer?: NodeJS.Timeout; told?: boolean }
 const holder = globalThis as unknown as { __frondsightSkipped?: Gathered };
 const EVERY = 5_000, MANY = 10_000;
 export function countLeftOut(siteId: string, why: Why, now: Date): void {
@@ -99,11 +99,18 @@ export function countLeftOut(siteId: string, why: Why, now: Date): void {
   if (gathered.hits.has(key) || gathered.hits.size < MANY) gathered.hits.set(key, (gathered.hits.get(key) ?? 0) + 1);
   gathered.timer ??= setTimeout(() => { void leftOutWritten(); }, EVERY).unref();
 }
+/** True once per pending batch of left-out visits, so routes can flush them with `after()` before serverless freeze. */
+export function firstLeftOut(): boolean {
+  const gathered = holder.__frondsightSkipped;
+  if (!gathered?.hits.size || gathered.told) return false;
+  gathered.told = true;
+  return true;
+}
 /** Stores what was gathered. When the database is away it is kept for the next time. */
 export async function leftOutWritten(): Promise<void> {
   const gathered = holder.__frondsightSkipped;
   if (!gathered) return;
-  clearTimeout(gathered.timer); gathered.timer = undefined;
+  clearTimeout(gathered.timer); gathered.timer = undefined; gathered.told = false;
   const rows = [...gathered.hits].map(([key, hits]) => [...key.split("\n"), hits] as [string, string, string, number]);
   gathered.hits.clear();
   if (!rows.length) return;

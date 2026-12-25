@@ -12,14 +12,18 @@ const pass = (target: string, typed: boolean) => `const TARGET = "${target}";
 async function pass(request${typed ? ": Request" : ""}, file${typed ? "?: string" : ""}, address${typed ? "?: string | null" : ""}) {
   if (file !== "f.js" && file !== "e") return new Response(null, { status: 404 });
   const visit = request.method === "POST";
+  if ((file === "e") !== visit) return new Response(null, { status: 405 });
+  const body = visit ? await request.text() : undefined;
+  if (body && body.length > 16_384) return new Response(null, { status: 413 });
   const answer = await fetch(TARGET + "/" + file, {
     method: visit ? "POST" : "GET",
+    signal: AbortSignal.timeout(5_000),
     headers: {
       "content-type": "text/plain",
       "user-agent": request.headers.get("user-agent") ?? "",
       "x-frondsight-address": address ?? "",
     },
-    body: visit ? await request.text() : undefined,
+    body,
   });
   return new Response(visit ? null : answer.body, {
     status: answer.status,
@@ -30,15 +34,16 @@ async function pass(request${typed ? ": Request" : ""}, file${typed ? "?: string
   });
 }
 `;
-const FIRST = 'request.headers.get("x-forwarded-for")?.split(",")[0].trim()', LAST = 'new URL(request.url).pathname.split("/").pop()';
+const PROXIES = "const PROXIES = Math.max(1, Number(process.env.FRONDSIGHT_PROXIES ?? 1) || 1);";
+const FIRST = 'request.headers.get("x-forwarded-for")?.split(",").at(-PROXIES)?.trim()', LAST = 'new URL(request.url).pathname.split("/").pop()';
 const COSTS = "Each visit is also a request at your host, which can cost something there.";
 const host = (target: string) => new URL(target).host;
 
 export const PATH_GUIDES: PathGuide[] = [
   {
     key: "next", label: "Next.js", file: "app/stats/[file]/route.ts", language: "ts", where: "As a new file. In a project with a src folder it belongs into src/app.", ...SRC,
-    note: `If proxy.ts or middleware.ts asks people to sign in, leave /stats out of it. ${COSTS}`,
-    code: target => `${pass(target, true)}
+    note: `If proxy.ts or middleware.ts asks people to sign in, leave /stats out of it. Set FRONDSIGHT_PROXIES=2 if another proxy such as Cloudflare stands in front. ${COSTS}`,
+    code: target => `${PROXIES}\n${pass(target, true)}
 const handle = async (request: Request, { params }: { params: Promise<{ file: string }> }) =>
   pass(request, (await params).file, ${FIRST});
 export { handle as GET, handle as POST };`,
@@ -144,7 +149,7 @@ export const config = { path: "/stats/:file" };`,
   },
   {
     key: "vercel", label: "Vercel, without Next.js", file: "api/stats/[file].js", language: "js", where: "As a new file.", src: "/api/stats/f.js", api: "/api/stats/e", note: COSTS,
-    code: target => `${pass(target, false)}
+    code: target => `${PROXIES}\n${pass(target, false)}
 const handle = request => pass(request, ${LAST}, ${FIRST});
 export { handle as GET, handle as POST };`,
   },
@@ -173,7 +178,7 @@ export { handle as GET, handle as POST };`,
   },
   {
     key: "router", label: "React Router or Remix", file: "app/routes/stats.$file.ts", language: "ts", where: "As a new file. When your routes stand in app/routes.ts, add route(\"stats/:file\", \"routes/stats.$file.ts\") there.", ...SRC,
-    code: target => `${pass(target, true)}
+    code: target => `${PROXIES}\n${pass(target, true)}
 const handle = ({ request, params }: { request: Request; params: { file?: string } }) =>
   pass(request, params.file, ${FIRST});
 export { handle as loader, handle as action };`,

@@ -83,5 +83,9 @@ export function nowhere(site: Site, to = site.alert_emails): string {
   return "No Slack webhook or email address is set up.";
 }
 export const canNotify = (site: Site) => Boolean(decrypt(site.slack_webhook_enc) || (site.alert_emails.length && mailReady()));
-/** The same with the chats and programs whose address stands in the settings. */
-export const canReach = async (site: Site) => canNotify(site) || (await furtherPlaces(site.id, [])).length > 0;
+/** The same with the chats, programs and push devices whose address stands in the settings. */
+export async function canReach(site: Site): Promise<boolean> {
+  if (canNotify(site)) return true;
+  const chosen = hosted() && site.alert_emails.length ? (await readers(site)).filter(reader => reader.on).map(reader => reader.email) : site.alert_emails;
+  return (await furtherPlaces(site.id, chosen)).length > 0;
+}
