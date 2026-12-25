@@ -84,6 +84,9 @@ describe("Meta", () => {
     for (let i = 0; i < 6 && !(await saved()).length; i++) await read();
     expect(await saved()).toMatchObject([{ day: days(3), amount: 540.2 }, { day: days(2), amount: 610.2 }]);
     const shown = await page(); expect(shown).toMatch(/Costs until \d+ \w+ \d{4}\./); expect(shown).not.toContain(TOKEN);
+    // Costs that somebody wrote down for Instagram are Meta's too, and dearer. They hide neither what comes over the connection nor that nothing comes any more.
+    expect(await ann.run(() => addSpend("s1", { from: days(2), to: days(2), channel: "Paid social", source: "instagram", campaign: "by-hand", amount: "9000" }))).toMatchObject({ ok: true }); expect(await page()).toMatch(/SEK 1,150\.40? in the last 30 days, for 1 campaign/);
+    await sql("update frondsight.outside set ok_at = now() - interval '5 days', created_at = now() - interval '9 days'"); expect(await page()).toContain("The last costs of Meta came on"); await sql("delete from frondsight.spend where utm_source = 'instagram'");
     expect(await ann.run(() => readMetaAds("s1", ""))).toEqual({ ok: true });
     const ended = await ann.run(() => endMetaAds("s1", true)); expect(ended).toMatchObject({ ok: true, told: expect.any(String) }); expect(await saved()).toEqual([]); expect(await sql("select 1 from frondsight.outside")).toEqual([]);
   });
