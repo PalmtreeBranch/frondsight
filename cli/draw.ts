@@ -40,6 +40,14 @@ function text(name: string, value: unknown, zone?: string): string {
   return Object.entries(value as Row).filter(([, one]) => one !== null && one !== undefined && !(Array.isArray(one) && !one.length)).map(([key, one]) => `${said(key)} ${text(key, one, zone)}`).join(", ");
 }
 
+/** A change as the app writes it: a share in points, and a few, or more than ten times as many, as a number. "+900%" of one customer says nothing. */
+export function change(name: string, value: number, before: number): string {
+  const share = isShare(name) || isPercent(name), off = Math.abs(value - before) * (isShare(name) ? 100 : 1), sign = value > before ? "+" : "-";
+  if (share) return off < 0.05 ? "0 points" : `${sign}${plain(Math.round(off * 10) / 10)} points`;
+  if (isSeconds(name)) return off < 0.5 ? "0 s" : sign + lasting(off);
+  const percent = Math.round((off / before) * 100); return before >= 30 && off < before * 10 ? `${percent ? sign : ""}${percent}%` : off < 0.005 ? "0" : sign + plain(off);
+}
+
 const BLOCKS = "▁▂▃▄▅▆▇█";
 /** Something over time in one line. A gap is a day that nobody knows, and no zero. */
 export function blocks(values: (number | null)[], most = values.length): string {
@@ -92,7 +100,8 @@ function table(rows: Row[], look: Look, zone?: string): string[] {
 const isFunnel = (value: unknown): value is Row[] => isRows(value) && value.every(step => typeof step.count === "number" && "fromStart" in step);
 function funnel(steps: Row[], answer: Row, look: Look): string[] {
   const width = look.width ?? 100, some = (step: Row, name: string) => typeof step[name] === "number", labels = steps.map((step, i) => `${i + 1} ${clean(step.label)}`), counts = steps.map(({ count }) => plain(count as number)), most = Math.max(...counts.map(wide));
-  const more = (step: Row, i: number) => [...(i && some(step, "fromPrevious") ? [`${text("fromPrevious", step.fromPrevious)} of the step before`] : []), ...(i && some(step, "dropped") ? [`${plain(step.dropped as number)} stopped`] : []), ...(step.waiting ? [`${plain(step.waiting as number)} still have time`] : []), ...(some(step, "medianSeconds") ? [`usually after ${lasting(step.medianSeconds as number)}`] : []), ...(some(step, "revenue") ? [`revenue ${plain(step.revenue as number)}`] : [])].join(", ");
+  // `dropped` and `waiting` are those who got here and no further, so the first step has them and the last one has none.
+  const more = (step: Row, i: number) => { const over = typeof step.dropped === "number" && step.dropped > 0; return [...(i && some(step, "fromPrevious") ? [`${text("fromPrevious", step.fromPrevious)} of the step before`] : []), ...(some(step, "medianSeconds") ? [`usually after ${lasting(step.medianSeconds as number)}`] : []), ...(some(step, "revenue") ? [`revenue ${plain(step.revenue as number)}`] : []), ...(over ? [`${plain(step.dropped as number)} stopped here`] : []), ...(step.waiting ? [`${plain(step.waiting as number)} ${over ? "" : "here "}still have time`] : [])].join(", "); };
   const name = Math.min(look.width === undefined ? Infinity : Math.max(12, Math.floor(width * 0.4)), Math.max(...labels.map(wide))), room = Math.min(40, Math.max(4, width - name - most - 12)), first = Math.max(1, steps[0].count as number);
   const lines = steps.flatMap((step, i) => {
     const bar = Math.round((Math.min(first, step.count as number) / first) * room), drawn = "█".repeat(step.count ? Math.max(1, bar) : 0), told = more(step, i);
@@ -141,9 +150,10 @@ export function draw(answer: unknown, look: Look): string {
   let compared = false;
 
   function facts(rows: [name: string, value: unknown, before?: unknown][]): string[] {
-    const lines = rows.map(([name, value, before]) => { const more = typeof value === "number" && typeof before === "number" && before > 0 ? Math.round(((value - before) / before) * 100) : undefined; if (more !== undefined) compared = true; return { label: said(name), value: isNumbers(value) && value.length > 12 ? blocks(value, width && width - 30) : text(name, value, zone), number: typeof value === "number", change: more === undefined ? "" : `${more > 0 ? "+" : ""}${plain(more)}%` }; });
-    const label = Math.min(width ? Math.floor(width / 2) : Infinity, Math.max(...lines.map(line => wide(line.label)))), numbers = Math.max(0, ...lines.filter(line => line.number).map(line => wide(line.value))), change = Math.max(...lines.map(line => line.change.length));
-    return lines.map(line => { const start = `${left(cut(line.label, label), label)}  `; return line.number ? `${start}${right(line.value, numbers)}${line.change ? `  ${dim(right(line.change, change))}` : ""}` : start + (width === undefined ? line.value : cut(line.value, Math.max(10, width - wide(start)))); });
+    const lines = rows.map(([name, value, before]) => { const more = typeof value === "number" && typeof before === "number" && before > 0 ? change(name, value, before) : ""; if (more) compared = true; return { label: said(name), value: isNumbers(value) && value.length > 12 ? blocks(value, width && width - 30) : text(name, value, zone), number: typeof value === "number", change: more }; });
+    const numbers = Math.max(0, ...lines.filter(line => line.number).map(line => wide(line.value))), most = Math.max(...lines.map(line => line.change.length));
+    const label = Math.min(width ? Math.max(8, Math.min(Math.floor(width / 2), width - numbers - most - 4)) : Infinity, Math.max(...lines.map(line => wide(line.label))));
+    return lines.map(line => { const start = `${left(cut(line.label, label), label)}  `; return line.number ? `${start}${right(line.value, numbers)}${line.change ? `  ${dim(right(line.change, most))}` : ""}` : start + (width === undefined ? line.value : cut(line.value, Math.max(10, width - wide(start)))); });
   }
   /** What a part of the answer holds: single values together, then its lists and what lies deeper. */
   function part(name: string, path: string, row: Row, before?: Row): void {

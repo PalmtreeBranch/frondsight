@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { filterIn, FILTERS, find, firstOf, inWords, OWN, SHORT, typed, wordOf, words, type Command } from "../cli/commands.ts";
 import { complete } from "../cli/complete.ts";
-import { blocks, csv, draw, isPercent, isSeconds, isShare, lasting, narrowed } from "../cli/draw.ts";
+import { blocks, csv, draw, isPercent, isSeconds, isShare, lasting, narrowed, change } from "../cli/draw.ts";
 import { clean, cleanJson, cut, wide } from "../cli/text.ts";
 import { ANSWERS, type Fields } from "../lib/docs/answers.ts";
 import given from "../lib/docs/examples.json" with { type: "json" };
@@ -100,14 +100,19 @@ describe("the drawing", () => {
     expect(draw({ rows }, { width: 62, colour: false, takes: [] })).toMatch(/visitors.*revenue/); expect(drawn.includes("Not shown") || drawn.includes("something else")).toBe(true);
   });
   it("draws a funnel as bars and sums it up", () => {
-    const steps = [{ label: "A", count: 10, fromPrevious: 100, fromStart: 100, dropped: 0, medianSeconds: null }, { label: "B", count: 5, fromPrevious: 50, fromStart: 50, dropped: 5, medianSeconds: 90 }, { label: "C", count: 0, fromPrevious: 0, fromStart: 0, dropped: 5, medianSeconds: null }];
+    const steps = [{ label: "A", count: 10, fromPrevious: 100, fromStart: 100, dropped: 3, waiting: 2, medianSeconds: null }, { label: "B", count: 5, fromPrevious: 50, fromStart: 50, dropped: 0, waiting: 5, medianSeconds: 90 }, { label: "C", count: 0, fromPrevious: 0, fromStart: 0, dropped: 0, waiting: 0, medianSeconds: null }];
     const lines = draw({ steps, entered: 10, completed: 0, medianSeconds: null }, { width: 80, colour: false, takes: [] }).split("\n"), bar = (line: string) => line.split("█").length - 1;
-    expect([bar(lines.find(line => line.startsWith("1 "))!), bar(lines.find(line => line.startsWith("2 "))!), bar(lines.find(line => line.startsWith("3 "))!)]).toEqual([40, 20, 0]); expect(lines).toContain("  50% of the step before, 5 stopped, usually after 1 min 30 s"); expect(lines.at(-1)).toBe("0 of 10 got to the end, 0%.");
+    expect([bar(lines.find(line => line.startsWith("1 "))!), bar(lines.find(line => line.startsWith("2 "))!), bar(lines.find(line => line.startsWith("3 "))!)]).toEqual([40, 20, 0]); expect(lines.slice(lines.findIndex(line => line.startsWith("1 "))).filter(line => line.startsWith("  "))).toEqual(["  3 stopped here, 2 still have time", "  50% of the step before, usually after 1 min 30 s, 5 here still have time", "  0% of the step before"]); expect(lines.at(-1)).toBe("0 of 10 got to the end, 0%.");
     expect(draw({ steps: steps.map(step => ({ ...step, count: 0 })), entered: 0, completed: 0 }, { width: 80, colour: false, takes: [] })).toContain("Nobody began it in this period.");
   });
   it("says what it was narrowed by, and which site and zone it is about", () => {
     expect(narrowed({ country: ["SE", "NO"], "page.hasnt": ["/blog"], "account:plan.is": ["Pro"], "visits.least": ["3"], "utm_source.not": ["\x1b[2Jx"] }, "Nordic")).toBe("Only country SE or NO; page without /blog; account:plan Pro; visits at least 3; utm_source not [2Jx; segment Nordic"); expect(narrowed({}, undefined)).toBeUndefined();
     expect(draw([{ text: "A", at: "2026-12-24T23:30:00.000Z" }], { colour: false, takes: [], site: "example.com", zone: "Asia/Tokyo", only: "Only country SE" })).toBe("example.com, Asia/Tokyo\nOnly country SE\n\ntext  at\nA     2026-12-25 08:30");
+  });
+  it("writes a change as the app does", () => {
+    const changes: [string, number, number, string][] = [["visitors", 110, 100, "+10%"], ["visitors", 90, 100, "-10%"], ["customers", 23, 10, "+13"], ["revenue", 5000, 100, "+4,900"], ["revenue", 1050, 100, "+950%"], ["bounceRate", 0.399, 0.412, "-1.3 points"], ["percentPaid", 3, 2, "+1 points"], ["duration", 190, 252, "-1 min 2 s"], ["return", 1.77, 0.17, "+1.6"], ["visitors", 100, 100, "0%"], ["visitors", 1001, 1000, "0%"], ["customers", 2, 2, "0"], ["bounceRate", 0.4, 0.4, "0 points"]];
+    for (const [name, value, before, said] of changes) expect(change(name, value, before), `${name} ${value}`).toBe(said);
+    const drawn = draw({ web: { visitors: 110, visits: 4 }, webBefore: { visitors: 100, visits: 0 } }, { width: 80, colour: false, takes: [] }); expect(drawn).toMatch(/visitors +110 +\+10%\nvisits +4$/);
   });
   it("says how many more there are only where it knows", () => {
     const rows = [1, 2, 3].map(value => ({ value })), end = (whole: object, look: object = {}) => draw({ rows, ...whole }, { width: 100, colour: false, takes: ["limit"], limit: 3, ...look }).split("\n\n").slice(1).join();

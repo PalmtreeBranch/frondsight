@@ -7,10 +7,11 @@ $ frondsight funnel "Signup to first call" --range 90d
 example.com, 27 September to 25 December 2026, Europe/Stockholm, EUR
 
 1 Signed up         ████████████████████████████  160   100%
+  17 stopped here
 2 Imported a site   █████████████████████████     143  89.4%
-  89.4% of the step before, 17 stopped, usually after 33 min
+  89.4% of the step before, usually after 33 min, 86 stopped here
 3 Made a call       ██████████                     57  35.6%
-  39.9% of the step before, 86 stopped, usually after 2 d 4 h
+  39.9% of the step before, usually after 2 d 4 h
 
 57 of 160 got to the end, 35.6%, usually after 3 d 13 h.
 ```
@@ -22,7 +23,7 @@ You need [Node](https://nodejs.org) 22 or later. On macOS and Linux:
 ```bash
 curl -fo frondsight https://analytics.example.com/frondsight.cjs
 chmod +x frondsight
-sudo mv frondsight /usr/local/bin/
+sudo mkdir -p /usr/local/bin && sudo mv frondsight /usr/local/bin/
 ```
 
 The last line puts it where your shell looks for commands. Any other folder on your path does as well.
