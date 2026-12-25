@@ -38,6 +38,9 @@ export function Delta({ range, value, previous, before = VERSUS[range.versus], l
   return <span className={styles.delta} data-tone={difference > 0 !== !!lowerIsBetter ? "good" : "bad"} title={`${before}: ${share ? percent(previous, 1) : format(previous)}`}>{difference > 0 ? "+" : "−"}{written}</span>;
 }
 
+/** Stands where the change would, for a period before which nothing was recorded at all. A change on that would call everything growth. In the words of the overview. */
+export const NothingEarlier = ({ range: { versus, bucket } }: { range: Pick<Range, "versus" | "bucket"> }) => (versus === "none" ? null : <span className={styles.delta}>{bucket === "minute" || bucket === "hour" ? "Nothing before" : "No earlier data"}</span>);
+
 export function Stats({ children }: { children: ReactNode }) { return <dl className={styles.stats}>{children}</dl>; }
 /** A note of two lines does not break between a currency and its number. */
 const unbroken = (note: ReactNode) => (typeof note === "string" ? note.replace(/\b([A-Z]{3}) (?=\d)/g, "$1\u00a0") : note);

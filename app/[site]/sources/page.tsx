@@ -1,6 +1,7 @@
 import { AskAdmin } from "@/components/app/ask-admin";
 import { SearchTerms } from "@/components/search/terms";
 import type { Metadata } from "next";
+import type { ComponentProps } from "react";
 import Link from "next/link";
 import { SignpostIcon } from "@hugeicons/core-free-icons";
 import { CodeBlock } from "@/components/arc/code-block/code-block";
@@ -25,7 +26,7 @@ import { PlacesCredit } from "@/components/app/places-credit";
 import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
 import { withRenewals } from "@/lib/query/money.ts";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
-import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { cx, Delta, Download, NothingEarlier, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
 import { CostsSince, VisitsSince } from "@/components/app/visits-since";
 import { goalIn } from "@/lib/aim.ts";
 import type { Insider } from "@/lib/auth/rights.ts";
@@ -50,7 +51,7 @@ import { isModel, MODELS, UNKNOWN } from "@/lib/query/attribution-math.ts";
 import { countClickIds } from "@/lib/ads/conversions.ts";
 import { lastDays } from "@/lib/ads/taking.ts";
 import { tagOrigin } from "@/lib/domain/names.ts";
-import { costsCannot, isSourceBy, LINES, SOURCE_BY, sourceReport, spendIn, type Followed, type SourceFigures, type SourceRow } from "@/lib/query/attribution.ts";
+import { anythingIn, costsCannot, isSourceBy, LINES, SOURCE_BY, sourceReport, spendIn, type Followed, type SourceFigures, type SourceRow } from "@/lib/query/attribution.ts";
 import { eventTitle } from "@/lib/query/conditions.ts";
 import { DIMENSIONS, filterLabel, type Filters } from "@/lib/query/filters.ts";
 import { known } from "@/lib/query/known.ts";
@@ -98,6 +99,7 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
   const sorted = DRAWN[text(query.sort) ?? ""], of = sorted && able[sorted] ? sorted : (["revenue", "customers", "signups"] as const).find(key => able[key]) ?? "visitors", ticked = [...new Set([query.line ?? []].flat())].filter(value => !value.includes("\0")).slice(0, 20);
   const renewals = withRenewals(query), wanted = { by, model, goal, filters, renewals }, [report, earlier] = await Promise.all([sourceReport(site, range, { ...wanted, known: true, lines: { of, values: ticked } }), sourceReport(site, before(range), wanted)]);
   const cannot = costsCannot(filters), unsplit = cannot && has!.money && await spendIn(site, range, "channel") ? cannot : null;
+  const compared = anythingIn(earlier), Change = (of: Omit<ComponentProps<typeof Delta>, "range">) => (compared ? <Delta range={range} {...of} /> : <NothingEarlier range={range} />);
   const { totals } = report, past = earlier.totals, write = (value: number) => money(value, site.currency), nouns = plural(site.account_noun), linkNames = Object.fromEntries(links.map(link => [link.id, link.name])), spent = report.rows.some(row => row.cost);
 
   const whole = (value: number | null) => (value === null ? "" : write(Math.round(value))), rate = (value: number | null) => (value === null ? "" : percent(value)), figure = (key: "leads" | "goals" | "signups" | "customers", label: string): Column<SourceFigures> => ({ key, label, cell: row => part(row[key]), value: row => row[key] });
@@ -125,14 +127,14 @@ async function Report({ site, member, range, query, filters }: { site: Site; mem
   return <>
     {!renewals && <RenewalsNote aside={report.aside} currency={site.currency} />}
     {!blank && <Stats>
-      <Stat label="Visitors" value={count(totals.visitors)} delta={<Delta range={range} value={totals.visitors} previous={past.visitors} />} />
-      {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Delta range={range} value={totals.leads} previous={past.leads} format={part} />} />}
-      {goal && <Stat label={eventTitle(goal, called)} value={part(totals.goals)} delta={<Delta range={range} value={totals.goals} previous={past.goals} format={part} />} />}
-      {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Delta range={range} value={totals.signups} previous={past.signups} format={part} />} />}
-      {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Delta range={range} value={totals.customers} previous={past.customers} format={part} />} />}
-      {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Delta range={range} value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
-      {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Delta range={range} value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
-      {report.ads && <Stat label="Return on ad spend" value={times(report.ads.earned / report.ads.spent)} delta={earlier.ads && <Delta range={range} value={report.ads.earned / report.ads.spent} previous={earlier.ads.earned / earlier.ads.spent} format={times} />} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
+      <Stat label="Visitors" value={count(totals.visitors)} delta={<Change value={totals.visitors} previous={past.visitors} />} />
+      {has!.leads && <Stat label="Leads" value={part(totals.leads)} delta={<Change value={totals.leads} previous={past.leads} format={part} />} />}
+      {goal && <Stat label={eventTitle(goal, called)} value={part(totals.goals)} delta={<Change value={totals.goals} previous={past.goals} format={part} />} />}
+      {has!.accounts && <Stat label={`New ${nouns}`} value={part(totals.signups)} delta={<Change value={totals.signups} previous={past.signups} format={part} />} />}
+      {paying && <Stat label={`New paying ${nouns}`} value={part(totals.customers)} delta={<Change value={totals.customers} previous={past.customers} format={part} />} />}
+      {has!.recurring && <Stat label="New recurring" value={write(Math.round(totals.recurring))} delta={<Change value={totals.recurring} previous={past.recurring} format={value => write(Math.round(value))} />} />}
+      {has!.money && <Stat label="Revenue" value={write(Math.round(totals.revenue))} delta={<Change value={totals.revenue} previous={past.revenue} format={value => write(Math.round(value))} />} />}
+      {report.ads && <Stat label="Return on ad spend" value={times(report.ads.earned / report.ads.spent)} delta={earlier.ads ? <Change value={report.ads.earned / report.ads.spent} previous={earlier.ads.earned / earlier.ads.spent} format={times} /> : !compared && <NothingEarlier range={range} />} note={`${write(Math.round(report.ads.earned))} from ${write(Math.round(report.ads.spent))}`} />}
     </Stats>}
     {has!.money && <MoneyApart site={site} range={range} member={member} filtered={Object.keys(filters).length > 0} />}
     <Section title="From visit to customer" hint={has!.accounts || paying || goal ? MODELS[model].hint : undefined} action={<Download href={withQuery(`/api/app/${site.id}/export`, query, { report: "sources", view: null })} />}>

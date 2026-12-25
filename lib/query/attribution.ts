@@ -393,6 +393,8 @@ async function visitorsAt(site: Site, range: Range, by: SourceBy, filters: Filte
   return rows.map(({ value: both, visitors }) => { const end = both.indexOf(" "); return { slot: Number(both.slice(0, end)), value: both.slice(end + 1), visitors }; });
 }
 
+/** Whether anything at all is known of a period, so that a later one can be held against it. */
+export const anythingIn = ({ totals, ads }: Pick<SourceReport, "totals" | "ads">): boolean => !!ads || Object.values(totals).some(Boolean);
 const last = (value: string) => (value === UNKNOWN ? 2 : value === NONE ? 1 : 0);
 /** The rows for somebody who may not see money. In the order of all of them the source that earned most stands first, and one that is only there because somebody paid or something was spent says so by itself. */
 export const withoutPaid = (rows: SourceReport["rows"]): SourceReport["rows"] => rows.filter(row => row.visitors || row.leads || row.signups || row.goals)

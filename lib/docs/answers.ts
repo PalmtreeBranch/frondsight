@@ -61,10 +61,11 @@ const WORTH: Fields = {
   conversionRate: maybe(number("The share of them who became customers, in the same way.")), goalRate: sometimes(maybe(number("The share of them who did the event that you named in `goal`."))),
   revenuePerVisitor: maybe(number("`revenue` divided by the visitors. Null without visitors.")),
 };
-const BROUGHT: Fields = {
+const CAME: Fields = {
   leads: number("Leads."), signups: number("New accounts."), goals: sometimes(number("Everybody who did the event that you named in `goal`. Only there when you did.")),
-  customers: number("Accounts that paid for the first time."), recurring: number("What those new customers pay a month."), payments: number("How many payments."), revenue: number("What was paid, less what was paid back."), ...WORTH,
+  customers: number("Accounts that paid for the first time."), recurring: number("What those new customers pay a month."), payments: number("How many payments."), revenue: number("What was paid, less what was paid back."),
 };
+const BROUGHT: Fields = { ...CAME, ...WORTH };
 /** With `by=whole_link` a row says its parts one by one. */
 const LINK_PARTS: Fields = {
   page: sometimes(maybe(text("The first page of the visits. This and the next five are only there with `by=whole_link`."))), source: sometimes(maybe(text("The campaign source, as in `utm_source`."))), medium: sometimes(maybe(text("The medium."))),
@@ -305,7 +306,8 @@ export const ANSWERS: Record<string, Answered> = {
     answer: {
       by: text("What the rows stand for."), model: text("Which visit got the credit, as in `credit`."), goal: maybe(text("The event that you named in `goal`.")),
       ads: ADS, ...COSTS_SINCE, ...MONEY, ...PERIOD,
-      totals: group("All rows together.", { visitors: number("Visitors, each counted once."), ...BROUGHT, goals: number("Everybody who did the event that you named in `goal`. 0 when you named none.") }), ratesSince: RATES_SINCE,
+      totals: group("All rows together.", { visitors: number("Visitors, each counted once."), ...BROUGHT, goals: number("Everybody who did the event that you named in `goal`. 0 when you named none.") }),
+      totalsBefore: sometimes(group("The same for the earlier period. Not there when nothing at all was recorded then, and `comparedWith` is null in that case.", { visitors: number("Visitors, each counted once."), ...CAME, goals: number("As above.") })), ratesSince: RATES_SINCE,
       ...IN_PART, ...NOTHING_FITS, ...BY_PLACE, visitorsWithoutSource: number("Visitors who came without a link, who opened the site by its address, for example."), ...LEFT_OUT,
       known: sometimes(group("How complete the rows are: of how many new accounts and customers a visit is known. Not there with a filter about a visit, because then everybody who is left has one.", { newAccounts: group("Accounts that were created in the period.", SEEN), newCustomers: group("Accounts that paid for the first time in it.", SEEN) })), truncated: yes(MORE_THAN_READ),
       rows: list("One for each source. Shared credit makes fractions of customers.", { value: text("The channel, the campaign, or whatever you asked for. `(unknown)` is what came without a recorded visit."), visitors: number("Visitors, each counted once."), ...LINK_PARTS, ...BROUGHT, goals: number("Everybody who did the event that you named in `goal`."), cost: COST }),

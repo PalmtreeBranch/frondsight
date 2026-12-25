@@ -1,4 +1,5 @@
 /** What somebody who reads the reports has to know besides the numbers: what is missing from them or not in its place yet, what has to wait, and why there is no file. */
+import { randomUUID } from "node:crypto";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, inDays, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { readdirSync, readFileSync } from "node:fs";
@@ -46,9 +47,17 @@ async function open(state?: State) {
   const [ann, vic] = await Promise.all([makeMember("ann@example.com", "admin", site.workspace_id), makeMember("vic@example.com", "viewer", site.workspace_id)]);
   return { site, workspace: site.workspace_id, ann: await signedIn(ann), vic: await signedIn(vic) };
 }
+it("calls nothing growth in Sources when nothing was recorded before", async () => {
+  const { ann } = await open(), says = (range: string, more: Record<string, string> = {}) => read(ann, Sources, {}, { range, ...more }), told = async (more: object) => (await ask((await siteById("s1", true))!, "get_sources", more)) as Record<string, any>;
+  for (const days of [2, 3, 40]) await insert("sessions", { id: randomUUID(), site_id: "s1", visitor_id: `v${days}`, started_at: inDays(-days), last_at: inDays(-days), pageviews: 1, channel: "Direct" });
+  // The site is 40 days old, so there is a week and a month before, and no year.
+  const year = await says("12m"); expect(year).toMatch(/Visitors 3 No earlier data/); expect(year).not.toMatch(/Visitors 3 \+/); expect(await says("30d")).toMatch(/Visitors 2 \+ ?1/); expect(await says("30d")).not.toContain("No earlier data"); expect(await says("24h")).toMatch(/Nothing before/); expect(await says("12m", { versus: "none" })).not.toContain("No earlier data");
+  const young = await told({ range: "12m" }), old = await told({ range: "30d" }); expect(young.period).toMatchObject({ comparedWith: null, from: expect.any(String) }); expect(young).not.toHaveProperty("totalsBefore"); expect(old.period.comparedWith).toMatchObject({ from: expect.any(String) }); expect(old).toMatchObject({ totals: { visitors: 2 }, totalsBefore: { visitors: 1, signups: 0 } });
+});
+
 const happened = (name: string, days: number, accountId?: string) => insert("events", { site_id: "s1", ts: inDays(-days), name, source: "server", ...(accountId && { account_id: accountId }) });
 const refused = (workspace: string, days: number, amount = 2) => insert("usage", { workspace_id: workspace, day: inDays(-days).toISOString().slice(0, 10), refused: amount });
-const ask = async (site: Site, name: string) => { const { body } = await answerMcp({ turn: { id: "k", workspaceId: "w" }, sites: [site], every: true, rights: ["read", "visits", "money"], by: { kind: "key", id: "k", name: "x" } }, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }, new Headers()); return JSON.parse((body as any).result.content[0].text); };
+const ask = async (site: Site, name: string, args: object = {}) => { const { body } = await answerMcp({ turn: { id: "k", workspaceId: "w" }, sites: [site], every: true, rights: ["read", "visits", "money"], by: { kind: "key", id: "k", name: "x" } }, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, new Headers()); return JSON.parse((body as any).result.content[0].text); };
 
 describe("a history that is still being sorted", () => {
   const SORTING = "The history is still being sorted.", rule = { field: "utm_source" as const, op: "is" as const, value: "acme", channel: "Partners" };
