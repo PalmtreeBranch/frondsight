@@ -61,10 +61,8 @@ export const KEY_SETS = {
 } as const satisfies Record<string, { label: string; hint: string; rights: readonly Right[] }>;
 /** What a key of a site may do that names no rights: all that its kind can. */
 export const OLD_KEYS: Record<"read" | "write", readonly Right[]> = { read: ["read", "visits", "money"], write: ["send", "bots", "spend", "notes", "erase"] };
-/** Rights that nothing outside the app asks for yet. They are not offered for a key, because a tick that does nothing is a promise. Whoever builds the way takes the right out of here. */
-export const NO_WAY_YET: readonly Right[] = ["people"];
-/** What somebody can tick for a key today. None has the right to the bill and to closing the workspace. */
-export const forKeys = (rights: readonly Right[]): Right[] => rights.filter(right => right !== "plan" && !NO_WAY_YET.includes(right));
+/** What somebody can tick for a key. None has the right to the bill and to closing the workspace. */
+export const forKeys = (rights: readonly Right[]): Right[] => rights.filter(right => right !== "plan");
 /** Rights over the workspace. For a key that opens some sites these would reach further than its list. */
 export const FOR_ALL: readonly Right[] = ["people", "keys"];
 const WITH: Partial<Record<Right, readonly Right[]>> = { visits: ["read"], money: ["read"], share: ["read", "money"], export: ["read", "visits", "money"] };

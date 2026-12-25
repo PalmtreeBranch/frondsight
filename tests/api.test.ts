@@ -16,7 +16,7 @@ import { meant } from "../lib/reports/wrong.ts";
 const named = (name: string) => ({ params: Promise.resolve({ name }) }) as never;
 const call = (key: string, query: string, body?: string) => new Request(`https://stats.example.com/api/v1/x${query}`, { headers: { authorization: `Bearer ${key}` }, ...(body === undefined ? {} : { method: "POST", body }) }) as never;
 let ws: string, ann: Hand, key: string;
-const make = async (wanted: Partial<Wanted> = {}) => (await makeKey(ann, ws, { name: "Test", rights: ["read", "visits", "money", "manage", "notes"], sites: ["s1"], ...wanted })).key;
+const make = async (wanted: Partial<Wanted> = {}) => (await makeKey(ann, ws, { name: "Test", rights: ["read", "visits", "money", "manage", "notes", "share"], sites: ["s1"], ...wanted })).key;
 const read = async (answer: Response) => ({ status: answer.status, headers: answer.headers, body: await answer.json() as any });
 const ask = async (name: string, query = "", by = key) => read(await report(call(by, query && `?${query}`), named(name)));
 const send = async (name: string, body: string) => read(await change(call(key, "", body), named(name)));
@@ -46,7 +46,7 @@ describe("a question that cannot be answered", () => {
     expect(meant("Timezone", ["timezone"])).toBe("timezone"); expect(meant("zzz", ["timezone", "by"])).toBeUndefined();
   });
   it("is refused by every change, and a body that is no object with it", async () => {
-    key = await make({ rights: ["read", "manage", "notes", "share", "remove", "delete", "keys"], sites: null });
+    key = await make({ rights: ["read", "manage", "notes", "share", "remove", "delete", "keys", "people"], sites: null });
     for (const { name } of everyChange()) {
       calm(); expect((await send(name, JSON.stringify({ nosuchthing: 1 }))).body, name).toMatchObject({ code: "unknown_argument" });
       for (const body of ["{", "[]", "7", '"x"', "null", ""]) { const { status, body: said } = await send(name, body); expect([status, said.code], `${name} ${body}`).toEqual([400, "not_json"]); }

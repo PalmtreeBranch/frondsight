@@ -77,6 +77,32 @@ On a service somebody who is removed keeps their account, because it can be in o
 
 Nobody can change or remove themselves, so there is always an admin.
 
+## From a program
+
+A program looks after viewers and editors with [a key](api.md#get-a-key) that has the right "Manage people". Only an admin can make one, it opens every site, and it stops working when that admin loses the role.
+
+```bash
+curl https://analytics.example.com/api/v1/changes/invite_person \
+  -H "Authorization: Bearer $FRONDSIGHT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ben@example.com","role":"viewer","sites":["acme"]}'
+```
+
+| To do this | Ask |
+| --- | --- |
+| See who is in and who is invited, with the id of each | The report `list_people` |
+| Invite somebody | `invite_person`, with `email`, `role` and `sites`. Without `sites` they are in for every site, also new ones. |
+| Give somebody another role or other sites | `change_person`, with their `id`, and `role`, `sites` or both |
+| Remove somebody | `remove_person`, with their `id` |
+| Take an invitation back | `withdraw_invitation`, with its `id` |
+
+- **Admins and the owner are left alone.** No key makes, changes or removes one, so it cannot be turned against whoever made it.
+- **What somebody made ends with their place**, unless you send `"keep": true`. Then all of it goes on in the name of whoever made the key. With `"dry": true` nothing happens, and the answer names what would end.
+- **A script can run twice.** Who is in already or invited already gets no second mail, and the answer is 409 with `taken`.
+- **Assistants cannot do any of this**, and are not told who works with you. They read words that visitors made up, and one of those could ask for it.
+
+On an install of your own nobody is invited by mail. Add people under **Settings → Team**. The rest works there as well.
+
 ## Leave
 
 On a service anybody can go by themselves: **Your account**, **Workspaces**, **Leave**. Their keys end, because they know them. Links and addresses that others use go over to the owner. The admins get a mail that lists both.

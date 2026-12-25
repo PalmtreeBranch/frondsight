@@ -7,6 +7,7 @@ import { hosted } from "../core/env.ts";
 import { hashPassword, randomToken, sha256 } from "../core/secret.ts";
 import { limits } from "../ingest/ratelimit.ts";
 import { billingReady } from "../operator.ts";
+import { Wrong } from "../reports/wrong.ts";
 import { roomFor } from "../workspace/caps.ts";
 import { lockedText, standingOf, WORKSPACE, type WorkspaceRow } from "../workspace/standing.ts";
 import { countTry, dead, isToken, lookAt, mustBeHosted, pageLink } from "./links.ts";
@@ -23,6 +24,8 @@ const NAMES = "case when i.only_sites is not null then array(select s.name from 
 export interface Invitation { id: string; email: string; role: Role; sites: string[] | null; /** The page that it leads to. */ opens: string | null; /** Who sent it last. */ by: string; created_at: Date; expires_at: Date }
 /** What is still waiting for an answer, for the admins of the workspace. */
 export const openInvitations = (workspaceId: string) => sql<Invitation>(`select i.id, i.email, i.role, ${NAMES}, i.opens, m.email as by, i.created_at, i.expires_at from frondsight.invitations i join frondsight.members m on m.id = i.invited_by where i.workspace_id = $1 and i.expires_at > now() order by i.created_at, i.email`, [workspaceId]);
+/** The same for a program, which knows sites by their ids. `only` is null for every one. */
+export const invitationsOf = (workspaceId: string) => sql<Pick<Invitation, "id" | "email" | "role" | "by" | "created_at" | "expires_at"> & { only: string[] | null }>("select i.id, i.email, i.role, i.only_sites as only, m.email as by, i.created_at, i.expires_at from frondsight.invitations i join frondsight.members m on m.id = i.invited_by where i.workspace_id = $1 and i.expires_at > now() order by i.created_at, i.email", [workspaceId]);
 
 const ANSWERED = "This invitation was answered or withdrawn in the meantime.", NONE_LEFT = "None of the sites of this invitation is left. Invite this address again, and choose others.";
 /** The page that an invitation leads to: a path of ours that begins with a site it opens. Whatever else is refused, or an invitation could take somebody elsewhere. */
@@ -34,12 +37,13 @@ async function opensFrom(db: Queryable, workspaceId: string, sites: string[] | n
 }
 
 /** What has to be right for an invitation. Asked before the mail goes out, and once more when the invitation is stored. */
-async function mayInvite(db: Queryable, memberId: string, workspaceId: string, email: string) {
+async function mayInvite(db: Queryable, memberId: string, workspaceId: string, email: string, once = false) {
   const place = await hold(db, workspaceId, memberId, "people"), row: WorkspaceRow = (await db.query(`${WORKSPACE} where w.id = $1`, [place.id])).rows[0], now = standingOf(row, row, billingReady());
   if (!now.reports) throw new Error(lockedText(now));
   const [found] = (await db.query(`select (select email from frondsight.members where id = $3) as by, exists (select 1 from frondsight.invitations where workspace_id = $1 and email = $2 and expires_at > now()) as open,
     exists (select 1 from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where p.workspace_id = $1 and m.email = $2) as inside`, [place.id, email, memberId])).rows;
-  if (found.inside) throw new Error(`${email} is in this workspace already. Change their role or their sites in the list of people.`);
+  if (found.inside) throw new Wrong("taken", `${email} is in this workspace already. Change their role or their sites in the list of people.`, { field: "email" });
+  if (once && found.open) throw new Wrong("taken", `${email} is invited already, and the mail is out. To send another one, withdraw that invitation first.`, { field: "email" });
   await roomFor("people", place.id, db, found.open ? 0 : 1);
   return { ...place, by: found.by as string, trial: now.state === "trial" };
 }
@@ -57,27 +61,38 @@ async function into(db: Queryable, workspaceId: string, given: { role: Role; sit
   return { role: given.role, only, opens: await opensFrom(db, workspaceId, only, given.opens), names };
 }
 /** Writes to somebody, and stores the invitation once the mail server has taken the mail. When it does not, nothing has changed, and an earlier link still works. */
-async function send(memberId: string, workspaceId: string, email: string, given: Parameters<typeof into>[2]): Promise<Role> {
+async function send(memberId: string, workspaceId: string, email: string, given: Parameters<typeof into>[2], program?: Program): Promise<{ role: Role; only: string[] | null; id: string | null; expires: Date | null }> {
   mustSend();
-  const place = await tx(async db => { const place = await mayInvite(db, memberId, workspaceId, email); return { ...place, ...await into(db, place.id, given) }; });
-  if (!(place.trial ? limits.inviteTrial : limits.invite).allow(place.id)) throw new Error(`This workspace has sent as many invitations as it can in a day. ${orWrite("Try again tomorrow")}`);
+  const place = await tx(async db => { const place = await mayInvite(db, memberId, workspaceId, email, !!program); return { ...place, ...await into(db, place.id, given) }; });
+  if (program?.dry) return { role: place.role, only: place.only, id: null, expires: null };
+  if (!(place.trial ? limits.inviteTrial : limits.invite).allow(place.id)) throw new Wrong("full", `This workspace has sent as many invitations as it can in a day. ${orWrite("Try again tomorrow")}`);
   countMail(email);
   const token = randomToken(32);
-  await sendNow(email, invitationMail({ by: place.by, workspace: place.name, role: place.role, sites: place.names, url: pageLink("join", token) }));
-  await tx(async db => {
+  await sendNow(email, invitationMail({ by: place.by, workspace: place.name, role: place.role, sites: place.names, url: pageLink("join", token), key: program?.key }));
+  return tx(async db => {
     await mayInvite(db, memberId, place.id, email);
     // Once more, because a site can have been deleted while the mail was on its way.
     const { role, only, opens } = await into(db, place.id, given);
-    await db.query(`insert into frondsight.invitations (workspace_id, email, role, only_sites, opens, token_hash, invited_by, expires_at) values ($1, $2, $3, $4, $5, $6, $7, now() + $8::int * interval '1 day')
-      on conflict (workspace_id, email) do update set role = excluded.role, only_sites = excluded.only_sites, opens = excluded.opens, token_hash = excluded.token_hash, invited_by = excluded.invited_by, created_at = now(), expires_at = excluded.expires_at`, [place.id, email, role, only, opens, sha256(token), memberId, INVITE_DAYS]);
+    const { rows: [row] } = await db.query(`insert into frondsight.invitations (workspace_id, email, role, only_sites, opens, token_hash, invited_by, expires_at) values ($1, $2, $3, $4, $5, $6, $7, now() + $8::int * interval '1 day')
+      on conflict (workspace_id, email) do update set role = excluded.role, only_sites = excluded.only_sites, opens = excluded.opens, token_hash = excluded.token_hash, invited_by = excluded.invited_by, created_at = now(), expires_at = excluded.expires_at returning id, expires_at`, [place.id, email, role, only, opens, sha256(token), memberId, INVITE_DAYS]);
+    return { role, only, id: row.id, expires: row.expires_at };
   });
-  return place.role;
+}
+/** A program with a key, in place of an admin at a screen. `key` is what the key is called. With `dry` nothing is sent or stored. */
+export interface Program { key: string; dry: boolean }
+const underway = new Set<string>();
+/** For a program, which can run twice: an address that is invited already gets no second mail, also when both ask at the same moment. */
+export async function inviteOnce(memberId: string, workspaceId: string, given: { email: string; role: Role; sites: string[] | null }, program: Program) {
+  mustBeHosted();
+  const { email, role, sites } = given, at = `${workspaceId} ${email}`;
+  if (underway.has(at)) throw new Wrong("taken", `${email} is being invited at this moment.`, { field: "email" });
+  underway.add(at); try { return await send(memberId, workspaceId, email, { role, sites, opens: null }, program); } finally { underway.delete(at); }
 }
 /** Asking somebody a second time takes the place of the first: the new role, the new sites and the new link count. `sites` is null for every one. `opens` is the page where they land. */
 export async function invite(memberId: string, workspaceId: string, given: { email: unknown; role: unknown; sites: unknown; opens?: unknown }): Promise<{ email: string; role: Role }> {
   mustBeHosted();
   const email = checkEmail(given.email);
-  return { email, role: await send(memberId, workspaceId, email, { role: isRole(given.role) ? given.role : "viewer", sites: given.sites, opens: given.opens }) };
+  const { role } = await send(memberId, workspaceId, email, { role: isRole(given.role) ? given.role : "viewer", sites: given.sites, opens: given.opens }); return { email, role };
 }
 /** The same invitation once more, from whoever presses the button, with seven new days. */
 export async function inviteAgain(memberId: string, workspaceId: string, id: string): Promise<{ email: string }> {

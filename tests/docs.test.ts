@@ -73,7 +73,7 @@ describe("settings", () => {
 it("says of each role what it may do, and leaves nothing out", () => {
   // What each row of the table is about, in the same order.
   const about: Right[][] = [["read", "visits", "money"], ["read"], ["notes", "spend"], ["manage"], ["share"], ["share"], ["manage"], ["read"], ["keys"], ["export"], ["erase"], ["remove", "delete"], ["people"], ["plan"]];
-  const guide = read("docs/people.md"), [head, , ...rows] = guide.split("\n").filter(line => line.startsWith("|")).map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
+  const guide = read("docs/people.md"), [head, , ...rows] = guide.split("\n## From a program")[0].split("\n").filter(line => line.startsWith("|")).map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
   expect(head.slice(1)).toEqual(Object.values(ROLES).map(role => role.label)); expect(rows.length).toBe(about.length);
   // An empty cell is a no. Where a role may do a part of it, or not everybody may, the cell says which.
   rows.forEach(([what, ...cells], i) => (Object.keys(ROLES) as Role[]).forEach((role, n) => { if (/^(Yes)?$/.test(cells[n])) expect(about[i].every(right => can(role, right)), `${what}: ${role}`).toBe(cells[n] === "Yes"); }));
@@ -109,6 +109,7 @@ describe("examples", () => {
 
   it("lists every report, and no other", () => {
     const rows = read("docs/claude.md").split("\n").filter(line => /^\| `/.test(line)).map(line => line.split(" | ")[0]).join();
-    expect([...rows.matchAll(/`([a-z_]+)`/g)].map(match => match[1]).sort()).toEqual([...reports, ...placeReports].map(report => report.name).sort());
+    expect([...rows.matchAll(/`([a-z_]+)`/g)].map(match => match[1]).sort()).toEqual([...reports, ...placeReports].filter(report => !report.programs).map(report => report.name).sort());
+    for (const { name } of [...reports, ...placeReports].filter(report => report.programs)) expect(read("docs/claude.md"), name).toContain(`[\`${name}\`]`);
   });
 });

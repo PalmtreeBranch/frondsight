@@ -45,7 +45,7 @@ export async function answerMcp(reader: Reader, message: Message, headers: Heade
     case "server/discover": if (!isNew) break; return yes({ supportedVersions: VERSIONS, capabilities: { tools: {} }, instructions: instructionsFor(reader), ...keep });
     case "tools/list": return yes({ tools: toolsFor(reader), ...keep });
     case "tools/call": {
-      const report = reportByName(params?.name), change = [changeByName(params?.name)].find(one => one && forAssistants(one)), place = placesFor(reader), [told, made] = [place.reports.find(({ name }) => name === params?.name), place.changes.find(({ name }) => name === params?.name)];
+      const report = [reportByName(params?.name)].find(one => !one?.programs), change = [changeByName(params?.name)].find(one => one && forAssistants(one)), place = placesFor(reader), [told, made] = [place.reports.find(({ name }) => name === params?.name), place.changes.find(({ name }) => name === params?.name)];
       if (!report && !change && !told && !made) return no(-32602, `There is no tool called "${params?.name}".`);
       try {
         // What is about the workspace has no numbers of visitors, so it is not locked with them.
@@ -76,10 +76,10 @@ const mayChange = (rights: readonly Right[]) => changes.filter(forAssistants).so
 const CHANGING = " Some tools change something. Say what you are about to change before you do it, and use dry to see what would happen.";
 const instructionsFor = ({ sites, every, part, chosen, rights }: Reader) => `${every ? `${mayChange(rights) ? "Analytics" : "Read-only analytics"} for ${chosen ? "the sites that were chosen for this" : part ? "those sites that whoever connected this may open" : `every site of this ${hosted() ? "workspace" : "FrondSight install"}`}. Each question is about one site, so give its id.` : `${mayChange(rights) ? "Analytics" : "Read-only analytics"} for "${sites[0].name}".`}${mayChange(rights) ? CHANGING : ""} ${READING}${hosted() ? MISSING : ""}`;
 
-/** An assistant reads words that others wrote, and one of them could ask it for this. A new key would stand in a conversation, and so would one that has to be sent along. A site that is deleted can be gone for good. So all of these take a program, whatever the key may do. */
-const forAssistants = ({ right, input }: Pick<Change, "right" | "input">) => right !== "keys" && right !== "remove" && right !== "delete" && !Object.values(input.properties).some(field => "writeOnly" in field);
+/** An assistant reads words that others wrote, and one of them could ask it for this. A new key would stand in a conversation, and so would one that has to be sent along. A site that is deleted can be gone for good. People of the workspace, shared pages and who gets its messages are no matter for it either. So all of these take a program, whatever the key may do. */
+const forAssistants = ({ right, input, programs }: Pick<Change, "right" | "input" | "programs">) => !programs && right !== "keys" && right !== "remove" && right !== "delete" && !Object.values(input.properties).some(field => "writeOnly" in field);
 /** What is about the workspace as a whole. */
-const placesFor = ({ opened, every }: Reader) => (opened ? { reports: placeReports.filter(report => isHere(report) && (every || report.name !== "list_sites")), changes: placeChanges.filter(forAssistants) } : { reports: [], changes: [] });
+const placesFor = ({ opened, every }: Reader) => (opened ? { reports: placeReports.filter(report => isHere(report) && !report.programs && (every || report.name !== "list_sites")), changes: placeChanges.filter(forAssistants) } : { reports: [], changes: [] });
 /** With more sites than this, naming them all in every tool would cost more than asking for the list. */
 const NAMED = 12;
 const named = (sites: Site[]) => sites.slice(0, 50).map(site => `${site.id} (${site.name})`).join(", ");
@@ -93,7 +93,7 @@ function toolsFor(reader: Reader) {
   const does = (change: Pick<Change, "name" | "title" | "description" | "destroys">, inputSchema: object) => ({ name: change.name, title: change.title, description: change.description, inputSchema, annotations: { title: change.title, readOnlyHint: false, destructiveHint: change.destroys === true, idempotentHint: true, openWorldHint: false } });
   const dry = (own: Report["input"]) => ({ ...own, properties: { ...own.properties, dry: DRY } });
   return [
-    ...place.reports.filter(may).map(tool => asks(tool, tool.input)), ...reports.filter(({ name }) => !lacks(name, rights)).map(tool => asks(tool, input(tool.input as Report["input"]))),
+    ...place.reports.filter(may).map(tool => asks(tool, tool.input)), ...reports.filter(({ name, programs }) => !programs && !lacks(name, rights)).map(tool => asks(tool, input(tool.input as Report["input"]))),
     ...changes.filter(forAssistants).filter(may).map(change => does(change, input(dry(change.input)))), ...place.changes.filter(may).map(change => does(change, dry(change.input))),
   ];
 }

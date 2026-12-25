@@ -15,6 +15,8 @@ import { PER_WORKSPACE, roomFor } from "../workspace/caps.ts";
 import { addSite, currencyOf, siteName, timezoneOf } from "../workspace/sites.ts";
 import { lockedText, standing } from "../workspace/standing.ts";
 import { object, settle } from "./args.ts";
+import { peopleChanges, peopleReports } from "./people.ts";
+import { forEvery, sitesIn } from "./reach.ts";
 import { aimSaid, domainsOf, read, SITE_FIELDS } from "./sites.ts";
 import type { By, Place, WorkspaceChange, WorkspaceReport } from "./types.ts";
 import { quoted, Wrong } from "./wrong.ts";
@@ -28,9 +30,6 @@ export const siteTold = async (site: Site) => ({
   id: site.id, name: site.name, domains: site.hostnames, timezone: site.timezone, currency: site.currency, aim: site.aim, aimSaid: aimSaid(site.aim), weeklySummary: site.weekly_summary,
   added: (site as Site & { created_at: Date }).created_at, tag: await tagOf(site.id), open: `${publicUrl()}/${site.id}`,
 });
-/** What is for a key of every site. One for some sites would learn or do more than its list says. */
-function forEvery({ reach }: Opened, what: string): void { if (reach) throw new Wrong("no_right", `${what} is for a key that opens every site, and this one opens some.`); }
-
 export const placeReports: WorkspaceReport[] = [
   {
     scope: "workspace", name: "whoami", title: "This key", right: null, input: object({}), everybody: "It is about the key.",
@@ -63,6 +62,7 @@ export const placeReports: WorkspaceReport[] = [
     description: "Every key of the workspace: what it may do, which sites it opens, when it was used last and when it ends. The key itself is shown once, when it is made, and never again.",
     async run({ opened }) { return (await listKeys(await handOf(opened), opened.workspaceId)).map(key => ({ id: key.id, name: key.name, startsWith: key.prefix, rights: key.rights, sites: key.sites, made: key.made, lastUsed: key.used, uses: key.uses, endsAt: key.ends, over: key.over || key.idle, oldUntil: key.old, self: key.id === opened.id })); },
   },
+  ...peopleReports,
 ];
 
 /** Whoever made the key, as far as the key goes. */
@@ -78,14 +78,6 @@ function rightsIn(value: unknown): Right[] {
   if (!Array.isArray(value) || !value.length) throw new Wrong("wrong_value", "rights must be a list of at least one right.", { field: "rights" });
   const strange = value.find(one => !isRight(one)); if (strange !== undefined) throw new Wrong("wrong_value", `There is no right called ${quoted(strange)}.`, { field: "rights", known: forKeys(Object.keys(RIGHTS) as Right[]) });
   return [...new Set(value)] as Right[];
-}
-/** What the form checks in words about ticks and pages, said for a program. */
-function sitesIn(value: unknown, sites: Site[]): string[] | null {
-  if (value === undefined || value === null) return null;
-  if (!Array.isArray(value) || !value.length || value.some(one => typeof one !== "string")) throw new Wrong("wrong_value", "sites must be a list of at least one id of a site, or null for every site.", { field: "sites" });
-  const strange = value.find(one => !sites.some(({ id }) => id === one));
-  if (strange !== undefined) throw new Wrong("wrong_value", `There is no site with the id ${quoted(strange)}.`, { field: "sites", known: sites.slice(0, 100).map(({ id }) => id) });
-  return value;
 }
 function nameIn(value: unknown): string {
   if (typeof value !== "string") throw new Wrong("wrong_value", "name must be text.", { field: "name" });
@@ -150,11 +142,14 @@ export const placeChanges: WorkspaceChange[] = [
       return { deleted: { id, name }, withIt: below, ...(dry ? { dry: true } : {}) };
     },
   },
+  ...peopleChanges,
 ];
 export const placeReportBy = (name: string) => placeReports.find(report => report.name === name);
 export const placeChangeBy = (name: string) => placeChanges.find(change => change.name === name);
-/** Whether a report or a change of the workspace is there for whoever asks. A plan is only on a service. */
-export const isHere = ({ name }: { name: string }) => name !== "get_plan" || hosted();
+/** Only a service has plans, and invites people by mail. */
+const SERVICE = ["get_plan", "invite_person", "withdraw_invitation"];
+/** Whether a report or a change of the workspace is there for whoever asks. */
+export const isHere = ({ name }: { name: string }) => !SERVICE.includes(name) || hosted();
 
 export const placeOf = async (opened: Opened, sites?: Site[]): Promise<Place> => ({ opened, sites: sites ?? await opensSites(opened) });
 export const byOf = ({ kind, id, name, person, reach }: Opened): By => ({ kind, id, name, person, all: reach === null });

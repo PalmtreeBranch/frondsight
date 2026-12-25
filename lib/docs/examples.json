@@ -2518,6 +2518,32 @@
       }
     ]
   },
+  "list_shares": {
+    "ask": {},
+    "answer": [
+      {
+        "id": "k3Jx0PqLm9Tz7WvB2nRc4a",
+        "address": "https://analytics.example.com/share/k3Jx0PqLm9Tz7WvB2nRc4a",
+        "name": "Investors",
+        "shows": ["web", "sources"],
+        "password": false,
+        "endsAt": null,
+        "ended": false,
+        "views": 12,
+        "lastSeen": "2026-12-24T09:30:00.000Z",
+        "made": "2026-10-01T08:00:00.000Z"
+      }
+    ]
+  },
+  "get_delivery": {
+    "ask": {},
+    "answer": {
+      "to": ["anna@example.com"],
+      "others": ["ben@example.com"],
+      "week": true,
+      "month": false
+    }
+  },
   "list_exclusions": {
     "ask": {},
     "answer": {

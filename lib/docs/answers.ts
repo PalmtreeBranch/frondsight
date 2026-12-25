@@ -725,6 +725,19 @@ export const ANSWERS: Record<string, Answered> = {
       id: text("The link."), name: text("Its name."), url: text("Where it leads, with its tags."), source: text("Its `utm_source`."), medium: maybe(text("Its `utm_medium`.")), campaign: maybe(text("Its `utm_campaign`.")), content: maybe(text("Its `utm_content`.")), term: maybe(text("Its `utm_term`.")), added: moment("When it was saved."),
     },
   },
+  list_shares: {
+    part: "Everything else", about: "The shared pages of a site, and how often each was opened.", ask: {}, list: true, more: "It takes a key with the right to share. [Share from a program](../sharing.md#from-a-program) says how to make and change them.",
+    answer: {
+      id: text("The id, for `change_share` and `end_share`."), address: text("Its address. Whoever has it sees the page."), name: text("What your team calls it."), shows: list("What it shows, in the words of `make_share`.", "text"), password: yes("Whether it asks for a password. The password itself is never told."),
+      endsAt: maybe(moment("Until when it works. Null until somebody ends it.")), ended: yes("Whether its time is over."), views: number("How often it was opened."), lastSeen: maybe(moment("When it was opened last.")), made: moment("When it was made."),
+    },
+    given: [{ id: "k3Jx0PqLm9Tz7WvB2nRc4a", address: "https://analytics.example.com/share/k3Jx0PqLm9Tz7WvB2nRc4a", name: "Investors", shows: ["web", "sources"], password: false, endsAt: null, ended: false, views: 12, lastSeen: "2026-12-24T09:30:00.000Z", made: "2026-10-01T08:00:00.000Z" }],
+  },
+  get_delivery: {
+    part: "Everything else", about: "Who gets the alerts and summaries of a site by mail.", ask: {}, more: "It takes a key with the right to share. [`save_delivery`](save_delivery.md) and [`save_weekly`](save_weekly.md) change it.",
+    answer: { to: list("Who gets them.", "text"), others: list("Who may open the site and gets none.", "text"), week: yes("Whether the summary of each week comes."), month: yes("Whether the summary of each month comes.") },
+    given: { to: ["anna@example.com"], others: ["ben@example.com"], week: true, month: false },
+  },
   list_exclusions: {
     part: "Everything else", about: "What the site does not count, and what is being removed.", ask: {},
     more: "[Leave your own visits out](../tracking.md#leave-your-own-visits-out) says what each list does, and [`leave_out`](leave_out.md) changes them.",

@@ -1,7 +1,7 @@
 "use server";
 import { refresh } from "next/cache";
 import { openSite } from "@/lib/auth/access.ts";
-import { changeShare, ENDS, endShare, makeShare } from "@/lib/share/links.ts";
+import { changeShare, ENDS, endShare, linkPassword, makeShare, NAMELESS } from "@/lib/share/links.ts";
 import { readWish, type Wish } from "@/lib/share/looks.ts";
 import { readShows } from "@/lib/share/shows.ts";
 import { choicesOf, makeWidgetFor } from "@/lib/share/widget.ts";
@@ -10,11 +10,10 @@ import { run, word } from "./run";
 /** What somebody wrote and ticked for a link. Throws a sentence that can be shown. */
 function readLink(wanted: { name: string; shows: string[]; password: string; ends: string }) {
   const name = word(wanted?.name, 60), password = typeof wanted?.password === "string" ? wanted.password : "", ends = String(wanted?.ends);
-  if (!name) throw new Error("Give the link a name. Only your team sees it.");
+  if (!name) throw new Error(NAMELESS);
   const shows = readShows(wanted.shows);
   if (!Object.hasOwn(ENDS, ends)) throw new Error("Choose how long the link works.");
-  if (password && (password.length < 8 || password.length > 200)) throw new Error("A password needs 8 characters or more.");
-  return { name, shows, password, ends };
+  return { name, shows, password: linkPassword(password), ends };
 }
 /** Makes a link to the numbers of a site. Whoever has it sees them without an account. */
 export async function shareSite(siteId: string, wanted: { name: string; shows: string[]; password: string; ends: string }) {

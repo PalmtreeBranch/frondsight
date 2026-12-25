@@ -5,6 +5,7 @@ import { can, isRole, type Right } from "../auth/roles.ts";
 import { isUuid, pool, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { forgetSite } from "../core/sites.ts";
+import { Wrong } from "../reports/wrong.ts";
 import { supportEmail } from "../operator.ts";
 import { forgetWidget } from "../share/widget.ts";
 import { asksAbout, everywhere, reaches, sitesNext, type Left, type Reach } from "../workspace/beyond.ts";
@@ -115,27 +116,43 @@ function forget({ sites, ended }: { sites: string[]; ended: Left[] }): void { si
 const keeping = (keep: unknown) => { const ids: unknown[] = Array.isArray(keep) ? keep : []; return ({ id }: Left) => ids.includes(id); };
 
 /** `withdrawn`: whose invitations ended with it. `ended`: what of theirs is over. */
-export interface Changed { role: Role; withdrawn: string[]; ended: { id: string; name: string }[] }
+export interface Changed { role: Role; withdrawn: string[]; ended: { id: string; name: string }[]; /** What only a program is told: whom it was about, and what goes on. */ told?: { email: string; sites: string[] | null; kept: string[] } }
+/** A program with a key, in place of an admin at a screen. It looks after viewers and editors. `keep`: whether all that is past their reach goes on, or none of it. With `dry` everything is done and taken back again, so the answer is what would really happen. */
+export interface Program { dry: boolean; keep: boolean }
+export const NOBODY = "Nobody here has that id. list_people gives the ids there are.";
+/** Whoever made the key is an admin as well, so it cannot be turned against them either. */
+function forProgram(person: Theirs | undefined): void {
+  if (!person) throw new Wrong("not_found", NOBODY, { field: "id" });
+  if (can(person.role, "people")) throw new Wrong("no_right", "A key changes and removes viewers and editors. Somebody has to do this for an admin in the app.", { field: "id" });
+}
+const BACK = new Error("This was only tried.");
+/** A transaction that leaves nothing behind when it is only tried. */
+async function tried<T>(dry: boolean, work: (db: Queryable) => Promise<T>): Promise<T> {
+  let made: T;
+  try { return await tx(async db => { made = await work(db); if (dry) throw BACK; return made; }); } catch (error) { if (error === BACK) return made!; throw error; }
+}
 /**
  * Gives somebody else another role, or other sites. It counts at once. Nobody changes their own place, and whoever changes one is
  * an admin, so one always stays. `sites` is null for every site. `keep`: what goes on of the things that are past their reach
  * from now on, in the name of whoever does this. The rest of those ends.
  */
-export async function changePlace(memberId: string, workspaceId: string, id: string, wanted: { role: unknown; sites: unknown; keep?: unknown }): Promise<Changed> {
-  const { role, withdrawn, ended, sites } = await tx(async db => {
-    const place = await hold(db, workspaceId, memberId, "people"), person = await personIn(db, place, id), role = isRole(wanted.role) ? wanted.role : "viewer";
+export async function changePlace(memberId: string, workspaceId: string, id: string, wanted: { role: unknown; sites: unknown; keep?: unknown }, program?: Program): Promise<Changed> {
+  const { role, withdrawn, ended, sites, told } = await tried(program?.dry === true, async db => {
+    const place = await hold(db, workspaceId, memberId, "people"), person = await personIn(db, place, id); if (program) forProgram(person);
+    // A program can leave out what stays as it is.
+    const role = isRole(wanted.role) ? wanted.role : program && person ? person.role : "viewer", same = program && wanted.sites === undefined;
     if (person?.id === memberId) throw new Error((await ownerOf(place.id, db))?.id === memberId ? `You own ${calledHere(place)}, and nobody can change the role of its owner. Make another admin the owner first.` : "Another admin has to change your role.");
     if (!person) throw new Error(OUT);
     await notTheOwner(db, place, person, memberId);
-    const next: Reach = { role, sites: await sitesFrom(db, place.id, role, wanted.sites, person.sites) }, lost = (await sitesOf(db, place.id)).map(site => site.id).filter(id => reaches(person, id) && !reaches(next, id));
-    const { ended } = await settle(db, place.id, person.id, { before: person, next, keep: keeping(wanted.keep), to: memberId });
+    const next: Reach = { role, sites: same ? person.sites : await sitesFrom(db, place.id, role, wanted.sites, person.sites) }, lost = (await sitesOf(db, place.id)).map(site => site.id).filter(id => reaches(person, id) && !reaches(next, id));
+    const { ended, kept } = await settle(db, place.id, person.id, { before: person, next, keep: program ? () => program.keep : keeping(wanted.keep), to: memberId });
     await db.query("update frondsight.workspace_members set role = $3, only_sites = $4 where workspace_id = $1 and member_id = $2", [place.id, person.id, role, next.sites]);
     const withdrawn = can(role, "people") ? [] : (await db.query("delete from frondsight.invitations where workspace_id = $1 and invited_by = $2 returning email", [place.id, person.id])).rows;
     if (lost.length) await endSearch(db, { member: person.id, of: lost });
-    return { role, withdrawn: withdrawn.map(row => row.email), ended, sites: lost.length ? await endMessages(db, place.id, person, lost) : [] };
+    return { role, withdrawn: withdrawn.map(row => row.email), ended, told: { email: person.email, sites: next.sites, kept: kept.map(({ name }) => name) }, sites: lost.length ? await endMessages(db, place.id, person, lost) : [] };
   });
-  forget({ sites, ended });
-  return { role, withdrawn, ended: ended.map(({ id, name }) => ({ id, name })) };
+  if (!program?.dry) forget({ sites, ended });
+  return { role, withdrawn, ended: ended.map(({ id, name }) => ({ id, name })), ...(program ? { told } : {}) };
 }
 
 /** Ends a place in a workspace, and with it what comes to this person from there. The invitations they sent end too, and one that is still open for their own address, which would be a way back in. */
@@ -151,18 +168,18 @@ async function endPlace(db: Queryable, place: { id: string }, person: { id: stri
  * does this. When hosted they keep their account, because it can be in other workspaces. Elsewhere there is one team, so the
  * account goes. It is no error when somebody else was faster.
  */
-export async function removePerson(memberId: string, workspaceId: string, id: string, keep?: unknown): Promise<Omit<Changed, "role">> {
-  const { withdrawn, ended, sites } = await tx(async db => {
-    const place = await hold(db, workspaceId, memberId, "people"), person = await personIn(db, place, id);
+export async function removePerson(memberId: string, workspaceId: string, id: string, keep?: unknown, program?: Program): Promise<Omit<Changed, "role">> {
+  const { withdrawn, ended, sites, told } = await tried(program?.dry === true, async db => {
+    const place = await hold(db, workspaceId, memberId, "people"), person = await personIn(db, place, id); if (program) forProgram(person);
     if (person?.id === memberId) throw new Error("You cannot remove yourself.");
-    if (!person) return { withdrawn: [], ended: [], sites: [] };
+    if (!person) return { withdrawn: [], ended: [], sites: [], told: undefined };
     await notTheOwner(db, place, person, memberId);
-    const { ended } = await settle(db, place.id, person.id, { before: person, next: null, keep: keeping(keep), to: memberId }), gone = await endPlace(db, place, person);
+    const { ended, kept } = await settle(db, place.id, person.id, { before: person, next: null, keep: program ? () => program.keep : keeping(keep), to: memberId }), gone = await endPlace(db, place, person);
     if (!hosted()) await db.query("delete from frondsight.members where id = $1", [person.id]);
-    return { ...gone, ended };
+    return { ...gone, ended, told: { email: person.email, sites: null, kept: kept.map(({ name }) => name) } };
   });
-  forget({ sites, ended });
-  return { withdrawn, ended: ended.map(({ id, name }) => ({ id, name })) };
+  if (!program?.dry) forget({ sites, ended });
+  return { withdrawn, ended: ended.map(({ id, name }) => ({ id, name })), ...(program ? { told } : {}) };
 }
 
 /** An admin whose place nobody could take. `p` is the place that is looked at. */

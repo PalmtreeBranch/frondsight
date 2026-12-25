@@ -6,6 +6,7 @@ import { limits } from "../ingest/ratelimit.ts";
 import { mailReady, sendMail, type Mail } from "../mail.ts";
 import { supportEmail } from "../operator.ts";
 import { tellOperator } from "../operator-notes.ts";
+import { Wrong } from "../reports/wrong.ts";
 import { intoWhat, youDo } from "./words.ts";
 
 /**
@@ -83,7 +84,7 @@ export const changedMail = (next: string): Mail => ({
   why: "You get this because this was the address of your account until now.",
 });
 /** Whoever opens it does not know us, and what the sites and the workspace are called was typed by a customer. */
-export const invitationMail = (given: { by: string; workspace: string; /** Names of the sites that it opens, or null for every one. */ sites: string[] | null; role: Role; url: string }): Mail => ({
+export const invitationMail = (given: { by: string; workspace: string; /** Names of the sites that it opens, or null for every one. */ sites: string[] | null; role: Role; url: string; /** What the key is called with which a program did it. */ key?: string }): Mail => ({
   subject: given.sites?.length === 1 ? "You are invited to a site on FrondSight" : "You are invited to a workspace on FrondSight",
   intro: `${address(given.by)} invites you to ${intoWhat(given.sites, given.workspace, name => `“${plain(name)}”`)} on FrondSight, which shows how people use a website or an app.`,
   lines: [
@@ -91,17 +92,17 @@ export const invitationMail = (given: { by: string; workspace: string; /** Names
     { text: `The link works once, for ${INVITE_DAYS} days, and only for this address.` },
     { text: "If you did not expect this, do nothing. You are not in until you accept." },
   ], link: { label: "Answer the invitation", url: given.url },
-  why: `You get this because ${address(given.by)} gave us your address to invite you. It is deleted at once when you decline, and after ${INVITE_DAYS} days without an answer.`,
+  why: `You get this because ${address(given.by)} gave us your address to invite you${given.key === undefined ? "" : `, through a program with the key “${plain(given.key)}”`}. It is deleted at once when you decline, and after ${INVITE_DAYS} days without an answer.`,
 });
 
 /** Refuses in time, for everybody alike, while no mail can leave at all. */
-export function mustSend(): void { if (!mailReady() || !publicUrl()) throw new Error(`We cannot send mail right now. ${orWrite("Try again later")}`); }
+export function mustSend(): void { if (!mailReady() || !publicUrl()) throw new Wrong("busy", `We cannot send mail right now. ${orWrite("Try again later")}`); }
 /**
  * Counts a mail that a stranger can make us write, whether one goes out or not. So this too reads the same for every address.
  * Links for a new password have a count of their own. Otherwise whoever asks for other mails to an address, again and again,
  * would keep its owner from ever getting back in.
  */
-export function countMail(email: string, about: "password" | "sign in" | "sign in, known" | "proof" | "" = ""): void { if (!limits.mailTo.allow(`${about} ${mailKey(email)}`)) throw new Error(`Several mails to ${email} were asked for today. ${orWrite("Look in the spam folder, try again tomorrow")}`); }
+export function countMail(email: string, about: "password" | "sign in" | "sign in, known" | "proof" | "" = ""): void { if (!limits.mailTo.allow(`${about} ${mailKey(email)}`)) throw new Wrong("full", `Several mails to ${email} were asked for today. ${orWrite("Look in the spam folder, try again tomorrow")}`); }
 
 /** Whether the mail server is there and turned this one address away. */
 export const refused = (error: unknown) => !!(error as { rejected?: unknown[] } | null)?.rejected?.length;
@@ -112,7 +113,7 @@ export async function sendNow(to: string, mail: Mail): Promise<void> {
   try { await sendMail(to, mail); }
   catch (error) {
     await mailFailed(error);
-    throw new Error(refused(error) ? `The mail to ${to} was turned away. ${orWrite("Look whether the address is right")}` : `The mail could not be sent. ${orWrite("Try again in a few minutes")}`);
+    throw refused(error) ? new Wrong("wrong_value", `The mail to ${to} was turned away. ${orWrite("Look whether the address is right")}`) : new Wrong("busy", `The mail could not be sent. ${orWrite("Try again in a few minutes")}`);
   }
 }
 

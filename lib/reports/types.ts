@@ -14,6 +14,7 @@ export interface Report extends Told {
   /** What the answer holds, each field with one sentence. */ output: Record<string, unknown>;
   /** What somebody needs to ask it at all. Fields that need more are left out for whoever lacks it, and `leftOut` in the answer names them. */ right: Right;
   /** Why it knows no filters, for a report without that setting. */ everybody?: string;
+  /** Never for an assistant: it reads words that strangers made up, and this names people of the workspace or an address that shows its numbers. */ programs?: true;
   scope?: undefined;
   run(site: Site, args: Record<string, unknown>, viewer: Viewer): Promise<unknown>;
 }
@@ -26,7 +27,7 @@ export interface How { dry: boolean; may?: (right: Right) => boolean }
 export interface By { kind: "member" | "key" | "app"; id: string; name: string; /** Whose key or app it is. */ person?: string | null; /** Whether it opens every site, so that it may hear of another one. */ all?: boolean }
 export interface Change extends Told {
   right: Right;
-  /** Something is gone afterwards, so an assistant asks first. */ destroys?: true; /** Also where the reports are locked, because nobody has to pay to leave. */ evenLocked?: true;
+  /** Something is gone afterwards, so an assistant asks first. */ destroys?: true; /** Also where the reports are locked, because nobody has to pay to leave. */ evenLocked?: true; /** Never for an assistant, because a text that a stranger made up could ask it for this. */ programs?: true;
   scope?: undefined;
   run(site: Site, args: Record<string, unknown>, by: By, how: How): Promise<unknown>;
 }

@@ -33,7 +33,12 @@ export async function before(name: string, siteId: string, make: (name: string, 
     for (const [i, id] of ids.toReversed().entries()) await sql("insert into frondsight.funnels (id, site_id, name, entity, window_hours, steps, position) values ($1, $2, $3, 'mixed', 720, $4, $5)", [id, siteId, i ? "Other" : "Pricing to payment", JSON.stringify(i ? STEPS : CHANGES.save_funnel.send.steps), i]);
     return;
   }
-  if (name === "save_alert") return;
+  if (name.endsWith("_share")) {
+    await sql("delete from frondsight.shares where site_id = $1 or id = $2", [siteId, CHANGES.end_share.send.id]);
+    if (name !== "make_share") await sql("insert into frondsight.shares (id, site_id, name, shows) values ($1, $2, 'Investors', '{web,sources}')", [CHANGES.end_share.send.id, siteId]);
+    return;
+  }
+  if (name === "save_alert" || name === "save_delivery") return;
   const first = name === "save_segment" ? "delete_segment" : name === "delete_segment" ? "save_segment" : "save_alert"; await make(first, CHANGES[first].send);
 }
 

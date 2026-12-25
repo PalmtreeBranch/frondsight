@@ -135,7 +135,7 @@ it("answers with the fields that the reference names, and its examples can be se
   process.env.OWN_DOMAIN_TARGET = "names.example.net"; off = () => { delete process.env.OWN_DOMAIN_TARGET; };
   for (const [name, { answer }] of Object.entries(PLACES)) { const { status, body } = name === "get_plan" ? { status: 200, body: PLACES.get_plan.given } : await ask(name); expect(status, name).toBe(200); for (const one of [body, PLACES[name].given].flat()) expect(odd(JSON.parse(JSON.stringify(one)), answer, name, new Set())).toEqual([]); }
   expect(Object.keys(PLACES)).toEqual(placeReports.map(({ name }) => name)); expect(Object.keys(PLACE_CHANGES)).toEqual(placeChanges.map(({ name }) => name));
-  for (const [name, { given }] of Object.entries(ANSWERS)) if (given) expect(odd(given, ANSWERS[name].answer, name, new Set())).toEqual([]);
+  for (const [name, { given }] of Object.entries(ANSWERS)) if (given) for (const one of [given].flat()) expect(odd(one as any, ANSWERS[name].answer, name, new Set())).toEqual([]);
   await makeSite("s3", { hostnames: ["example.org"] }); const { id } = (await tell("create_key", { name: "Other", rights: ["read"] })).body; await sql("update frondsight.sites set hostnames = '{example.com}' where id = 's1'"); forgetSite("s1");
   // In an order in which each finds what it is about.
   for (const name of ["change_site", "add_name", "remove_name", "delete_site", "create_site", "create_key", "change_key", "renew_key", "delete_key"]) {

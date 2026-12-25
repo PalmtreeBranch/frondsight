@@ -53,6 +53,30 @@ The picture is drawn at most once a day. Such programs keep a copy of their own,
 - Search engines are told not to list the page, and it cannot be shown inside another website. A widget can.
 - When the trial or the plan of a hosted workspace ends, its links stop as well. They work again when it goes on.
 
+## From a program
+
+A program makes and changes these pages with [a key](api.md#get-a-key) that has the right "Share and connect":
+
+```bash
+curl "https://analytics.example.com/api/v1/changes/make_share?site=acme" \
+  -H "Authorization: Bearer $FRONDSIGHT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Investors","shows":["web","sources"],"days":90}'
+```
+
+The answer has the `address` to pass on.
+
+| To do this | Ask |
+| --- | --- |
+| See the pages there are, and how often each was opened | The report `list_shares` |
+| Make one | `make_share`, with `name` and `shows`. `days` is 7, 30, 90, 365, or `null` for no end. Without it, it is 30. `password` is up to you. |
+| Change one | `change_share`, with its `id` and what should be different. `"password": null` takes the password away. |
+| End one | `end_share`, with its `id` |
+
+`shows` takes the words `web` for the overview, `sources` for services and campaigns, `live`, `money` for amounts, `buyers` for what buyers have in common, and `filter` so that people may filter. `sources`, `money` and `filter` need `web`, and `buyers` needs `money`.
+
+A page whose name is taken is not made a second time, so a script can run again. A password can be set and never read. Assistants can do none of this, because a page shows your numbers to strangers.
+
 ## A figure on your own website
 
 **Settings, Sharing, "On your website"** makes a widget: one line for your page that shows a figure there.

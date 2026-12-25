@@ -66,6 +66,7 @@ import { BUYERS_BY } from "../query/buyers.ts";
 import { asksFilters, narrowBy, narrowedBy, nothingFits, notKnown, object, settle, unknownIn } from "./args.ts";
 import { LISTS, MOST_ROWS } from "./lists.ts";
 import { aboutThem } from "./rights.ts";
+import { getShares } from "./shares.ts";
 import { siteReports } from "./sites.ts";
 import { mayShow } from "../search/connection.ts";
 import { isSearchProblem } from "../search/google.ts";
@@ -88,6 +89,7 @@ import { didYouMean, quoted, Wrong } from "./wrong.ts";
 export interface Report {
   name: string; title: string; description: string; input: { type: "object"; properties: Record<string, any>; required?: string[]; additionalProperties: false };
   /** Why it knows no filters, for a report without that setting. */ everybody?: string;
+  /** Not for an assistant, as in types.ts. */ programs?: true;
   run(site: Site, args: Record<string, any>, viewer: Viewer): Promise<unknown>;
 }
 
@@ -352,7 +354,7 @@ const every: Report[] = [
       return { funnel: funnel.name, ...note, ...unknownIn(silent, entityNoun(site, funnel)), ...await nothingFits(site, range, filters, "visitors", !entered), ...notListed(hidden), total: stopped.length, waiting: stopped.filter(entry => isWaiting(entry, funnel.window_hours * 3_600_000, now)).length, accounts: hidden ? null : (await stoppedAt(site, funnel, progress, step - 1, now, limitOf(args.limit, 50, MOST_ASKED))).map(({ wentOn: _, visit, out, ...row }) => ({ ...row, visit: row.accountId ? null : visit?.id ?? null, ...(out ? { out } : {}) })) };
     },
   },
-  ...[...alertReports, ...siteReports, listExclusions].map((report): Report => ({ ...report, run: (site, args, viewer) => report.run(site, args, viewer) })),
+  ...[...alertReports, ...siteReports, listExclusions, ...getShares].map((report): Report => ({ ...report, run: (site, args, viewer) => report.run(site, args, viewer) })),
   {
     name: "list_accounts", title: "Accounts", input: object({ search: { type: "string", description: "Matches the id, a property or the channel, and the id or a property of one of its users. user then says which one." }, pays: { type: "string", enum: Object.keys(PAYS), description: "customers paid at some time, subscribed pay for a subscription now, trial try one, and cancelled have ended or cancelled every one they paid for." }, new: { type: "string", enum: [...NEW], description: "Only accounts that signed up or paid for the first time in the period. Without it the period changes nothing: activity is always of the last 30 days." }, ...RANGE, status: { type: "string", enum: ["all", "active", "quiet", "inactive", "excluded"] }, sort: { type: "string", enum: SORTS }, page: { type: "integer", minimum: 1 }, limit: { type: "integer", minimum: 1, maximum: MOST_ROWS, description: "Accounts on one page. Default 50." }, ...narrowBy("accounts") }),
     description: "Accounts with their properties, activity in the last 30 days, channel and revenue. Accounts are pseudonymous: there are ids and properties here, not names. Filters about a visit go by the first visit of an account. likely is how likely an account that never paid is to pay, from 1 to 5, learned from what others did before they paid. It says what goes together with paying, not why, and is null when the site has it switched off or knows too little. signs is what speaks for it and against it, and couldBring the average that such an account brought in its first year, times the share of them that paid. firstPaid and firstVisit say how long it took, and trialEnds, canceled and runsUntil how it stands. country, device, browser and os are of the visit that brought it. counts is of all accounts that pass the filters and pays, without new and search.",

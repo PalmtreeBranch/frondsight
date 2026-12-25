@@ -10,15 +10,15 @@ import { Wrong } from "./wrong.ts";
  */
 interface Asks { wants?: readonly Right[]; money?: readonly string[]; visits?: readonly string[] }
 const PAID = ["customers", "recurring", "payments", "revenue", "conversionRate", "revenuePerVisitor", "refunds", "firstPayments", "laterPayments", "paying", "newCustomers", "ads", "adsBefore", "cost", "costsSince", "renewals", "upgrades", "otherPayments", "notCounted", "notCountedWhy", "leftOutUnlinked"];
-const SUMS: Asks = {}, PEOPLE: Asks = { wants: ["read", "money"] };
+const SUMS: Asks = {}, PEOPLE: Asks = { wants: ["read", "money"] }, SHARING: Asks = { wants: ["read", "share"] };
 export const ASKS: Record<string, Asks> = {
   get_overview: { money: PAID }, get_breakdown: { money: PAID }, get_sources: { money: PAID }, get_event: { money: ["revenue", "most", "latest"], visits: ["latest"] },
   get_visits: { wants: ["read", "visits"] }, get_visit: { wants: ["read", "visits"] }, get_live: SUMS, get_live_history: SUMS,
   get_leads: PEOPLE, get_revenue: PEOPLE, get_payments: PEOPLE, get_recurring: PEOPLE, list_accounts: PEOPLE, get_account: { wants: ["read", "money"], visits: ["visits", "timeline", "text"] }, get_stuck_accounts: { wants: ["read", "money"], visits: ["visit"] }, get_buyers: PEOPLE, get_sent_messages: PEOPLE, draft_alert: PEOPLE,
   get_alerts: { money: ["matching", "accounts", "where", "sent30", "lastSent"] }, list_events: { money: ["revenue"] }, list_funnels: SUMS, suggest_funnels: SUMS, run_funnel: { money: ["revenue", "revenuePerStart"] }, explain_funnel: SUMS, get_retention: SUMS, get_journeys: SUMS,
   get_bots: SUMS, get_bot_pages: SUMS, list_segments: SUMS, list_notes: SUMS, get_data_status: SUMS, get_domain: SUMS,
-  whoami: { wants: [] }, list_sites: SUMS, get_plan: SUMS, list_keys: { wants: ["keys"] },
-  list_links: SUMS, list_exclusions: SUMS, get_search_terms: SUMS, get_ad_costs: PEOPLE, get_payment_connections: PEOPLE,
+  whoami: { wants: [] }, list_sites: SUMS, get_plan: SUMS, list_keys: { wants: ["keys"] }, list_people: { wants: ["people"] },
+  list_links: SUMS, list_exclusions: SUMS, get_search_terms: SUMS, get_ad_costs: PEOPLE, get_payment_connections: PEOPLE, list_shares: SHARING, get_delivery: SHARING,
 };
 const EVERYTHING: readonly Right[] = ["read", "visits", "money"];
 export const wants = (name: string): readonly Right[] => (Object.hasOwn(ASKS, name) ? ASKS[name].wants ?? ["read"] : EVERYTHING);

@@ -7,13 +7,14 @@ import { noteChanges } from "./notes.ts";
 import { paymentRemovals } from "./payment-changes.ts";
 import { paymentChanges } from "./payments.ts";
 import { segmentChanges } from "./segments.ts";
+import { shareChanges } from "./shares.ts";
 import { siteChanges } from "./sites.ts";
 import type { Right } from "../auth/roles.ts";
 import type { By, Change, How } from "./types.ts";
 import { didYouMean, quoted, Wrong } from "./wrong.ts";
 
 /** Everything that a program can change, once. `POST /api/v1/changes/<name>` takes this list. */
-export const changes: Change[] = [...alertChanges, ...segmentChanges, ...eventChanges, ...funnelChanges, ...noteChanges, ...siteChanges, ...exclusionChanges, ...paymentRemovals, ...paymentChanges, ...botChanges];
+export const changes: Change[] = [...alertChanges, ...segmentChanges, ...eventChanges, ...funnelChanges, ...noteChanges, ...siteChanges, ...exclusionChanges, ...paymentRemovals, ...paymentChanges, ...botChanges, ...shareChanges];
 /** What there was when keys had no rights yet. A key for sending from then goes on doing it. */
 export const BEFORE: readonly Change[] = [...alertChanges, ...segmentChanges, ...eventChanges, ...funnelChanges];
 export const changeByName = (name: string) => changes.find(change => change.name === name);

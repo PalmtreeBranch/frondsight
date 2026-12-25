@@ -15,6 +15,7 @@ const LEAVING = "[Leave your own visits out](../tracking.md#leave-your-own-visit
 const REMOVED: Fields = { found: text("How much fits."), what: text("What was asked for, in words."), removing: yes("Whether it is going now. [`list_exclusions`](list_exclusions.md) says how far it is. False with `dry`.") };
 const NOTES = "[Notes](../notes.md)", NOTE: Fields = { id: number("Its id."), day: day("The day it belongs to."), at: sometimes(moment("The moment, when it is known.")), kind: text("What it is, such as `release`."), text: text("What it says."), link: sometimes(text("Where it leads.")) }, GIVEN = { link: "https://example.com/changes", id: 12, day: "2026-12-24", at: "2026-12-24T09:30:00.000Z", kind: "release" };
 const SETTINGS: Fields = { name: text("Its name."), domains: list("Its domains.", "text"), timezone: text("Its time zone."), currency: text("Its currency."), convert: yes("Whether amounts in others are converted into it. When not, they are in no sum."), aim: maybe(text("What it is there for.")) };
+const SHARING = "[Share from a program](../sharing.md#from-a-program)", PAGE_ID = "k3Jx0PqLm9Tz7WvB2nRc4a", PAGE: Fields = { name: text("What your team calls it."), shows: list("What it shows.", "text"), password: yes("Whether it asks for a password.") };
 const PROGRAM = "../payments.md#from-a-program", DID: Fields = { did: sometimes(text("What was done, in words.")), dry: DRY, would: sometimes(text("With `dry`, what would be done, in words.")) };
 export const CHANGES: Record<string, Changing> = {
   save_alert: {
@@ -123,6 +124,24 @@ export const CHANGES: Record<string, Changing> = {
   },
   remove_name: {
     about: "Takes a name off the list of a site.", more: "Pages whose script still loads from it send nothing any more, so change the tag first.", send: { name: "stats.example.com" }, answer: { removed: text("The name that went, or would go with `dry`."), dry: DRY }, given: { removed: "stats.example.com" },
+  },
+  make_share: {
+    about: "Makes a page with the numbers of a site for people without an account.", more: `${SHARING} says what each part shows.`, send: { name: "Investors", shows: ["web", "sources"], days: 90 },
+    answer: { id: sometimes(text("The id of the page.")), address: sometimes(text("Its address. Whoever has it sees the page.")), ...PAGE, endsAt: sometimes(maybe(moment("Until when it works. Null until somebody ends it."))), dry: DRY, would: sometimes(text("With `dry`, the word `add`.")) },
+    given: { id: PAGE_ID, address: `https://analytics.example.com/share/${PAGE_ID}`, name: "Investors", shows: ["web", "sources"], password: false, endsAt: "2027-03-24T09:30:00.000Z" },
+  },
+  change_share: {
+    about: "Changes what a shared page shows, its name, its password or how long it works.", more: `${SHARING} says what each part shows. The address stays the same.`, send: { id: PAGE_ID, password: "a-long-password" },
+    answer: { endsAt: sometimes(maybe(moment("Until when it works. Null until somebody ends it."))), id: text("The page."), address: text("Its address."), ...PAGE, dry: DRY, would: sometimes(text("With `dry`, the word `change`.")) },
+    given: { endsAt: null, id: PAGE_ID, address: `https://analytics.example.com/share/${PAGE_ID}`, name: "Investors", shows: ["web", "sources"], password: true },
+  },
+  end_share: {
+    about: "Ends a shared page at once.", more: `${SHARING} has the other changes.`, send: { id: PAGE_ID },
+    answer: { ended: group("The page that went, or would go with `dry`.", { id: text("Its id."), name: text("Its name.") }), dry: DRY }, given: { ended: { id: PAGE_ID, name: "Investors" } },
+  },
+  save_delivery: {
+    about: "Chooses who gets the alerts and summaries of a site by mail.", more: "[`save_weekly`](save_weekly.md) says whether the summaries come, and [`get_delivery`](get_delivery.md) who could get them.", send: { to: ["anna@example.com"] },
+    answer: { to: list("Who gets them now.", "text"), dry: DRY, would: sometimes(text("With `dry`, the word `change`.")) }, given: { to: ["anna@example.com"] },
   },
   connect_payments: {
     about: "Connects a payment provider, or gives it another key.", more: `[Payment providers](../payments.md#connect-one) says what each of them needs, and [From a program](${PROGRAM}) what happens when the key belongs to another account.`, send: { provider: "stripe", key: "rk_live_your_restricted_key" },

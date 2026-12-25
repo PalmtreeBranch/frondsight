@@ -1,7 +1,8 @@
 import { stillMay } from "../auth/rights.ts";
-import { one, sql, tx } from "../core/db.ts";
+import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hashPassword, hmac, randomId, safeEqual, verifyPassword } from "../core/secret.ts";
 import { siteById, type Site } from "../core/sites.ts";
+import { Wrong } from "../reports/wrong.ts";
 import { roomFor } from "../workspace/caps.ts";
 import { standing } from "../workspace/standing.ts";
 import { knownShows, type Shows } from "./shows.ts";
@@ -22,23 +23,34 @@ export async function listShares(siteId: string): Promise<Share[]> {
   return rows.map(row => ({ id: row.id, name: row.name, shows: knownShows(row.shows), password: row.password, ends: row.expires_at?.toISOString() ?? null, ended: row.ended, views: Number(row.views), seen: row.seen_at?.toISOString() ?? null, created: row.created_at.toISOString() }));
 }
 
+/** What a link can be called, or why not. */
+export const NAMELESS = "Give the link a name. Only your team sees it.";
+/** A password for a link. None at all is one as well. */
+export function linkPassword(value: string): string { if (value && (value.length < 8 || value.length > 200)) throw new Error("A password needs 8 characters or more."); return value; }
+
 /** From now on, or null for as long as nobody ends it. */
 const daysOf = (ends: string) => (ends === "never" ? null : Number(ends));
-export async function makeShare(siteId: string, by: string, wanted: { name: string; shows: Shows[]; password: string; ends: string }): Promise<string> {
+export async function makeShare(siteId: string, by: string, wanted: { name: string; shows: Shows[]; password: string; ends: string }, /** For a program, which can run twice: a name that a link has already makes no second one. */ once = false): Promise<string> {
   const id = randomId(22), hash = wanted.password ? await hashPassword(wanted.password) : null;
   await tx(async db => {
     await stillMay(db, siteId, by, "share");
+    if (once) await nameFree(db, siteId, wanted.name);
     await roomFor("shares", siteId, db);
     await db.query("insert into frondsight.shares (id, site_id, name, shows, password_hash, expires_at, created_by) values ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', $7)", [id, siteId, wanted.name, wanted.shows, hash, daysOf(wanted.ends), by]);
   });
   return id;
 }
-/** Changes a link, which keeps its address. `password` and `ends` stay as they are when they are null, and an empty password takes the old one away. */
-export async function changeShare(siteId: string, by: string, id: string, wanted: { name: string; shows: Shows[]; password: string | null; ends: string | null }): Promise<void> {
+/** `stillMay` holds the workspace before this is asked, so two at once cannot both find the name free. A link that ended shows nothing, so its name is free. */
+export async function nameFree(db: Queryable, siteId: string, name: string): Promise<void> {
+  const { rows: [there] } = await db.query("select id from frondsight.shares where site_id = $1 and kind = 'page' and name = $2 and (expires_at is null or expires_at > now()) limit 1", [siteId, name]);
+  if (there) throw new Wrong("taken", `There is a link called ${JSON.stringify(name)} already. change_share changes it.`, { field: "name", known: [{ id: there.id, name }] });
+}
+/** Changes a link, which keeps its address. What is null stays as it is, and an empty password takes the old one away. */
+export async function changeShare(siteId: string, by: string, id: string, wanted: { name: string | null; shows: Shows[] | null; password: string | null; ends: string | null }): Promise<void> {
   const hash = wanted.password ? await hashPassword(wanted.password) : null;
   await tx(async db => {
     await stillMay(db, siteId, by, "share");
-    const { rowCount } = await db.query(`update frondsight.shares set name = $3, shows = $4, password_hash = case when $5 then $6 else password_hash end, expires_at = case when $7 then now() + $8::int * interval '1 day' else expires_at end
+    const { rowCount } = await db.query(`update frondsight.shares set name = coalesce($3::text, name), shows = coalesce($4::text[], shows), password_hash = case when $5 then $6 else password_hash end, expires_at = case when $7 then now() + $8::int * interval '1 day' else expires_at end
       where site_id = $1 and id = $2 and kind = 'page'`, [siteId, id, wanted.name, wanted.shows, wanted.password !== null, hash, wanted.ends !== null, wanted.ends === null ? null : daysOf(wanted.ends)]);
     if (!rowCount) throw new Error("This link is not there any more.");
   });

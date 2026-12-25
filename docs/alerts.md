@@ -112,6 +112,9 @@ The same name again changes that alert and adds no second one, and what you leav
 | `/api/v1/changes/switch_alert` | `id` or `name`, and `on`. |
 | `/api/v1/changes/delete_alert` | `id` or `name`. |
 | `/api/v1/changes/save_weekly` | `week` and `month`, each `true` or `false`: whether the summaries come. |
+| `/api/v1/changes/save_delivery` | `to`, a list of addresses that get the alerts and summaries of the site by mail. It takes the place of the list before. The key needs the right "Share and connect". On a service these are people who can open the site. |
+
+The report `get_delivery` says who gets them, who else could, and whether the summaries come.
 
 `where` is a list of people who can open the site, by their address, such as `["anna@example.com"]`. Without it an alert goes to all places of the site. Channels and web addresses are chosen in the app.
 

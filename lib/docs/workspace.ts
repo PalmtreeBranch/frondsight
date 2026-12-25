@@ -9,6 +9,8 @@ import type { Changing } from "./changing.ts";
 const SITE = "your-site-id", KEY = "6f22e18d-5ecb-4574-b065-12a7159ee084", TAG = snippet("https://analytics.example.com", SITE);
 const KEYS = "[Keys](../api.md#get-a-key) says what each right means.", DRY = sometimes(yes("True when it was only tried, with `dry`.")), would = (word: string) => sometimes(text(`With \`dry\`, the word \`${word}\`.`));
 const RIGHTS_FIELD = list("What it may do, in the words of the table of rights.", "text"), OPENS = maybe(list("The ids of the sites it opens. Null for every site.", "text")), ENDS = maybe(moment("When it ends. Null for never.")), SECRET = text("The key. It is shown this once, so store it now.");
+const PEOPLE = "[People and roles](../people.md#from-a-program)", PERSON = "0d1c9ad2-3ad4-4f0c-9a26-6f2a4a4b1d11", OTHER = "a3f0c2de-91b7-4d53-8a44-2f6f0f5f7c21", THEIR_SITES = maybe(list("The ids of the sites they may open. Null for every site.", "text"));
+const WHO: Fields = { id: text("Who it is."), email: text("Their address.") }, LEFT: Fields = { ended: list("What of theirs ended with it: keys, links, widgets, addresses for messages and feeds of notes.", "text"), goesOn: list("What goes on in the name of whoever made this key, with `keep`.", "text") };
 const NAMED: Fields = { id: text("Its id."), name: text("Its name.") };
 
 export const PLACES: Record<string, Answered & { given: unknown }> = {
@@ -48,6 +50,18 @@ export const PLACES: Record<string, Answered & { given: unknown }> = {
     },
     given: [{ id: KEY, name: "Reports", startsWith: "fs_token_a1b2", rights: ["read"], sites: null, made: "2026-10-01T08:00:00.000Z", lastUsed: "2026-12-24T09:30:00.000Z", uses: 1204, endsAt: null, over: false, oldUntil: null, self: false }],
   },
+  list_people: {
+    part: "Everything else", about: "Who may open a workspace, and who is invited.", ask: {}, more: `${PEOPLE} says what each role may do. It takes a key with the right "Manage people", which opens every site.`,
+    answer: {
+      people: list("Everybody who is in, whoever came first at the top.", { id: text("Their id, for `change_person` and `remove_person`."), email: text("Their address."), role: text("`viewer`, `editor` or `admin`."), owner: yes("Whether the workspace belongs to them."), sites: THEIR_SITES, since: moment("Since when they are in."), madeThisKey: yes("Whether they made the key that asks.") }),
+      invitations: list("Who was invited and has not answered yet. Always empty on an install of your own.", { id: text("The id, for `withdraw_invitation`."), email: text("Where the invitation went."), role: text("The role they get."), sites: THEIR_SITES, by: text("Who invited them."), sent: moment("When the mail went out."), endsAt: moment("Until when its link works.") }),
+      room: maybe(group("How many people a workspace has room for. Null on an install of your own, which has no limit.", { used: number("How many are in or invited."), of: number("How many there can be.") })),
+    },
+    given: {
+      people: [{ id: PERSON, email: "anna@example.com", role: "admin", owner: true, sites: null, since: "2026-10-01T08:00:00.000Z", madeThisKey: true }, { id: OTHER, email: "ben@example.com", role: "viewer", owner: false, sites: [SITE], since: "2026-11-12T10:15:00.000Z", madeThisKey: false }],
+      invitations: [{ id: KEY, email: "kim@example.com", role: "editor", sites: null, by: "anna@example.com", sent: "2026-12-23T09:30:00.000Z", endsAt: "2026-12-30T09:30:00.000Z" }], room: { used: 3, of: 50 },
+    },
+  },
 };
 export const PLACE_CHANGES: Record<string, Changing> = {
   create_site: {
@@ -72,5 +86,22 @@ export const PLACE_CHANGES: Record<string, Changing> = {
   delete_key: {
     about: "Ends a key at once, and every key that was made with it.", more: KEYS, send: { id: KEY },
     answer: { deleted: group("The key that went, or would go with `dry`.", NAMED), withIt: number("How many keys that were made with it went too."), dry: DRY }, given: { deleted: { id: KEY, name: "Dashboard" }, withIt: 0 },
+  },
+  invite_person: {
+    about: "Invites somebody by mail, as a viewer or an editor.", more: `${PEOPLE} has the rest. An install of your own has no invitations: add people there in the settings.`, send: { email: "ben@example.com", role: "viewer", sites: [SITE] },
+    answer: { id: sometimes(text("The id of the invitation, for `withdraw_invitation`.")), email: text("Where the mail went."), role: text("The role they get."), sites: THEIR_SITES, endsAt: sometimes(moment("Until when the link in the mail works.")), dry: DRY, would: would("invite") },
+    given: { id: KEY, email: "ben@example.com", role: "viewer", sites: [SITE], endsAt: "2026-12-31T09:30:00.000Z" },
+  },
+  change_person: {
+    about: "Gives a viewer or an editor another role or other sites.", more: `${PEOPLE} has the rest. Nobody changes an admin with a key.`, send: { id: OTHER, role: "editor" },
+    answer: { ...WHO, role: text("Their role now."), sites: THEIR_SITES, ...LEFT, dry: DRY, would: would("change") }, given: { id: OTHER, email: "ben@example.com", role: "editor", sites: [SITE], ended: [], goesOn: [] },
+  },
+  remove_person: {
+    about: "Takes a viewer or an editor out of the workspace.", more: `${PEOPLE} has the rest. Nobody removes an admin with a key.`, send: { id: OTHER },
+    answer: { removed: group("Who went, or would go with `dry`.", WHO), ...LEFT, dry: DRY }, given: { removed: { id: OTHER, email: "ben@example.com" }, ended: ["Key “Nightly copy”"], goesOn: [] },
+  },
+  withdraw_invitation: {
+    about: "Takes back an invitation that nobody has answered yet.", more: `${PEOPLE} has the rest.`, send: { id: KEY },
+    answer: { withdrawn: group("Which one went, or would go with `dry`.", { id: text("The invitation."), email: text("Whom it was for.") }), dry: DRY }, given: { withdrawn: { id: KEY, email: "ben@example.com" } },
   },
 };

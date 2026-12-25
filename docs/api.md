@@ -161,6 +161,9 @@ A script can run twice: when a site of yours has the domain already, the answer 
 | Let the script load from a name of your own | `add_name` and `remove_name` |
 | Connect a payment provider and look after it | [`connect_payments`](payments.md#from-a-program) and three more |
 | Look after keys | `list_keys`, `create_key`, `change_key`, `renew_key` and `delete_key` |
+| Look after the people of a workspace | [`list_people`, `invite_person`](people.md#from-a-program) and three more |
+| Share a page with people without an account | [`make_share`](sharing.md#from-a-program) and three more |
+| Choose who gets alerts and summaries | [`get_delivery` and `save_delivery`](alerts.md#from-a-program) |
 
 A key makes no key that may do more than itself, opens other sites or lasts longer. It changes and renews only what was made with it, and it can end any key that does no more than itself. So when it leaks, revoke it, and nothing that it gave out opens any more.
 

@@ -61,7 +61,7 @@ describe("what a right opens", () => {
   });
   it("shows whoever may read sums no customer, no money and no single visit, in any report", async () => {
     const today = new Date(); for (const [i, name] of ["signup", "order", "payment_received", "order"].entries()) await recordServerEvents((await sql("select * from frondsight.sites where id = 's1'"))[0] as never, [{ event: name, accountId: `secret-${i}`, userId: `secret-u${i}`, timestamp: today.toISOString(), ...(name === "payment_received" ? { revenue: 4321.5, currency: "USD" } : {}) }] as never);
-    const sums = (await make(ann)).key, visits = (await make(ann, { rights: ["visits"] })).key, whole = (await make(ann, { rights: ["read", "visits", "money"] })).key; let open = 0;
+    const sums = (await make(ann)).key, visits = (await make(ann, { rights: ["visits"] })).key, whole = (await make(ann, { rights: ["read", "visits", "money", "share"] })).key; let open = 0;
     for (const { name, input } of reports) {
       const query = `?${Object.entries({ event: "order", range: "7d" }).filter(([key]) => Object.hasOwn(input.properties, key)).map(([key, value]) => `${key}=${value}`).join("&")}`;
       const needed = wants(name), { status, body } = await ask(sums, name, query); expect((await ask(whole, name, query)).body.code, name).not.toBe("no_right");
