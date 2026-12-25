@@ -100,7 +100,7 @@ it("lists the reports and the addresses below their chapter, each under a headin
 describe("the description for programs", () => {
   const all = openapi(ADDRESS) as any;
   it("has every report and every address, once", () => {
-    expect(Object.keys(all.paths)).toEqual([...everyReport().map(({ name }) => `/api/v1/reports/${name}`), ...Object.keys(TAKES).map(name => `/api/v1/${name}`), ...everyChange().map(({ name }) => `/api/v1/changes/${name}`), "/api/v1/export/{table}"]);
+    expect(Object.keys(all.paths)).toEqual([...everyReport().map(({ name }) => `/api/v1/reports/${name}`), ...Object.keys(TAKES).map(name => `/api/v1/${name}`), ...everyChange().map(({ name }) => `/api/v1/changes/${name}`), "/api/v1/export/{table}", "/api/v1/export/conversions"]);
     const every = Object.values<any>(all.paths).map(one => one.get ?? one.post), operations = every.map(one => one.operationId); expect(new Set(operations).size).toBe(operations.length);
     for (const one of every) { expect(all.tags.map((tag: any) => tag.name)).toContain(one.tags[0]); expect(library().all.has(new URL(one.externalDocs.url).pathname.slice("/docs/".length)), one.externalDocs.url).toBe(true); }
   });
