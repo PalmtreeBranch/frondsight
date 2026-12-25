@@ -216,10 +216,15 @@ async function takeAway(db: Queryable, siteId: string, settings: Settings, accou
 }
 /** The campaigns that somebody can choose from: the chosen ones first, then the newest, whose numbers are the highest. There is room for so many. */
 const toChoose = (all: Record<string, string>, only: readonly string[] = []) => Object.fromEntries(Object.entries(all).sort(([a], [b]) => Number(only.includes(b)) - Number(only.includes(a)) || b.length - a.length || (a < b ? 1 : -1)).slice(0, NAMED));
+/** What somebody ticked, out of what the accounts in `chosen` have. Nothing may count only for as long as somebody meant it, so an empty choice is none. */
+function pickedOf({ names = {} }: Settings, chosen: readonly string[], only: readonly string[] | null): string[] | null {
+  const known = new Set(chosen.flatMap(id => Object.keys(names[id] ?? {}))), picked = only && [...new Set(only)].filter(id => known.has(id)).sort();
+  if (picked && !picked.length) throw new Error("Choose at least one campaign of the accounts that count, or let all of them count.");
+  return picked;
+}
 /** The campaigns whose costs count: some of them, or with null all, also those that are still to come. Everything that was read is read once more, so that the days before follow as well. */
-async function chooseCampaigns(connection: Connection, only: readonly string[] | null): Promise<void> {
-  const { names = {}, chosen = [], first = {}, only: before } = connection.settings, known = new Set([...chosen.flatMap(id => Object.keys(names[id] ?? {})), ...before ?? []]), picked = only && [...new Set(only)].filter(id => known.has(id)).sort();
-  if (picked && !picked.length) throw new Error("Choose at least one campaign, or let all of them count.");
+async function chooseCampaigns(connection: Connection, picked: string[] | null): Promise<void> {
+  const { chosen = [], first = {}, only: before } = connection.settings;
   if (picked?.join() === before?.join()) return;
   const from = chosen.flatMap(id => first[id] ?? []).sort()[0];
   await change(connection, { ...(picked ? { only: picked } : {}), ...(from ? { from } : {}) }, ["next", "wait", ...(picked ? [] : ["only" as const])]);
@@ -231,6 +236,8 @@ export async function setMetaAccounts(site: Site, who: Asking, ids: readonly str
   if (!seesAll(connection, who)) throw new Error(`${CHOOSES}${await whomToAsk(site.workspace_id)}`);
   const { accounts = [], chosen: before = [] } = connection.settings, chosen = accounts.map(({ id }) => id).filter(id => ids.includes(id)), left = before.filter(id => !chosen.includes(id));
   if (!chosen.length) throw new MetaProblem("choose");
+  // Before anything is saved, because an account that goes can take the last ticked campaign with it.
+  const picked = only === undefined ? undefined : pickedOf(connection.settings, chosen, only);
   // From here on, a round that is still reading the others begins anew.
   await change(connection, { chosen }, ["next", "wait", "why", "doubled"], { error: null });
   if (amounts && left.length) {
@@ -238,7 +245,7 @@ export async function setMetaAccounts(site: Site, who: Asking, ids: readonly str
     const without = <T>(all: Record<string, T> = {}) => Object.fromEntries(Object.entries(all).filter(([id]) => !left.includes(id)));
     await change(connection, { campaigns: without(connection.settings.campaigns), first: without(connection.settings.first), last: without(connection.settings.last), names: without(connection.settings.names) });
   }
-  if (only !== undefined) await chooseCampaigns(connection, only);
+  if (picked !== undefined) await chooseCampaigns(connection, picked);
   await wake(site.id);
 }
 /** Reads once more now: after something was mended at Meta, or with `from` for days that are older than the last thirty. Meta keeps 37 months. */

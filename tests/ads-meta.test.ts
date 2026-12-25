@@ -238,13 +238,20 @@ describe("the connection", () => {
     expect((await metaState("s1", ME)).campaigns).toContainEqual({ id: "120000000000000888", name: "Brand new", account: "Acme", chosen: false }); expect((await metaState("s1")).campaigns).toEqual([]);
     // Whoever saves the accounts alone, or gives a new token, changes nothing about it.
     await setMetaAccounts(site, ME, ["1234567890"]); await connect(); expect((await settings()).only).toEqual([SPRING]);
-    await expect(setMetaAccounts(site, ME, ["1234567890"], { only: ["5"] })).rejects.toThrow("Choose at least one campaign, or let all of them count.");
+    await expect(setMetaAccounts(site, ME, ["1234567890"], { only: ["5"] })).rejects.toThrow("Choose at least one campaign of the accounts that count, or let all of them count.");
     await setMetaAccounts(site, ME, ["1234567890"], { only: null }); await readAll(); expect(await brief()).toHaveLength(all.length + 1); expect((await settings()).only).toBeUndefined();
   });
   it("begins anew when somebody chooses other campaigns in the middle of it", async () => {
     ours().ran.push(ran("2026-12-22", "9", "120000000000000777", "Another product")); await connect(); await readAll(); await readMetaSoon("s1");
     let done = false; meta.instead.push(({ path }) => { if (path.endsWith("insights") && !done) { done = true; void setMetaAccounts(site, ME, ["1234567890"], { only: [SPRING] }); return { body: { data: [] }, after: 200 }; } return undefined; });
     const first = await readMeta(site, { now: NOW }); expect(first).toMatchObject({ reading: null, minutes: 0 }); await readAll(); expect(new Set((await stored()).map(row => row.number))).toEqual(new Set([SPRING]));
+  });
+  it("changes nothing at all when no ticked campaign belongs to an account that stays", async () => {
+    const SECOND = "120000000000000002"; meta.accounts.set("99999", { name: "Second", currency: "SEK", zone: "UTC", ran: [ran("2026-12-21", "3", SECOND, "Second one")] }); meta.tokens.set(TOKEN, ["1234567890", "99999"]);
+    await connect(); await setMetaAccounts(site, ME, ["1234567890", "99999"]); await readAll(); await setMetaAccounts(site, ME, ["1234567890", "99999"], { only: [SPRING] }); await readAll(); const was = [await stored(), await settings()]; expect(new Set((await stored()).map(row => row.number))).toEqual(new Set([SPRING]));
+    // The first account goes, with its costs, and its campaign is the only one with a tick. Then nothing would be left that counts.
+    await expect(setMetaAccounts(site, ME, ["99999"], { amounts: true, only: [SPRING] })).rejects.toThrow("Choose at least one campaign"); expect([await stored(), await settings()]).toEqual(was);
+    await setMetaAccounts(site, ME, ["99999"], { amounts: true, only: [SPRING, SECOND] }); await readAll(); expect((await settings()).only).toEqual([SECOND]); expect(await brief()).toEqual([["2026-12-21", "second-one", 3]]);
   });
   it("saves nothing more once it was taken away, or got another token", async () => {
     await connect(); let done = false; meta.instead.push(({ path, params }) => { if (params.get("level") === "campaign" && !done) { done = true; void disconnectMeta(site); return { body: { data: [{ account_currency: "SEK", campaign_id: SPRING, campaign_name: "Spring launch", spend: "1", date_start: "2026-12-22", date_stop: "2026-12-22" }] }, after: 200 }; } return undefined; });

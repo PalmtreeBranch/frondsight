@@ -1,4 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MetaAds, type MetaRow } from "../components/app/ad-sources.tsx";
+import { Providers } from "../components/app/providers.tsx";
 import { insert, keyTo, makeSite, reset, sql, stop } from "./helpers.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { forgetKept } from "../lib/core/kept.ts";
@@ -145,5 +149,15 @@ describe("the settings for bots, over the API", () => {
     await makeSite("s1"); await makeSite("s2"); const was = await stored(), reads = await keyTo("s1", "read", "visits", "notes", "money");
     expect(await send(reads, '{"off":["gptbot"]}')).toMatchObject({ status: 403, body: { code: "no_right" } }); expect((await send("fs_read_none", '{"off":["gptbot"]}')).status).toBe(401);
     await send(await keyTo("s2", "read", "manage"), '{"off":["gptbot"]}'); expect(await stored()).toEqual(was);
+  });
+});
+
+describe("the campaigns of an ad account at Meta", () => {
+  it("say why nothing of an account counts that came later", () => {
+    const account = (id: string, name: string) => ({ id, name, currency: "SEK", chosen: true, last: null }), campaign = (id: string, account: string, chosen: boolean) => ({ id, name: `Campaign ${id}`, account, chosen });
+    const row: MetaRow = { label: "Connected", connected: true, accounts: [account("1", "Acme"), account("2", "Second")], problem: null, reading: false, rest: null, doubled: [], costs: 1, campaigns: [campaign("10", "Acme", true), campaign("20", "Second", false)], every: false };
+    const shown = (over: Partial<MetaRow> = {}) => renderToStaticMarkup(createElement(Providers, { service: { hosted: false, support: undefined }, children: createElement(MetaAds, { siteId: "s1", row: { ...row, ...over }, ask: null }) } as never)).match(/(?:\d), SEK[^<]*/g);
+    const why = "no campaign of it is ticked, so nothing counts";
+    expect(shown()).toEqual(["1, SEK", `2, SEK, ${why}`]); expect(shown({ every: true })).toEqual(["1, SEK", "2, SEK"]); expect(shown({ campaigns: [campaign("20", "Second", true)] })).toEqual([`1, SEK, ${why}`, "2, SEK"]);
   });
 });
