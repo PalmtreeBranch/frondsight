@@ -232,10 +232,7 @@ export async function saveSubscription(db: Queryable, siteId: string, sub: Subsc
 export async function nowPaid(db: Queryable, siteId: string, ids: string[], now = new Date()) {
   for (const id of ids) {
     const sub = await subscriptionById(db, siteId, id), known = sub && tried(sub) ? await factsOf(db, siteId, id) : [], paid = known.length && costsNothing(known) ? await firstPaid(db, siteId, sub!) : null;
-    if (!sub || !paid) continue;
-    const by = await exchangeOf(db, siteId, sub.currency, sub.startedAt);
-    await saveFacts(db, siteId, sub, known, timeline(known, sub, now, paid), now, by);
-    if (by.how === "counted") await countSubscriptions(db, siteId, [id], now);
+    if (sub && paid) await saveFacts(db, siteId, sub, known, timeline(known, sub, now, paid), now);
   }
 }
 
