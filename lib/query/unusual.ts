@@ -1,4 +1,3 @@
-import { sql } from "../core/db.ts";
 import { kept } from "../core/kept.ts";
 import type { Site } from "../core/sites.ts";
 import { count, country } from "../format.ts";
@@ -90,7 +89,7 @@ async function partsOf(site: Site, days: { from: Date; to: Date }[]): Promise<It
 }
 
 /** How far the last removal of visits is, which another process works on. A sentence kept from before could name a source whose visits are gone. */
-const takenOut = async (site: Pick<Site, "id">) => (await sql<{ done: string | null }>("select concat_ws(' ', removing->>'at', removing->>'done', removing->>'over') as done from frondsight.sites where id = $1", [site.id]))[0]?.done ?? "";
+const takenOut = async (site: Pick<Site, "id">) => (await ask<{ done: string | null }>(site.id, "select concat_ws(' ', removing->>'at', removing->>'done', removing->>'over') as done from frondsight.sites where id = $1", [site.id]))[0]?.done ?? "";
 type Ymd = [year: number, month: number, date: number];
 /** How many visitors each day of a stretch had, and from when on somebody counted. Visits that are going because of their age count no longer. With `now`, each day counts up to that time of the clock. */
 async function counted(site: Site, from: Date, to: Date, now: Date | null): Promise<{ first: Date | null; byDay: Map<string, number> }> {
