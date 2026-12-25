@@ -101,7 +101,8 @@ export function madeUp(now: Date, until = now) {
     else if (path === pages && views > 2 && chance(.12)) event(at, "demo_played", "browser", { visitor, session, path: last, channel: from.channel, country, device });
     // Most of those who ask for something never sign up, and what brought them says how likely it is.
     const kind = asks?.kind ?? (path === pages && !who.account && views > 1 && chance(({ "Paid search": .06, "Paid social": .025, Referral: .05, "AI assistants": .05 } as Record<string, number>)[from.channel] ?? .03) ? pick<string>([["Demo request", 5], ["Phone", 4], ["Contact form", 2]]) : null);
-    if (kind) lead(at + 20_000, kind, { visitor, session, user: who.user, account: who.account, path: last, channel: from.channel, country, device, status: kind === "Phone" ? undefined : asks?.status ?? reached(at), props: kind === "Demo request" ? rooms() : {} });
+    // The visit goes on until then.
+    if (kind) lead(at += 20_000, kind, { visitor, session, user: who.user, account: who.account, path: last, channel: from.channel, country, device, status: kind === "Phone" ? undefined : asks?.status ?? reached(at), props: kind === "Demo request" ? rooms() : {} });
     at = Math.min(at, horizon);
     sessions.push([session, id, visitor, who.user ?? null, who.account ?? null, new Date(start), new Date(at), views, first, last, from.channel, from.auto ?? from.channel, from.referrer ?? null, from.source ?? null, from.medium ?? null, from.campaign ?? null, from.content ?? null, from.term ?? null, country, device, browser, device === "Mobile" ? pick([["iOS", 6], ["Android", 4]]) : pick([["macOS", 5], ["Windows", 5]]), from.number ?? null, from.unnamed ?? false, ...near(country, who.account)]);
     return at;

@@ -31,6 +31,11 @@ describe("the numbers of the demo", () => {
 
   it("are the same each time they are made for the same moment", () => expect(JSON.stringify(madeUp(now, new Date(now.getTime() + 40 * HOUR)))).toBe(JSON.stringify(made)));
 
+  it("end no visit before the last thing that somebody did in it", () => {
+    const over = new Map(made.sessions.map(row => [row[0], new Date(row[6] as string)])), late = made.events.filter(row => row[5] && over.has(row[5]) && new Date(row[1] as string) > over.get(row[5])!);
+    expect(over.size).toBeGreaterThan(1_000); expect(late.map(row => [row[2], row[1]])).toEqual([]);
+  });
+
   it("are cut at a moment, and nothing is lost or there twice", () => {
     for (const hours of [0, 1, 9.5, 27]) {
       const at = new Date(now.getTime() + hours * HOUR), { there, ahead } = cutAt(made, at);
