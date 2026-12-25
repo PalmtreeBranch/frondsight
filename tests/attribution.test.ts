@@ -154,8 +154,8 @@ describe("where the money came from", () => {
     expect(says(report.recent)).toEqual([["org1", "Other campaign", "member", "/", true], ["never", null, null, null, false], ["old", null, null, null, true], ["old", null, null, null, true], ["org1", "Other campaign", "member", "/", true]]);
     for (const renewals of [true, false]) expect(says(await latestPayments(site, range, { renewals, limit: 9 })).filter(([who]) => who === "org1")).toEqual(Array(renewals ? 2 : 1).fill(["org1", "Other campaign", "member", "/", true]));
     // The page of the account shows the visit, so it cannot say in the same breath that there is none.
-    expect(await accountText(site, "org1")).toContain("Unknown. Nobody said when this account signed up, so it may be older than its first visit here."); expect(await accountText(site, "never")).toContain("Unknown. No visit was linked to this account.");
-    await recordIdentify(site, { accountId: "old", accountCreatedAt: "2025-03-01T10:00:00Z" }, NOW); expect(await accountText(site, "old")).toContain("Unknown. This account is older than its first visit here.");
+    expect(await accountText(site, "org1")).toContain("Its source is unknown. Nobody said when this account signed up, so it may be older than its first visit here."); expect(await accountText(site, "never")).toContain("Its source is unknown. No visit was linked to this account.");
+    await recordIdentify(site, { accountId: "old", accountCreatedAt: "2025-03-01T10:00:00Z" }, NOW); expect(await accountText(site, "old")).toContain("Its source is unknown. This account is older than its first visit here.");
   });
 
   it("answers for an empty site", async () => {

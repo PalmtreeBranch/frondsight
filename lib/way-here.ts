@@ -10,6 +10,6 @@ export function creditWords(by: string | null, { first, seen, born, timezone }: 
     case "api": return "Your server said so when it sent this account.";
     case "sync": return "Read from your database.";
     case "import": return `Brought along from another tool${seen ? `, which first saw it on ${date(seen, timezone)}` : ""}.`;
-    default: return !first ? "Unknown. No visit was linked to this account." : born ? "Unknown. This account is older than its first visit here." : "Unknown. Nobody said when this account signed up, so it may be older than its first visit here.";
+    default: return !first ? "Its source is unknown. No visit was linked to this account." : born ? "Its source is unknown. This account is older than its first visit here." : "Its source is unknown. Nobody said when this account signed up, so it may be older than its first visit here.";
   }
 }
