@@ -77,7 +77,7 @@ We have not tried this ourselves yet. Tell us if a step is wrong.
 
 ## Something else
 
-Whatever speaks MCP over HTTP and signs in with OAuth takes the address as it is.
+Whatever speaks MCP over HTTP and signs in with OAuth takes the address as it is. An app registers itself, and on a service it can instead send the address of its Client ID Metadata Document as `client_id`.
 
 **It can only start programs on your computer.** `mcp-remote` stands in between then, and signs in for it. It runs with Node. Most of these programs have a file for it that looks like this:
 

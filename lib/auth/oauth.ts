@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { one, sql, tx, type Queryable } from "../core/db.ts";
 import { hmac, randomToken, safeEqual, sha256 } from "../core/secret.ts";
 import { hosted } from "../core/env.ts";
+import { callOut } from "../core/outside.ts";
+import { limits } from "../ingest/ratelimit.ts";
 import type { Site } from "../core/sites.ts";
 import type { By } from "../reports/types.ts";
 import { lockedText, standing } from "../workspace/standing.ts";
@@ -39,6 +41,8 @@ export const serverMetadata = (origin: string) => ({
   issuer: origin, authorization_endpoint: `${origin}/oauth/authorize`, token_endpoint: `${origin}/api/oauth/token`, registration_endpoint: `${origin}/api/oauth/register`, revocation_endpoint: `${origin}/api/oauth/revoke`,
   response_types_supported: ["code"], response_modes_supported: ["query"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"],
   token_endpoint_auth_methods_supported: ["none"], revocation_endpoint_auth_methods_supported: ["none"], scopes_supported: OFFERED, authorization_response_iss_parameter_supported: true,
+  // An app that finds this does not register any more. An install of one's own may stand where it reaches nobody outside, and connected apps there before, so it goes on asking them to register.
+  ...(hosted() ? { client_id_metadata_document_supported: true } : {}),
 });
 /** Goes with a 401, and tells the app where to sign in. */
 export const challenge = (origin: string, wrong: boolean) => `Bearer ${wrong ? 'error="invalid_token", error_description="Sign in again, or use another key.", ' : ""}resource_metadata="${origin}/.well-known/oauth-protected-resource/api/mcp", scope="${SCOPE}"`;
@@ -87,6 +91,37 @@ export async function registerApp(body: any) {
   return { client_id: id, client_id_issued_at: Math.floor(row!.created_at.getTime() / 1000), ...(name ? { client_name: name } : {}), redirect_uris: addresses, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", scope: SCOPE };
 }
 
+/** An app can also be known by an https address, where a document says what it is called and where it may be answered. Nobody has to register it then. */
+function documentAt(id: string): URL | undefined {
+  const url = hosted() && id.startsWith("https://") && id.length <= 500 ? URL.parse(id) : null;
+  // Spelled in one way only, so that nobody gets a second entry out of dots, capitals or a port that goes without saying.
+  return url && url.href === id && url.pathname !== "/" && !url.username && !url.password && !url.search && !id.includes("#") ? url : undefined;
+}
+/**
+ * Reads such a document. A stranger names the address, so it goes through the guard on every install, follows nothing, and what
+ * went wrong is told to nobody: that would say what stands behind an address. Only somebody who is signed in gets here, and each
+ * has a number of tries of their own, so nobody uses up those of others.
+ */
+async function readDocument(id: string, { host }: URL, person: string): Promise<{ name: string; addresses: string[] } | undefined> {
+  if (!limits.register.allow(`document ${person}`) || !limits.registerAll.allow("documents")) return undefined;
+  try {
+    const answer = await callOut(id, { headers: { accept: "application/json" }, guard: true, most: 10_000, timeout: 5_000 }), said = answer.status === 200 ? answer.json() : undefined, asked = said?.redirect_uris;
+    // A secret in a document that everybody can read is none.
+    if (said?.client_id !== id || !Array.isArray(asked) || asked.length > 50 || "client_secret" in said || /^client_secret/.test(String(said.token_endpoint_auth_method))) return undefined;
+    const name = clean(said.client_name), addresses = [...new Set(asked.filter(one => { try { return !!checkRedirect(one); } catch { return false; } }))];
+    // Whoever has the address wrote the name, so it stands beside it.
+    return name && addresses.length ? { name: `${[...name].slice(0, 60).join("")} (${host})`, addresses } : undefined;
+  } catch { return undefined; }
+}
+interface Client { id: string; name: string; redirect_uris: string[] }
+/** The app that an id belongs to. What a document said counts for an hour, and one that is gone or broken by then opens nothing new. */
+async function appBy(id: string, person: string): Promise<Client | undefined> {
+  const url = documentAt(id); if (!url && id.length >= 100) return undefined;
+  const known = await one<Client>(`select id, name, redirect_uris from frondsight.oauth_clients where id = $1${url ? " and checked_at > now() - interval '1 hour'" : ""}`, [id]); if (known || !url) return known;
+  const read = await readDocument(id, url, person);
+  return read && one<Client>("insert into frondsight.oauth_clients (id, name, redirect_uris, checked_at) values ($1, $2, $3, now()) on conflict (id) do update set name = excluded.name, redirect_uris = excluded.redirect_uris, checked_at = excluded.checked_at returning id, name, redirect_uris", [id, read.name, read.addresses]);
+}
+
 /* Asking somebody */
 
 export interface Ask { app: string; name: string; redirect: string; state?: string; challenge: string; /** What it asks for, as far as an app can have it. */ rights: Right[] }
@@ -101,10 +136,11 @@ export function isHere(resource: string | undefined, origin: string): boolean {
   try { const url = new URL(resource); return url.origin === new URL(origin).origin && /^(\/api\/mcp)?\/?$/.test(url.pathname) && !url.search && !url.hash; } catch { return false; }
 }
 
-/** Reads what an app asks for. Nobody is sent anywhere on their own: a problem is shown here, with a button that leads back. */
-export async function readAsk(query: Record<string, unknown>, origin: string): Promise<Asked> {
+/** Reads what an app asks for. `person` is whoever is asked. Nobody is sent anywhere on their own: a problem is shown here, with a button that leads back. */
+export async function readAsk(query: Record<string, unknown>, origin: string, person = ""): Promise<Asked> {
   const word = (key: string) => { const value = query[key]; return typeof value === "string" && value ? value : undefined; };
-  const id = word("client_id"), app = id && id.length < 100 ? await one<{ id: string; name: string; redirect_uris: string[] }>("select id, name, redirect_uris from frondsight.oauth_clients where id = $1", [id]) : undefined;
+  const id = word("client_id"), app = id ? await appBy(id, person) : undefined;
+  if (!app && id && documentAt(id)) return { problem: "This app is known by an address of its own, and FrondSight could not read there who it is. Try again from the app in a few minutes." };
   if (!app) return { problem: "FrondSight does not know this app, or has forgotten it. Remove the connection in the app, then add it again." };
   const redirect = word("redirect_uri") ?? (app.redirect_uris.length === 1 ? app.redirect_uris[0] : undefined);
   if (!redirect || !isRegistered(app.redirect_uris, redirect)) return { problem: "The app wants the answer at an address that it never registered, so it gets none. Remove the connection in the app, then add it again." };
@@ -203,7 +239,7 @@ export async function renewTokens(given: { token: string; app: string }): Promis
   return tokens;
 }
 
-export const isKnownApp = async (id: string | undefined) => !!id && id.length < 100 && !!(await one("select 1 from frondsight.oauth_clients where id = $1", [id]));
+export const isKnownApp = async (id: string | undefined) => !!id && id.length <= 500 && !!(await one("select 1 from frondsight.oauth_clients where id = $1", [id]));
 /** The app says goodbye. Whether there was anything to end is nobody's business. */
 export const endByToken = (token: string, app: string) => sql("delete from frondsight.oauth_grants where client_id = $2 and (access_hash = $1 or refresh_hash = $1 or old_refresh_hash = $1)", [sha256(token), app]);
 

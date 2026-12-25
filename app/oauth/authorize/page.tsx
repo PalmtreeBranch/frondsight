@@ -20,7 +20,7 @@ async function placesOf(memberId: string, asked: readonly Right[]): Promise<Plac
 
 /** Where an app such as Claude sends somebody to ask whether it may read the reports. */
 export default async function Authorize({ searchParams }: { searchParams: Search }) {
-  const member = await requireMember(), query = await searchParams, asked = await readAsk(query, await requestOrigin()), places = asked.ask ? await placesOf(member.id, asked.ask.rights) : [];
+  const member = await requireMember(), query = await searchParams, asked = await readAsk(query, await requestOrigin(), member.id), places = asked.ask ? await placesOf(member.id, asked.ask.rights) : [];
   if (!asked.ask || !places.length) return <AuthLayout><div><h1>This app cannot connect</h1><p className={ui.lead}>{asked.ask ? "There is no site here that you can read." : asked.problem}</p></div>
     <div className={ui.row}>{asked.back && <LinkButton href={asked.back} plain>Back to the app</LinkButton>}<LinkButton href="/" variant={asked.back ? "secondary" : "primary"}>Open FrondSight</LinkButton></div></AuthLayout>;
   const { ask, back } = asked;

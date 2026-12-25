@@ -9,7 +9,7 @@ import { idOf, run } from "./run.ts";
 
 /** Somebody pressed Allow. Everything the page showed is read again, because what a browser sends back proves nothing. */
 export const allowApp = async (query: Record<string, string>, choice: Choice) => run(async () => {
-  const member = await requireMember(), origin = await requestOrigin(), asked = await readAsk(Object(query), origin);
+  const member = await requireMember(), origin = await requestOrigin(), asked = await readAsk(Object(query), origin, member.id);
   if (!asked.ask) throw new Error(asked.problem);
   return { address: await letIn(asked.ask, origin, member.id, choice) };
 });

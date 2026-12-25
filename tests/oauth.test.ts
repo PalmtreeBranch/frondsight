@@ -1,13 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedIn, type Browser } from "./signed-in.ts";
 import { hostedOn, insert, makeMember, makeSite, reset, sql, stop, workspaceIn } from "./helpers.ts";
 import { allowApp } from "../app/actions/apps.ts";
+import { POST as tokenRoute } from "../app/api/oauth/token/route.ts";
 import Authorize from "../app/oauth/authorize/page.tsx";
-import { checkRedirect, dropOldApps, endByToken, isHere, isRegistered, letIn, listApps, readAsk, readerFor, receiver, registerApp, renewTokens, tokensForCode, type Ask, type Choice, type Tokens } from "../lib/auth/oauth.ts";
+import { checkRedirect, dropOldApps, endByToken, isHere, isRegistered, letIn, listApps, readAsk, readerFor, receiver, registerApp, renewTokens, serverMetadata, tokensForCode, type Ask, type Choice, type Tokens } from "../lib/auth/oauth.ts";
 import { createKey } from "../lib/auth/keys.ts";
 import type { Right } from "../lib/auth/roles.ts";
 import { setPassword } from "../lib/auth/password.ts";
+import { limits } from "../lib/ingest/ratelimit.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
 import { closeWorkspace } from "../lib/workspace/close.ts";
 import { forgetStanding } from "../lib/workspace/standing.ts";
@@ -66,6 +70,46 @@ describe("where an app may be answered", () => {
   it("knows its own address in the ways that apps write it", () => {
     for (const mine of [undefined, HOME, `${HOME}/`, `${HOME}/api/mcp`, `${HOME}/api/mcp/`, "HTTPS://Stats.Example.com/api/mcp"]) expect(isHere(mine, HOME), String(mine)).toBe(true);
     for (const other of ["https://else.example/api/mcp", "http://stats.example.com/api/mcp", `${HOME}/api/other`, `${HOME}:8443/api/mcp`, "x"]) expect(isHere(other, HOME), other).toBe(false);
+  });
+});
+
+describe("an app that is known by an address of its own", () => {
+  const ID = "https://app.example.com/client.json", good = { client_id: ID, client_name: "Example app", redirect_uris: [BACK, "http://127.0.0.1:3000/cb", "javascript:alert(1)"], token_endpoint_auth_method: "none" };
+  let off = () => {}, server: Server, asked: string[], answer: (path: string) => { status?: number; headers?: Record<string, string>; body: unknown };
+  beforeEach(async () => {
+    off = hostedOn(); asked = []; answer = () => ({ body: good }); (limits.register as any).buckets.clear();
+    server = createServer((request, response) => { asked.push(request.url!); const { status = 200, headers = {}, body } = answer(request.url!); response.writeHead(status, headers).end(typeof body === "string" ? body : JSON.stringify(body)); }); await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+    (globalThis as any).__frondsightOutside = { instead: (url: URL) => (url.host === "app.example.com" ? `http://127.0.0.1:${(server.address() as AddressInfo).port}` : undefined), find: async (host: string) => (host === "inside.example.com" ? ["10.0.0.5"] : []) };
+  });
+  afterEach(async () => { off(); delete (globalThis as any).__frondsightOutside; await new Promise(done => server.close(done)); });
+  const read = (id = ID, more: Record<string, unknown> = {}) => readAsk(query(id, proof().challenge, more), HOME, "jo");
+
+  it("is let in without registering, under the name in its document and the host that vouches for it", async () => {
+    expect(serverMetadata(HOME)).toMatchObject({ client_id_metadata_document_supported: true }); const workspace = await workspaceIn("active"), jo = (await makeMember("jo@example.com", "admin", workspace)).id; await makeSite("s1", { workspace_id: workspace });
+    expect((await read()).ask).toMatchObject({ app: ID, name: "Example app (app.example.com)", redirect: BACK }); expect((await read(ID, { redirect_uri: "http://127.0.0.1:51234/cb" })).ask).toMatchObject({ redirect: "http://127.0.0.1:51234/cb" }); expect(asked).toEqual(["/client.json"]);
+    // Only what stands in the document gets an answer, and nothing that could run code even then.
+    for (const redirect_uri of ["https://evil.example/cb", "javascript:alert(1)", `${BACK}/`]) { const no = await read(ID, { redirect_uri }); expect(no.ask).toBeUndefined(); expect(no.back).toBeUndefined(); }
+    const { verifier, challenge } = proof(), { ask } = await readAsk(query(ID, challenge), HOME, jo), code = new URL(await letIn(ask!, HOME, jo, { workspace, sites: null, rights: ["read"] } as never)).searchParams.get("code")!;
+    const call = (fields: Record<string, string>) => tokenRoute(new Request(`${HOME}/api/oauth/token`, { method: "POST", body: new URLSearchParams(fields).toString() })), given = await call({ grant_type: "authorization_code", client_id: ID, code, redirect_uri: BACK, code_verifier: verifier }); expect(given.status).toBe(200);
+    const { access_token, refresh_token } = await given.json() as Tokens; expect((await readerFor(bearer(access_token)))!.rights).toEqual(["read"]);
+    // A connection goes on when the document is gone. Nothing new is opened with it then.
+    await sql("update frondsight.oauth_clients set checked_at = now() - interval '2 hours'"); answer = () => ({ status: 404, body: "" }); expect((await call({ grant_type: "refresh_token", client_id: ID, refresh_token })).status).toBe(200); expect((await read()).ask).toBeUndefined();
+    // What the document says now is what counts, also where that is less than before.
+    answer = () => ({ body: { ...good, client_name: "New name", redirect_uris: ["https://app.example.com/cb"] } }); expect((await read()).ask).toBeUndefined(); expect((await read(ID, { redirect_uri: "https://app.example.com/cb" })).ask).toMatchObject({ name: "New name (app.example.com)" });
+  });
+  it("is not believed when the document is wrong, and nobody hears what was", async () => {
+    const said = new Set<string>(), wrong: ReturnType<typeof answer>[] = [{ status: 404, body: good }, { status: 201, body: good }, { status: 302, headers: { location: "https://app.example.com/other.json" }, body: "" }, { body: "<html>" }, { body: "null" }, { body: [] }, { body: { ...good, client_id: `${ID}?` } }, { body: { ...good, client_id: undefined } }, { body: { ...good, client_name: " " } },
+      { body: { ...good, redirect_uris: [] } }, { body: { ...good, redirect_uris: BACK } }, { body: { ...good, redirect_uris: ["http://evil.example/cb"] } }, { body: { ...good, client_secret: "x" } }, { body: { ...good, token_endpoint_auth_method: "client_secret_basic" } }, { body: { ...good, more: "x".repeat(11_000) } }];
+    for (const one of wrong) { answer = () => one; (limits.register as any).buckets.clear(); const no = await read(); expect(no.ask, JSON.stringify(one).slice(0, 90)).toBeUndefined(); said.add(JSON.stringify(no)); }
+    said.add(JSON.stringify(await read("https://inside.example.com/client.json"))); said.add(JSON.stringify(await read("https://nowhere.example.com/client.json"))); expect([...said]).toHaveLength(1); expect([...said][0]).not.toContain("back");
+    expect(asked).not.toContain("/other.json"); expect(await sql("select 1 from frondsight.oauth_clients")).toEqual([]);
+  });
+  it("is asked only at an address that is written in one way, so often, and never on an install of one's own", async () => {
+    for (const id of ["http://app.example.com/client.json", "https://app.example.com", "https://app.example.com/", "https://app.example.com/a/../client.json", "https://app.example.com/%2e%2e/client.json", "https://APP.example.com/client.json", "https://app.example.com:443/client.json", `${ID}#x`, `${ID}?x=1`, "https://jo:x@app.example.com/client.json", `https://app.example.com/${"x".repeat(500)}`, "https://app.example.com/a\nb"]) expect((await read(id)).ask, id.slice(0, 60)).toBeUndefined();
+    expect(asked).toEqual([]); answer = () => ({ status: 404, body: "" }); for (let i = 0; i < 60; i++) await read(); expect(asked.length).toBeLessThan(45); const often = asked.length;
+    // One person who asks too often stands in nobody else's way.
+    answer = () => ({ body: good }); expect((await readAsk(query(ID, proof().challenge), HOME, "bo")).ask).toBeDefined(); expect(asked).toHaveLength(often + 1);
+    off(); off = () => {}; await sql("delete from frondsight.oauth_clients"); expect(serverMetadata(HOME)).not.toHaveProperty("client_id_metadata_document_supported"); expect((await readAsk(query(ID, proof().challenge), HOME, "cy")).ask).toBeUndefined(); expect(asked).toHaveLength(often + 1);
   });
 });
 
