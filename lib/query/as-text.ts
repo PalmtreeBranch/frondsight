@@ -38,6 +38,6 @@ export async function accountText(site: Site, accountId: string, asked: Pick<Way
     title: accountName(site, accountId, account.props), timezone: site.timezone, way, left: all - way.steps.length,
     facts: [["Id", accountId], ["Only the person", asked.user], ["Only the day", asked.day], ["Created", day(account.created_at)], ["Paid", account.revenue ? money(account.revenue, site.currency) : null], ...subscriptions.filter(own => own.status !== "ended").map((own): [string, string] => ["Subscription", `${own.plan ?? "No plan"}, ${STATUS[own.status]}, ${money(Math.round(own.monthly), own.currency)} a month`]),
       ["Came from", first ? [first.channel, first.source, first.medium, first.campaign].filter(Boolean).join(", ") : null], ...Object.entries(account.props).map(([key, value]): [string, string] => [`Property ${key.replace(/[^\w .-]/g, " ").slice(0, 60)}`, String(value)])],
-    words: [creditWords(account.attributed_by, { first: visits.first ?? first?.at ?? null, seen: account.first_seen_at, timezone: site.timezone }), untilWords(visits.toSignup, "the signup"), untilWords(visits.toPayment, "the first payment"), several(visits.visits, "visit") + "."],
+    words: [creditWords(account.attributed_by, { first: visits.first ?? first?.at ?? null, seen: account.first_seen_at, born: account.created_at, timezone: site.timezone }), untilWords(visits.toSignup, "the signup"), untilWords(visits.toPayment, "the first payment"), several(visits.visits, "visit") + "."],
   });
 }

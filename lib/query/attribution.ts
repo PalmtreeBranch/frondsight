@@ -455,15 +455,18 @@ const EACH = `money as (select *, ${kindSql} as kind from (
     select ${PAYER} as who, e.id, e.ts, e.revenue, e.props ->> 'reason' as reason, case when e.account_id is not null then ${paidBy("p.account_id = e.account_id")} else ${paidBy("p.user_id = e.user_id and p.account_id is null")} end as first_at
     from frondsight.events e left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
     where e.site_id = $1 and e.revenue is not null and e.currency = $4 and e.ts >= $2 and e.ts < $3 and not coalesce(a.excluded, false)) p)`;
+/** SQL: the visit that the sums give a payment to, for an account that has no source of its own, because nobody said when it began or it is older than its visits here. The same visits count as in `follow`. */
+const WON_BY = `left join lateral (select s.channel, s.utm_source, s.referrer_host, s.utm_campaign, s.entry_path as landing_path from frondsight.sessions s
+      where a.channel is null and s.site_id = a.site_id and s.account_id = a.id and s.started_at <= m.first_at and (s.channel <> 'Direct' or a.created_at is null or s.started_at <= a.created_at) order by s.started_at, s.id limit 1) v on true`;
 /** The latest payments, one by one. `inside` holds those that pass a filter about the visit: only who paid is known here, so they are those of whoever has a part in them. */
 async function listed(site: Site, range: Pick<Range, "from" | "to">, { filters, renewals, only, limit, after, inside }: { filters: Filters; renewals: boolean; only?: Listed; limit: number; after?: { at: string; id: number }; inside: Payment[] | null }): Promise<ListedPayment[]> {
   const params = new Params(); for (const value of [site.id, range.from, range.to, site.currency]) params.add(value);
   const tests = [...peopleTests(params, site.id, filters, "m.who"), ...(renewals ? [] : ["m.first"]), ...(only ? [`m.kind = ${params.add(LISTED[only].kind)}`] : []), ...(after ? [`(m.ts, m.id) < (${params.add(after.at)}::timestamptz, ${params.add(after.id)}::bigint)`] : []),
     ...(inside ? [`(m.who = any(${params.add([...new Set(inside.flatMap(({ who }) => who ?? []))])}::text[])${inside.some(({ who }) => !who) ? " or m.who is null" : ""})`] : [])];
   return ask<ListedPayment>(site.id, `with ${renewals ? EACH : moneySql(site, { split: true })}
-    select e.id, e.ts, e.account_id, e.name, m.kind, e.props ->> 'plan' as plan, e.revenue::float8 as revenue, e.was::float8 as was, e.was_currency, e.source, a.channel, a.utm_source, a.referrer_host, a.utm_campaign, a.landing_path,
+    select e.id, e.ts, e.account_id, e.name, m.kind, e.props ->> 'plan' as plan, e.revenue::float8 as revenue, e.was::float8 as was, e.was_currency, e.source, ${["channel", "utm_source", "referrer_host", "utm_campaign", "landing_path"].map(name => `case when a.channel is null then v.${name} else a.${name} end as ${name}`).join(", ")},
       exists (select 1 from frondsight.sessions s where s.site_id = e.site_id and s.account_id = e.account_id) as visited, a.props, e.props ->> 'customer' as customer, e.props ->> 'payment' as payment
-    from money m join frondsight.events e on e.site_id = $1 and e.id = m.id left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id
+    from money m join frondsight.events e on e.site_id = $1 and e.id = m.id left join frondsight.accounts a on a.site_id = e.site_id and a.id = e.account_id ${WON_BY}
     where m.ts >= $2${tests.map(test => ` and ${test}`).join("")} order by m.ts desc, m.id desc limit ${Math.trunc(limit)}`, params.values);
 }
 /** The same for whoever wants nothing but the list. `after` is the last one that they have. */
