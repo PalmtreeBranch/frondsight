@@ -92,6 +92,9 @@ const begin = async (db: Queryable, siteId: string, day: string): Promise<Own> =
 const forget = async (db: Queryable, own: Own, day: string, to = day) => (await db.query("delete from frondsight.imported d using frondsight.imports i where i.id = $1 and d.import_id = i.id and d.site_id = i.site_id and d.day between $2 and $3 and not i.days @> d.day", [own.id, day, to])).rowCount ?? 0;
 const changed = (db: Queryable, own: Own, by: number) => db.query("update frondsight.imports set rows = greatest(0, rows + $2) where id = $1", [own.id, by]);
 
+/** A day cannot be cut. One with a million visits takes longer than a question may, and its visits have to go all the same. */
+const WHOLE_DAY = { slow: true };
+
 /**
  * Lets the oldest day go that is older than `since`: from here on reports take it from its totals, and `dropOldData` may delete its
  * visits. Gives back until when visits may be deleted, and whether another day waits. Without the switch everything goes at once and nothing stays.
@@ -120,7 +123,7 @@ export async function letGo(siteId: string, since: Date): Promise<{ until: Date 
       redo_from = case when redo_from is not null and $3::date < last_day then greatest(redo_from, $3::date + 1) end where id = $1`, [own.id, day, until, gone && isoDate(gone, tz)]);
     await changed(db, own, rows);
     return to(more ? over : limit);
-  });
+  }, WHOLE_DAY);
 }
 
 /** Makes the totals of the next finished day of a large site while its visits are still there. False when there is none. */
@@ -147,7 +150,7 @@ export async function makeAhead(siteId: string, now = new Date()): Promise<boole
     await db.query("update frondsight.imports set last_day = greatest(last_day, $2::date), redo_from = case when redo_from is not null and $2::date < last_day then $2::date + 1 end where id = $1", [own.id, day]);
     await changed(db, own, rows - less);
     return true;
-  });
+  }, WHOLE_DAY);
 }
 
 export interface Kept { days: number; first: string; last: string }

@@ -1172,10 +1172,12 @@ begin
     select min(s.started_at) into at from frondsight.sessions s where s.site_id = site and s.account_id = new.id;
     if at is null then return null; end if;
   end if;
+  -- Days whose visits are gone stay as they are. That is most of what is ever deleted, so it is asked before anybody waits.
+  select s.gone_until into gone from frondsight.sites s where s.id = site;
+  if tg_table_name in ('sessions', 'events') and at < gone then return null; end if;
   -- Whoever makes totals right now is waited for. What happened after they looked is made anew then.
   select * into own from frondsight.imports where site_id = site and source = 'own' for update;
   select s.timezone, s.gone_until into zone, gone from frondsight.sites s where s.id = site;
-  -- Days whose visits are gone stay as they are.
   if tg_table_name in ('sessions', 'events') and at < gone then return null; end if;
   begins := greatest(coalesce((at at time zone zone)::date - behind, own.first_day), upper(own.days), own.first_day);
   update frondsight.imports set redo_from = begins where id = own.id and begins <= last_day and (redo_from is null or redo_from > begins);

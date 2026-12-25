@@ -66,6 +66,6 @@ export const workOut = <T>(siteId: string, work: () => Promise<T>): Promise<T> =
 export const alone = <T>(siteId: string, work: () => Promise<T>): Promise<T> => (hosted() ? turn(steps(), siteId, () => turn(questions(), siteId, work, Infinity, null), undefined, null) : work());
 /**
  * Work on everything a site has, such as sorting its history by new rules, goes in steps that are committed one by one. So a
- * page view that meets the same rows waits for a moment and not for minutes.
+ * page view that meets the same rows waits for a moment and not for minutes. `slow` is for one that cannot be made smaller.
  */
-export const step = <T>(siteId: string, run: (db: Queryable) => Promise<T>): Promise<T> => alone(siteId, () => tx(run));
+export const step = <T>(siteId: string, run: (db: Queryable) => Promise<T>, options: { slow?: boolean } = {}): Promise<T> => alone(siteId, () => tx(run, options));
