@@ -84,11 +84,10 @@ export async function wantPayments(site: Pick<Site, "id" | "timezone">, given: {
 }
 
 export interface HowMany { /** Visits, or events for an event. Null for more than MOST. */ n: number | null; /** What goes along with the visits. */ events: number | null; /** In a sentence. */ said: string }
-/** `money` is whether whoever asks may hear what payments come to. */
-export async function howMany(site: Pick<Site, "id">, want: Want, money = true): Promise<HowMany> {
+export async function howMany(site: Pick<Site, "id">, want: Want): Promise<HowMany> {
   const params = new Params(), most = MOST.toLocaleString("en-GB");
   if (want.kind === "payments") {
-    const { n, trials, said } = await sumOf(site.id, want, money);
+    const { n, trials, said } = await sumOf(site.id, want);
     if (!n && !trials) throw new Error("No payment fits all of this.");
     return { n: n + trials, events: null, said };
   }

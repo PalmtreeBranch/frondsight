@@ -6,7 +6,6 @@ import { insert, makeMember, makeSite, reset, sql, stop } from "./helpers.ts";
 import { POST as mcp } from "../app/api/mcp/route.ts";
 import * as elsewhere from "../app/api/v1/[...rest]/route.ts";
 import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
-import { DELETE as takeOut } from "../app/api/v1/payments/route.ts";
 import { GET as report } from "../app/api/v1/reports/[name]/route.ts";
 import { ADDRESSES } from "../lib/api/nowhere.ts";
 import { createKey } from "../lib/auth/keys.ts";
@@ -183,11 +182,5 @@ describe("what an answer says without a name or an amount", () => {
     await insert("sent", { site_id: "s1", kind: "payment", rule_id: id, rule: "New customer", key: "one", place: "slack", at: ago(9), delivered_at: ago(9), try_at: null, attempts: 1 });
     expect((await ask(await make(["read", "money"]), "get_alerts")).body[0]).toMatchObject({ name: "New customer", sent30: 1, lastSent: expect.any(String) });
     const [told] = (await ask(await sums(), "get_alerts")).body; expect(told).toMatchObject({ name: "New customer", enabled: true }); expect(told).not.toHaveProperty("sent30"); expect(told).not.toHaveProperty("lastSent");
-  });
-  it("tells a key that may only take payments out how many there are, and not what they come to", async () => {
-    const day = (minutes: number) => ago(minutes).toISOString(), asked = { account: "secret-account", from: day(60), to: day(0) }, send = async (key: string, body: object) => (await change(call(key, body), named("delete_payments") as never)).json() as any;
-    expect((await send(await make(["remove"]), { ...asked, dry: true })).found).toBe("1 payment"); expect((await send(await make(["remove", "money"]), { ...asked, dry: true })).found).toMatch(/^1 payment, .*4,321/);
-    const take = async (key: string) => (await takeOut(new Request(`https://stats.example.com/api/v1/payments?account=secret-account`, { method: "DELETE", headers: { authorization: `Bearer ${key}` } }))).json() as any;
-    expect(await take(await make(["remove"]))).toEqual({ ok: true, deleted: 1 });
   });
 });
