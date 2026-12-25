@@ -2,11 +2,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { Outside } from "../lib/core/outside.ts";
 import { sign } from "../lib/core/signature.ts";
 import { PaymentProblem } from "../lib/payments/ask.ts";
+import { creem } from "../lib/payments/creem.ts";
+import { dodo } from "../lib/payments/dodo.ts";
 import { paddle } from "../lib/payments/paddle.ts";
 import { polar } from "../lib/payments/polar.ts";
 import { nothing, type Link, type PaymentProvider, type Told, type Whose } from "../lib/payments/types.ts";
+import { woocommerce } from "../lib/payments/woocommerce.ts";
 import { toMinor } from "../lib/stripe/amounts.ts";
-import { example, FakePaddle, FakePolar, type FakeProvider } from "./fake-providers.ts";
+import { example, FakeDodo, FakePaddle, FakePolar, type FakeProvider } from "./fake-providers.ts";
 
 const NOW = new Date("2026-12-23T12:00:00Z"), expected = example("expected");
 let fakes: FakeProvider[] = [], waited: number[] = [];
@@ -90,5 +93,82 @@ describe("Paddle", () => {
     expect(told.unread).toEqual([]);
     expect(inWords(told)).toEqual(sheet);
     expect(billsOf(told)).toEqual((expected[`paddle-${name}`].billed ?? []).map((bill: any) => ({ ...bill, at: iso(bill.at) })));
+  });
+});
+
+/** What is told, in a line for each: whose it is, how much, since when and until when. */
+function lines({ payments, refunds, disputes, subscriptions, unread }: Told): string[] {
+  const day = (at: Date) => at.toISOString().slice(0, 10), money = ({ amount, currency }: { amount: number; currency: string | null }) => `${amount} ${currency}`;
+  return [
+    ...payments.map(one => `${one.customer ?? "somebody"} paid ${money(one)} on ${day(one.at)} for ${one.subscription ?? one.products[0]?.name ?? one.products[0]?.id}`), ...refunds.map(one => `${money(one)} of ${one.payment} went back on ${day(one.at)}: ${one.state}`), ...disputes.map(one => `${money(one)} of ${one.payment} is asked for by a bank since ${day(one.at)}: ${one.state}`),
+    ...subscriptions.map(one => [`${one.id} of ${one.customer} is ${one.status}: ${one.monthly} ${one.currency} a month since ${day(one.startedAt)} for ${one.products[0].name ?? one.products[0].id}`, ...(["trialEndsAt", "canceledAt", "endsAt", "endedAt", "pausedAt"] as const).flatMap(name => (one[name] ? [`${name} ${day(one[name])}`] : []))].join(", ")), ...unread.map(one => one.why),
+  ];
+}
+const PAID = "cust_1OcIK1GEuVvXZwD19tjq2z paid 12.1 EUR on 2024-10-12 for sub_6pC2lNB6joCRQIZ1aMrTpi", MONTHLY = (status: string) => `sub_6pC2lNB6joCRQIZ1aMrTpi of cust_1OcIK1GEuVvXZwD19tjq2z is ${status}: 10 EUR a month since 2024-10-12 for Monthly`, TEST = (status: string) => `sub_test of cus_test is ${status}: 4 USD a month since 2026-12-20 for pdt_test`;
+describe.each([
+  // The amounts of Creem are in cents, and the tax comes on top of the price. What the buyer paid is what counts as money.
+  ["Creem", creem, {}, {
+    "docs-checkout.completed": [PAID], "docs-refund.created": [PAID, "12.1 EUR of tran_5yMaWzAl3jxuGJMCOrYWwk went back on 2024-10-12: done"], "docs-dispute.created": ["cust_OJPZd2GMxgo1MGPNXXBSN paid 13.31 EUR on 2025-06-26 for sub_5sD6zM482uwOaEoyEUDDJs", "13.31 EUR of tran_4Dk8CxWFdceRUQgMFhCCXX went back on 2025-06-26: done"],
+    "docs-subscription.paid": [PAID, MONTHLY("active")], "docs-subscription.past_due": [MONTHLY("late")], "docs-subscription.scheduled_cancel": [`${MONTHLY("active")}, canceledAt 2024-10-12, endsAt 2024-11-12`], "docs-subscription.canceled": [`${MONTHLY("ended")}, canceledAt 2024-10-12, endedAt 2024-10-12`],
+    "docs-subscription.active": ["sub_21lfZb67szyvMiXnm6SVi0 of cust_3biFPNt4Cz5YRDSdIqs7kc is active: 100 EUR a month since 2024-09-16 for My Product - Product 01"], "docs-subscription.update": ["sub_2qAuJgWmXhXHAuef9k4Kur of cust_2fQZKKUZqtNhH2oDWevQkW is active: 10 EUR a month since 2025-01-26 for Monthly Sub"],
+    // Twelve euros a year, and the period is over without a payment. Only a cancellation ends it over there.
+    "docs-subscription.expired": ["sub_7FgHvrOMC28tG5DEemoCli of cust_3y4k2CELGsw7n9Eeeiw2hm is active: 1 EUR a month since 2023-12-16 for Subs"],
+    "docs-subscription.trialing": ["sub_dxiauR8zZOwULx5QM70wJ of cust_4fpU8kYkQmI1XKBwU2qeME is trial: 11 EUR a month since 2025-02-19 for trail, trialEndsAt 2025-02-26"],
+    "docs-subscription.unpaid": ["sub_3xx35QzxsnpFiJ3vRB9YKt of cust_ubD9UtnJpafXNKQ5UaV0H is paused: 29.99 USD a month since 2026-01-28 for Pro Plan, pausedAt 2026-02-28"], "docs-subscription.paused": ["sub_3ZT1iYMeDBpiUpRTqq4veE of cust_4fpU8kYkQmI1XKBwU2qeME is paused: 20 EUR a month since 2025-08-01 for Prod, pausedAt 2025-08-01"],
+    "checkout.completed-once-other-currency-made-up": ["cust_C1exampleCleo paid 46.7 PLN on 2026-12-18 for Template"],
+  }],
+  ["Dodo Payments", dodo, {}, {
+    "cli-payment.succeeded": ["cus_test paid 4 USD on 2026-12-20 for pdt_test"], "cli-refund.succeeded": ["4 USD of pay_test went back on 2026-12-20: done"], "cli-dispute.opened": ["4 USD of pay_test is asked for by a bank since 2026-12-20: open"],
+    "cli-subscription.active": [TEST("active")], "cli-subscription.renewed": [TEST("active")], "cli-subscription.plan_changed": [TEST("active")], "cli-subscription.cancelled": [`${TEST("ended")}, canceledAt 2026-12-20, endedAt 2026-12-20`],
+    "payment.succeeded-made-up": ["cus_8VbC6JDZzPEqfBPUdpj0K paid 35.7 EUR on 2026-10-01 for sub_7EeHq2ewQuadeGyZ5Uw3P"],
+  }],
+  // 27.91 a week without the tax, with the shipping that is charged every week as well. The name of what cost the most stands for the order.
+  ["WooCommerce", woocommerce, { shop: "https://shop.example.com" }, {
+    order: ["somebody paid 29.35 USD on 2017-03-22 for Ship Your Idea \u2013 Color: Black, Size: M Test"], subscription: ["1300 of 1 is active: 121.3587 USD a month since 2021-04-22 for Weekly"],
+  }],
+] as const)("%s", (_, provider, settings, sheet) => {
+  const files = example(provider.id);
+  it.each(Object.entries(sheet))("reads %s as its documentation means it", (name, told) => {
+    expect(lines(provider.read(message(files[name], provider.id === "woocommerce" ? { "x-wc-webhook-topic": `${name}.updated` } : {}), link("x", { settings })))).toEqual(told);
+  });
+});
+
+describe("Creem, once somebody has called a subscription off", () => {
+  // Nothing says then that it is still a trial, but the period that runs does.
+  const says = (over: object, days: number) => {
+    const { object, ...event } = example("creem")["docs-subscription.scheduled_cancel"], { last_transaction_id: _, last_transaction: __, ...sub } = object, { subscriptions: [told] } = creem.read(message({ ...event, object: { ...sub, product: { ...sub.product, trial_period_days: days }, ...over } }), link("x"));
+    return [told.status, told.trialEndsAt?.toISOString().slice(0, 10) ?? null];
+  };
+  const month = { current_period_start_date: "2024-10-12T11:58:38.000Z", current_period_end_date: "2024-11-12T11:58:38.000Z" }, fortnight = { ...month, current_period_end_date: "2024-10-26T11:58:38.000Z" }, paid = { last_transaction_id: "tran_5yMaWzAl3jxuGJMCOrYWwk" };
+  it("knows a trial by a period that ends with it", () => {
+    expect(says(fortnight, 14)).toEqual(["trial", "2024-10-26"]);
+    expect(says(month, 31)).toEqual(["trial", "2024-11-12"]);
+    // No month is that short, so what was paid was for the trial itself.
+    expect(says({ ...fortnight, ...paid }, 14)).toEqual(["trial", "2024-10-26"]);
+  });
+  it("takes a month that was paid for no trial, however long the product lets others try it", () => {
+    expect(says({ ...month, ...paid }, 31)).toEqual(["active", null]);
+    expect(says({ ...month, last_transaction: { id: "tran_5yMaWzAl3jxuGJMCOrYWwk" } }, 31)).toEqual(["active", null]);
+    expect(says(month, 14)).toEqual(["active", null]);
+    expect(says({ ...fortnight, status: "active" }, 14)).toEqual(["active", null]);
+  });
+});
+
+describe("Dodo Payments, after a change of plan", () => {
+  it("says what the plan before was worth without tax, out of what was paid for it", async () => {
+    const shop = await start(new FakeDodo());
+    // The tax stands only on the answer to a question about one payment.
+    shop.more.set("pay_A1first0000000000000", { tax: 570 }); shop.more.set("pay_A2renewal00000000000", { tax: 570 }); shop.more.set("pay_A3planchange00000000", { tax: 1235 });
+    const { told } = await all(dodo, link(shop.key));
+    expect(told.unread).toEqual([]);
+    expect(told.bills.map(({ subscription, at, monthly, currency }) => [subscription, at.toISOString().slice(0, 10), monthly, currency])).toEqual([["sub_7EeHq2ewQuadeGyZ5Uw3P", "2026-10-01", 30, "EUR"], ["sub_7EeHq2ewQuadeGyZ5Uw3P", "2026-11-16", null, "EUR"]]);
+    expect(told.subscriptions.find(({ id }) => id === "sub_7EeHq2ewQuadeGyZ5Uw3P")).toMatchObject({ monthly: 80 });
+  });
+});
+
+describe("WooCommerce", () => {
+  it("writes a name the way the shop shows it", () => {
+    const order = example("woocommerce").order, name = (name: string) => woocommerce.read(message({ ...order, line_items: [{ ...order.line_items[0], name }] }, { "x-wc-webhook-topic": "order.updated" }), link("x", { settings: { shop: "https://shop.example.com" } })).payments[0].products[0].name;
+    expect(["Tea &amp; Coffee", "Shirt &#8211; Large", "12&quot; pan", "<em>New</em> shoe", "R&D kit", "Size < 10"].map(name)).toEqual(["Tea & Coffee", "Shirt \u2013 Large", "12\" pan", "New shoe", "R&D kit", "Size < 10"]);
   });
 });

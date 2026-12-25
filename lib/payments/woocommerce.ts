@@ -15,6 +15,7 @@
  */
 import { signedBy } from "../core/signature.ts";
 import type { Status } from "../ingest/subscriptions.ts";
+import { plain as shown } from "../notes/texts.ts";
 import { ask, askForLess, because, jsonOf, lineFor, PaymentProblem, sizeFor, type Question } from "./ask.ts";
 import { numbersIn } from "./charge.ts";
 import { currencyOf, idOf, listOf, must, periodOf, productOf, round, thing, timeOf, visitFrom, whoseOf, wholeOf } from "./common.ts";
@@ -38,7 +39,8 @@ function stripeOf(object: any): { stripe?: { ids: string[] } } {
   const way = String(object.payment_method ?? ""), ids = numbersIn(...INTENTS.map(name => metaOf(object, name)), object.transaction_id);
   return !way.startsWith("woocommerce_payments") && (/stripe/i.test(way) || numbersIn(object.transaction_id).length) ? { stripe: { ids } } : {};
 }
-const soldIn = (object: any) => listOf(object.line_items).map(thing).sort((a, b) => (wholeOf(b.total) ?? 0) - (wholeOf(a.total) ?? 0)).flatMap(line => productOf(line.product_id, line.name));
+/** WordPress keeps a name the way a page would write it, so "Tea & Coffee" comes as "Tea &amp; Coffee". */
+const soldIn = (object: any) => listOf(object.line_items).map(thing).sort((a, b) => (wholeOf(b.total) ?? 0) - (wholeOf(a.total) ?? 0)).flatMap(line => productOf(line.product_id, typeof line.name === "string" ? shown(line.name.slice(0, 2_000)) : null));
 
 /** `dates` says when a refund was made. The order names its refunds without that. */
 export function readOrder(told: Told, object: any, dates?: ReadonlyMap<string, Date>) {
