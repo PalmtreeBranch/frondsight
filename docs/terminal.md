@@ -2,7 +2,7 @@
 
 `frondsight sources` prints which channel brought paying customers. Every report is a command, and so is most of what a program can change. It is one file, it comes from your own FrondSight, and it talks to nobody else.
 
-```
+```console
 $ frondsight funnel "Signup to first call" --range 90d
 example.com, 27 September to 25 December 2026, Europe/Stockholm, EUR
 
@@ -153,7 +153,7 @@ jobs:
 
 A line for `crontab -e`, after you have signed in on that computer:
 
-```
+```cron
 15 6 * * * /usr/local/bin/frondsight sources --range yesterday --csv --yes --out $HOME/sources.csv
 ```
 

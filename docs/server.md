@@ -2,6 +2,8 @@
 
 Make a key with the set **Server** under **Settings → API and assistants**. It can send events and erase people, so keep it on the server. It does what [whoever made it](people.md#change-or-remove-somebody) may do at that moment, so make it with the account of somebody who stays.
 
+To ask for reports and write notes by hand, there is [a program for the terminal](terminal.md). `scripts/frondsight.ts` is something else: the commands of the server that FrondSight runs on, such as [a new password](hosting.md#when-something-is-wrong).
+
 ## JavaScript
 
 Copy [`sdk/frondsight.mjs`](../sdk/frondsight.mjs) into your project. It is one file without dependencies, for Node 18 or newer, Deno, Bun and edge runtimes, and the types are in [`sdk/frondsight.d.mts`](../sdk/frondsight.d.mts). Your FrondSight serves the same file at `/sdk/frondsight.mjs`.
