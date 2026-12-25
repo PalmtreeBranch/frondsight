@@ -46,7 +46,7 @@ describe("a question that cannot be answered", () => {
     expect(meant("Timezone", ["timezone"])).toBe("timezone"); expect(meant("zzz", ["timezone", "by"])).toBeUndefined();
   });
   it("is refused by every change, and a body that is no object with it", async () => {
-    key = await make({ rights: ["read", "manage", "notes", "share", "delete", "keys"], sites: null });
+    key = await make({ rights: ["read", "manage", "notes", "share", "remove", "delete", "keys"], sites: null });
     for (const { name } of everyChange()) {
       calm(); expect((await send(name, JSON.stringify({ nosuchthing: 1 }))).body, name).toMatchObject({ code: "unknown_argument" });
       for (const body of ["{", "[]", "7", '"x"', "null", ""]) { const { status, body: said } = await send(name, body); expect([status, said.code], `${name} ${body}`).toEqual([400, "not_json"]); }

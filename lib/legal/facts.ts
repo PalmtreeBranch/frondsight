@@ -54,7 +54,7 @@ export function facts() {
     over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
     ceiling: withPlans(`Collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
     // `roomForLaunch` in lib/usage/launch.ts holds the conditions.
-    launch: withPlans(`Once in ${word(LAUNCH_MONTHS)} months we make room for a good launch by ourselves. Until that month ends, visits are counted up to ${word(LIFTED)} times your plan, and at most up to ${many(LAUNCH_EVENTS, "event")}. It takes a plan that is paid for, and free room on our servers.`),
+    launch: withPlans(`Once in ${word(LAUNCH_MONTHS)} months we make room for a good launch by ourselves. Until that month ends, visits are counted up to ${word(LIFTED)} times your plan, and at most up to ${many(LAUNCH_EVENTS, "event")}. It takes a plan that is paid for, and free room on our servers. It waits while spam protection is on for one of your sites.`),
     size: withPlans(`A month is also full when what is stored for it takes up ${EVENT_KB} kB for each event of ${word(CEILING)} times your plan. Accounts, people, leads, subscriptions and ad spend count towards that too.`),
     slowed: withPlans("While a month is over your plan, some of what the script sends is left out when very much comes from one IP address, such as a large office."),
     gaps: withPlans("Your reports name the days on which events were left out because a month was full or over your plan."),

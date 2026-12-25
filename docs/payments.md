@@ -239,7 +239,7 @@ curl https://analytics.example.com/api/v1/changes/connect_payments \
 
 - The key is tried first, and nothing changes when it does not work. No answer, no error and no log shows it.
 - WooCommerce also takes `shop` and `secret`, and Shopify `shop` and `client`.
-- When the key belongs to another account than the payments that are here, the answer is an error with the field `old`. Send `"old": "keep"` if you have moved, or `"old": "drop"` to take the former payments out. That needs the right "Delete for good" as well.
+- When the key belongs to another account than the payments that are here, the answer is an error with the field `old`. Send `"old": "keep"` if you have moved, or `"old": "drop"` to take the former payments out. That needs the right "Take out what was counted" as well.
 - An [assistant](claude.md) is never offered `connect_payments`, because a key that stands in a chat is no secret any more.
 
 ## Several currencies

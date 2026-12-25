@@ -165,10 +165,10 @@ export const connectPayments: Change = {
     const provider = providerIn(args.provider), name = PROVIDERS[provider], old = oldIn(args.old), member = by.kind === "member" ? by.id : by.person ?? null, here = await rowOf(site, provider);
     if (typeof args.key !== "string" || !args.key.trim()) throw new Wrong("missing", "key is missing.", { field: "key" });
     if (args.old !== undefined && !old) throw new Wrong("wrong_value", "old must be keep or drop.", { field: "old", known: ["keep", "drop"] });
-    if (old === "drop" && !may("delete")) throw new Wrong("no_right", `This would delete payments for good. It needs the right "${RIGHTS.delete.label}".`, { field: "old" });
+    if (old === "drop" && !may("remove")) throw new Wrong("no_right", `This would delete payments for good. It needs the right "${RIGHTS.remove.label}".`, { field: "old" });
     if (!hosted() && !may("plan")) await staysOut(provider, args.shop);
     const others = provider === "stripe" ? await connectStripe(site.id, args.key.slice(0, 300), undefined, old, dry, member) : await connectProvider(site.id, provider, args, member, publicUrl(), old, dry);
-    if (others && !old) throw question(name, { ...others, keeps: !may("delete") });
+    if (others && !old) throw question(name, { ...others, keeps: !may("remove") });
     if (dry) return { dry: true, would: `${here.key ? `${name} would get this key.` : `${name} would be connected.`} ${others ? (old === "drop" ? `${several(others.others, "payment")} of the former account would be taken out for good.` : `${several(others.others, "payment")} of the former account would stay, and its subscriptions would leave.`) : here.key ? "It goes on where it is." : "Everything since your first day would be read."}` };
     // A service reads in the background. An install of one's own begins now, and nobody waits for it here.
     if (provider === "stripe" && !hosted()) void readStripeSoon(site.id).catch(error => console.error("[frondsight] first read from Stripe failed:", (error as Error).message));

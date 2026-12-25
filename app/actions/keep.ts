@@ -30,7 +30,7 @@ export const saveKeep = async (siteId: string, { months: wanted, totals, typed }
 
 /** Takes away the totals of days whose visits are gone. Nothing can make them again. */
 export const deleteTotals = async (siteId: string, typed: string) => run(async () => {
-  const { site } = await openSite(siteId, "delete");
+  const { site } = await openSite(siteId, "remove");
   named(typed, site.name);
   await dropTotals(site.id); refresh();
 });

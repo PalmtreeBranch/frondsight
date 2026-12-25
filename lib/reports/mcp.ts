@@ -77,7 +77,7 @@ const CHANGING = " Some tools change something. Say what you are about to change
 const instructionsFor = ({ sites, every, part, chosen, rights }: Reader) => `${every ? `${mayChange(rights) ? "Analytics" : "Read-only analytics"} for ${chosen ? "the sites that were chosen for this" : part ? "those sites that whoever connected this may open" : `every site of this ${hosted() ? "workspace" : "FrondSight install"}`}. Each question is about one site, so give its id.` : `${mayChange(rights) ? "Analytics" : "Read-only analytics"} for "${sites[0].name}".`}${mayChange(rights) ? CHANGING : ""} ${READING}${hosted() ? MISSING : ""}`;
 
 /** An assistant reads words that others wrote, and one of them could ask it for this. A new key would stand in a conversation, and so would one that has to be sent along. A site that is deleted can be gone for good. So all of these take a program, whatever the key may do. */
-const forAssistants = ({ right, input }: Pick<Change, "right" | "input">) => right !== "keys" && right !== "delete" && !Object.values(input.properties).some(field => "writeOnly" in field);
+const forAssistants = ({ right, input }: Pick<Change, "right" | "input">) => right !== "keys" && right !== "remove" && right !== "delete" && !Object.values(input.properties).some(field => "writeOnly" in field);
 /** What is about the workspace as a whole. */
 const placesFor = ({ opened, every }: Reader) => (opened ? { reports: placeReports.filter(report => isHere(report) && (every || report.name !== "list_sites")), changes: placeChanges.filter(forAssistants) } : { reports: [], changes: [] });
 /** With more sites than this, naming them all in every tool would cost more than asking for the list. */

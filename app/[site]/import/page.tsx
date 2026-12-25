@@ -29,7 +29,7 @@ export default async function Imports({ params, searchParams }: { params: Promis
   const { site, member, query } = await openPage(params, searchParams), editable = can(member.role, "share"), now = Date.now();
   const [imports, there] = await Promise.all([listImports(site), editable ? whatIsThere(site) : null]);
   return <Page narrow title="Bring your history" lead="What another tool counted before, as sums of each day. They stand in your reports up to the day before FrondSight counted its first visit." back={{ href: carry(`/${site.id}/settings`, query), label: "Settings" }}>
-    {imports.length > 0 && <Section title="What is there"><ImportList siteId={site.id} editable={editable} ask={can(member.role, "delete") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} rows={imports.map(one => rowOf(site, one, now))} /></Section>}
+    {imports.length > 0 && <Section title="What is there"><ImportList siteId={site.id} editable={editable} ask={can(member.role, "remove") ? undefined : <AskAdmin workspace={site.workspace_id} gone />} rows={imports.map(one => rowOf(site, one, now))} /></Section>}
     {there ? <Section title={imports.length ? "Bring in more" : "Bring it in"} hint={there.room ? `There is room for ${count(Math.max(0, there.room.left))} more rows. A day takes one for its total, and one for each page, source, country and the like.` : undefined}><Bring siteId={site.id} timezone={site.timezone} hostnames={site.hostnames} rules={site.channel_rules} there={there} /></Section>
       : <p className={ui.hint}><AskAdmin workspace={site.workspace_id} right="share" /></p>}
   </Page>;

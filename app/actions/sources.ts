@@ -55,7 +55,7 @@ export const testSource = async (siteId: string, input: { id?: string | null; ur
 });
 /** `forget` also removes the events of lines that are no longer read. */
 export const saveSource = async (siteId: string, id: string | null, input: { name: string; url_env: string; mapping: string; forget?: boolean }) => run(async () => {
-  const opened = await openSite(siteId, input.forget === true ? "delete" : "share"), { site } = opened, place = await given(opened, input.url_env), mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database";
+  const opened = await openSite(siteId, input.forget === true ? "remove" : "share"), { site } = opened, place = await given(opened, input.url_env), mapping = readMapping(input.mapping), name = word(input.name, 60) || "Database";
   if (place && "env" in place) sourceUrl(place.env);
   // Without a new address, one that is connected already stays where it is.
   const next = { name, mapping, place }, forget = input.forget === true, known = idOf(id);
@@ -76,4 +76,4 @@ export const syncNow = async (siteId: string, id: string) => run(async () => {
   return { events: result.events, subscriptions: result.subscriptions, leads: result.leads, skipped: !!result.skipped, later: false };
 });
 export const toggleSource = async (siteId: string, id: string, enabled: boolean) => run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }); await sql("update frondsight.sources set enabled = $3 where site_id = $1 and id = $2", [site.id, idOf(id), enabled === true]); refresh(); });
-export const deleteSource = async (siteId: string, id: string, forget = false) => run(async () => { const { site } = await openSite(siteId, forget === true ? "delete" : "share", { locked: "fine" }), removed = await removeSource(site.id, idOf(id)!, forget === true); refresh(); return removed; });
+export const deleteSource = async (siteId: string, id: string, forget = false) => run(async () => { const { site } = await openSite(siteId, forget === true ? "remove" : "share", { locked: "fine" }), removed = await removeSource(site.id, idOf(id)!, forget === true); refresh(); return removed; });

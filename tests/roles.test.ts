@@ -56,7 +56,7 @@ describe("the table of rights", () => {
   it("gives a viewer less than an editor, and an editor less than an admin", () => {
     const has = (role: Role) => (Object.keys(RIGHTS) as Right[]).filter(right => can(role, right));
     expect(has("viewer")).toEqual(["read", "visits", "money"]); expect(has("editor")).toEqual(["read", "visits", "money", "notes", "manage", "share", "send", "bots", "spend"]); expect(has("admin")).toEqual(Object.keys(RIGHTS));
-    for (const right of ["people", "keys", "plan", "export", "erase", "delete"] as const) { expect(needs(right)).toBe("admin"); expect(rolesWith(right)).toEqual(["admin"]); }
+    for (const right of ["people", "keys", "plan", "export", "erase", "remove", "delete"] as const) { expect(needs(right)).toBe("admin"); expect(rolesWith(right)).toEqual(["admin"]); }
     expect(rolesWith("manage")).toEqual(["editor", "admin"]); for (const { label, hint } of Object.values(ROLES)) expect(`${label} ${hint}`).toMatch(/^[A-Z].*\.$/);
     // There is no bill on an install of one's own, so nobody reads of one there.
     expect(hintOf("editor", true)).toContain("no bill"); expect(hintOf("editor", false)).toBe("Runs sites: funnels, alerts, notes, goals, links and connections. No people, and no deleting a site or what was counted there."); expect(hintOf("admin", false)).toBe("Does everything, with people, keys and the data."); expect(hintOf("viewer", false)).toBe(ROLES.viewer.hint);

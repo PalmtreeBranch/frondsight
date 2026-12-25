@@ -11,7 +11,7 @@ import { CountAgain, CountAllAgain, RemovePayments } from "./out-form";
 /** Payments that should not count: those that somebody took out by hand, and a form that takes out many at once. */
 export async function TakenOut({ site, role, account }: { site: Site; role: Role; /** Fills the form in with one account. */ account: string }) {
   if (!can(role, "manage")) return null;
-  const [origins, { rows, n }, last] = await Promise.all([originsOf(site.id), ignoredOf(site.id), removalOf(site.id)]), may = can(role, "delete"), removal = last && (last.want.kind === "payments" || !last.over) ? last : null;
+  const [origins, { rows, n }, last] = await Promise.all([originsOf(site.id), ignoredOf(site.id), removalOf(site.id)]), may = can(role, "remove"), removal = last && (last.want.kind === "payments" || !last.over) ? last : null;
   if (!origins.length && !n && !removal) return null;
   return <>
     {n > 0 && <Section title="Payments that you took out" hint="They stay out, also when everything is read again. Nothing changed where they were taken."><Table label="Payments that you took out" head={[{ label: "When" }, { label: "Amount", num: true }, { label: "From" }, { label: "Account" }, ...(may ? [{ label: "" }] : [])]}>
