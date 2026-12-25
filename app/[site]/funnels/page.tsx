@@ -13,6 +13,7 @@ import { RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { Part } from "@/components/app/part";
 import { Page, Section, Table, ui } from "@/components/app/ui";
+import { VisitsSince } from "@/components/app/visits-since";
 import { can } from "@/lib/auth/roles.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
@@ -30,6 +31,7 @@ export default async function Funnels({ params, searchParams }: { params: Promis
   const called = await titles(site.id), { filters, bar, any } = await narrowed(site, member, query, "funnels");
   return <Page title="Funnels" actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} />{editable && on.length > 1 && <FunnelOrder siteId={site.id} funnels={on.map(({ id, name }) => ({ id, name }))} />}{add}</>}>
     <FilterBar {...bar} />
+    <VisitsSince site={site} range={range} />
     {!on.length && <p className={ui.hint}>Every funnel is switched off. Switch one on to see its numbers here.</p>}
     <div className={ui.columns}>{on.map((funnel, place) => {
       // The steps are known before anybody is counted, so a card has its height from the start and nothing below it jumps.

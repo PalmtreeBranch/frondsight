@@ -9,6 +9,7 @@ import { JourneyView } from "@/components/app/journey-view";
 import { NothingFits } from "@/components/app/nothing-fits";
 import { Page, Section, ui } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
+import { VisitsSince } from "@/components/app/visits-since";
 import { plural } from "@/lib/core/sites.ts";
 import { titles } from "@/lib/event-names.ts";
 import { count, percent } from "@/lib/format.ts";
@@ -29,6 +30,7 @@ export default async function Journeys({ params, searchParams }: { params: Promi
   const outside = !result.total && unit === "session" && anchor && !anchor.startsWith("/") ? await neverSeen(site.id, [anchor]) : null, path = `/${site.id}/journeys`;
   return <Page title="Journeys" lead={end ? "What people did before, step by step." : "What people do next, step by step."} actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <FilterBar {...bar} />
+    <VisitsSince site={site} range={range} />
     <UnknownAccounts silent={silent} noun={site.account_noun} empty={!result.total} />
     <div className={ui.stats}>
       <QuerySelect name="unit" label="Follow" fallback="session" value={unit} options={[{ value: "session", label: "Visits" }, { value: "account", label: nouns.charAt(0).toUpperCase() + nouns.slice(1) }]} />

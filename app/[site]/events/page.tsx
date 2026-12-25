@@ -13,6 +13,7 @@ import { NothingFits } from "@/components/app/nothing-fits";
 import { SearchBox } from "@/components/app/search-box";
 import { cx, Delta, Download, Page, Section, Table, ui, type Head } from "@/components/app/ui";
 import { UnknownAccounts } from "@/components/app/unknown-accounts";
+import { VisitsSince } from "@/components/app/visits-since";
 import { can } from "@/lib/auth/roles.ts";
 import { plural } from "@/lib/core/sites.ts";
 import { hiddenEvents, namesOf, titles } from "@/lib/event-names.ts";
@@ -42,7 +43,7 @@ export default async function Events({ params, searchParams }: { params: Promise
       <td><Link className={ui.rowLink} href={to(name)}>{title(name)}</Link><span className={cx(ui.cellSub, ui.code, ui.truncate)}>{name}</span></td><td className={ui.num}>{count(found.rows.find(row => row.name === name)?.count ?? 0)}</td>{can(member.role, "manage") && <td className={ui.num}><ShowEvent siteId={site.id} name={name} title={title(name)} /></td>}
     </tr>)}</Table>}
   </Section>;
-  if (!rows.length && !missing.length) return <Page {...page}><FilterBar {...bar} />{unknown}{none || <EmptyState icon={<Icon icon={CursorMagicSelection02Icon} size={20} />} title={found.rows.length ? "Every event of this period is hidden" : range.key === "all" ? "No events yet" : "No events in this period"} description={found.rows.length ? "Open the list below to bring one back." : "Page views count on their own. Send an event for anything else worth knowing, such as a signup, an order or an export."} action={found.rows.length ? undefined : <LinkButton href={carry(`/${site.id}/settings`, query, { tab: "install" })}>Send an event</LinkButton>} />}{away}</Page>;
+  if (!rows.length && !missing.length) return <Page {...page}><FilterBar {...bar} /><VisitsSince site={site} range={range} />{unknown}{none || <EmptyState icon={<Icon icon={CursorMagicSelection02Icon} size={20} />} title={found.rows.length ? "Every event of this period is hidden" : range.key === "all" ? "No events yet" : "No events in this period"} description={found.rows.length ? "Open the list below to bring one back." : "Page views count on their own. Send an event for anything else worth knowing, such as a signup, an order or an export."} action={found.rows.length ? undefined : <LinkButton href={carry(`/${site.id}/settings`, query, { tab: "install" })}>Send an event</LinkButton>} />}{away}</Page>;
 
   const from = (Object.keys(ORIGINS) as Origin[]).filter(origin => rows.some(row => row.origins.includes(origin))), origin = from.find(item => item === text(query.origin)), q = text(query.q)?.trim() ?? "", has = { accounts: rows.some(row => row.accounts), visitors: rows.some(row => row.visitors), revenue: viewer.money && rows.some(row => row.revenue) };
   const sort = SORTS.find(key => key === text(query.sort) && (key !== "revenue" || has.revenue)) ?? "count", listed = pickEvents(rows, { origin, q, sort }, names);
@@ -65,7 +66,7 @@ export default async function Events({ params, searchParams }: { params: Promise
     {(rows.length > 8 || q) && <SearchBox label="Search events" placeholder="Name" />}
   </div>;
   return <Page {...page}>
-    <FilterBar {...bar} />
+    <FilterBar {...bar} /><VisitsSince site={site} range={range} />
     {unknown}
     {listed.length > 0 ? <EventLines lines={lines} asked={[query.line ?? []].flat()} points={slotsOf(range, site.timezone).map(({ at }) => pointLabels(at, range.bucket))} openFrom={isRunning(range) ? lines[0].trend.length - 1 : undefined}>{pick}{list}</EventLines> : <>{pick}{list}</>}
     {missing.length > 0 && !origin && !q && <Section title="Not in this period" hint={`These came in during ${range.versus === "year" ? "the same days a year before, and not in this period" : "the period before, and not once since"}. If that is a surprise, look at the code that sends them.`}>

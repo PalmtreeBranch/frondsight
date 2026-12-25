@@ -50,14 +50,14 @@ export function broughtBy(site: Site, range: Range, options: Asked = {}): { figu
 
 /** The part of what came that a rate may hold against visitors. `since` is the first visit of all, and null when there was none. */
 export interface Rated { since: Date | null; totals: OutcomePoint; points: OutcomePoint[] }
-/** The index by time has it at once, so nobody keeps it. */
-const firstVisit = async (siteId: string) => (await ask<{ at: Date | null }>(siteId, "select min(started_at) as at from frondsight.sessions where site_id = $1", [siteId]))[0].at;
+/** The index by time has it at once, so nobody keeps it. Visits that are being deleted count no longer. */
+const firstVisit = async ({ id, gone_until: gone }: Site) => (await ask<{ at: Date | null }>(id, "select min(started_at) as at from frondsight.sessions where site_id = $1 and started_at >= coalesce($2::timestamptz, '-infinity')", [id, gone]))[0].at;
 /**
  * A rate counts only the days of which both sides are known. Sales of three years against the visitors since this morning would
  * say nothing, so what came before the first visit stays out of it. Null when that is nothing, because the period began later.
  */
 export async function ratedOf(site: Site, range: Range, options: Pick<Asked, "filters" | "goal" | "model" | "renewals">, came: Outcomes): Promise<Rated | null> {
-  const since = await firstVisit(site.id);
+  const since = await firstVisit(site);
   if (since && since <= range.from) return null;
   const none = came.points.map(blank);
   if (!since || since >= range.to) return { since, totals: blank(), points: none };

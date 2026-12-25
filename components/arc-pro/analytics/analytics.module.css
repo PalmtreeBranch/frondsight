@@ -186,6 +186,11 @@
 .previous { fill: none; stroke: var(--text-muted); stroke-width: 1.5px; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
 .selection { position: absolute; top: 0; bottom: 0; border-right: 1px solid color-mix(in oklab, var(--series-1) 50%, transparent); border-left: 1px solid color-mix(in oklab, var(--series-1) 50%, transparent); background: color-mix(in oklab, var(--series-1) 10%, transparent); pointer-events: none; }
 .crosshair { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-strong); pointer-events: none; transform: translateX(-.5px); }
+/* Here it is counted in another way from now on. */
+.turn { position: absolute; z-index: 1; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--border-strong); pointer-events: none; }
+.turn span { position: absolute; top: 0; padding: 0 6px; background: var(--md-raised); color: var(--text-muted); font-size: var(--v2-text-caption, 12px); line-height: 18px; white-space: nowrap; }
+.turn[data-side="right"] span { left: 4px; }
+.turn[data-side="left"] span { right: 4px; }
 .dot, .dotPrevious { position: absolute; width: 9px; height: 9px; border: 2px solid var(--md-raised); border-radius: 50%; background: var(--series-1); pointer-events: none; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px color-mix(in oklab, var(--series-1) 30%, transparent); }
 .dotPrevious { background: var(--text-muted); box-shadow: none; }
 .tooltip { position: absolute; z-index: 2; top: 8px; display: grid; min-width: 168px; gap: 4px; border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; background: var(--md-float); box-shadow: var(--shadow-floating); font-size: var(--v2-text-body, 12.5px); pointer-events: none; }
@@ -243,6 +248,7 @@
 .logo { display: block; flex: none; }
 .logoMuted { display: block; flex: none; color: var(--text-muted); }
 
+.cardGap { margin: 0; padding: 6px 10px; color: var(--text-muted); font-size: var(--v2-text-caption, 12px); line-height: 1.45; }
 .cardFoot { width: fit-content; align-self: flex-start; }
 .cardFeet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; }
 .cardNext { padding: 6px 10px; color: var(--link-accent); font-size: var(--v2-text-caption, 12px); text-decoration: none; }

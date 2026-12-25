@@ -16,9 +16,10 @@ const values = (point?: SeriesPoint): Record<string, number> => ({ ...Object.fro
 export const perVisitor = (point?: Pick<SeriesPoint, "pageviews" | "visitors">) => (point?.visitors ? point.pageviews / point.visitors : 0);
 
 /** What the chart draws: visits, and what came of them, in this period and in the one before. */
-export function boardOf(range: Range, web: Awaited<ReturnType<typeof webOverview>>, came: Outcomes | null, past: Outcomes | null, parts: { came?: Rated | null; past?: Rated | null } = {}) {
+export function boardOf(range: Range, web: Awaited<ReturnType<typeof webOverview>>, came: Outcomes | null, past: Outcomes | null, parts: { came?: Rated | null; past?: Rated | null; /** From `undrawnPoints`: points of which nobody knows the visitors, in this period and in the one before. */ unknown?: { now: boolean[]; was: boolean[] } } = {}) {
+  const seen = (point: SeriesPoint, unknown?: boolean) => (unknown ? {} : values(point));
   return {
     totals: { ...values(web.totals as unknown as SeriesPoint), ...came?.totals, ...rated(parts.came?.totals) } as Record<string, number>, previousTotals: { ...values(web.previous as unknown as SeriesPoint), ...past?.totals, ...rated(parts.past?.totals) } as Record<string, number>,
-    points: web.series.map((point, i) => { const was = web.previousSeries[i]; return { ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { ...values(point), ...came?.points[i], ...rated(parts.came?.points[i]) } as Record<string, number>, previous: was ? ({ ...values(was), ...past?.points[i], ...rated(parts.past?.points[i]) } as Record<string, number>) : ({} as Record<string, number>) }; }),
+    points: web.series.map((point, i) => { const was = web.previousSeries[i]; return { ...pointLabels(point.at, range.bucket), day: point.at.slice(0, 10), values: { ...seen(point, parts.unknown?.now[i]), ...came?.points[i], ...rated(parts.came?.points[i]) } as Record<string, number>, previous: was ? ({ ...seen(was, parts.unknown?.was[i]), ...past?.points[i], ...rated(parts.past?.points[i]) } as Record<string, number>) : ({} as Record<string, number>) }; }),
   };
 }

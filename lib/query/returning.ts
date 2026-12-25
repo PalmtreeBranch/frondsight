@@ -1,9 +1,9 @@
 import { Params } from "../core/db.ts";
 import type { Site } from "../core/sites.ts";
-import { pastSums, visitsSince } from "../history/read.ts";
+import { midnight, pastSums, visitsSince } from "../history/read.ts";
 import { ask } from "./ask.ts";
 import { sessionWhere, type Filters } from "./filters.ts";
-import { slotsOf, slotSql, startsOf, type Range } from "./range.ts";
+import { slotAt, slotsOf, slotSql, startsOf, type Range } from "./range.ts";
 
 /** Visitors by whether they had been here before. The three add up to the visitors of the same question. */
 export interface Comers { /** Their first visit. */ new: number; returning: number; /** Whoever neither signed in nor agreed to be recognised is somebody else every day, so nobody can say. The sums of another tool do not say it either. */ unknown: number }
@@ -28,11 +28,12 @@ export async function visitorsBy(site: Site, range: Range, filters: Filters = {}
       told as (select slot, pages, first is null as unknown, first < ${from} or coalesce(${slotSql("first", starts)} < slot, false) as before from each)
       select slot, count(*) filter (where not unknown and not before) as new, count(*) filter (where before) as returning, count(*) filter (where unknown) as unknown,
         coalesce(sum(pages) filter (where not unknown and not before), 0)::float8 as "newPages", coalesce(sum(pages) filter (where before), 0)::float8 as "returningPages" from told group by slot`, params.values),
-    pastSums(site, range, { filters, per: range.bucket, chart: true }),
+    pastSums(site, range, { filters, chart: true }),
   ]);
   const totals = nobody(), points = slots.map(nobody), pages = { new: 0, returning: 0 };
   for (const { slot, newPages, returningPages, ...comers } of rows) { Object.assign(slot === null ? totals : points[slot], comers); if (slot === null) Object.assign(pages, { new: newPages, returning: returningPages }); }
-  // Those sums go by the day, on which a point can begin at one o'clock as well.
-  for (const { at, visitors } of past) { totals.unknown += visitors; points[slots.findIndex(slot => slot.at.slice(0, 10) === at!.slice(0, 10))].unknown += visitors; }
+  // Those sums go by the day, so they belong to the last point that has begun by noon, and by the hour to none.
+  const byDay = range.bucket !== "hour" && range.bucket !== "minute";
+  for (const { at, visitors } of past) { totals.unknown += visitors; if (byDay) points[slotAt(slots, midnight(at!.slice(0, 10), site.timezone).getTime() + 12 * 3_600_000)].unknown += visitors; }
   return { totals, points, pages };
 }

@@ -90,7 +90,7 @@ const rated = (rate: BoardMetric & { of: Result }, values: Record<string, number
  * what came of the visits: a second row of figures, one of them drawn as bars beneath the line. Which one is kept in the
  * address, because the lists on the page show the same one. The two rates stand beside them, and are drawn as the line.
  */
-export function MetricBoard({ label, metrics, results = [], aim = null, apart = false, remembers = false, totals, previousTotals, points, period, since, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = period.start === undefined ? "No earlier data" : "Nothing before", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark, onNote }: {
+export function MetricBoard({ label, metrics, results = [], aim = null, apart = false, remembers = false, totals, previousTotals, points, period, since, currency = "EUR", canCompare = true, before = VERSUS[period.versus], nothing = period.start === undefined ? "No earlier data" : "Nothing before", openFrom = period.running ? points.length - 1 : null, tools, marks, onMark, onNote, turns }: { /** As in `MainChart`. */ turns?: { at: number; text: string }[];
   label: string; metrics: BoardMetric[]; results?: Result[]; /** The result that is shown as long as nobody chose another. */ aim?: string | null; /** In one row, results first, and what is chosen here says nothing about the lists of other pages. */ apart?: boolean; /** The figure that somebody chooses is drawn again the next time. Only the overview does that. */ remembers?: boolean; totals: Record<string, number>; previousTotals: Record<string, number>; points: BoardPoint[]; period: ChartPeriod; /** The day of the first visit, when the period began sooner. Rates count from there. */ since?: string; currency?: string; canCompare?: boolean;
   /** What the earlier number is called above the chart. */ before?: string; /** What is said when all of the earlier numbers are zero. For days that mostly means a site that was not there yet, for hours that nobody came. */ nothing?: string; /** The first point that is not over yet. */ openFrom?: number | null; tools?: ReactNode;
   /** What happened, in a row above the chart. */ marks?: Mark[]; /** Gives the first and the last point that a mark stands for. */ onMark?: (from: number, to: number) => void; /** Writes something down for the days of one point. */ onNote?: (from: string, to: string) => void;
@@ -106,7 +106,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, apart = 
   const metric = useMemo<Metric>(() => ({ ...base, ...write(base.unit, currency) }), [base, currency]);
   const line = useMemo(() => {
     const rate = rates.find(({ key }) => key === base.key), of = (values: Record<string, number>) => (rate ? Math.max(0, rated(rate, values) ?? 0) : values[base.key]);
-    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, unknown: !!rate && rated(rate, point.values) === undefined, previous: (rate?.of ?? base).key in point.previous ? of(point.previous) : undefined }));
+    return points.map(point => ({ label: point.label, long: point.long, value: of(point.values) ?? 0, unknown: rate ? rated(rate, point.values) === undefined : !(base.key in point.values), ...(rate || base.key in point.values ? {} : { gap: true }), previous: (rate?.of ?? base).key in point.previous ? of(point.previous) : undefined }));
   }, [points, base.key, rates]);
   const bars = useMemo<ChartBars | undefined>(() => result && {
     label: result.label, unit: result.unit, ...write(result.unit, currency), parts: result.parts?.map(part => part.label) ?? [result.label],
@@ -158,7 +158,7 @@ export function MetricBoard({ label, metrics, results = [], aim = null, apart = 
           {canCompare && earlier && <Switch className={styles.compare} label="Compare" aria-keyshortcuts="C" aria-label={`Compare with the ${VERSUS[period.versus].toLowerCase()}`} title={period.against ?? undefined} checked={compare} onCheckedChange={on => setCompare(on || null)} />}
         </div>
       </div>
-      <MainChart points={line} metric={metric} bars={bars} facts={facts} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${period.renews ? "now" : points[0]?.at}-${points.length}`} onZoom={onZoom} only={opens ? `Only this ${bucket}` : undefined} onNote={onNote && (index => onNote(...days(index)))} marks={marks} onMark={onMark} />
+      <MainChart points={line} metric={metric} bars={bars} facts={facts} compare={compare && canCompare && earlier} before={before} openFrom={openFrom ?? undefined} viewKey={`${base.key}-${period.renews ? "now" : points[0]?.at}-${points.length}`} onZoom={onZoom} only={opens ? `Only this ${bucket}` : undefined} onNote={onNote && (index => onNote(...days(index)))} marks={marks} onMark={onMark} turns={turns} />
     </div>
   </section></div>;
 }

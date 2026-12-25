@@ -6,7 +6,8 @@ import { askOne, step } from "../query/ask.ts";
 import { eventsSince, meanwhile, sessionWhere } from "../query/filters.ts";
 import { noMoney } from "../query/meaning.ts";
 import { asNumber, visitorsOf } from "../query/people.ts";
-import { isoDate, localMidnight } from "../query/range.ts";
+import { isoDate } from "../query/range.ts";
+import { midnight } from "./read.ts";
 import { moveDay } from "./rows.ts";
 
 /**
@@ -32,8 +33,6 @@ const VISIT = { entry: "s.entry_path", exit: "s.exit_path", country: "s.country"
 const WHO = ["country", "device", "browser", "os"].map(kind => `'${kind}'`).join(", ");
 const visits = (alias: string) => `count(*) as visits, sum(${alias}.pageviews) as pageviews, sum(${alias}.bounce) as bounces, sum(${alias}.seconds) as seconds`;
 const most = (kinds: (keyof typeof LISTED)[]) => `case kind ${kinds.map(kind => `when '${kind}' then ${LISTED[kind]}`).join(" ")} end`;
-
-export const midnight = (day: string, timeZone: string): Date => { const [year, month, date] = day.split("-").map(Number); return localMidnight(year, month, date, timeZone); };
 
 /** Adds up the visits that began in this time, exactly as `lib/query/web.ts` counts them, and writes them down for this day. */
 async function addUp(db: Queryable, siteId: string, own: number, day: string, from: Date, to: Date): Promise<number> {
@@ -78,17 +77,17 @@ async function addUp(db: Queryable, siteId: string, own: number, day: string, fr
   return sources + lists + pages + events;
 }
 
-interface Own { id: number; last_day: string; gone: string | null; redo_from: string | null }
+interface Own { id: number; first_day: string; last_day: string; gone: string | null; redo_from: string | null }
 interface Held { timezone: string; keep_totals: boolean; gone_until: Date | null }
 /** Two processes never work on the same site, and whoever changes something in a finished day waits for the day that is being made. */
 async function hold(db: Queryable, siteId: string): Promise<{ site?: Held; own?: Own }> {
   await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`totals:${siteId}`]);
   const [site] = (await db.query("select timezone, keep_totals, gone_until from frondsight.sites where id = $1", [siteId])).rows;
-  const [own] = (await db.query("select id, last_day::text, (upper(days) - 1)::text as gone, redo_from::text from frondsight.imports where site_id = $1 and source = 'own' for update", [siteId])).rows;
+  const [own] = (await db.query("select id, first_day::text, last_day::text, (upper(days) - 1)::text as gone, redo_from::text from frondsight.imports where site_id = $1 and source = 'own' for update", [siteId])).rows;
   return { site, own };
 }
 const begin = async (db: Queryable, siteId: string, day: string): Promise<Own> =>
-  (await db.query("insert into frondsight.imports (site_id, source, first_day, last_day, days, ready) values ($1, 'own', $2, $2, '{}', true) returning id, last_day::text, null as gone, null as redo_from", [siteId, day])).rows[0];
+  (await db.query("insert into frondsight.imports (site_id, source, first_day, last_day, days, ready) values ($1, 'own', $2, $2, '{}', true) returning id, first_day::text, last_day::text, null as gone, null as redo_from", [siteId, day])).rows[0];
 /** Takes away the rows of days whose visits are still there, and gives back how many. */
 const forget = async (db: Queryable, own: Own, day: string, to = day) => (await db.query("delete from frondsight.imported d using frondsight.imports i where i.id = $1 and d.import_id = i.id and d.site_id = i.site_id and d.day between $2 and $3 and not i.days @> d.day", [own.id, day, to])).rowCount ?? 0;
 const changed = (db: Queryable, own: Own, by: number) => db.query("update frondsight.imports set rows = greatest(0, rows + $2) where id = $1", [own.id, by]);
@@ -130,6 +129,11 @@ export async function makeAhead(siteId: string, now = new Date()): Promise<boole
     const { site, own: had } = await hold(db, siteId);
     if (!site) return false;
     const { timezone: tz, gone_until: gone } = site, last = moveDay(isoDate(now, tz), -FINISHED - 1);
+    // Visits that were brought in later can be older than the first day. A day that is gone stays the first.
+    if (had && !had.gone && had.redo_from) {
+      const [older] = (await db.query("select (min(started_at) at time zone $3)::date::text as day from frondsight.sessions where site_id = $1 and started_at >= coalesce($2::timestamptz, '-infinity')", [siteId, gone, tz])).rows;
+      if (older.day && older.day < had.first_day) { await db.query("update frondsight.imports set first_day = $2, redo_from = $2 where id = $1", [had.id, older.day]); had.redo_from = older.day; }
+    }
     const next = had ? had.redo_from ?? moveDay(had.last_day, 1) : undefined, from = [next ? midnight(next, tz) : null, gone].reduce<Date | null>((a, b) => (a && b ? (a > b ? a : b) : a ?? b ?? null), null);
     const [first] = (await db.query("select started_at as at from frondsight.sessions where site_id = $1 and started_at >= coalesce($2::timestamptz, '-infinity') and started_at < $3 order by started_at limit 1", [siteId, from, midnight(moveDay(last, 1), tz)])).rows;
     // A day that another time zone cut in two stays with its visits.

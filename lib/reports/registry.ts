@@ -1,3 +1,8 @@
+import { dayText } from "../history/plan.ts";
+import { toldBy, type ListKey } from "../history/read.ts";
+import { moveDay } from "../history/rows.ts";
+import { keptTotals } from "../history/totals.ts";
+import { forPrograms } from "../history/words.ts";
 import { likelyFor, likelyOf, ratingOf } from "../insights/shown.ts";
 import type { Site } from "../core/sites.ts";
 import { isUuid, sql } from "../core/db.ts";
@@ -119,6 +124,7 @@ const byHour = async (site: Site, args: Record<string, any>) => wholeHours(await
 const said = (range: Range, { timezone }: Pick<Site, "timezone">) => ({ from: range.from.toISOString(), to: range.to.toISOString(), timezone, comparedWith: range.versus === "none" ? null : { from: range.previousFrom.toISOString(), to: range.previousTo.toISOString() } });
 /** Figures of the period it is compared with. Without one they are left out, because zeros would say that nothing happened then. */
 const held = <T extends object>(range: Range, figures: T): Partial<T> => (range.versus === "none" ? {} : figures);
+const TOTALS = "totals names days that were read from totals by day: visitors are counted by day there, so somebody who came on three days counts three times. leftOut is \"totals\" when some days have only totals and those cannot answer, such as with two different filters at once. The numbers then begin with the day in since.";
 /** Whoever says nothing about who is asking is a program of this install itself, such as the one that writes the reference. What comes from outside goes through `reportFor` in rights.ts. */
 const FULL = keyView(["read", "visits", "money"]);
 /** Says when something is missing from a period, which happens only on a service, and while visits from before still have to be sorted into other channels. */
@@ -215,7 +221,7 @@ async function askedFunnel(site: Site, args: Record<string, any>): ReturnType<ty
 const every: Report[] = [
   {
     name: "get_overview", title: "Overview", input: object({ ...CREDIT, ...GOAL, ...RENEWALS, ...CHARTED, ...narrowBy("money") }),
-    description: `Totals for a period and the one before it. web is visitors, visits, page views and bounce rate. results is what the visits brought: ${RESULTS}. product is the same for the whole business, with accounts that were active. With filters it holds only how many of the accounts that fit were active, signed up and paid, or nothing, and productLeftOut says why, when an account does not keep what a filter asks. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again. imported says how many of the visitors are sums of another tool from before. Nobody knows what those did, so leave them out of a rate. visitorsBy says how many visitors came for the first time (new) and how many had been here before (returning). unknown are those who neither signed in nor agreed to be recognised, and the three add up to visitors. ${RATES} notCounted is what was paid in other currencies and is in no sum here, so say so when it is there.`,
+    description: `Totals for a period and the one before it. web is visitors, visits, page views and bounce rate. results is what the visits brought: ${RESULTS}. product is the same for the whole business, with accounts that were active. With filters it holds only how many of the accounts that fit were active, signed up and paid, or nothing, and productLeftOut says why, when an account does not keep what a filter asks. Start here. Cookieless visitors are counted once per day, so a person who returns on another day counts again. imported says how many of the visitors came on days of which only totals are there, from another tool or from visits that became too old. Nobody knows what those did, so leave them out of a rate. visitorsBy says how many visitors came for the first time (new) and how many had been here before (returning). unknown are those who neither signed in nor agreed to be recognised, and the three add up to visitors, unless visitors are counted by day. ${TOTALS} ${RATES} notCounted is what was paid in other currencies and is in no sum here, so say so when it is there.`,
     async run(site, args, viewer) {
       const range = await rangeOf(site, args), { filters, any, note } = await narrowedBy(site, args, "money", viewer), options = { filters, goal: goalOf(args.goal), model: modelOf(args.credit), renewals: withLater(args) };
       // How the accounts stand goes by what an account keeps. With a filter about anything else it is left out, because the numbers of everybody would look like those of the few.
@@ -225,20 +231,20 @@ const every: Report[] = [
       // A rate holds only what came since the first visit against the visitors.
       const figures = ({ goals, fresh, repeat, ...all }: OutcomePoint, part: OutcomePoint | undefined, { visitors, imported }: { visitors: number; imported: number }) => ({ ...tidy({ ...paidFor(all), ...(options.goal ? { goals } : {}), firstPayments: fresh, laterPayments: repeat }), ...perVisitor(part ?? { ...all, goals }, visitors - imported, !!options.goal) }), pages = <T extends { pageviews: number; visitors: number }>(of: T) => ({ ...of, pagesPerVisitor: Math.round(pagesEach(of) * 100) / 100 });
       return {
-        site: site.name, currency: site.currency, timezone: site.timezone, period: said(range, site), web: { ...pages(web.totals), visitorsBy: comers.totals }, ...held(range, { webBefore: pages(web.previous) }), results: figures(came.totals, came.part?.totals, web.totals), ...(past ? { resultsBefore: figures(past.totals, past.part?.totals, web.previous) } : {}), ...(came.part ? { ratesSince: came.part.since } : {}), ...(missing ? { notCounted: missing.amounts, notCountedWhy: missing.why } : {}), ...(options.renewals ? {} : { leftOutUnlinked: came.aside }), ...(product && earlier ? { product, ...held(range, { productBefore: earlier }), ...unknown } : { productLeftOut: left.why }), ...note, ...await nothingFits(site, range, filters, "visitors", !web.totals.visitors && !Object.values(came.totals).some(Boolean)),
+        site: site.name, currency: site.currency, timezone: site.timezone, period: said(range, site), ...forPrograms(await toldBy(site, range, { filters })), web: { ...pages(web.totals), visitorsBy: comers.totals }, ...held(range, { webBefore: pages(web.previous) }), results: figures(came.totals, came.part?.totals, web.totals), ...(past ? { resultsBefore: figures(past.totals, past.part?.totals, web.previous) } : {}), ...(came.part ? { ratesSince: came.part.since } : {}), ...(missing ? { notCounted: missing.amounts, notCountedWhy: missing.why } : {}), ...(options.renewals ? {} : { leftOutUnlinked: came.aside }), ...(product && earlier ? { product, ...held(range, { productBefore: earlier }), ...unknown } : { productLeftOut: left.why }), ...note, ...await nothingFits(site, range, filters, "visitors", !web.totals.visitors && !Object.values(came.totals).some(Boolean)),
         ...(came.truncated ? { truncated: true } : {}), per: range.bucket, series: web.series.map((point, i) => ({ ...pages(point), visitorsBy: comers.points[i], ...figures(came.points[i], came.part?.points[i], point) })),
       };
     },
   },
   {
     name: "get_breakdown", title: "Breakdown", input: object({ by: { type: "string", enum: ["page", "event", ...Object.keys(DIMENSIONS), "whole_link"], description: "whole_link is the first page together with its campaign tags." }, limit: { type: "integer", minimum: 1, maximum: MOST_ROWS, description: "Default 25." }, ...CREDIT, ...GOAL, ...RENEWALS, ...RANGE, ...narrowBy("money") }, ["by"]),
-    description: `Visitors split by page, event, channel, service such as Google or ChatGPT, referring site, campaign, host, country, region, city, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. ${RATES} The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit. imported is the part of the visitors that another tool counted before.`,
+    description: `Visitors split by page, event, channel, service such as Google or ChatGPT, referring site, campaign, host, country, region, city, device, browser or system, and what they brought: ${RESULTS}. A page or an event gets what the visits brought in which it was seen, so those rows add up to more than the total. For page and event, extra is the number of views or events. ${RATES} The rows are the ones with the most visitors and then those that brought the most. (unknown) is what came without a recorded visit. imported is the part of the visitors that came on days without visits. ${TOTALS}`,
     async run(site, args, viewer) {
       const { by } = args;
       if (!isBreakdownKey(by)) throw new Wrong("wrong_value", `by must be one of page, event, ${Object.keys(DIMENSIONS).join(", ")}, whole_link.`, { field: "by" });
       const range = await rangeOf(site, args), { filters, note } = await narrowedBy(site, args, "money", viewer), goal = goalOf(args.goal), found = await outcomes(site, range, { by: [by], filters, goal, model: modelOf(args.credit), renewals: withLater(args) });
       const rows = await listRows(site, range, by, { filters, limit: limitOf(args.limit, 25, MOST_ASKED), brought: found.by.get(by), viewer: viewer });
-      return { currency: site.currency, period: said(range, site), ...await estimatedFor(by), ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, value, ...row }) => { const { goals, ...rest } = brought!; return { ...named(by, value, {}), ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }), ...perVisitor(brought!, row.visitors - (row.imported ?? 0), !!goal) }; }) };
+      return { currency: site.currency, period: said(range, site), ...forPrograms(await toldBy(site, range, { filters, list: by as ListKey })), ...await estimatedFor(by), ...note, ...await nothingFits(site, range, filters, "visitors", !rows.length), ...(found.truncated ? { truncated: true } : {}), rows: rows.map(({ brought, value, ...row }) => { const { goals, ...rest } = brought!; return { ...named(by, value, {}), ...row, ...tidy({ ...rest, ...(goal ? { goals } : {}) }), ...perVisitor(brought!, row.visitors - (row.imported ?? 0), !!goal) }; }) };
     },
   },
   {
@@ -519,9 +525,9 @@ const every: Report[] = [
     name: "get_data_status", title: "Data status", description: "Whether everything that is connected is up to date: databases, Stripe and other payment providers, Search Console, ad accounts and custom domains, and whether payments count twice. Check it when a number looks too low or too high.", input: object({}), everybody: "It is about connections and not about visitors.",
     async run(site, _args, viewer) {
       // The list of the settings knows what a database had to leave out, and why one has stopped. The row alone does not say it.
-      const [databases, payments, outside, known, names] = await Promise.all([listSources(site.id), paymentStatus(site, viewer.money), sql<{ of: string; last_ok_at: Date | null; last_error: string | null }>("select service as of, ok_at as last_ok_at, error as last_error from frondsight.outside where site_id = $1 order by 1", [site.id]), gapOf(site, back(90)), namesStatus(site)]);
+      const [databases, payments, outside, known, names, kept] = await Promise.all([listSources(site.id), paymentStatus(site, viewer.money), sql<{ of: string; last_ok_at: Date | null; last_error: string | null }>("select service as of, ok_at as last_ok_at, error as last_error from frondsight.outside where site_id = $1 order by 1", [site.id]), gapOf(site, back(90)), namesStatus(site), keptTotals(site.id)]);
       const warnings = Object.values(known);
-      return [...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...payments,
+      return [...(kept ? [{ name: "Visits", enabled: true, last_ok_at: null, last_error: null, warnings: [`Visits since ${dayText(moveDay(kept.last, 1))}, totals by day since ${dayText(kept.first)}.`] }] : []), ...(warnings.length ? [{ name: "Events", enabled: true, last_ok_at: null, last_error: null, warnings }] : []), ...databases.map(({ name, enabled, last_ok_at, last_error, warnings }) => ({ name, enabled, last_ok_at, last_error, warnings })), ...payments,
         ...outside.map(({ of, ...row }) => ({ name: OUTSIDE[of] ?? of, enabled: true, ...row, warnings: [] })), ...names];
     },
   },
@@ -546,6 +552,8 @@ function only(name: string, answer: any, rows: string, fields: string[]): unknow
   const pick = (list: unknown) => (Array.isArray(list) ? list.map(row => Object.fromEntries(fields.flatMap(field => (Object.hasOwn(row, field) ? [[field, row[field]]] : [])))) : list);
   return Array.isArray(answer) ? pick(answer) : { ...answer, [rows]: pick(answer[rows]) };
 }
+/** These say themselves which days they read from totals. All others look at single visits and events, which begin with the day in `visitsSince`. */
+const COUNTS_TOTALS = new Set(["get_overview", "get_breakdown"]);
 /**
  * Every report as programs get it: its settings are checked before anything is worked out, one of a period says from which of its
  * days something is missing, and a list that was cut says so.
@@ -561,6 +569,7 @@ export const reports = every.map(report => {
     if (cut && answer[cut]?.length > most) answer = { ...answer, [cut]: answer[cut].slice(0, most), more: true };
     if (fields) answer = only(report.name, answer, rows!, fields);
     // A plain list has no place for a word about its days.
+    if (input.properties.range && !Array.isArray(answer) && site.gone_until && !COUNTS_TOTALS.has(report.name)) { const { from } = await rangeOf(site, args); if (from < site.gone_until) answer = { visitsSince: isoDate(site.gone_until, site.timezone), ...answer }; }
     return input.properties.range && !Array.isArray(answer) ? { ...await gapOf(site, await rangeOf(site, args)), ...answer } : answer;
   } };
 });

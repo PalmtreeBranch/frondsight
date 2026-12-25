@@ -6,6 +6,7 @@ import { RangePicker } from "@/components/app/controls";
 import { FilterBar, FilterButton } from "@/components/app/filter-bar";
 import { LinkButton } from "@/components/app/link-button";
 import { Page } from "@/components/app/ui";
+import { VisitsSince } from "@/components/app/visits-since";
 import { can } from "@/lib/auth/roles.ts";
 import { carry } from "@/lib/href.ts";
 import { narrowed, openPage, rangeProps, type Search } from "@/lib/page.ts";
@@ -21,6 +22,7 @@ export default async function Buyers({ params, searchParams }: { params: Promise
   const { filters, bar, viewer } = await narrowed(site, member, query, "money");
   return <Page title="Buyers" lead="What the people who pay have in common. It shows what goes together, not why." actions={<><FilterButton {...bar} /><RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <FilterBar {...bar} />
+    <VisitsSince site={site} range={range} />
     <Parts address={address} site={site} range={range} query={query} filters={filters} viewer={viewer} manage={can(member.role, "manage")} />
   </Page>;
 }

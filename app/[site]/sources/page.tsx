@@ -25,6 +25,7 @@ import { RenewalsNote, WithoutRenewals } from "@/components/app/renewals";
 import { withRenewals } from "@/lib/query/money.ts";
 import { RemoveSpend, SpendForm, SpendImport } from "@/components/app/spend-forms";
 import { cx, Delta, Download, Page, Section, Stat, Stats, Table, ui, type Head } from "@/components/app/ui";
+import { VisitsSince } from "@/components/app/visits-since";
 import { goalIn } from "@/lib/aim.ts";
 import type { Insider } from "@/lib/auth/rights.ts";
 import { can } from "@/lib/auth/roles.ts";
@@ -70,7 +71,7 @@ export default async function Sources({ params, searchParams }: { params: Promis
   return <Page title="Sources" lead="Where visitors come from, and which of those places bring customers." actions={view === "rules" ? undefined : <>{counts && <FilterButton {...bar} />}<RangePicker {...rangeProps(range, site.timezone)} /></>}>
     <div className={ui.tableScroll}><QueryTabs name="view" label="View" fallback="sources" value={view} options={VIEWS} /></div>
     {sorting && <Sorting siteId={site.id} text={sorting} />}
-    {counts && view !== "search" && <FilterBar {...bar} />}
+    {counts && view !== "search" && <><FilterBar {...bar} /><VisitsSince site={site} range={range} /></>}
     {counts && view !== "sources" && !withRenewals(query) && <RenewalsNote />}
     {view === "sources" ? <Report site={site} member={member} range={range} query={query} filters={filters} /> : view === "search" ? <SearchTerms site={site} member={member} range={range} query={query} filters={filters} bar={bar} /> : view === "links" ? <Links site={site} range={range} query={query} filters={filters} editable={editable} /> : view === "spend" ? <Spend site={site} member={member} query={query} editable={can(member.role, "spend")} connects={can(member.role, "share")} joins={editable} /> : <Rules site={site} editable={editable} />}
   </Page>;
