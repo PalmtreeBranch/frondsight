@@ -143,6 +143,8 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   const pages = (): Params => [["page", String(place.page)], ["limit", String(LIMIT)]], next = (then: Place["list"]) => { place.list = then; place.page = 1; };
   let done = false, at: Date | null = null;
   if (place.list === "subscriptions") {
+    // A round begins with its first question. The place for it was written when the last one ended, and that can be weeks ago: the plan had ended, or the key.
+    if (place.page === 1) place.began = now.toISOString();
     const said = await get(link, "subscriptions", [["sorting", "started_at"], ...pages()], question, place);
     // Only a price with tax inside needs its last order, and only when something happened. For the others the amount stays what it is.
     const changed = (item: any) => !place.last || !(Date.parse(item.modified_at) < Date.parse(place.last) - DAY);

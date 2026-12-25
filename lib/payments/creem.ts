@@ -158,7 +158,7 @@ async function list(link: Link, text: string | null, { since = null, now = new D
   const place = keptPlace<Place>(text) ?? begin(now);
   // A round begins with its first question. The place for it was written when the last one ended, and what was bought since then would wait for the round after this one.
   if (place.list === "queue") Object.assign(place, { began: now.toISOString(), daily: place.day !== now.toISOString().slice(0, 10) });
-  const told = nothing(), { past } = place, { test, settings } = link, question = { signal, past }, day = Date.parse(place.began), later = (at: number) => iso(Math.max(at, since?.getTime() ?? 0));
+  const told = nothing(), { past } = place, { test, settings } = link, question = { signal, past }, later = (at: number) => iso(Math.max(at, since?.getTime() ?? 0));
   const next = (list: List) => { place.list = list; place.page = 1; place.up = undefined; }, whole = past || place.daily || (place.many ?? 0) <= FEW;
   let without: string[] | undefined;
   if (place.list === "queue" && (past || !settings.queue)) next(whole ? "subscriptions" : "transactions");
@@ -173,8 +173,8 @@ async function list(link: Link, text: string | null, { since = null, now = new D
     for (const item of items) reading(told, "subscription", item, () => readSubscription(told, item, test));
     if (more && items.length) place.page++; else { place.many = place.page; next("transactions"); }
   } else {
-    // A bank can take days, so what was not paid yet is looked at again, and once a day further back. A refund and a chargeback can come for half a year.
-    const from = past ? since?.toISOString() : later(day - (place.list !== "transactions" ? 180 : place.daily ? 14 : 2) * DAY), filter: Params = [["page_size", "100"], ...(from ? [["created_after", from]] : []) as Params, ["created_before", place.began], ...(place.list === "transactions" ? [] : [["status", place.list]]) as Params];
+    // A bank can take days, so what was not paid yet is looked at again, and once a day further back. A refund and a chargeback can come for half a year. All of that goes from the last round on, because nobody may have asked for weeks: the plan had ended, or the key.
+    const from = past ? since?.toISOString() : later(Date.parse(place.last ?? place.began) - (place.list !== "transactions" ? 180 : place.daily ? 14 : 2) * DAY), filter: Params = [["page_size", "100"], ...(from ? [["created_after", from]] : []) as Params, ["created_before", place.began], ...(place.list === "transactions" ? [] : [["status", place.list]]) as Params];
     const read = () => pageOf(link, "transactions/search", [...filter, ["page_number", String(place.page)]], question);
     let page = await read();
     // The newest come first. From the last page to the first, each payment finds the ones before it, and with a fixed end no page moves.
