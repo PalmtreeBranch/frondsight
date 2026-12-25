@@ -95,7 +95,7 @@ describe("the drawing", () => {
   it("draws a funnel as bars and sums it up", () => {
     const steps = [{ label: "A", count: 10, fromPrevious: 100, fromStart: 100, dropped: 0, medianSeconds: null }, { label: "B", count: 5, fromPrevious: 50, fromStart: 50, dropped: 5, medianSeconds: 90 }, { label: "C", count: 0, fromPrevious: 0, fromStart: 0, dropped: 5, medianSeconds: null }];
     const lines = draw({ steps, entered: 10, completed: 0, medianSeconds: null }, { width: 80, colour: false, takes: [] }).split("\n"), bar = (line: string) => line.split("█").length - 1;
-    expect([bar(lines[0]), bar(lines.find(line => line.startsWith("2 "))!), bar(lines.find(line => line.startsWith("3 "))!)]).toEqual([40, 20, 0]); expect(lines).toContain("  50% of the step before, 5 stopped, usually after 1 min 30 s"); expect(lines.at(-1)).toBe("0 of 10 got to the end, 0%.");
+    expect([bar(lines.find(line => line.startsWith("1 "))!), bar(lines.find(line => line.startsWith("2 "))!), bar(lines.find(line => line.startsWith("3 "))!)]).toEqual([40, 20, 0]); expect(lines).toContain("  50% of the step before, 5 stopped, usually after 1 min 30 s"); expect(lines.at(-1)).toBe("0 of 10 got to the end, 0%.");
     expect(draw({ steps: steps.map(step => ({ ...step, count: 0 })), entered: 0, completed: 0 }, { width: 80, colour: false, takes: [] })).toContain("Nobody began it in this period.");
   });
   it("shows no zero where nobody knows", () => {

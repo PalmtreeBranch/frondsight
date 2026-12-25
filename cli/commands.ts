@@ -83,7 +83,7 @@ function valueOf(name: string, setting: Setting, text: string): unknown {
 export function typed(command: Command, more: readonly string[], start: Record<string, unknown> = {}): Typed {
   const { settings, required } = command, word = hyphens(command.name), filters: Record<string, string[]> = {}, given: Record<string, unknown> = {}, always: Record<string, unknown> = {}, loose: string[] = [], once = new Set<string>();
   const narrow = (text: string) => { if (!settings.filters) throw new Stop(2, `${word} takes no filters.`); const [name, values] = filterIn(text); (filters[name] ??= []).push(...values); };
-  const options = [...Object.keys(settings).filter(name => name !== "filters"), ...Object.entries(ALWAYS).filter(([name, { only }]) => !(name in settings) && (!only || only === command.kind)).map(([name]) => name), ...(settings.filters ? ["filter", ...FILTERS] : [])];
+  const options = [...Object.keys(settings).filter(name => name !== "filters"), ...Object.entries(ALWAYS).filter(([name, { only }]) => !(name in settings) && (!only || only === command.kind)).map(([name]) => name), ...(settings.filters ? ["filter", ...FILTERS, "filters"] : [])];
   for (let i = 0; i < more.length; i++) {
     if (more[i] === "--") { loose.push(...more.slice(i + 1)); break; }
     if (more[i] === "-h") { always.help = true; continue; }
@@ -106,7 +106,8 @@ export function typed(command: Command, more: readonly string[], start: Record<s
   const first = firstOf(command), open = [...new Set([...(first ? [first] : []), ...required])].filter(name => !(name in given) && !(name in start));
   for (const text of loose) { const name = open.shift(); if (!name) throw new Stop(2, `Nothing here takes ${JSON.stringify(clean(text))}.${meant(text, options) ? near(text, options) : " Put words that belong together in quotes."}`); given[name] = valueOf(name, settings[name], text); }
   if (always.file) { let body: unknown; try { body = JSON.parse(contents(String(always.file))); } catch (error) { if (error instanceof Stop) throw error; } if (!body || typeof body !== "object" || Array.isArray(body)) throw new Stop(2, "The file must hold one JSON object."); for (const [name, value] of Object.entries(body)) given[name] ??= value; }
-  if (Object.keys(filters).length) given.filters = filters;
+  // A list of filters as JSON, from a file or another program, and those that were written out beside it.
+  if (Object.keys(filters).length) given.filters = { ...given.filters as object, ...filters };
   const all = { ...start, ...given };
   // The name written out, for what cannot be undone. It is asked for later, when everybody has seen what would go.
   const missing = required.find(name => !(name in all) && name !== "confirm");

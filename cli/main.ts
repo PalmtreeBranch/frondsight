@@ -46,13 +46,17 @@ async function here(): Promise<Here> {
     // Domains stand in the list of sites. whoami has the names alone, for a key that reads nothing.
     const sites: Site[] = may("list_sites") ? (await server.ask({ name: "list_sites", kind: "report", place: true }, {})).value : about.sites;
     const list: Known = { at: Date.now(), commands, sites: (Array.isArray(sites) ? sites : []).map(({ id, name, domains }) => ({ id, name, domains })) };
-    if (kept) remember(mark, list); return list;
+    remember(mark, list); return list;
   };
-  const old = kept ? known(mark) : undefined, fresh = old && Date.now() - old.at < DAY && old.at <= Date.now();
+  const old = known(mark), fresh = old && Date.now() - old.at < DAY && old.at <= Date.now();
   let asked = !fresh; const list = fresh ? old : await again();
   return { server, now, kept, list, async again() { if (!asked) { asked = true; Object.assign(list, await again()); } return list; } };
 }
 
+/** How a site is said best: by its domain, unless another one has the same. */
+const callOf = ({ id, domains }: Site, all: Site[]): string => { const own = domains?.[0]; return clean(own && all.filter(one => one.domains?.includes(own)).length === 1 ? own : id); };
+/** For the line above an answer, where an id says nothing. */
+const sayOf = (site: Site, all: Site[]): string => { const own = callOf(site, all); return own === site.id ? clean(site.name) : own; };
 /** The site that a command is about. Nothing is guessed: the numbers of another one would look just as good. */
 async function siteFor(asked: string | undefined, { list, now }: Here): Promise<Site | undefined> {
   const { sites } = list, wanted = asked ?? env.FRONDSIGHT_SITE?.trim() ?? now.site;
@@ -64,10 +68,10 @@ async function siteFor(asked: string | undefined, { list, now }: Here): Promise<
   }
   if (sites.length < 2) return sites[0];
   const say = `This connection opens ${sites.length} sites.`;
-  if (!onScreen() || sites.length > 50) throw new Stop(2, `${say} Say which: --site ${clean(sites[0].domains?.[0] ?? sites[0].id)}. Or choose one for all commands: frondsight use ${clean(sites[0].domains?.[0] ?? sites[0].id)}`);
+  if (!onScreen() || sites.length > 50) throw new Stop(2, `${say} Say which: --site ${callOf(sites[0], sites)}. Or choose one for all commands: frondsight use ${callOf(sites[0], sites)}`);
   sites.forEach(({ name, domains }, i) => tell(`${String(i + 1).padStart(2)}  ${clean(name)}${domains?.length ? `, ${clean(domains[0])}` : ""}`));
   const number = await question(`${say} Which one? `), one = sites[Number(number) - 1]; if (!/^\d+$/.test(number) || !one) throw new Stop(2, `Type a number from 1 to ${sites.length}.`);
-  tell(`Next time: --site ${clean(one.domains?.[0] ?? one.id)}, or once and for all: frondsight use ${clean(one.domains?.[0] ?? one.id)}`); return one;
+  tell(`Next time: --site ${callOf(one, sites)}, or once and for all: frondsight use ${callOf(one, sites)}`); return one;
 }
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 /** People know a funnel by its name, and the server by its id. The same for keys and shared pages. */
@@ -101,8 +105,9 @@ async function run(word: string, more: string[]): Promise<void> {
   if (always.out && existsSync(always.out) && !always.yes) { if (!onScreen()) throw new Stop(2, `${clean(always.out)} is there already. --yes replaces it.`); if (!/^y(es)?$/i.test(await question(`${clean(always.out)} is there already. Replace it? [y/N] `))) throw new Stop(2, "Nothing was asked."); }
   const { server } = mine, site = command.place ? undefined : await siteFor(always.site, mine);
   await byName(command, given, mine, site);
-  const look = { width: always.out ? undefined : columns(), colour: !always.out && !!stdout.isTTY && !env.NO_COLOR && env.TERM !== "dumb", site: site && clean(site.domains?.[0] ?? site.name), takes: Object.keys(command.settings), limit: given.limit as number | undefined };
-  if (always.dry) given.dry = true;
+  const look = { width: always.out ? undefined : columns(), colour: !always.out && !!stdout.isTTY && !env.NO_COLOR && env.TERM !== "dumb", site: site && sayOf(site, mine.list.sites), takes: Object.keys(command.settings), limit: given.limit as number | undefined };
+  // The server wants the name written out also when nothing would go.
+  if (always.dry) { given.dry = true; if (command.required.includes("confirm")) given.confirm ??= site?.name; }
   else if (command.kind === "change" && command.destroys) {
     const confirms = "confirm" in command.settings, wanted = typeof given.event === "string" ? given.event : site?.name;
     if (!onScreen() && !always.yes) throw new Stop(2, `${wordOf(command, mine.list.commands)} cannot be undone. Look with --dry what it would do, then add --yes.`);
@@ -171,7 +176,7 @@ async function use([asked, ...rest]: string[]): Promise<void> {
   const mine = await here(); if (!mine.kept) throw new Stop(2, "This connection comes from FRONDSIGHT_TOKEN. Set FRONDSIGHT_SITE beside it.");
   let site: Site | undefined; try { site = await siteFor(asked, mine); } catch { await mine.again(); site = await siteFor(asked, mine); }
   // Another command can have renewed the token since this one began.
-  keep({ ...(connection() ?? mine.now), site: site!.id }); print(`Commands are about ${clean(site!.domains?.[0] ?? site!.name)} from now on.`);
+  keep({ ...(connection() ?? mine.now), site: site!.id }); print(`Commands are about ${sayOf(site!, mine.list.sites)} from now on.`);
 }
 async function version(): Promise<void> {
   const own = `frondsight ${VERSION}`, mine = who(); if (!mine) return print(own);
@@ -200,7 +205,7 @@ async function help([asked]: string[], from?: Known): Promise<void> {
 }
 
 async function main([word, ...more]: string[]): Promise<void> {
-  if (word === "__complete") { let now: Known | undefined; try { const mine = who(); now = mine?.kept ? known(markOf(mine.now)) : undefined; } catch { /* Somebody pressed Tab and wants no lecture. */ } const found = complete(more, now); return found.length ? print(found.join("\n")) : undefined; }
+  if (word === "__complete") { let now: Known | undefined; try { const mine = who(); now = mine && known(markOf(mine.now)); } catch { /* Somebody pressed Tab and wants no lecture. */ } const found = complete(more, now); return found.length ? print(found.join("\n")) : undefined; }
   if (!word || word === "--help" || word === "-h") return help([]);
   if (word === "--version" || word === "-v") return version();
   if (word.startsWith("-")) throw new Stop(2, `The command comes first: frondsight sources ${clean(word)}. frondsight help lists them.`);

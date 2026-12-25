@@ -45,7 +45,7 @@ export function canKeep(): void { write("try.json", {}); rmSync(join(place(), "t
 export function forget(): void { const at = folder(); if (at) for (const name of ["config.json", "commands.json"]) rmSync(join(at, name), { force: true }); }
 
 /** What the server can be asked, as it said last, for the address and the connection that it was said to. */
-export const known = (of: string): Known | undefined => { const kept = read<Known & { of: string }>("commands.json"); return kept?.of === of && Array.isArray(kept.commands) ? kept : undefined; };
+export const known = (of: string): Known | undefined => { let kept: (Known & { of: string }) | undefined; try { kept = read("commands.json"); } catch { /* It is asked for again. */ } return kept?.of === of && Array.isArray(kept.commands) ? kept : undefined; };
 /** Without it every command asks once more, so nothing is said when it cannot be written. */
 export const remember = (of: string, now: Known): void => { try { write("commands.json", { of, ...now }); } catch { /* See above. */ } };
 

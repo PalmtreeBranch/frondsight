@@ -53,7 +53,7 @@ On a server, over SSH and in a script there is no browser. Make a key under **Se
 frondsight login https://analytics.example.com --token
 ```
 
-It asks for the key, and does not show it while you paste it. A script takes both from its environment, and then nothing is written to the disk:
+It asks for the key, and does not show it while you paste it. A script takes both from its environment, and then the key is not written to the disk:
 
 ```bash
 export FRONDSIGHT_URL=https://analytics.example.com
@@ -184,6 +184,6 @@ One of the three lines is yours. It knows the commands, their settings and your 
 
 ## What it keeps
 
-One connection, in `~/.config/frondsight`, or on Windows in `%APPDATA%\frondsight`, in files that only you can read: the address, what it was let in with, the site that you chose, and the list of commands. `frondsight logout` deletes all of it. To remove the program, delete its file.
+One connection, in `~/.config/frondsight`, or on Windows in `%APPDATA%\frondsight`, in files that only you can read: the address, what it was let in with, the site that you chose, and the list of commands and sites. `frondsight logout` deletes all of it. To remove the program, delete its file.
 
 What it was let in with goes to that one address and nowhere else. It speaks https, or http to the computer that it runs on, and follows no redirect.
