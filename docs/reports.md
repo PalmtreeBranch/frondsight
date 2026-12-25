@@ -34,7 +34,7 @@ Some things are not known by the minute. Bots are counted by the hour and search
 
 ### Long periods and old days
 
-A site with more than 250,000 page views and events in 30 days gets its finished days added up every night. A period of more than 92 days reads those totals, so a year is there at once. Visitors are counted by day then, and somebody who comes on three days counts three times, also in rates: where people come back often, the share of visitors who sign up or pay looks lower over a year than over a month. The page says so below the figures. It takes a few days until all days of a new large site are added up.
+A site with more than 250,000 page views and events in 30 days gets its finished days added up in the background. A period of more than 92 days reads those totals, so a year is there at once. Visitors are counted by day then, and somebody who comes on three days counts three times, also in rates: where people come back often, the share of visitors who sign up or pay looks lower over a year than over a month. The page says so below the figures. It takes a few days until all days of a new large site are added up.
 
 Days whose visits are [too old](privacy.md#keep-less) have only totals. In the chart a line marks where they end. Totals can say:
 
@@ -42,7 +42,7 @@ Days whose visits are [too old](privacy.md#keep-less) have only totals. In the c
 - Its channels, sources, campaigns, pages, countries, devices, browsers, systems and events, one of them at a time. A filter for a country works, and one for a country and a device at once does not. Days with fewer than ten visitors do not know the country, device, browser and system, and the page says how many visitors that leaves out.
 - Nothing about hours, regions, cities, hosts or a single visit.
 
-Where totals cannot answer, the page names the days that are missing, and the chart has a gap there and no zero. Funnels, journeys, visits, retention, sources, events and buyers are made of single visits and events, so they begin with the first ones that are still kept.
+Where totals cannot answer, or a site keeps none, the page names the days that are missing, and the chart has a gap there and no zero. Funnels, journeys, visits, retention, sources, events and buyers are made of single visits and events, so they begin with the first ones that are still kept.
 
 ## Filters
 

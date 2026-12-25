@@ -109,6 +109,7 @@ export async function letGo(siteId: string, since: Date): Promise<{ until: Date 
     if (!site.keep_totals) {
       // What was made ahead for a large site goes together with its visits.
       if (had) await changed(db, had, -(await forget(db, had, "1900-01-01", last)));
+      await db.query("update frondsight.sites s set lost_until = greatest(lost_until, $2) where id = $1 and exists (select 1 from frondsight.sessions v where v.site_id = s.id and v.started_at >= coalesce(s.gone_until, '-infinity') and v.started_at < $2)", [siteId, limit]);
       return to(limit);
     }
     const [first] = (await db.query("select started_at as at from frondsight.sessions where site_id = $1 and started_at >= coalesce($2::timestamptz, '-infinity') and started_at < $3 order by started_at limit 1", [siteId, gone, limit])).rows;
@@ -161,8 +162,9 @@ export const keptTotals = async (siteId: string): Promise<Kept | null> =>
 /** Takes the totals of days whose visits are gone away for good. From the first step on no report has them any more. */
 export async function dropTotals(siteId: string): Promise<void> {
   const cut = await step(siteId, async db => {
-    const { own } = await hold(db, siteId);
+    const { site, own } = await hold(db, siteId);
     if (!own?.gone) return null;
+    await db.query("update frondsight.sites set lost_until = greatest(lost_until, $2) where id = $1", [siteId, midnight(moveDay(own.gone, 1), site!.timezone)]);
     await db.query("update frondsight.imports set days = '{}', first_day = least($2::date + 1, last_day) where id = $1", [own.id, own.gone]);
     return own;
   });

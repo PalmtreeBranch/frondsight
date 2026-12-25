@@ -61,7 +61,7 @@ const files: Record<string, File> = {
   imported: { title: "Imported figures", holds: "The sums from those files, and those of days whose visits are gone.", by: ["kind", "day", "id"], columns: `id import_id day kind value rest ${CAME} visitors visits pageviews bounces seconds events seen_by` },
   databases: { title: "Your own database", holds: "Which tables are read, and what their columns mean. Not its address.", from: "sources", by: ["created_at", "id"], columns: "id name mapping enabled created_at" },
   settings: { title: "Settings", holds: "Name, domains, time zone and the rest. No keys and no secrets.", from: "sites", by: ["id"],
-    columns: "id name hostnames timezone currency privacy_guard signup_event account_noun account_label_prop account_link_template alert_emails weekly_summary monthly_summary retention_months keep_totals gone_until short_days aim color single_visits own_accounts accounts_fixed own_payments score joined new_sites left_out shield bots convert keep_click_ids created_at" },
+    columns: "id name hostnames timezone currency privacy_guard signup_event account_noun account_label_prop account_link_template alert_emails weekly_summary monthly_summary retention_months keep_totals gone_until lost_until short_days aim color single_visits own_accounts accounts_fixed own_payments score joined new_sites left_out shield bots convert keep_click_ids created_at" },
 };
 /** What there is, for the page. `days` says whether the chosen days count for it. */
 export const FILES = Object.entries(files).map(([table, { title, holds, at }]) => ({ table, title, holds, days: !!at }));

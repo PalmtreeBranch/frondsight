@@ -3,7 +3,7 @@ import { at, insert, makeSite, reset, sql, stop } from "./helpers.ts";
 import { came, NOW, site, world, ZONE } from "./totals-days.ts";
 
 const { dropOldData } = await import("../lib/core/scheduler.ts"), { applyRules, saveRules } = await import("../lib/core/rules.ts"), { renameCampaign } = await import("../lib/spend.ts");
-const { makeAhead } = await import("../lib/history/totals.ts"), { breakdown, webOverview } = await import("../lib/query/web.ts"), { periodOf } = await import("../lib/query/period.ts"), { fitWithout } = await import("../lib/query/nothing.ts");
+const { dropTotals, makeAhead } = await import("../lib/history/totals.ts"), { breakdown, webOverview } = await import("../lib/query/web.ts"), { periodOf } = await import("../lib/query/period.ts"), { fitWithout } = await import("../lib/query/nothing.ts");
 const { toldBy } = await import("../lib/history/read.ts"), { forPrograms, linesOf, undrawnPoints } = await import("../lib/history/words.ts"), { sharedOverview, sharedList } = await import("../lib/share/overview.ts"), { shareView } = await import("../lib/share/view.ts"), { reportByName } = await import("../lib/reports/registry.ts"), { boardOf } = await import("../lib/query/board.ts"), { step } = await import("../lib/query/ask.ts");
 type Key = import("../lib/query/web.ts").BreakdownKey;
 type Rule = Parameters<typeof saveRules>[1][number];
@@ -139,4 +139,36 @@ it("lets no visit of a day that is gone wait for whoever makes totals", async ()
   await makeSite("s1", { timezone: ZONE, retention_months: 24 }); await world("2026-10-01", 3); await go();
   const { tx } = await import("../lib/core/db.ts"), change = (when: string) => tx(async db => { await db.query("set local lock_timeout = '300ms'"); await db.query("insert into frondsight.sessions (site_id, id, visitor_id, started_at, last_at, pageviews) values ('s1', gen_random_uuid(), 'late', $1, $1, 1)", [at(when)]); }).then(() => "done", error => error.code);
   await tx(async db => { await db.query("select 1 from frondsight.imports where site_id = 's1' and source = 'own' for update"); expect([await change("2026-10-02T12:00:00Z"), await change("2026-12-10T12:00:00Z")]).toEqual(["done", "55P03"]); });
+});
+
+describe("visits that went and left nothing", () => {
+  const over = async (from: string, to: string, filters: Record<string, string> = {}) => {
+    const s = await site(), period = await periodOf(s, { from, to, per: "day" }, NOW), earlier = { from: period.previousFrom, to: period.previousTo }, [told, was] = await Promise.all([toldBy(s, period, { filters }), toldBy(s, earlier, { filters })]);
+    const board = boardOf(period, await webOverview(s, period, filters), null, null, { unknown: undrawnPoints(period, s, told, was) });
+    return { told, board, drawn: board.points.map(({ values }) => values.visitors), lines: linesOf({ now: told, was, filters, per: "day" }).map(({ text }) => text), programs: forPrograms(told) };
+  };
+  const start = async (over: Record<string, unknown> = {}) => { await makeSite("s1", { timezone: ZONE, retention_months: 24, ...over }); for (const day of ["2026-10-01", "2026-11-20", "2026-11-24", "2026-12-01"]) await came(`${day}T12:00:00Z`); };
+  it("are missing, and not a time in which nobody came", async () => {
+    await start({ keep_totals: false }); await go();
+    const { drawn, board, lines, programs } = await over("2026-11-19", "2026-11-25"); expect(drawn).toEqual([undefined, undefined, undefined, undefined, 0, 1, 0]); expect(board.totals.visitors).toBe(1);
+    expect(lines).toEqual(["Visits from before 23 November 2026 are deleted, and no totals of them were kept. These numbers are without them."]); expect(programs).toEqual({ daysLeftOut: [{ from: "2026-11-19", to: "2026-11-22" }], since: "2026-11-23" });
+    const gone = await over("2026-10-01", "2026-10-07"); expect(gone.board.totals.visitors).toBeUndefined(); expect(gone.drawn.every(n => n === undefined)).toBe(true);
+    // The week before is the one that is not whole.
+    const later = await over("2026-11-25", "2026-12-01"); expect(later.board.points.map(({ previous }) => previous.visitors)).toEqual([undefined, undefined, undefined, undefined, undefined, 0, 1].slice(0, 7)); expect(later.lines).toEqual(["The time before is not whole: visits from before 23 November 2026 are deleted, and no totals of them were kept."]);
+    expect((await over("2026-12-01", "2026-12-07")).lines).toEqual([]);
+    const answer = await reportByName("get_overview")!.run(await site(), { from: "2026-10-01", to: "2026-10-07", filters: { country: "SE" } }) as Record<string, unknown>; expect(answer).toMatchObject({ daysLeftOut: [{ from: "2026-10-01", to: "2026-10-07" }], nothingFits: "Without filters there is nothing in what is kept of this period either." });
+  });
+  it("are nothing to speak of while there were none", async () => {
+    await makeSite("s1", { timezone: ZONE, retention_months: 24, keep_totals: false }); await came("2026-12-01T12:00:00Z"); await go();
+    const { drawn, lines, programs } = await over("2026-11-19", "2026-11-25"); expect([drawn, lines, programs]).toEqual([[0, 0, 0, 0, 0, 0, 0], [], {}]);
+  });
+  it("are those since the switch was turned off, and not the days whose totals were written before", async () => {
+    await start(); await sql("update frondsight.sites set retention_months = 2"); await dropOldData(await site(), NOW); await sql("update frondsight.sites set keep_totals = false"); await go();
+    const { told, drawn } = await over("2026-10-20", "2026-11-24"); expect(told.lost).toEqual([["2026-10-23", "2026-11-22"]]); expect(drawn.map(n => n ?? "gone").filter((n, i, all) => n !== all[i - 1])).toEqual([0, "gone", 0, 1]);
+  });
+  it("are told apart from days with totals, when totals were switched on later or deleted", async () => {
+    await start({ keep_totals: false }); await sql("update frondsight.sites set retention_months = 2"); await dropOldData(await site(), NOW); await sql("update frondsight.sites set keep_totals = true"); await go();
+    const both = await over("2026-10-20", "2026-11-21"); expect(both.told.lost).toEqual([["2026-10-20", "2026-10-22"]]); expect(both.drawn.slice(0, 5)).toEqual([undefined, undefined, undefined, 0, 0]); expect(both.lines).toContain("Other visits from before 23 October 2026 are deleted, and no totals of them were kept. These numbers are without them.");
+    await dropTotals("s1"); const { told, board, drawn } = await over("2026-10-20", "2026-11-21"); expect(told.lost).toEqual([["2026-10-20", "2026-11-21"]]); expect(board.totals.visitors).toBeUndefined(); expect(drawn.every(n => n === undefined)).toBe(true);
+  });
 });

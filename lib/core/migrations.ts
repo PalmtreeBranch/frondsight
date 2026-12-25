@@ -1151,6 +1151,8 @@ alter table frondsight.sites add column usual real[], add column removing jsonb;
     sql: /* sql */ `
 -- Visits from before gone_until are gone, or going right now, and the totals of those days take their place. It is a moment and not a day, so another time zone changes nothing about it.
 alter table frondsight.sites add column gone_until timestamptz;
+-- Visits from before lost_until are gone too, and not every one of those days has totals. Who came on the others is not known, which is not the same as nobody.
+alter table frondsight.sites add column lost_until timestamptz;
 -- redo_from: totals of finished days whose visits are still there have to be made anew from this day on. Only the row 'own' has it.
 alter table frondsight.imports add column redo_from date;
 -- Who may see a total of an event: null for everybody. A shared page tells only what the browser sent, and what a payment or a subscription told is for whoever may see accounts.
@@ -1192,6 +1194,9 @@ create constraint trigger redo_totals_gone after delete on frondsight.events def
 create constraint trigger redo_totals_left_out after update of excluded on frondsight.accounts deferrable initially deferred for each row when (old.excluded is distinct from new.excluded) execute function frondsight.redo_totals();
 -- Every day is cut anew.
 create constraint trigger redo_totals_zone after update of timezone on frondsight.sites deferrable initially deferred for each row when (old.timezone is distinct from new.timezone) execute function frondsight.redo_totals();
+-- Until now nothing was written down when visits went. Where they reach right up to the day from which they are kept, there were older ones.
+update frondsight.sites s set lost_until = now() - make_interval(months => s.retention_months) where s.retention_months > 0
+  and exists (select 1 from frondsight.sessions v where v.site_id = s.id and v.started_at < now() - make_interval(months => s.retention_months) + interval '2 days');
 `,
   },
 ];
