@@ -42,7 +42,7 @@ export const listOf = (command: Command, setting: string) => LISTS[setting === "
 /** What a setting is called where it stands without its name in front. */
 export const nounOf = (command: Command, setting: string): string => listOf(command, setting)?.what.split(" ").at(-1) ?? clean(setting).replace(/_id$/, "");
 /** A sentence of the server with its names as commands: "list_events gives the names there are" is no help to somebody who types `events`. */
-export const inWords = (text: string, all: Command[]): string => text.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => { const one = all.find(command => command.name === name); return one ? `frondsight ${shortOf(one, all)}` : name; });
+export const inWords = (text: string, all: Command[]): string => text.replace(/\b([a-z]+(?:_[a-z]+)+)(?: with by=([\w:]+))?/g, (whole, name: string, by?: string) => { const one = all.find(command => command.name === name); return one ? `frondsight ${shortOf(one, all)}${by ? `${firstOf(one) === "by" ? "" : " --by"} ${by}` : ""}` : whole; });
 export const words = (all: Command[]): string[] => [...new Set([...all.map(one => wordOf(one, all)), ...Object.entries(SHORT).filter(([, { name }]) => all.some(one => one.name === name)).map(([word]) => word)])];
 
 /** What the first word behind a command fills, where that is not the first setting that it needs. */
@@ -71,7 +71,7 @@ export const ALWAYS: Record<string, { takes?: string; says: string; only?: Comma
   out: { takes: "FILE", says: "Into a file instead of the screen" }, dry: { says: "Say what would happen and change nothing", only: "change" }, yes: { says: "Do not ask, for scripts" }, file: { takes: "FILE", says: "The settings from a file with one JSON object, - for standard input", only: "change" }, help: { says: "What this command answers and takes" },
 };
 export interface Typed { given: Record<string, unknown>; always: { site?: string; json?: true; csv?: true; list?: string; out?: string; dry?: true; yes?: true; file?: string; help?: true } }
-const same = (name: string) => name.toLowerCase().replace(/[-_]/g, ""), kinds = ({ type }: Setting) => [type ?? "string"].flat();
+const EMPTY = " [] is an empty list.", same = (name: string) => name.toLowerCase().replace(/[-_]/g, ""), kinds = ({ type }: Setting) => [type ?? "string"].flat();
 const near = (name: string, known: string[]) => { const one = meant(name, known); return one ? ` Did you mean --${hyphens(one)}?` : ""; };
 
 let taken = false;
@@ -86,7 +86,7 @@ function valueOf(name: string, setting: Setting, text: string): unknown {
   if (text === "null" && type.includes("null")) return null;
   if (setting.writeOnly && !/^(?:-|@.+)$/.test(text)) no(`is a secret, and a secret in a command stays in the history of your shell. Give it through standard input with ${option} -, or from a file with ${option} @FILE.`);
   const long = setting.writeOnly || type.includes("array") || type.includes("object"), whole = long && text === "-" ? contents("-") : long && text.startsWith("@") ? contents(text.slice(1)) : text;
-  if (!whole) no("got nothing.");
+  if (!whole) no(`got nothing.${type.includes("array") ? EMPTY : ""}`);
   if (type.includes("integer")) {
     const { minimum = -Infinity, maximum = Infinity } = setting, number = Number(whole); if (!/^-?\d{1,15}$/.test(whole)) no("must be a whole number.");
     if (number < minimum || number > maximum) no(maximum < Infinity ? `goes from ${Math.max(minimum, 0)} to ${maximum}.` : `begins at ${minimum}.`); return number;
@@ -94,6 +94,8 @@ function valueOf(name: string, setting: Setting, text: string): unknown {
   if (type.includes("boolean")) { if (!/^(?:true|false|yes|no|on|off)$/.test(whole)) no("is true or false."); return ["true", "yes", "on"].includes(whole); }
   if (type.includes("array") && setting.items?.type === "string" && !whole.startsWith("[")) {
     const all = whole.split(/(?<!\\),/).map(one => one.replaceAll("\\,", ",").trim()).filter(Boolean), { enum: known } = setting.items, strange = known && all.find(one => !known.includes(one));
+    // An empty list can mean that nobody gets a message any more, so commas alone, as from empty variables in a script, are not taken for one.
+    if (!all.length) no(`names nothing.${EMPTY}`);
     if (strange !== undefined) no(`knows no ${JSON.stringify(clean(strange))}. It takes ${known!.join(", ")}, with commas between them.`); return all;
   }
   if (type.includes("array") || type.includes("object")) try { return JSON.parse(whole); } catch { no(`must be ${type.includes("array") ? "a list" : "an object"} as JSON, for example from a file: ${option} @FILE.`); }
@@ -121,7 +123,7 @@ export function typed(command: Command, more: readonly string[], start: Record<s
       const said = at >= 0 ? more[i].slice(at + 1) : !own && /^(?:true|false)$/.test(more[i + 1] ?? "") ? more[++i] : "true"; if (own) always[name] = true; else given[name] = valueOf(name, settings[name], said); continue;
     }
     const value = at >= 0 ? more[i].slice(at + 1) : more[i + 1]?.startsWith("--") ? undefined : more[++i];
-    if (value === undefined || !value.trim()) throw new Stop(2, `--${hyphens(asked)} needs something behind it.`);
+    if (value === undefined || !value.trim()) throw new Stop(2, `--${hyphens(asked)} needs something behind it.${!own && !narrows && kinds(settings[name]).includes("array") ? EMPTY : ""}`);
     if (narrows) narrow(name === "filter" ? value : `${name}=${value}`); else if (own) always[name] = value; else given[name] = valueOf(name, settings[name], value);
   }
   if (always.help) return { given, always };

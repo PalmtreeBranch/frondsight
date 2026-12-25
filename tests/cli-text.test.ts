@@ -56,7 +56,14 @@ describe("what stands behind a command", () => {
     for (const text of ["country=,", "country= , ", "page~,"]) expect(wrong(() => filterIn(text)), text).toBe(`2: The filter ${JSON.stringify(text)} names nothing.`); expect(wrong(() => read("sources", "--country", ","))).toMatch(/names nothing/);
     expect(wrong(() => read("make-share", "Board", "web,visitors"))).toMatch(/^2: --shows knows no "visitors"\. It takes web, /); expect(wrong(() => read("make-share", "Board", "web", "--password", "open-sesame"))).toMatch(/history of your shell/); expect(read("change-share", "x", "--password", "null").given).toEqual({ id: "x", password: null });
   });
-  it("calls reports by their commands in what the server says", () => { expect(inWords("Ask list_events, run_funnel or get_nothing, with window_hours.", ALL)).toBe("Ask frondsight events, frondsight funnel or get_nothing, with window_hours."); });
+  it("takes an empty list for one only when it is written out", () => {
+    // Nobody would get a message any more, and every bot would be counted, because a variable was empty.
+    for (const text of [",", " , "]) { expect(wrong(() => read("save-delivery", text)), text).toBe("2: --to names nothing. [] is an empty list."); expect(wrong(() => read("save-bots", "--off", text)), text).toBe("2: --off names nothing. [] is an empty list."); }
+    expect(wrong(() => read("save-delivery", ""))).toBe("2: --to got nothing. [] is an empty list."); expect(wrong(() => read("save-bots", "--off", ""))).toBe("2: --off needs something behind it. [] is an empty list.");
+    expect(read("save-delivery", "[]").given).toEqual({ to: [] }); expect(read("save-bots", "--off", "[]").given).toEqual({ off: [] });
+    const look = { colour: false, takes: [], site: "example.com" }; expect(draw({ to: [] }, { ...look, changed: true })).toBe("example.com\n\nto  none"); expect(draw({ rows: [] }, look)).toContain("Nothing here.");
+  });
+  it("calls reports by their commands in what the server says", () => { expect(inWords("Ask list_events, run_funnel or get_nothing, with window_hours.", ALL)).toBe("Ask frondsight events, frondsight funnel or get_nothing, with window_hours."); expect(inWords("get_breakdown with by=utm_source gives the values there are.", ALL)).toBe("frondsight breakdown utm_source gives the values there are."); });
   it("narrows by the names that the server knows", () => {
     expect([...FILTERS].sort()).toEqual([...FILTER_KEYS].sort());
     expect(filterIn("account:plan!=Pro")).toEqual(["account:plan.not", ["Pro"]]); expect(filterIn("account:plan.not=x")).toEqual(["account:plan.not.is", ["x"]]);

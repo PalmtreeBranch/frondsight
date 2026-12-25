@@ -3,7 +3,7 @@ import { broken, clean, cut, left, right, wide } from "./text.ts";
 
 /** One drawing for all reports, by what the answer holds, so that a new report needs no new program. Only a funnel has bars. */
 export interface Look {
-  /** The columns of the screen. A pipe has none, and gets everything uncut. */ width?: number; colour: boolean; /** Which site it is about, as people call it, and its time zone for an answer that names none. */ site?: string; zone?: string; /** What the answer was narrowed by. */ only?: string;
+  /** The columns of the screen. A pipe has none, and gets everything uncut. */ width?: number; colour: boolean; /** Which site it is about, as people call it, and its time zone for an answer that names none. */ site?: string; zone?: string; /** What the answer was narrowed by. */ only?: string; /** Whether something was changed, so that a list that is empty now is the answer. */ changed?: boolean;
   /** Which list of the answer, instead of all of it. */ list?: string; /** What the command takes, for the word on how to see more. */ takes: readonly string[]; /** The limit that was asked for, and the largest that the server takes. */ limit?: number; most?: number; page?: number;
 }
 type Row = Record<string, unknown>;
@@ -183,7 +183,7 @@ export function draw(answer: unknown, look: Look): string {
   if (look.list !== undefined) { const rows = lists.get(look.list); if (rows) parts.push(table(rows, look, zone)); }
   else if (Array.isArray(answer)) { if (isRows(answer)) parts.push(table(answer, look, zone)); else if (answer.length) parts.push(answer.map(one => text("", one, zone))); }
   else part("", "", whole);
-  if (!parts.some(lines => lines.length)) parts.push([period ? "Nothing in this period." : "Nothing here."]);
+  if (!parts.some(lines => lines.length)) parts.push(look.changed && Object.keys(whole).length ? facts(Object.keys(whole).map(name => [name, "none"])) : [period ? "Nothing in this period." : "Nothing here."]);
 
   const rows = main !== undefined && look.list === undefined ? lists.get(main)! : [], end: string[] = [...notes];
   const { limit = 0, most = Infinity, page = 1, takes } = look, count = rows.length, total = typeof whole.total === "number" && takes.includes("limit") && whole.total > count ? whole.total : undefined;

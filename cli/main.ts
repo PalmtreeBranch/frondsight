@@ -121,7 +121,7 @@ async function work(command: Command, given: Record<string, unknown>, always: Ty
   const { server } = mine, site = command.place ? undefined : await siteFor(always.site, mine);
   if (command.place && Array.isArray(given.sites)) given.sites = (await Promise.all(given.sites.map(one => siteFor(String(one), mine)))).map(one => one!.id);
   await byName(command, given, mine, site);
-  const look = { width: always.out ? undefined : columns(), colour: !always.out && !!stdout.isTTY && !env.NO_COLOR && env.TERM !== "dumb", site: site && sayOf(site, mine.list.sites), zone: site?.timezone, takes: Object.keys(command.settings), limit: given.limit as number | undefined, most: command.settings.limit?.maximum, page: given.page as number | undefined, only: command.kind === "report" ? narrowed(given.filters, given.segment) : undefined };
+  const look = { width: always.out ? undefined : columns(), colour: !always.out && !!stdout.isTTY && !env.NO_COLOR && env.TERM !== "dumb", site: site && sayOf(site, mine.list.sites), zone: site?.timezone, takes: Object.keys(command.settings), limit: given.limit as number | undefined, most: command.settings.limit?.maximum, page: given.page as number | undefined, changed: command.kind === "change", only: command.kind === "report" ? narrowed(given.filters, given.segment) : undefined };
   // The server wants the name written out also when nothing would go.
   if (always.dry) { given.dry = true; if (command.required.includes("confirm")) given.confirm ??= site?.name; }
   else if (command.kind === "change" && command.destroys) {
@@ -146,7 +146,10 @@ async function work(command: Command, given: Record<string, unknown>, always: Ty
   else if (always.csv) {
     if (bare) tell("The list is empty."); text = bare ? "" : csv(list === undefined ? pairs(answer.value) : lists.get(list)!); const others = [...lists.keys()].filter(name => name !== list);
     if (others.length && !bare && always.list === undefined) tell(`This is the list ${clean(list)}. Also there: ${others.map(clean).join(", ")}. Choose with --list.`);
-  } else text = draw(answer.value, { ...look, list: always.list });
+  } else {
+    // Why nothing came is told with the name of the report that knows better.
+    const { nothingFits } = Object(answer.value); text = draw(typeof nothingFits === "string" ? { ...answer.value, nothingFits: inWords(nothingFits, mine.list.commands) } : answer.value, { ...look, list: always.list });
+  }
   if (!always.out) return print(text);
   try { writeAside(always.out, text.endsWith("\n") ? text : `${text}\n`); } catch (error) { throw new Stop(2, `${clean(always.out)} cannot be written (${(error as NodeJS.ErrnoException).code ?? "unknown"}).`); }
   tell(`Written to ${clean(always.out)}.`);

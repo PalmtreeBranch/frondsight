@@ -95,7 +95,9 @@ describe("signing in with a browser", () => {
   it("does what an app may, with names in place of ids, and says what needs a key", async () => {
     const member = await shop(), dir = folder(), f = (...words: string[]) => run(dir, words, { FRONDSIGHT_SITE: "example.com" }); await login(dir, allow(member, ["read", "manage"]));
     const steps = ["--steps", '[{"page":"/pricing"},{"event":"signup"}]']; expect(await f("save-funnel", "--name", "To paid", ...steps, "--dry")).toMatchObject({ code: 0, err: expect.stringContaining("Nothing was changed.") }); expect(await sql("select 1 from frondsight.funnels")).toEqual([]);
-    expect(await f("save-funnel", "--name", "To paid", ...steps)).toMatchObject({ code: 0, err: "" }); expect(await f("funnel", "To paid", "--country", "SE")).toMatchObject({ code: 0, out: expect.stringMatching(/^example\.com, .*\nOnly country SE\n/) }); expect((await f("event", "nothing")).err).toContain("frondsight events gives the names there are.");
+    expect(await f("save-funnel", "--name", "To paid", ...steps)).toMatchObject({ code: 0, err: "" }); expect(await f("funnel", "To paid", "--country", "SE")).toMatchObject({ code: 0, out: expect.stringMatching(/^example\.com, .*\nOnly country SE\n/) });
+    await visit("/pricing");
+    expect((await f("pages", "--country", "NO")).out).toMatch(/Without country it is .* frondsight breakdown country gives the values there are\./); expect((await f("event", "nothing")).err).toContain("frondsight events gives the names there are.");
     expect(await f("delete-funnel", "To paid")).toMatchObject({ code: 2 }); expect(await f("delete-funnel", "To paid", "--yes")).toMatchObject({ code: 0 }); expect(await sql("select 1 from frondsight.funnels")).toEqual([]); expect((await f("delete-site", "--yes")).err).toMatch(/need a key/);
     expect((await f("sites")).out).toContain("blog.example.com"); expect((await f("sites", "--site", "example.com")).code).toBe(2);
   });
@@ -168,9 +170,11 @@ describe("changes", () => {
     await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); const f = await all("read"); for (const words of [["help", "toString"], ["constructor", "--help"], ["valueOf"]]) expect(await f(...words), words.join(" ")).toMatchObject({ code: 2, out: "", err: expect.stringContaining("There is no command") });
   });
   it("saves and deletes alerts, segments and names of events", async () => {
-    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); await visit("/a", "signup"); const f = await all("read", "manage", "money");
+    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); await visit("/a", "signup"); const f = await all("read", "manage", "money", "share");
     expect(await f("save-alert", "Paid", "--kind", "payment")).toMatchObject({ code: 0, err: "" }); expect(await f("switch-alert", "Paid", "off")).toMatchObject({ code: 0 }); expect(await count("alert_rules", "not enabled")).toBe(1); expect(await f("delete-alert", "Paid", "--yes")).toMatchObject({ code: 0 }); expect(await count("alert_rules")).toBe(0);
     expect(await f("save-segment", "Nordic", "--country", "SE,NO")).toMatchObject({ code: 0, err: "" }); expect((await f("pages", "--segment", "Nordic")).out).toContain("Only segment Nordic\n"); expect(await f("delete-segment", "Nordic", "--yes")).toMatchObject({ code: 0 }); expect(await count("segments")).toBe(0);
+    // A list that is empty now is what was done, and not an answer without anything in it.
+    expect(await f("save-delivery", "[]")).toMatchObject({ code: 0, out: "example.com, Europe/Stockholm\n\nto  none\n" });
     expect(await f("name-event", "signup", "--title", "Signed up")).toMatchObject({ code: 0 }); expect((await f("events")).out).toContain("Signed up"); expect(await f("hide-event", "signup")).toMatchObject({ code: 0 }); expect((await f("events")).out).not.toContain("Signed up");
   });
   it("looks after keys and people by name and address", async () => {
