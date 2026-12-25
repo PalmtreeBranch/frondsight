@@ -20,7 +20,7 @@ const ALL = Object.keys(SHOWS) as Shows[], DAYS = Object.keys(ENDS).filter(days 
 const ID = { id: text("Which page, by its id from list_shares.") }, FIELDS = {
   name: text("What your team calls it, up to 60 letters. Whoever opens the page does not see it."),
   shows: { type: "array", items: { type: "string", enum: ALL }, description: `What the page shows. ${ALL.map(key => `${key}: ${SHOWS[key].label.toLowerCase()}${NEEDS[key] ? `, only together with ${NEEDS[key]}` : ""}.`).join(" ")}` },
-  password: { type: ["string", "null"], description: "What somebody has to type before they see it, 8 letters or more. Null for none. It can be set and never read." },
+  password: { type: ["string", "null"], writeOnly: true, format: "password", description: "What somebody has to type before they see it, 8 letters or more. Null for none. It can be set and never read." },
 };
 const LASTS = `How many days it works from now: ${DAYS.join(", ")}. Null until somebody ends it.`;
 const GONE = "No shared page has that id. list_shares gives the ids there are.";

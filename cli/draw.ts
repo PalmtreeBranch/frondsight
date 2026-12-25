@@ -3,8 +3,8 @@ import { broken, clean, cut, left, right, wide } from "./text.ts";
 
 /** One drawing for all reports, by what the answer holds, so that a new report needs no new program. Only a funnel has bars. */
 export interface Look {
-  /** The columns of the screen. A pipe has none, and gets everything uncut. */ width?: number; colour: boolean; /** Which site it is about, when the answer does not say so. */ site?: string;
-  /** Which list of the answer, instead of all of it. */ list?: string; /** What the command takes, for the word on how to see more. */ takes: readonly string[]; /** The limit that was asked for. */ limit?: number;
+  /** The columns of the screen. A pipe has none, and gets everything uncut. */ width?: number; colour: boolean; /** Which site it is about, as people call it, and its time zone for an answer that names none. */ site?: string; zone?: string; /** What the answer was narrowed by. */ only?: string;
+  /** Which list of the answer, instead of all of it. */ list?: string; /** What the command takes, for the word on how to see more. */ takes: readonly string[]; /** The limit that was asked for, and the largest that the server takes. */ limit?: number; most?: number; page?: number;
 }
 type Row = Record<string, unknown>;
 const isRow = (value: unknown): value is Row => !!value && typeof value === "object" && !Array.isArray(value), isRows = (value: unknown): value is Row[] => Array.isArray(value) && value.length > 0 && value.every(isRow);
@@ -14,7 +14,7 @@ export const said = (name: string): string => clean(name).replace(/([a-z\d])([A-
 const title = (name: string) => { const text = said(name); return text.charAt(0).toUpperCase() + text.slice(1); };
 
 /** What the names of numbers say about them. A test holds this against the reference of the API. */
-export const isShare = (name: string): boolean => /^(?:share(?:Of|With)[A-Z]\w*|share|rate|\w+Rate)$/.test(name);
+export const isShare = (name: string): boolean => /^(?:share(?:Of|With)[A-Z]\w*|share|rate|average|\w+Rate)$/.test(name);
 export const isPercent = (name: string): boolean => /^(?:percent[A-Z]\w*|\w+Percent|fromPrevious|fromStart)$/.test(name);
 export const isSeconds = (name: string): boolean => /^(?:duration|open|seconds[A-Z]\w*|\w+Seconds)$/.test(name);
 /** 3 days 13 h, 33 min, 12 s: the two largest parts, as nobody wants more of a usual time. */
@@ -36,7 +36,7 @@ function text(name: string, value: unknown, zone?: string): string {
   if (typeof value === "boolean") return value ? "yes" : "no";
   if (typeof value === "number") return name === "id" ? String(value) : isShare(name) ? `${plain(Math.round(value * 1000) / 10)}%` : isPercent(name) ? `${plain(value)}%` : isSeconds(name) ? lasting(value) : plain(value);
   if (typeof value === "string") return MOMENT.test(value) ? moment(value, zone) : clean(value);
-  if (Array.isArray(value)) return value.map(one => (isRow(one) ? clean(nameOf(one) ?? text("", one, zone)) : text(name, one, zone))).join(name === "steps" ? " > " : typeof value[0] === "number" ? " " : ", ");
+  if (Array.isArray(value)) return value.map(one => (isRow(one) ? clean(nameOf(one) ?? text("", one, zone)) : text(name, one, zone))).join(name === "steps" ? " > " : typeof value[0] === "number" ? " " : isRow(value[0]) && !nameOf(value[0]) ? "; " : ", ");
   return Object.entries(value as Row).filter(([, one]) => one !== null && one !== undefined && !(Array.isArray(one) && !one.length)).map(([key, one]) => `${said(key)} ${text(key, one, zone)}`).join(", ");
 }
 
@@ -57,30 +57,34 @@ const isId = (name: string) => /^id$|_id$|Id$/.test(name);
 interface Column { name: string; head: string; cells: string[]; number: boolean; width: number }
 function columnsOf(rows: Row[], zone?: string): Column[] {
   const names = [...new Set(rows.flatMap(row => Object.keys(row)))].filter(name => rows.some(row => row[name] !== null && row[name] !== undefined && !(Array.isArray(row[name]) && !(row[name] as unknown[]).length)));
-  // The name of a row comes first, and an id, which only the next command needs, last.
-  const lead = NAMES.find(name => names.includes(name)) ?? names.find(name => !isId(name)) ?? names[0];
+  // The name of a row comes first, and an id, which only the next command needs, last. Accounts are called by their id.
+  const lead = NAMES.find(name => names.includes(name)) ?? (names.includes("id") && !names.includes("at") ? "id" : names.find(name => !isId(name)) ?? names[0]);
   return [lead, ...names.filter(name => name !== lead && !isId(name)), ...names.filter(name => name !== lead && isId(name))].filter(name => name !== undefined).map(name => {
     const cells = rows.map(row => text(name, row[name], zone)), head = said(name);
     return { name, head, cells, number: name !== "id" && rows.every(row => row[name] === null || row[name] === undefined || typeof row[name] === "number"), width: Math.max(wide(head), ...cells.map(wide)) };
   });
 }
+/** So wide a column of a pipe is made to stand in line. A single long cell would push everything behind it far away. */
+const PIPE = 80;
 function table(rows: Row[], look: Look, zone?: string): string[] {
   const all = columnsOf(rows, zone), { width } = look; if (!all.length) return [];
   const bold = (line: string) => (look.colour ? `\x1b[1m${line}\x1b[22m` : line);
   const put = (shown: Column[]) => {
-    const line = (pick: (column: Column) => string) => shown.map((column, i) => (column.number ? right : i === shown.length - 1 ? (one: string) => one : left)(cut(pick(column), column.width), column.width)).join("  ").trimEnd();
+    const line = (pick: (column: Column) => string) => shown.map((column, i) => (column.number ? right : i === shown.length - 1 ? (one: string) => one : left)(width === undefined ? pick(column) : cut(pick(column), column.width), column.width)).join("  ").trimEnd();
     return [bold(line(({ head }) => head)), ...rows.map((_, i) => line(({ cells }) => cells[i]))];
   };
-  if (width === undefined) return put(all);
+  if (width === undefined) return put(all.map(column => ({ ...column, width: Math.min(column.width, PIPE) })));
   // On a narrow screen each row becomes a few lines.
-  if (width < 60) return rows.flatMap((_, i) => [bold(cut(all[0].cells[i], width)), ...broken(all.slice(1).filter(({ cells }) => cells[i] !== "–").map(({ head, cells }) => `${head} ${cells[i]}`).join(", ").replace(/(\S) (?=\S+(?:,|$))/g, "$1\u00a0"), width - 2).split("\n").filter(Boolean).map(line => cut(`  ${line.replaceAll("\u00a0", " ")}`, width))]);
-  const [lead, ...others] = all.map((column, i) => ({ ...column, width: Math.min(column.width, i ? 30 : Math.max(16, Math.floor(width * 0.4))) }));
+  if (width < 60) return rows.flatMap((_, i) => [bold(cut(all[0].cells[i], width)), ...broken(all.slice(1).filter(({ cells }) => cells[i] !== "–").map(({ head, cells }) => `${head} ${cells[i].includes("://") ? cells[i] : cut(cells[i], width * 2)}`).join(", ").replace(/(\S) (?=\S+(?:,|$))/g, "$1\u00a0"), width - 2).split("\n").filter(Boolean).map(line => { const whole = `  ${line.replaceAll("\u00a0", " ")}`; return whole.includes("://") ? whole : cut(whole, width); })]);
+  // An id that is cut opens nothing.
+  const [lead, ...others] = all.map((column, i) => ({ ...column, width: Math.min(column.width, i ? (isId(column.name) || column.name === "account" ? 40 : 30) : Math.max(16, Math.floor(width * 0.4))) }));
   const rank = ({ name }: Column) => { const at = FIRST.indexOf(name); return at >= 0 ? at : FIRST.length + others.findIndex(one => one.name === name) + (isId(name) ? 100 : 0); };
   const stays = new Set<string>(); let room = width - lead.width;
   for (const column of [...others].sort((a, b) => rank(a) - rank(b))) if (column.width + 2 <= room) { stays.add(column.name); room -= column.width + 2; }
   // What is left over goes to the names.
   const gone = others.filter(({ name }) => !stays.has(name)), wider = { ...lead, width: Math.min(all[0].width, lead.width + room) };
-  return [...put([wider, ...others.filter(({ name }) => stays.has(name))]), ...(gone.length ? broken(`Not shown: ${gone.map(({ head }) => head).join(", ")}. Make the window wider, or use --csv.`, width).split("\n") : [])];
+  const choose = [lead.name, (gone.find(({ name }) => name === "id") ?? gone[0])?.name].map(clean).join(",");
+  return [...put([wider, ...others.filter(({ name }) => stays.has(name))]), ...(gone.length ? broken(`Not shown: ${gone.map(({ head }) => head).join(", ")}. Make the window wider,${look.takes.includes("fields") ? ` choose with --fields ${choose},` : ""} or use --csv.`, width).split("\n") : [])];
 }
 
 /* Funnels */
@@ -100,6 +104,13 @@ function funnel(steps: Row[], answer: Row, look: Look): string[] {
 }
 
 /* The whole answer */
+
+const SIGNS: Record<string, string> = { "": "", is: "", not: "not ", has: "with ", hasnt: "without ", least: "at least ", most: "at most " };
+/** What an answer was narrowed by, in words. Without it, the numbers of one country look like those of all, a day later or in a file. */
+export function narrowed(filters: unknown, segment: unknown): string | undefined {
+  const all = Object.entries(isRow(filters) ? filters : {}).map(([key, values]) => { const at = key.lastIndexOf("."), sign = at > 0 && Object.hasOwn(SIGNS, key.slice(at + 1)) ? key.slice(at + 1) : ""; return `${clean(sign ? key.slice(0, at) : key)} ${SIGNS[sign]}${[values].flat().map(clean).join(" or ")}`; });
+  if (typeof segment === "string") all.push(`segment ${clean(segment)}`); return all.length ? `Only ${all.join("; ")}` : undefined;
+}
 
 const day = (at: Date, zone?: string, year = true) => at.toLocaleDateString("en-GB", { timeZone: zone, day: "numeric", month: "long", ...(year ? { year: "numeric" } : {}) });
 /** The days of a period. Its end is the first moment that is no longer in it, or a day of its own. */
@@ -122,20 +133,20 @@ export const mainOf = (lists: Map<string, Row[]>): string | undefined => MAIN.fi
 const HEAD = new Set(["site", "currency", "timezone", "period", "open", "units", "per", "leftOut", "more", "next", "truncated", "small"]);
 const isSentence = (value: unknown): value is string => typeof value === "string" && value.length > 24 && /[.!?]$/.test(value) && value.includes(" ");
 export function draw(answer: unknown, look: Look): string {
-  const whole = isRow(answer) ? answer : {}, period = isRow(whole.period) ? whole.period : undefined, zone = [period?.timezone, whole.timezone].find(one => typeof one === "string") as string | undefined, width = look.width;
+  const whole = isRow(answer) ? answer : {}, period = isRow(whole.period) ? whole.period : undefined, zone = [period?.timezone, whole.timezone].find(one => typeof one === "string") as string | undefined ?? look.zone, width = look.width;
   const bold = (line: string) => (look.colour ? `\x1b[1m${line}\x1b[22m` : line), dim = (line: string) => (look.colour ? `\x1b[2m${line}\x1b[22m` : line), wrap = (line: string) => (width === undefined ? line : broken(line, width));
   const parts: string[][] = [], notes: string[] = [];
-  const top = [typeof whole.site === "string" ? whole.site : look.site, period && daysOf(period, zone), zone, whole.currency].filter(Boolean).map(clean).join(", ");
+  const top = [look.site ?? (typeof whole.site === "string" ? whole.site : undefined), period && daysOf(period, zone), zone, whole.currency].filter(Boolean).map(clean).join(", ");
   const lists = listsOf(answer), main = mainOf(lists);
   let compared = false;
 
   function facts(rows: [name: string, value: unknown, before?: unknown][]): string[] {
-    const lines = rows.map(([name, value, before]) => { const more = typeof value === "number" && typeof before === "number" && before > 0 ? Math.round(((value - before) / before) * 100) : undefined; if (more !== undefined) compared = true; return { label: said(name), value: isNumbers(value) && value.length > 5 ? blocks(value, width && width - 30) : text(name, value, zone), number: typeof value === "number", change: more === undefined ? "" : `${more > 0 ? "+" : ""}${plain(more)}%` }; });
+    const lines = rows.map(([name, value, before]) => { const more = typeof value === "number" && typeof before === "number" && before > 0 ? Math.round(((value - before) / before) * 100) : undefined; if (more !== undefined) compared = true; return { label: said(name), value: isNumbers(value) && value.length > 12 ? blocks(value, width && width - 30) : text(name, value, zone), number: typeof value === "number", change: more === undefined ? "" : `${more > 0 ? "+" : ""}${plain(more)}%` }; });
     const label = Math.min(width ? Math.floor(width / 2) : Infinity, Math.max(...lines.map(line => wide(line.label)))), numbers = Math.max(0, ...lines.filter(line => line.number).map(line => wide(line.value))), change = Math.max(...lines.map(line => line.change.length));
     return lines.map(line => { const start = `${left(cut(line.label, label), label)}  `; return line.number ? `${start}${right(line.value, numbers)}${line.change ? `  ${dim(right(line.change, change))}` : ""}` : start + (width === undefined ? line.value : cut(line.value, Math.max(10, width - wide(start)))); });
   }
   /** What a part of the answer holds: single values together, then its lists and what lies deeper. */
-  function part(name: string, row: Row, before?: Row): void {
+  function part(name: string, path: string, row: Row, before?: Row): void {
     const single: [string, unknown, unknown?][] = [], later: (() => void)[] = [], outer = !name;
     for (const [key, value] of Object.entries(row)) {
       const base = key === "before" ? ["totals", "total", "count"].find(one => one in row) : key.endsWith("Before") ? key.slice(0, -6) || undefined : undefined;
@@ -144,12 +155,13 @@ export function draw(answer: unknown, look: Look): string {
       if (isSentence(value)) notes.push(clean(value));
       else if (isFunnel(value)) later.push(() => parts.push(funnel(value, row, look)));
       else if (isRows(value)) later.push(() => {
-        const at = ["at", "day"].find(one => typeof value[0][one] === "string"), figures = at && value.length > 4 && key === "series" ? Object.keys(value[0]).filter(one => value.some(point => typeof point[one] === "number")) : [];
-        // A long line of days is a small chart. --list shows each of them.
-        if (figures.length) { const shown = [figures[0], ...["customers", "revenue", "count"].filter(one => one !== figures[0] && figures.includes(one))], label = Math.max(...shown.map(one => wide(said(one)))); parts.push([bold(`${title(key)}${typeof row.per === "string" ? `, by ${clean(row.per)}` : ""}`), ...shown.map(one => { const points = value.map(point => (typeof point[one] === "number" ? point[one] as number : null)); return `${left(said(one), label)}  ${blocks(points, width && Math.max(10, width - label - 20))}  most ${text(one, Math.max(0, ...points.map(point => point ?? 0)))}`; }), dim(`--list ${key} shows each.`)]); return; }
+        // A long line of days without words in it is a small chart. --list shows each of them.
+        const dated = value.length > 4 && ["at", "day", "date"].some(one => typeof value[0][one] === "string") && value.every(point => Object.entries(point).every(([one, is]) => typeof is !== "string" || ["at", "day", "date"].includes(one)));
+        const figures = dated ? Object.keys(value[0]).filter(one => value.some(point => typeof point[one] === "number")) : [];
+        if (figures.length) { const shown = [figures[0], ...["customers", "paying", "revenue", "count"].filter(one => one !== figures[0] && figures.includes(one))], label = Math.max(...shown.map(one => wide(said(one)))); parts.push([bold(`${called}${typeof row.per === "string" ? `, by ${clean(row.per)}` : ""}`), ...shown.map(one => { const points = value.map(point => (typeof point[one] === "number" ? point[one] as number : null)); return `${left(said(one), label)}  ${blocks(points, width && Math.max(10, width - label - 20))}  most ${text(one, Math.max(0, ...points.map(point => point ?? 0)))}`; }), dim(`--list ${path}${key} shows each.`)]); return; }
         parts.push([...(lists.size === 1 ? [] : [bold(called)]), ...table(value, look, zone)]);
       });
-      else if (isRow(value)) { if (outer || Object.values(value).some(one => isRows(one) || isRow(one))) later.push(() => part(called, value, isRow(old) ? old : undefined)); else single.push([key, value]); }
+      else if (isRow(value)) { if (outer || Object.values(value).some(one => isRows(one) || isRow(one))) later.push(() => part(called, `${path}${key}.`, value, isRow(old) ? old : undefined)); else single.push([key, value]); }
       else single.push([key, value, old]);
     }
     const known = single.filter(([, value]) => value !== null);
@@ -160,16 +172,21 @@ export function draw(answer: unknown, look: Look): string {
 
   if (look.list !== undefined) { const rows = lists.get(look.list); if (rows) parts.push(table(rows, look, zone)); }
   else if (Array.isArray(answer)) { if (isRows(answer)) parts.push(table(answer, look, zone)); else if (answer.length) parts.push(answer.map(one => text("", one, zone))); }
-  else part("", whole);
+  else part("", "", whole);
   if (!parts.some(lines => lines.length)) parts.push([period ? "Nothing in this period." : "Nothing here."]);
 
   const rows = main !== undefined && look.list === undefined ? lists.get(main)! : [], end: string[] = [...notes];
-  const longer = whole.more === true || whole.truncated === true || typeof whole.next === "string" || typeof whole.next === "number" || (look.limit !== undefined && rows.length === look.limit);
-  if (longer && main) end.push(`${plain(rows.length)} rows.${look.takes.includes("limit") && rows.length < 1_000 ? ` --limit ${Math.min(1_000, Math.max(100, rows.length * 4))} shows more.` : " There are more."}${look.takes.includes("after") && whole.next !== undefined && whole.next !== null ? ` --after ${clean(whole.next)} goes on.` : ""}`);
+  const { limit = 0, most = Infinity, page = 1, takes } = look, count = rows.length, total = typeof whole.total === "number" && takes.includes("limit") && whole.total > count ? whole.total : undefined;
+  const longer = whole.more === true || whole.truncated === true || typeof whole.next === "string" || typeof whole.next === "number" || (total !== undefined && page === 1), closed = whole.more === false || whole.truncated === false || whole.next === null;
+  const wider = takes.includes("limit") && count < Math.min(1_000, most) ? `--limit ${Math.min(1_000, most, Math.max(100, count * 4))}` : "";
+  if (longer && main) end.push(`${plain(count)}${total === undefined ? "" : ` of ${plain(total)}`} rows.${wider ? ` ${wider} shows more.` : " There are more."}${takes.includes("after") && whole.next !== undefined && whole.next !== null ? ` --after ${clean(whole.next)} goes on.` : total !== undefined && takes.includes("page") ? " --page 2 goes on." : ""}`);
+  // As many as were asked for, and the answer does not say whether that is all.
+  else if (main && limit > 0 && count === limit && !closed) end.push(`${plain(count)} rows, as many as you asked for.${wider ? ` ${wider} shows whether there are more.` : ""}`);
   if (isRow(whole.leftOut) && Array.isArray(whole.leftOut.fields)) end.push(`Without ${whole.leftOut.fields.map(one => said(String(one))).join(", ")}. ${clean(whole.leftOut.why ?? "")}`);
   const against = compared && period && isRow(period.comparedWith) ? daysOf(period.comparedWith, zone) : undefined;
   if (typeof whole.open === "string") end.push(`In the app: ${clean(whole.open)}`);
-  return [...(top ? [wrap(top) + (against ? `\n${dim(wrap(`Compared with ${against}`))}` : "")] : []), ...parts.filter(lines => lines.length).map(lines => lines.join("\n")), ...(end.length ? [end.map(wrap).join("\n")] : [])].join("\n\n");
+  const above = [...(top ? [wrap(top)] : []), ...(look.only ? [wrap(look.only)] : []), ...(against ? [dim(wrap(`Compared with ${against}`))] : [])];
+  return [...(above.length ? [above.join("\n")] : []), ...parts.filter(lines => lines.length).map(lines => lines.join("\n")), ...(end.length ? [end.map(wrap).join("\n")] : [])].join("\n\n");
 }
 
 /** Whether a list is there and has nothing in it, by its name or as the one that the answer is about. */

@@ -1,7 +1,7 @@
 import { build } from "esbuild";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,6 +18,7 @@ import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { GET as reports } from "../app/api/v1/reports/route.ts";
 import { GET as report } from "../app/api/v1/reports/[name]/route.ts";
 import { PROGRAM } from "../cli/file.ts";
+import { makeKey } from "../lib/auth/making.ts";
 import { letIn, readAsk } from "../lib/auth/oauth.ts";
 import type { Right } from "../lib/auth/roles.ts";
 import { VERSION } from "../lib/version.ts";
@@ -86,12 +87,21 @@ describe("signing in with a browser", () => {
     await shop(); const dir = folder(), no = await login(dir, async address => { expect(await (await fetch(`${address.searchParams.get("redirect_uri")}?error=access_denied&state=${address.searchParams.get("state")}`)).text()).toContain("Nothing was connected."); });
     expect(no).toMatchObject({ code: 1, err: expect.stringMatching(/Refused\.\n$/) }); expect(existsSync(kept(dir))).toBe(false);
   });
+  it("does what an app may, with names in place of ids, and says what needs a key", async () => {
+    const member = await shop(), dir = folder(), f = (...words: string[]) => run(dir, words, { FRONDSIGHT_SITE: "example.com" }); await login(dir, allow(member, ["read", "manage"]));
+    const steps = ["--steps", '[{"page":"/pricing"},{"event":"signup"}]']; expect(await f("save-funnel", "--name", "To paid", ...steps, "--dry")).toMatchObject({ code: 0, err: expect.stringContaining("Nothing was changed.") }); expect(await sql("select 1 from frondsight.funnels")).toEqual([]);
+    expect(await f("save-funnel", "--name", "To paid", ...steps)).toMatchObject({ code: 0, err: "" }); expect(await f("funnel", "To paid", "--country", "SE")).toMatchObject({ code: 0, out: expect.stringMatching(/^example\.com, .*\nOnly country SE\n/) }); expect((await f("event", "nothing")).err).toContain("frondsight events gives the names there are.");
+    expect(await f("delete-funnel", "To paid")).toMatchObject({ code: 2 }); expect(await f("delete-funnel", "To paid", "--yes")).toMatchObject({ code: 0 }); expect(await sql("select 1 from frondsight.funnels")).toEqual([]); expect((await f("delete-site", "--yes")).err).toMatch(/need a key/);
+    expect((await f("sites")).out).toContain("blog.example.com"); expect((await f("sites", "--site", "example.com")).code).toBe(2);
+  });
   it("stops at Ctrl+C and keeps nothing", async () => { await shop(); const dir = folder(), cut = await login(dir, (_, child) => { child.kill("SIGINT"); }); expect(cut.code).not.toBe(0); expect(existsSync(kept(dir))).toBe(false); });
   it("renews once when two commands come at the moment the token runs out", async () => {
     const member = await shop(), dir = folder(); await login(dir, allow(member, ["read"], ["s1"])); const old = state(dir);
     writeFileSync(kept(dir), JSON.stringify({ ...old, endsAt: Date.now() - 1000 })); await sql("update frondsight.oauth_grants set access_expires_at = now() - interval '1 second'"); calls = [];
     const all = await Promise.all([1, 2, 3].map(() => run(dir, ["overview", "--json"]))); expect(all.map(one => [one.code, one.err])).toEqual([[0, ""], [0, ""], [0, ""]]);
     expect(calls.filter(call => call.endsWith("/api/oauth/token"))).toHaveLength(1); expect(state(dir).token).not.toBe(old.token); expect(state(dir).site).toBe(old.site); expect(existsSync(kept(dir, "renewing"))).toBe(false);
+    // Whoever died on the way left the lock, by a clock that was a day ahead.
+    writeFileSync(kept(dir, "renewing"), ""); const ahead = Date.now() / 1000 + 86_400; utimesSync(kept(dir, "renewing"), ahead, ahead); writeFileSync(kept(dir), JSON.stringify({ ...state(dir), endsAt: 0 })); expect((await run(dir, ["overview"])).code).toBe(0); expect(existsSync(kept(dir, "renewing"))).toBe(false);
     // Somebody ended it under Settings.
     await sql("delete from frondsight.oauth_grants"); expect(await run(dir, ["overview"])).toMatchObject({ code: 1, err: expect.stringContaining(`frondsight login ${home}`) });
   });
@@ -128,7 +138,58 @@ describe("with a key", () => {
   });
   it("wants to know which site when there are several", async () => {
     const member = await shop(), dir = folder(); await login(dir, allow(member, ["read"])); const asked = await run(dir, ["overview"]); expect(asked).toMatchObject({ code: 2, out: "" }); expect(asked.err).toContain("--site ");
-    for (const site of ["s1", "Shop", "example.com"]) expect((await run(dir, ["overview", "--site", site])).code, site).toBe(0); expect((await run(dir, ["use", "blog.example.com"])).code).toBe(0); expect((await run(dir, ["overview"])).out).toMatch(/^(Blog|blog\.example\.com), /);
+    for (const site of ["s1", "Shop", "example.com"]) expect((await run(dir, ["overview", "--site", site])).code, site).toBe(0); expect((await run(dir, ["use", "blog.example.com"])).code).toBe(0); expect((await run(dir, ["overview"])).out).toMatch(/^blog\.example\.com, /);
+  });
+});
+
+describe("changes", () => {
+  /** A key for the whole workspace, and one home for all commands, so that what was kept by one is there for the next. */
+  const all = async (...rights: Right[]) => { const { id, workspace } = await makeMember("boss@example.com"), { key } = await makeKey({ person: id, role: "admin", sites: null }, workspace, { name: "Everything", rights, sites: null }), dir = folder(); return Object.assign((...words: string[]) => run(dir, words, { FRONDSIGHT_URL: home, FRONDSIGHT_TOKEN: key }), { typed: (text: string, ...words: string[]) => run(dir, words, { FRONDSIGHT_URL: home, FRONDSIGHT_TOKEN: key }, text) }); };
+  const count = async (table: string, where = "true") => (await sql(`select 1 from frondsight.${table} where ${where}`)).length;
+  it("saves, changes, switches, sorts and deletes funnels by their names", async () => {
+    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); const f = await all("read", "manage"), steps = join(folder(), "steps.json"); writeFileSync(steps, '[{"page":"/pricing"},{"event":"signup"}]');
+    const dry = await f("save-funnel", "--name", "To paid", "--steps", `@${steps}`, "--dry"); expect(dry).toMatchObject({ code: 0, err: expect.stringContaining("Nothing was changed.") }); expect(await count("funnels")).toBe(0);
+    for (const name of ["To paid", "Other"]) expect(await f("save-funnel", "--name", name, "--steps", `@${steps}`)).toMatchObject({ code: 0, err: "" });
+    expect(await f("funnel", "to PAID")).toMatchObject({ code: 0, out: expect.stringContaining("Nobody began it in this period.") });
+    expect(await f("order-funnels", "Other,To paid")).toMatchObject({ code: 0 }); expect((await f("funnels")).out).toMatch(/Other[^]*To paid/);
+    expect(await f("switch-funnel", "To paid", "off")).toMatchObject({ code: 0 }); expect(await count("funnels", "off_at is not null")).toBe(1);
+    expect(await f("save-funnel", "--id", "To paid", "--name", "To pay")).toMatchObject({ code: 0 }); expect(await f("delete-funnel", "To paid", "--yes")).toMatchObject({ code: 1, err: 'There is no funnel "To paid". Did you mean "To pay"?\n' });
+    expect(await f("delete-funnel", "To pay")).toMatchObject({ code: 2 }); expect(await count("funnels")).toBe(2); expect(await f("delete-funnel", "To pay", "--yes")).toMatchObject({ code: 0 }); expect(await count("funnels")).toBe(1);
+  });
+  it("saves and deletes alerts, segments and names of events", async () => {
+    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); await visit("/a", "signup"); const f = await all("read", "manage", "money");
+    expect(await f("save-alert", "Paid", "--kind", "payment")).toMatchObject({ code: 0, err: "" }); expect(await f("switch-alert", "Paid", "off")).toMatchObject({ code: 0 }); expect(await count("alert_rules", "not enabled")).toBe(1); expect(await f("delete-alert", "Paid", "--yes")).toMatchObject({ code: 0 }); expect(await count("alert_rules")).toBe(0);
+    expect(await f("save-segment", "Nordic", "--country", "SE,NO")).toMatchObject({ code: 0, err: "" }); expect((await f("pages", "--segment", "Nordic")).out).toContain("Only segment Nordic\n"); expect(await f("delete-segment", "Nordic", "--yes")).toMatchObject({ code: 0 }); expect(await count("segments")).toBe(0);
+    expect(await f("name-event", "signup", "--title", "Signed up")).toMatchObject({ code: 0 }); expect((await f("events")).out).toContain("Signed up"); expect(await f("hide-event", "signup")).toMatchObject({ code: 0 }); expect((await f("events")).out).not.toContain("Signed up");
+  });
+  it("looks after keys and people by name and address", async () => {
+    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); await makeMember("anna@example.com", "viewer"); const f = await all("read", "notes", "keys", "people");
+    const made = await f("create-key", "CI", "notes", "--sites", "example.com"); expect(made).toMatchObject({ code: 0 }); const key = /fs_[\w-]+/.exec(made.out)![0]; expect(await sql("select 1 from frondsight.api_keys where name = 'CI'")).toHaveLength(1);
+    // What stands in the guide for GitHub: a key that may write notes and nothing else, on a computer that knows nothing yet.
+    expect(await keyed(key, ["note", "Version 1", "--kind", "release"])).toMatchObject({ code: 0, err: "" }); expect(await sql("select body, kind from frondsight.notes")).toEqual([{ body: "Version 1", kind: "release" }]);
+    expect(await f("change-key", "CI", "--name", "Releases")).toMatchObject({ code: 0 }); expect(await f("renew-key", "Releases", "now")).toMatchObject({ code: 0, out: expect.stringMatching(/fs_/) }); expect((await keyed(key, ["note", "Late"])).code).toBe(1); expect(await f("delete-key", "Releases", "--yes")).toMatchObject({ code: 0 });
+    expect(await f("change-person", "Anna@example.com", "--role", "editor", "--sites", "Shop")).toMatchObject({ code: 0, err: "" }); expect(await sql("select p.role, p.only_sites from frondsight.workspace_members p join frondsight.members m on m.id = p.member_id where m.email = 'anna@example.com'")).toEqual([{ role: "editor", only_sites: ["s1"] }]);
+    expect(await f("remove-person", "ana@example.com", "--yes")).toMatchObject({ code: 1, err: 'There is no person "ana@example.com". Did you mean "anna@example.com"?\n' }); expect(await f("remove-person", "anna@example.com")).toMatchObject({ code: 2 }); expect(await f("remove-person", "anna@example.com", "--yes")).toMatchObject({ code: 0 }); expect(await count("members", "email = 'anna@example.com'")).toBe(0);
+    expect(await f("people", "--site", "s1")).toMatchObject({ code: 2, err: "people is about the whole workspace and takes no --site.\n" });
+  });
+  it("shares a page with a password that no history keeps", async () => {
+    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); const f = await all("read", "money", "share"); expect(await f("make-share", "Board", "web,sources", "--password", "open-sesame")).toMatchObject({ code: 2, err: expect.stringContaining("history of your shell") });
+    expect(await f("make-share", "Board", "visitors")).toMatchObject({ code: 2, err: expect.stringContaining("It takes web, sources") });
+    const made = await f.typed("open-sesame\n", "make-share", "Board", "web,sources", "--password", "-"); expect(made).toMatchObject({ code: 0, out: expect.stringMatching(/http/), err: "" }); expect(made.out).not.toContain("open-sesame"); expect((await f("shares")).out).toMatch(/Board.*yes/);
+    expect(await f("change-share", "Board", "--password", "null")).toMatchObject({ code: 0 }); expect((await f("shares", "--json")).out).toContain('"password":false'); expect(await f("end-share", "Board", "--yes")).toMatchObject({ code: 0 }); expect((await f("shares", "--json")).out).not.toContain('"ended":false');
+  });
+  it("knows a site from the moment it is made, and asks which one from then on", async () => {
+    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); const f = await all("read", "manage", "delete"); expect((await f("overview")).code).toBe(0);
+    expect(await f("create-site", "Blog", "--domains", "blog.example.com", "--timezone", "UTC", "--currency", "EUR")).toMatchObject({ code: 0, err: "" }); expect((await f("overview")).err).toContain("opens 2 sites"); expect((await f("overview", "--site", "blog.example.com")).out).toMatch(/^blog\.example\.com, .*UTC, EUR/);
+    // Somebody else made one, in the app.
+    await makeSite("s3", { name: "Third", hostnames: ["third.example.com"] }); expect((await f("overview", "--site", "third.example.com")).code).toBe(0);
+    expect(await f("delete-site", "--site", "Third", "--yes")).toMatchObject({ code: 2, err: expect.stringContaining('--confirm "Third"') }); expect((await f("delete-site", "--site", "Third", "--yes", "--confirm", "Shop")).code).toBe(1); expect((await f("delete-site", "--site", "Third", "--yes", "--confirm", "Third")).code).toBe(0); expect((await f("overview", "--site", "Third")).err).toContain("opens no site");
+  });
+  it("removes visits and events that never should have counted, with the name written out", async () => {
+    await makeSite("s1", { name: "Shop", hostnames: ["example.com"] }); await visit("/a", "test"); const f = await all("read", "remove"), today = new Date().toLocaleDateString("sv", { timeZone: "Europe/Stockholm" });
+    expect(await f("delete-events", today, today, "test", "--dry")).toMatchObject({ code: 0, out: expect.stringContaining("1 event") }); expect((await f("delete-events", today, today, "test", "--yes")).code).toBe(1); expect(await f("delete-events", today, today, "test", "--yes", "--confirm", "test")).toMatchObject({ code: 0, err: "", out: expect.stringMatching(/removing\s+yes/) });
+    // One at a time, and the server says so.
+    expect(await f("remove-visits", today, today, "--yes", "--confirm", "Shop")).toMatchObject({ code: 1, err: expect.stringContaining("Wait until that is done.") });
   });
 });
 

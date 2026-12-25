@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { filterIn, FILTERS, find, firstOf, OWN, SHORT, typed, wordOf, words, type Command } from "../cli/commands.ts";
+import { filterIn, FILTERS, find, firstOf, inWords, OWN, SHORT, typed, wordOf, words, type Command } from "../cli/commands.ts";
 import { complete } from "../cli/complete.ts";
-import { blocks, csv, draw, isPercent, isSeconds, isShare, lasting } from "../cli/draw.ts";
+import { blocks, csv, draw, isPercent, isSeconds, isShare, lasting, narrowed } from "../cli/draw.ts";
 import { clean, cleanJson, cut, wide } from "../cli/text.ts";
 import { ANSWERS, type Fields } from "../lib/docs/answers.ts";
 import given from "../lib/docs/examples.json" with { type: "json" };
@@ -50,6 +50,13 @@ describe("what stands behind a command", () => {
     expect(wrong(() => read("connect-payments", "stripe", "--key", "a-secret"))).toMatch(/^2: --key is a secret, and a secret in a command stays in the history of your shell/);
     expect(wrong(() => read("overview", "30d"))).toMatch(/^2: Nothing here takes "30d"/);
   });
+  it("is held against what the server takes, and against a variable that came empty", () => {
+    expect(wrong(() => read("visits", "--limit", "400"))).toBe("2: --limit goes from 1 to 250."); expect(wrong(() => read("accounts", "--page", "0"))).toBe("2: --page begins at 1.");
+    // It would be the numbers of everybody.
+    for (const text of ["country=,", "country= , ", "page~,"]) expect(wrong(() => filterIn(text)), text).toBe(`2: The filter ${JSON.stringify(text)} names nothing.`); expect(wrong(() => read("sources", "--country", ","))).toMatch(/names nothing/);
+    expect(wrong(() => read("make-share", "Board", "web,visitors"))).toMatch(/^2: --shows knows no "visitors"\. It takes web, /); expect(wrong(() => read("make-share", "Board", "web", "--password", "open-sesame"))).toMatch(/history of your shell/); expect(read("change-share", "x", "--password", "null").given).toEqual({ id: "x", password: null });
+  });
+  it("calls reports by their commands in what the server says", () => { expect(inWords("Ask list_events, run_funnel or get_nothing, with window_hours.", ALL)).toBe("Ask frondsight events, frondsight funnel or get_nothing, with window_hours."); });
   it("narrows by the names that the server knows", () => {
     expect([...FILTERS].sort()).toEqual([...FILTER_KEYS].sort());
     expect(filterIn("account:plan!=Pro")).toEqual(["account:plan.not", ["Pro"]]); expect(filterIn("account:plan.not=x")).toEqual(["account:plan.not.is", ["x"]]);
@@ -97,6 +104,26 @@ describe("the drawing", () => {
     const lines = draw({ steps, entered: 10, completed: 0, medianSeconds: null }, { width: 80, colour: false, takes: [] }).split("\n"), bar = (line: string) => line.split("█").length - 1;
     expect([bar(lines.find(line => line.startsWith("1 "))!), bar(lines.find(line => line.startsWith("2 "))!), bar(lines.find(line => line.startsWith("3 "))!)]).toEqual([40, 20, 0]); expect(lines).toContain("  50% of the step before, 5 stopped, usually after 1 min 30 s"); expect(lines.at(-1)).toBe("0 of 10 got to the end, 0%.");
     expect(draw({ steps: steps.map(step => ({ ...step, count: 0 })), entered: 0, completed: 0 }, { width: 80, colour: false, takes: [] })).toContain("Nobody began it in this period.");
+  });
+  it("says what it was narrowed by, and which site and zone it is about", () => {
+    expect(narrowed({ country: ["SE", "NO"], "page.hasnt": ["/blog"], "account:plan.is": ["Pro"], "visits.least": ["3"], "utm_source.not": ["\x1b[2Jx"] }, "Nordic")).toBe("Only country SE or NO; page without /blog; account:plan Pro; visits at least 3; utm_source not [2Jx; segment Nordic"); expect(narrowed({}, undefined)).toBeUndefined();
+    expect(draw([{ text: "A", at: "2026-12-24T23:30:00.000Z" }], { colour: false, takes: [], site: "example.com", zone: "Asia/Tokyo", only: "Only country SE" })).toBe("example.com, Asia/Tokyo\nOnly country SE\n\ntext  at\nA     2026-12-25 08:30");
+  });
+  it("says how many more there are only where it knows", () => {
+    const rows = [1, 2, 3].map(value => ({ value })), end = (whole: object, look: object = {}) => draw({ rows, ...whole }, { width: 100, colour: false, takes: ["limit"], limit: 3, ...look }).split("\n\n").slice(1).join();
+    expect(end({ more: true })).toBe("3 rows. --limit 100 shows more."); expect(end({ more: true }, { most: 50 })).toBe("3 rows. --limit 50 shows more."); expect(end({ more: true }, { most: 3 })).toBe("3 rows. There are more."); expect(end({ truncated: false })).toBe(""); expect(end({ next: null })).toBe("");
+    expect(end({})).toBe("3 rows, as many as you asked for. --limit 100 shows whether there are more."); expect(end({ total: 9 }, { takes: ["limit", "page"], limit: undefined })).toContain("3 of 9 rows. --limit 100 shows more. --page 2 goes on."); expect(end({}, { limit: 4 })).toBe("");
+  });
+  it("leaves the id of an account whole and in front, and a long list short", () => {
+    const id = "10367227-b137-4919-801d-c4086f011865", accounts = [{ id, props: { plan: "Pro", country: "SE", sold_by: "Sales, by somebody with a long name" }, created_at: "2026-11-14T08:18:00Z", first_seen_at: "2026-11-14T08:18:00Z", last_seen_at: "2026-11-14T08:18:00Z", events: 4 }];
+    expect(draw({ accounts }, { width: 100, colour: false, takes: ["fields"] })).toMatch(new RegExp(`\\n${id}  `)); expect(draw({ payments: [{ event: "invoice_paid", at: "2026-11-14T08:18:00Z", account: id, amount: 4 }] }, { width: 90, colour: false, takes: [] })).toContain(id);
+    const of = Array.from({ length: 60 }, () => ({ account_id: id, since: "2026-11-14T08:18:00Z" })), alerts = [{ name: "Quiet", accounts: of, open: `https://a.example.com/${"x".repeat(60)}` }], small = draw(alerts, { width: 50, colour: false, takes: [] }); expect(small.split("\n").length).toBeLessThan(12); expect(small).toContain(`https://a.example.com/${"x".repeat(60)}`);
+    // Whole in a pipe, and without a sea of spaces in the rows beside it.
+    const pipe = draw([...alerts, { name: "Other", accounts: [], open: "x" }], { colour: false, takes: [] }); expect(pipe.split(id)).toHaveLength(61); expect(pipe.split("\n").at(-1)!.length).toBeLessThan(200);
+  });
+  it("draws many days as a line and few numbers as numbers", () => {
+    const days = Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, events: i })), drawn = draw({ account: { id: "x" }, back: { days } }, { width: 80, colour: false, takes: [] }); expect(drawn).toContain("--list back.days shows each."); expect(drawn).not.toContain("2026-11-05");
+    expect(draw({ average: [1, 0.526, null] }, { colour: false, takes: [] })).toBe("average  100% 52.6% –"); expect(draw({ days: days.map(day => ({ ...day, note: "text" })) }, { colour: false, takes: [] })).toContain("2026-11-05");
   });
   it("shows no zero where nobody knows", () => {
     expect(draw({ totals: { visitors: 3, bounceRate: null } }, { colour: false, takes: [] })).toMatch(/bounce rate\s+–/); expect(blocks([0, null, 4])).toBe("▁ █");

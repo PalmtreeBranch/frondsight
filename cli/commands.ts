@@ -4,10 +4,10 @@ import { Stop } from "./stop.ts";
 import { clean } from "./text.ts";
 
 /** One setting, as the server describes it. */
-export interface Setting { type?: string | string[]; enum?: string[]; description?: string; minimum?: number; maximum?: number; items?: { type?: string }; writeOnly?: boolean }
+export interface Setting { type?: string | string[]; enum?: string[]; description?: string; minimum?: number; maximum?: number; items?: { type?: string; enum?: string[] }; writeOnly?: boolean }
 /** Something that the server can be asked, or told to change. */
 export interface Command { name: string; kind: "report" | "change"; title: string; description: string; settings: Record<string, Setting>; required: string[]; /** Whether this connection may. */ open: boolean; /** Something is gone afterwards. */ destroys: boolean; /** About the workspace, so no site is named. */ place: boolean; /** The connection opens one site and takes no name for it. */ alone?: true }
-export interface Site { id: string; name: string; domains?: string[] }
+export interface Site { id: string; name: string; domains?: string[]; timezone?: string }
 /** What is kept of a server for a day. */
 export interface Known { at: number; commands: Command[]; sites: Site[] }
 
@@ -31,6 +31,8 @@ export function find(word: string, all: Command[]): Meant | undefined {
   const command = all.find(one => one.name === asked) ?? all.find(one => wordOf(one, all) === hyphens(asked)) ?? (short && all.find(one => one.name === short.name));
   return command && { command, given: short && command.name === short.name && short.by ? { by: short.by } : {} };
 }
+/** A sentence of the server with its names as commands: "list_events gives the names there are" is no help to somebody who types `events`. */
+export const inWords = (text: string, all: Command[]): string => text.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => { const one = all.find(command => command.name === name); return one ? `frondsight ${Object.entries(SHORT).find(([, { name: whole, by }]) => whole === name && !by)?.[0] ?? wordOf(one, all)}` : name; });
 export const words = (all: Command[]): string[] => [...new Set([...all.map(one => wordOf(one, all)), ...Object.entries(SHORT).filter(([, { name }]) => all.some(one => one.name === name)).map(([word]) => word)])];
 
 /** What the first word behind a command fills, where that is not the first setting that it needs. */
@@ -47,7 +49,10 @@ export function filterIn(text: string): [name: string, values: string[]] {
   const [key, ...property] = name.split(":"), plain = key.toLowerCase().replaceAll("-", "_"), known = [...FILTERS, "account"], near = known.includes(plain) ? undefined : meant(plain, known);
   if (near) throw new Stop(2, `There is no filter ${JSON.stringify(clean(key))}. Did you mean ${near}?`);
   const own = property.length ? `:${property.join(":")}` : "", test = TESTS[sign] || (own.includes(".") ? ".is" : "");
-  return [`${plain}${own}${test}`, value.split(/(?<!\\),/).map(one => one.replaceAll("\\,", ",").trim()).filter(Boolean)];
+  const values = value.split(/(?<!\\),/).map(one => one.replaceAll("\\,", ",").trim()).filter(Boolean);
+  // Commas alone, as from a variable that is empty in a script, would ask for everybody.
+  if (!values.length) throw new Stop(2, `The filter ${JSON.stringify(clean(text))} names nothing.`);
+  return [`${plain}${own}${test}`, values];
 }
 
 /** What this program takes behind every command, and what each needs behind it. */
@@ -68,12 +73,19 @@ export function contents(from: string): string {
 /** One value as the server wants it. What can be seen to be wrong is said before anything is asked. */
 function valueOf(name: string, setting: Setting, text: string): unknown {
   const type = kinds(setting), option = `--${hyphens(name)}`, no = (what: string) => { throw new Stop(2, `${option} ${what}`); };
+  if (text === "null" && type.includes("null")) return null;
   if (setting.writeOnly && !/^(?:-|@.+)$/.test(text)) no(`is a secret, and a secret in a command stays in the history of your shell. Give it through standard input with ${option} -, or from a file with ${option} @FILE.`);
   const long = setting.writeOnly || type.includes("array") || type.includes("object"), whole = long && text === "-" ? contents("-") : long && text.startsWith("@") ? contents(text.slice(1)) : text;
-  if (whole === "null" && type.includes("null")) return null;
-  if (type.includes("integer")) { if (!/^-?\d{1,15}$/.test(whole)) no("must be a whole number."); return Number(whole); }
+  if (!whole) no("got nothing.");
+  if (type.includes("integer")) {
+    const { minimum = -Infinity, maximum = Infinity } = setting, number = Number(whole); if (!/^-?\d{1,15}$/.test(whole)) no("must be a whole number.");
+    if (number < minimum || number > maximum) no(maximum < Infinity ? `goes from ${Math.max(minimum, 0)} to ${maximum}.` : `begins at ${minimum}.`); return number;
+  }
   if (type.includes("boolean")) { if (!/^(?:true|false|yes|no|on|off)$/.test(whole)) no("is true or false."); return ["true", "yes", "on"].includes(whole); }
-  if (type.includes("array") && setting.items?.type === "string" && !whole.startsWith("[")) return whole.split(/(?<!\\),/).map(one => one.replaceAll("\\,", ",").trim()).filter(Boolean);
+  if (type.includes("array") && setting.items?.type === "string" && !whole.startsWith("[")) {
+    const all = whole.split(/(?<!\\),/).map(one => one.replaceAll("\\,", ",").trim()).filter(Boolean), { enum: known } = setting.items, strange = known && all.find(one => !known.includes(one));
+    if (strange !== undefined) no(`knows no ${JSON.stringify(clean(strange))}. It takes ${known!.join(", ")}, with commas between them.`); return all;
+  }
   if (type.includes("array") || type.includes("object")) try { return JSON.parse(whole); } catch { no(`must be ${type.includes("array") ? "a list" : "an object"} as JSON, for example from a file: ${option} @FILE.`); }
   if (setting.enum && !setting.enum.includes(whole)) no(`is one of ${setting.enum.filter(Boolean).join(", ")}.${name === "range" ? " For other days, use --from and --to." : ""}`);
   return whole;

@@ -59,7 +59,7 @@ export async function alone<T>(work: () => Promise<T>): Promise<T> {
   for (;;) {
     try { closeSync(openSync(at, "wx", 0o600)); break; } catch (error) {
       if (why(error) !== "EEXIST") throw new Stop(2, `Your sign-in has to be renewed, and nothing can be written to ${place()} (${why(error)}).`);
-      let old = false; try { old = Date.now() - statSync(at).mtimeMs > STALE; } catch { continue; }
+      let old = false; try { old = Math.abs(Date.now() - statSync(at).mtimeMs) > STALE; } catch { continue; }
       if (old) rmSync(at, { force: true }); else await pause(100);
     }
   }
