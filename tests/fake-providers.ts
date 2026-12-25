@@ -226,7 +226,7 @@ export class FakeWooCommerce extends FakeProvider {
   readonly key = `ck_${"a1b2".repeat(10)}`; readonly secret = ["cs", "c3d4".repeat(10)].join("_");
   orders: any[] = []; subscriptions: any[] | null = []; refunds: any[] = [];
   /** The version. Before 9.0 there is no list of refunds. */ version = 11.4; /** The server drops the header with the key. */ drops = false; /** So many at once is all that it can do. */ most = Infinity; /** Permalinks are plain, so every address is a page for people. */ plain = false;
-  /** What its key may do. */ may: "read" | "write" | "nothing" = "read";
+  /** What its key may do. */ may: "read" | "orders" | "write" | "nothing" = "read";
   constructor(filled = true, shop = "https://shop.example.com") {
     super();
     this.shop = shop; this.origins = [new URL(shop).origin];
@@ -256,16 +256,17 @@ export class FakeWooCommerce extends FakeProvider {
     if (user !== this.key) return this.no(401, "woocommerce_rest_cannot_view");
     if (password !== this.secret) return this.no(401, "woocommerce_rest_authentication_error", "Consumer secret is invalid.");
     if (this.may === "write") return this.no(401, "woocommerce_rest_authentication_error", "The API key provided does not have read permissions.");
-    if (this.may === "nothing") return this.no(403, "woocommerce_rest_cannot_view");
+    if (this.may === "nothing" || (this.may === "orders" && route[2] === "subscriptions")) return this.no(403, "woocommerce_rest_cannot_view");
     const of = /^orders\/(\d+)\/refunds$/.exec(route[2]), rows = of ? this.refunds.filter(refund => String(refund.parent_id) === of[1]) : route[2] === "orders" ? this.orders : route[2] === "subscriptions" ? this.subscriptions : route[2] === "refunds" && this.version >= 9 ? this.refunds : null;
     if (!rows) return this.no(404, "rest_no_route", "No route was found matching the URL and request method.");
     const size = Number(query.get("per_page") ?? 10), page = Number(query.get("page") ?? 1), after = query.get("modified_after"), include = query.get("include")?.split(","), fields = query.get("_fields")?.split(","), meta = query.get("include_meta")?.split(",");
     if (size > 100) return this.no(400, "rest_invalid_param", "Invalid parameter(s): per_page");
-    if (size > this.most) return { status: 500, body: "<html><body>There has been a critical error on this website.</body></html>", headers: { "content-type": "text/html" } };
     if (after && /Z$|[+-]\d\d:\d\d$/.test(after)) return { body: [], headers: { "x-wp-total": "0", "x-wp-totalpages": "0" } };
     const changed = (item: any) => item.date_modified_gmt ?? "", byId = (a: any, b: any) => a.id - b.id, wanted = rows.filter(item => (!after || changed(item) > after) && (!include || include.includes(String(item.id)))).sort((a, b) => (query.get("orderby") === "modified" ? (changed(a) < changed(b) ? -1 : changed(a) > changed(b) ? 1 : byId(a, b)) : byId(a, b)) * (query.get("order") === "desc" ? -1 : 1));
     const shown = (item: any) => { const all = { ...item, ...(meta && item.meta_data ? { meta_data: item.meta_data.filter((entry: any) => meta.includes(entry.key)) } : {}) }; return fields ? Object.fromEntries(fields.filter(name => name in all).map(name => [name, all[name]])) : all; };
-    return { body: copy(wanted.slice((page - 1) * size, page * size).map(shown)), headers: { "x-wp-total": String(wanted.length), "x-wp-totalpages": String(Math.ceil(wanted.length / size)) } };
+    const given = wanted.slice((page - 1) * size, page * size);
+    if (given.length > this.most) return { status: 500, body: "<html><body>There has been a critical error on this website.</body></html>", headers: { "content-type": "text/html" } };
+    return { body: copy(given.map(shown)), headers: { "x-wp-total": String(wanted.length), "x-wp-totalpages": String(Math.ceil(wanted.length / size)) } };
   }
 }
 
