@@ -46,7 +46,7 @@ describe("the guide to alerts", () => {
   });
   it("explains every address and what each of them takes", () => {
     for (const [address, takes] of table(alerts, "Address")) { const name = quoted(address)[0].split("/").at(-1)!, change = changes.find(one => one.name === name); expect(change, name).toBeDefined(); const known = Object.keys(change!.input.properties); expect(quoted(takes).filter(field => !["true", "false"].includes(field)).sort(), name).toEqual(known.sort()); }
-    expect(table(alerts, "Address")).toHaveLength(alertChanges.length);
+    expect(table(alerts, "Address").map(([address]) => quoted(address)[0].split("/").at(-1)).sort()).toEqual([...alertChanges.map(({ name }) => name), "save_delivery"].sort());
   });
   it("shows conditions that can be sent, for every kind", async () => {
     const kinds: string[] = [];

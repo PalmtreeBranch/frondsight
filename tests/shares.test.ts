@@ -106,16 +106,18 @@ describe("a link to the numbers of a site", () => {
 });
 
 describe("what a link shows", () => {
+  /** Noon of that day in UTC, so that visits and what comes of them keep their order at every time of day. */
+  const noon = (hours: number, seconds = 0) => new Date(at(hours).setUTCHours(12, 0, seconds, 0)), HOUR = 3_600;
   /** So many people on one day, each with a visit of one page. */
   const come = async (from: number, n: number, visit: Record<string, unknown>, hours = 30) => { for (let i = from; i < from + n; i++) {
-    const id = `00000000-0000-4000-9000-${String(i).padStart(12, "0")}`, day = new Date(at(hours).setUTCHours(12, 0, i, 0));
+    const id = `00000000-0000-4000-9000-${String(i).padStart(12, "0")}`, day = noon(hours, i);
     await insert("sessions", { id, site_id: "s1", visitor_id: `w${i}`, started_at: day, last_at: day, pageviews: 1, entry_path: "/", exit_path: "/", channel: "Referral", country: "NO", device: "Mobile", ...visit });
     await insert("events", { site_id: "s1", ts: day, name: "$pageview", source: "browser", visitor_id: `w${i}`, session_id: id, path: "/" });
   } };
   /** An account that came with one of these visits, and paid. */
   const buys = async (i: number, amount: number) => {
-    await insert("accounts", { site_id: "s1", id: `c${i}`, created_at: at(28), first_seen_at: at(28), last_seen_at: at(1) }); await sql("update frondsight.sessions set account_id = $1 where visitor_id = $2", [`c${i}`, `w${i}`]);
-    await insert("events", { site_id: "s1", ts: at(27), name: "invoice_paid", source: "server", account_id: `c${i}`, revenue: amount, currency: "EUR" });
+    await insert("accounts", { site_id: "s1", id: `c${i}`, created_at: noon(30, HOUR), first_seen_at: noon(30, HOUR), last_seen_at: at(1) }); await sql("update frondsight.sessions set account_id = $1 where visitor_id = $2", [`c${i}`, `w${i}`]);
+    await insert("events", { site_id: "s1", ts: noon(30, 2 * HOUR), name: "invoice_paid", source: "server", account_id: `c${i}`, revenue: amount, currency: "EUR" });
   };
 
   it("says so when nothing that it may show has been counted", async () => {
@@ -183,7 +185,7 @@ describe("what a link shows", () => {
   });
 
   it("names no event that says who paid, and none that the team hid, and calls the others as the team does", async () => {
-    await come(0, 12, {}); const site = { id: "s1" }, day = new Date(at(30).setUTCHours(12, 0, 40, 0));
+    await come(0, 12, {}); const site = { id: "s1" }, day = noon(30, 40);
     for (let i = 0; i < 12; i++) { await buys(i, 10); for (const name of ["saw_demo", "inner_test"]) await insert("events", { site_id: "s1", ts: day, name, source: "browser", visitor_id: `w${i}`, session_id: `00000000-0000-4000-9000-${String(i).padStart(12, "0")}`, path: "/" }); }
     await sql("update frondsight.events set ts = $1 where name = 'invoice_paid'", [day]); await nameEvent(site, "saw_demo", { title: "Watched the tour" }); await nameEvent(site, "inner_test", { hidden: true, title: "Secret plan" });
     for (const shows of [["web", "filter"], ["web", "money", "filter"]]) {
