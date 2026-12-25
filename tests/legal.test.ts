@@ -276,7 +276,7 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   segments: ["privacy", "which saved segments you made", "id site_id name filters position created_by created_at"],
   imports: ["privacy", "which history you brought along", "id site_id source first_day last_day ready pieces created_by created_at days rows timezone secret_enc state error"],
   oauth_clients: ["privacy", "which apps you connected", "id name redirect_uris created_at used_at"],
-  sites: ["privacy", "whether single visits, ad click ids and currency conversion are switched on, and whether you get alerts and summaries", "left_out score own_accounts id name hostnames timezone currency convert keep_click_ids single_visits privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites"],
+  sites: ["privacy", "how your sites are grouped by surface and route rules, whether single visits, ad click ids and currency conversion are switched on, and whether you get alerts and summaries", "left_out score own_accounts id name hostnames timezone currency convert keep_click_ids single_visits privacy_guard signup_event aim account_noun account_label_prop account_link_template slack_webhook_enc stripe_secret_enc alert_emails weekly_summary last_weekly_on created_at retention_months setup_hidden short_days workspace_id closed_at delete_after unsorted_at bots new_sites surface product_group route_rules"],
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
   invitations: ["privacy", "Your email address, the workspace, the role you would have, and who invites you", "id workspace_id email role token_hash invited_by created_at expires_at"],
   agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
@@ -385,6 +385,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("8d16a3e3a1ecffbeefaa857462645063c2e7872c6007389ffe075aa04d68036c");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("a93a63455512ddf4f9ea33a29c687d11705ab117a444e431795af71ebf537847");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

@@ -28,7 +28,7 @@ if (!old && there?.text !== text) { await ready(); await makeIndexes(); await po
 export const own = (name: string) => `${name}_${database}`;
 
 /** What the process remembers of sites and standings, which is wrong once a test changes the tables or the settings behind it. */
-const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsightStandings"]) (globalThis as unknown as Record<string, Map<string, unknown> | undefined>)[name]?.clear(); };
+const forgetAll = () => { for (const name of ["__frondsightSites", "__frondsightPaired", "__frondsightStandings"]) (globalThis as unknown as Record<string, Map<string, unknown> | undefined>)[name]?.clear(); };
 
 /** Empties every table and forgets what was counted against the limits. */
 export async function reset() {

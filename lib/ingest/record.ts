@@ -1,4 +1,4 @@
-import { countLeftOut, whyLeftOut } from "./left-out.ts";
+import { countLeftOut, whyLeftOut, whyOutsideRoute } from "./left-out.ts";
 import { randomUUID } from "node:crypto";
 import { parse } from "../api/http.ts";
 import { hosted } from "../core/env.ts";
@@ -101,8 +101,11 @@ function missed(site: Site, hit: BrowserHit, headers: Headers, now: Date) {
   if (typeof seen === "object" && isEvent(seen.name) && !unwanted(site, hit, seen.hostname, headers)) countUsage(site.workspace_id, now, { slowed: 1 });
 }
 
-/** Why the site does not want to know of it, by the lists in its settings. */
-const unwanted = (site: Site, hit: BrowserHit, hostname: string, headers: Headers) => whyLeftOut(site.left_out, { path: scrubPath(hit.u!), hostname, address: clientIp(headers), country: () => countryOf(hit, headers) });
+/** Why the site does not want to know of it, by its surface route rules or the exclusion lists in its settings. */
+const unwanted = (site: Site, hit: BrowserHit, hostname: string, headers: Headers) => {
+  const path = scrubPath(hit.u!);
+  return whyOutsideRoute(site.route_rules, { path, hostname }) ?? whyLeftOut(site.left_out, { path, hostname, address: clientIp(headers), country: () => countryOf(hit, headers) });
+};
 const countryOf = (hit: BrowserHit, headers: Headers) => placeFor(headers, clientIp(headers)).country ?? countryOfZone(typeof hit.tz === "string" ? hit.tz : undefined);
 
 /** What is called how and happened where, or why it is nothing worth storing. */

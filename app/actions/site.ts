@@ -3,7 +3,6 @@ import { forgetKept } from "@/lib/core/kept.ts";
 import { runSoon } from "@/lib/chores/soon.ts";
 import { forgetScores } from "@/lib/insights/score.ts";
 import { forgetLearned, SCORES } from "@/lib/insights/shown.ts";
-import { domainToASCII } from "node:url";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { readAim } from "@/lib/aim.ts";
@@ -14,30 +13,16 @@ import { requireMember } from "@/lib/auth/session.ts";
 import { HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { sql, tx } from "@/lib/core/db.ts";
 import { hosted } from "@/lib/core/env.ts";
-import { randomId, randomToken } from "@/lib/core/secret.ts";
 import { forgetSite } from "@/lib/core/sites.ts";
+import { createProductPair, defaultAimForSurface, makeSiteId, parseCurrency as currency, parseHostnames as hostnames, parseTimezone as timezone, readSurface } from "@/lib/core/surfaces.ts";
 import { eraseAccount as erase } from "@/lib/ingest/erase.ts";
+import { readRouteRules } from "@/lib/ingest/left-out.ts";
 import { countAgain, moneyChanged } from "@/lib/money/counted.ts";
 import { parseFunnel } from "@/lib/query/funnels.ts";
 import { endSearch } from "@/lib/search/connection.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
 import { closeSite } from "@/lib/workspace/close.ts";
 import { idOf, run, word } from "./run.ts";
-
-function hostnames(value: unknown): string[] {
-  const hosts = String(value ?? "").split(/[\s,]+/).filter(Boolean).map(host => host.replace(/^https?:\/\//i, "").replace(/[/:].*$/, "").replace(/^www\./i, "").toLowerCase());
-  // Browsers write å, ä and ö in a domain as xn--, so that is how it is kept and compared.
-  const kept = hosts.map(host => { const plain = domainToASCII(host); if (!/^[a-z0-9.-]+$/.test(plain)) throw new Error(`"${host}" is not a domain.`); return plain; });
-  return [...new Set(kept)].slice(0, 20);
-}
-function timezone(value: unknown): string {
-  const zone = word(value, 60) || "UTC";
-  try { new Intl.DateTimeFormat("en", { timeZone: zone }); return zone; } catch { throw new Error(`"${zone}" is not a time zone. Write it like Europe/Stockholm.`); }
-}
-function currency(value: unknown): string {
-  const code = word(value, 3).toUpperCase();
-  try { new Intl.NumberFormat("en", { style: "currency", currency: code }); return code; } catch { throw new Error("Write the currency as three letters, such as EUR."); }
-}
 
 /* Sites */
 
@@ -57,14 +42,42 @@ export async function createSite(_: unknown, form: FormData) {
     const name = word(form.get("name"), 60);
     if (!name) throw new Error("Give the site a name.");
     // The id stands on every page of the website, so with many customers it says nothing about them.
-    id = hosted() ? randomId(12) : `${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "site"}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, "x")}`;
-    const values = [id, workspace.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", hosted() ? HISTORY_MONTHS : null];
+    id = makeSiteId(name);
+    const surface = readSurface(form.get("surface"));
+    const productGroup = word(form.get("product_group"), 60) || null;
+    const rules = readRouteRules({ includeHosts: form.get("include_hosts"), includePaths: form.get("include_paths"), excludePaths: form.get("exclude_paths") });
+    const aim = readAim(form.get("aim")) ?? defaultAimForSurface(surface);
+    const values = [id, workspace.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), currency(form.get("currency")), word(form.get("account_noun"), 24).toLowerCase() || "account", hosted() ? HISTORY_MONTHS : null, surface, productGroup, JSON.stringify(rules), aim];
     await tx(async db => {
       await roomFor("sites", workspace.id, db);
-      await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months) values ($1, $2, $3, $4, $5, $6, $7, $8)", values);
+      await db.query("insert into frondsight.sites (id, workspace_id, name, hostnames, timezone, currency, account_noun, retention_months, surface, product_group, route_rules, aim) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)", values);
     });
+    forgetSite(id);
   });
   if (result.ok) redirect(`/${id}`);
+  return result;
+}
+
+/** Creates a paired Marketing site + Product Portal site atomically in one transaction. */
+export async function createProductSites(_: unknown, form: FormData) {
+  let target = "";
+  const result = await run(async () => {
+    const member = await requireMember(), { workspace } = await openWorkspace(await placeFor(member.id, form.get("workspace")), "admin");
+    const split = form.get("split") === "path" ? "path" : "subdomain";
+    const pair = await createProductPair({
+      workspaceId: workspace.id,
+      productGroup: form.get("product_group"),
+      split,
+      marketingHostnames: split === "path" ? form.get("shared_hostnames") ?? form.get("marketing_hostnames") : form.get("marketing_hostnames"),
+      productHostnames: form.get("product_hostnames"),
+      productPaths: form.get("product_paths"),
+      timezone: form.get("timezone"),
+      currency: form.get("currency"),
+      accountNoun: form.get("account_noun"),
+    });
+    target = `/${pair.marketingSiteId}/settings?tab=install&paired=${encodeURIComponent(pair.productSiteId)}`;
+  });
+  if (result.ok) redirect(target);
   return result;
 }
 
@@ -94,10 +107,14 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   // A site from before the install had many customers keeps what it has.
   if (hosted() && (kept ?? Infinity) > HISTORY_MONTHS && kept !== site.retention_months) throw new Error(`Visits and events are kept for at most ${HISTORY_MONTHS} months.`);
   const unit = currency(form.get("currency")), convert = form.get("convert") === "on", keepClickIds = form.get("keep_click_ids") === "on";
-  const values = [site.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), unit, word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, hosted() || form.get("privacy_guard") === "on", kept, shortDays(form.get("short_days")), readAim(form.get("aim")), convert, keepClickIds];
+  const surface = form.has("surface") ? readSurface(form.get("surface")) : site.surface;
+  const productGroup = form.has("product_group") ? (word(form.get("product_group"), 60) || null) : site.product_group;
+  const hasRules = form.has("include_hosts") || form.has("include_paths") || form.has("exclude_paths");
+  const routeRules = hasRules ? readRouteRules({ includeHosts: form.get("include_hosts"), includePaths: form.get("include_paths"), excludePaths: form.get("exclude_paths") }) : (site.route_rules ?? {});
+  const values = [site.id, name, hostnames(form.get("hostnames")), timezone(form.get("timezone")), unit, word(form.get("account_noun"), 24).toLowerCase() || "account", word(form.get("signup_event"), 80) || "signup_completed", word(form.get("account_label_prop"), 64) || null, link || null, hosted() || form.get("privacy_guard") === "on", kept, shortDays(form.get("short_days")), readAim(form.get("aim")), convert, keepClickIds, surface, productGroup, JSON.stringify(routeRules)];
   const counts = await tx(async db => {
     const { rows: [was] } = await db.query("select currency, convert from frondsight.sites where id = $1 for update", [site.id]);
-    await db.query("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12, aim = $13, convert = $14, keep_click_ids = $15 where id = $1", values);
+    await db.query("update frondsight.sites set name = $2, hostnames = $3, timezone = $4, currency = $5, account_noun = $6, signup_event = $7, account_label_prop = $8, account_link_template = $9, privacy_guard = $10, retention_months = $11, short_days = $12, aim = $13, convert = $14, keep_click_ids = $15, surface = $16, product_group = $17, route_rules = $18::jsonb where id = $1", values);
     if (was.currency === unit && was.convert === convert) return false;
     await moneyChanged(db, site.id, was.currency, unit); return true;
   });
