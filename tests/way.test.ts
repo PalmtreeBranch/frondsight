@@ -53,6 +53,12 @@ describe("what an account did", () => {
     for (const oldest of [true, false]) { const seen: string[] = []; for (let after: number | undefined, more = true; more;) { const part = await accountWay(here, "acme", { oldest, after, limit: 2 }); seen.push(...titlesOf(part)); after = Number(part.steps.at(-1)!.id); more = part.more; } expect(seen).toEqual(oldest ? all : all.toReversed()); }
     const { timeline, visits } = await reportByName("get_account")!.run(here, { account_id: "acme" }, ALL) as any; expect(timeline.map((step: any) => step.path)).toEqual(all.toReversed()); expect(visits).toHaveLength(2); expect(((await reportByName("get_visit")!.run(here, { visit_id: id(1) }, ALL)) as any).entries.map((entry: any) => entry.path)).toEqual(all.slice(0, 5)); expect(await accountText(here, "acme")).toContain("/pricing");
   });
+  it("shows nothing that somebody else did in the same visit", async () => {
+    // Two people share a browser. When a person gets an account, everything they did gets it as well, so what has a person and no account is not of this one.
+    await insert("accounts", { site_id: "s1", id: "other", created_at: ago(500) }); await visit(1, 100, { pages: ["/app"], user: "ann" }); const did = (at: number, path: string, more: object) => insert("events", { site_id: "s1", session_id: id(1), visitor_id: "v1", source: "browser", ts: ago(at), name: "$pageview", path, ...more });
+    await did(103, "/before", {}); await did(98, "/cat", { user_id: "cat" }); await did(97, "/other", { user_id: "bo", account_id: "other" }); const here = await site();
+    for (const more of [{}, { user: "ann" }, { limit: 1 }, { limit: 1, oldest: true }]) expect(["/app", "/before"], JSON.stringify(more)).toEqual(expect.arrayContaining((await accountWay(here, "acme", more)).steps.map(({ title }) => title))); expect(await countSteps(here, "acme", {})).toBe(2);
+  });
   it("misses no page from before somebody signed in while many others come and go, however few steps are asked for", async () => {
     // Forty visits that lie over each other, some of them long. The first pages of each are from before its person signed in.
     let seed = 7; const chance = (most: number) => (seed = seed * 48_271 % 2_147_483_647) % most;

@@ -75,11 +75,11 @@ describe("where an app may be answered", () => {
 
 describe("an app that is known by an address of its own", () => {
   const ID = "https://app.example.com/client.json", good = { client_id: ID, client_name: "Example app", redirect_uris: [BACK, "http://127.0.0.1:3000/cb", "javascript:alert(1)"], token_endpoint_auth_method: "none" };
-  let off = () => {}, server: Server, asked: string[], answer: (path: string) => { status?: number; headers?: Record<string, string>; body: unknown };
+  let off = () => {}, server: Server, asked: string[], looked: string[], answer: (path: string) => { status?: number; headers?: Record<string, string>; body: unknown };
   beforeEach(async () => {
-    off = hostedOn(); asked = []; answer = () => ({ body: good }); (limits.register as any).buckets.clear();
+    off = hostedOn(); asked = []; looked = []; answer = () => ({ body: good }); (limits.register as any).buckets.clear();
     server = createServer((request, response) => { asked.push(request.url!); const { status = 200, headers = {}, body } = answer(request.url!); response.writeHead(status, headers).end(typeof body === "string" ? body : JSON.stringify(body)); }); await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
-    (globalThis as any).__frondsightOutside = { instead: (url: URL) => (url.host === "app.example.com" ? `http://127.0.0.1:${(server.address() as AddressInfo).port}` : undefined), find: async (host: string) => (host === "inside.example.com" ? ["10.0.0.5"] : []) };
+    (globalThis as any).__frondsightOutside = { instead: (url: URL) => (url.host === "app.example.com" ? `http://127.0.0.1:${(server.address() as AddressInfo).port}` : undefined), find: async (host: string) => { looked.push(host); return host === "inside.example.com" ? ["10.0.0.5"] : []; } };
   });
   afterEach(async () => { off(); delete (globalThis as any).__frondsightOutside; await new Promise(done => server.close(done)); });
   const read = (id = ID, more: Record<string, unknown> = {}) => readAsk(query(id, proof().challenge, more), HOME, "jo");
@@ -102,6 +102,8 @@ describe("an app that is known by an address of its own", () => {
       { body: { ...good, redirect_uris: [] } }, { body: { ...good, redirect_uris: BACK } }, { body: { ...good, redirect_uris: ["http://evil.example/cb"] } }, { body: { ...good, client_secret: "x" } }, { body: { ...good, token_endpoint_auth_method: "client_secret_basic" } }, { body: { ...good, more: "x".repeat(11_000) } }];
     for (const one of wrong) { answer = () => one; (limits.register as any).buckets.clear(); const no = await read(); expect(no.ask, JSON.stringify(one).slice(0, 90)).toBeUndefined(); said.add(JSON.stringify(no)); }
     said.add(JSON.stringify(await read("https://inside.example.com/client.json"))); said.add(JSON.stringify(await read("https://nowhere.example.com/client.json"))); expect([...said]).toHaveLength(1); expect([...said][0]).not.toContain("back");
+    // Where a host leads is asked before anything is sent to it. An address without a name is refused by itself.
+    expect(looked).toEqual(["inside.example.com", "nowhere.example.com"]); for (const host of ["127.0.0.1", "10.0.0.5", "[::1]", "169.254.169.254", "localhost"]) said.add(JSON.stringify(await read(`https://${host}/client.json`))); expect([...said]).toHaveLength(1);
     expect(asked).not.toContain("/other.json"); expect(await sql("select 1 from frondsight.oauth_clients")).toEqual([]);
   });
   it("is asked only at an address that is written in one way, so often, and never on an install of one's own", async () => {
