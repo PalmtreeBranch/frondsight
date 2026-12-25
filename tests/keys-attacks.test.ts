@@ -178,6 +178,12 @@ describe("what an answer says without a name or an amount", () => {
     expect((await about(whole, { country: "SE" }))[0]).toMatch(/of 4 events/); expect((await about(key, { country: "SE" }))[0]).toMatch(/of 2 events/);
     expect((await about(whole, { channel: "Email" }))[1]).toMatch(/it is 4 events/); expect((await about(key, { channel: "Email" }))[1]).toMatch(/it is 2 events/);
   });
+  it("does not say how often an alert about payments went off", async () => {
+    const [{ id }] = await sql<{ id: string }>("insert into frondsight.alert_rules (site_id, name, kind, config) values ('s1', 'New customer', 'payment', '{\"from\":null,\"only\":[],\"which\":\"first\"}') returning id");
+    await insert("sent", { site_id: "s1", kind: "payment", rule_id: id, rule: "New customer", key: "one", place: "slack", at: ago(9), delivered_at: ago(9), try_at: null, attempts: 1 });
+    expect((await ask(await make(["read", "money"]), "get_alerts")).body[0]).toMatchObject({ name: "New customer", sent30: 1, lastSent: expect.any(String) });
+    const [told] = (await ask(await sums(), "get_alerts")).body; expect(told).toMatchObject({ name: "New customer", enabled: true }); expect(told).not.toHaveProperty("sent30"); expect(told).not.toHaveProperty("lastSent");
+  });
   it("tells a key that may only take payments out how many there are, and not what they come to", async () => {
     const day = (minutes: number) => ago(minutes).toISOString(), asked = { account: "secret-account", from: day(60), to: day(0) }, send = async (key: string, body: object) => (await change(call(key, body), named("delete_payments") as never)).json() as any;
     expect((await send(await make(["remove"]), { ...asked, dry: true })).found).toBe("1 payment"); expect((await send(await make(["remove", "money"]), { ...asked, dry: true })).found).toMatch(/^1 payment, .*4,321/);
