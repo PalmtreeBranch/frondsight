@@ -19,10 +19,10 @@ export interface EnrichedSite {
   currency: string;
 }
 
-/** Enriches a site row with surface metadata and paired_site_id strictly within the caller's authorized sites. */
+/** Enriches a site row with surface metadata and paired_site_id strictly within the caller's authorized sites in the same workspace. */
 export function enrichSite(site: Site, authorizedSites: Site[]): EnrichedSite {
   const sibling = site.product_group
-    ? authorizedSites.find(item => item.id !== site.id && item.product_group === site.product_group && item.surface !== site.surface)
+    ? authorizedSites.find(item => item.id !== site.id && item.workspace_id === site.workspace_id && item.product_group === site.product_group && item.surface !== site.surface)
     : undefined;
   return {
     id: site.id,
@@ -37,13 +37,13 @@ export function enrichSite(site: Site, authorizedSites: Site[]): EnrichedSite {
   };
 }
 
-/** Resolves a paired Marketing + Product Portal pair strictly within the caller's authorized sites. */
+/** Resolves a paired Marketing + Product Portal pair strictly within the caller's authorized sites in the same workspace. */
 export function resolveSurfacePair(sites: Site[], args: { product_group?: unknown; site?: unknown }): { marketing: Site; product: Site } | null {
   if (typeof args.site === "string" && args.site) {
     const chosen = sites.find(item => item.id === args.site);
     if (!chosen) throw new Error(`That site cannot be read here.`);
     if (!chosen.product_group) return null;
-    const group = sites.filter(item => item.product_group === chosen.product_group);
+    const group = sites.filter(item => item.workspace_id === chosen.workspace_id && item.product_group === chosen.product_group);
     const marketing = group.find(item => item.surface === "marketing");
     const product = group.find(item => item.surface === "product");
     return marketing && product ? { marketing, product } : null;
@@ -51,24 +51,32 @@ export function resolveSurfacePair(sites: Site[], args: { product_group?: unknow
 
   if (typeof args.product_group === "string" && args.product_group.trim()) {
     const wanted = args.product_group.trim().toLowerCase();
-    const group = sites.filter(item => item.product_group?.trim().toLowerCase() === wanted);
-    const marketing = group.find(item => item.surface === "marketing");
-    const product = group.find(item => item.surface === "product");
-    if (!marketing || !product) throw new Error(`No paired marketing + product sites found for product_group "${args.product_group}".`);
-    return { marketing, product };
+    const byWs = new Map<string, { marketing?: Site; product?: Site }>();
+    for (const item of sites) {
+      if (item.product_group?.trim().toLowerCase() !== wanted) continue;
+      const entry = byWs.get(item.workspace_id) ?? {};
+      if (item.surface === "marketing" && !entry.marketing) entry.marketing = item;
+      if (item.surface === "product" && !entry.product) entry.product = item;
+      byWs.set(item.workspace_id, entry);
+    }
+    const complete = [...byWs.values()].filter((pair): pair is { marketing: Site; product: Site } => Boolean(pair.marketing && pair.product));
+    if (complete.length === 1) return complete[0];
+    if (complete.length > 1) throw new Error(`Multiple workspaces have product_group "${args.product_group}". Pass a site id instead.`);
+    throw new Error(`No paired marketing + product sites found for product_group "${args.product_group}".`);
   }
 
-  const groups = new Map<string, { marketing?: Site; product?: Site }>();
+  const groups = new Map<string, { name: string; marketing?: Site; product?: Site }>();
   for (const item of sites) {
     if (!item.product_group) continue;
-    const entry = groups.get(item.product_group) ?? {};
+    const key = `${item.workspace_id}\n${item.product_group}`;
+    const entry = groups.get(key) ?? { name: item.product_group };
     if (item.surface === "marketing" && !entry.marketing) entry.marketing = item;
     if (item.surface === "product" && !entry.product) entry.product = item;
-    groups.set(item.product_group, entry);
+    groups.set(key, entry);
   }
-  const complete = [...groups.entries()].filter(([, pair]) => pair.marketing && pair.product) as [string, { marketing: Site; product: Site }][];
-  if (complete.length === 1) return complete[0][1];
-  if (complete.length > 1) throw new Error(`Multiple product groups exist (${complete.map(([name]) => name).join(", ")}). Pass product_group or site.`);
+  const complete = [...groups.values()].filter((pair): pair is { name: string; marketing: Site; product: Site } => Boolean(pair.marketing && pair.product));
+  if (complete.length === 1) return { marketing: complete[0].marketing, product: complete[0].product };
+  if (complete.length > 1) throw new Error(`Multiple product groups exist (${complete.map(pair => pair.name).join(", ")}). Pass product_group or site.`);
   return null;
 }
 

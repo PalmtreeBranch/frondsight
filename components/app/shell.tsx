@@ -11,7 +11,7 @@ import { MemberShell, useGo, type Place } from "./member-shell";
 import { ui } from "./ui";
 import { usePolling } from "./use-polling";
 
-export interface ShellSite { id: string; name: string; detail?: string; surface?: SiteSurface; productGroup?: string | null }
+export interface ShellSite { id: string; workspaceId?: string; name: string; detail?: string; surface?: SiteSurface; productGroup?: string | null }
 
 const SURFACE_BADGE: Record<SiteSurface, string | undefined> = { both: undefined, marketing: "Marketing", product: "Portal" };
 
@@ -133,10 +133,12 @@ function SurfacePillSwitcher({ marketingId, productId, currentId }: { marketingI
 export function AppShell({ sites, siteId, email, role, nouns, bots, place, children }: { sites: ShellSite[]; siteId: string; email: string; role: Role; nouns: string; /** Whether the page about them has a place in the menu. */ bots: boolean; place?: Place & { locked: boolean }; children: ReactNode }) {
   const go = useGo(), active = usePathname().split("/")[2] || "overview", site = sites.find(item => item.id === siteId);
   const surface: SiteSurface = site?.surface ?? "both";
+  const groupKey = (item: ShellSite) => (item.productGroup ? `${item.workspaceId ?? ""}\n${item.productGroup}` : null);
   const groupCounts = new Map<string, number>();
-  for (const item of sites) if (item.productGroup) groupCounts.set(item.productGroup, (groupCounts.get(item.productGroup) ?? 0) + 1);
+  for (const item of sites) { const key = groupKey(item); if (key) groupCounts.set(key, (groupCounts.get(key) ?? 0) + 1); }
 
-  const siblings = site?.productGroup ? sites.filter(item => item.productGroup === site.productGroup) : [];
+  const activeKey = site ? groupKey(site) : null;
+  const siblings = activeKey ? sites.filter(item => groupKey(item) === activeKey) : [];
   const marketingPair = siblings.find(item => item.surface === "marketing");
   const productPair = siblings.find(item => item.surface === "product");
   const hasPair = Boolean(marketingPair && productPair && marketingPair.id !== productPair.id);
@@ -151,12 +153,15 @@ export function AppShell({ sites, siteId, email, role, nouns, bots, place, child
     workspace={{
       name: hasPair ? site!.productGroup! : (site?.name ?? "FrondSight"),
       mark: <SiteTile name={hasPair ? site!.productGroup! : (site?.name ?? "U")} />,
-      options: sites.map(item => ({
-        ...item,
-        mark: <SiteTile name={item.name} />,
-        group: item.productGroup && (groupCounts.get(item.productGroup) ?? 0) > 1 ? item.productGroup : undefined,
-        badge: SURFACE_BADGE[item.surface ?? "both"],
-      })),
+      options: sites.map(item => {
+        const key = groupKey(item);
+        return {
+          ...item,
+          mark: <SiteTile name={item.name} />,
+          group: key && (groupCounts.get(key) ?? 0) > 1 ? item.productGroup! : undefined,
+          badge: SURFACE_BADGE[item.surface ?? "both"],
+        };
+      }),
       activeId: siteId,
       onSelect: id => go(`/${id}`),
       actions: menu.length ? menu : undefined,

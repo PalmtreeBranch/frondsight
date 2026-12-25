@@ -189,7 +189,9 @@ async function readResource(reader: Reader, uri: string, origin: string): Promis
   }
   const match = /^frondsight:\/\/sites\/([^/]+)\/(summary|events|install)$/.exec(uri);
   if (!match) return null;
-  const siteId = decodeURIComponent(match[1]), kind = match[2];
+  let siteId: string;
+  try { siteId = decodeURIComponent(match[1]); } catch { return null; }
+  const kind = match[2];
   const site = reader.sites.find(item => item.id === siteId);
   if (!site) return null;
 

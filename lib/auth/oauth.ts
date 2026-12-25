@@ -111,7 +111,8 @@ export type Reach = { site: string } | { workspace: string };
 export async function letIn(ask: Ask, origin: string, memberId: string, reach: Reach): Promise<string> {
   // This comes out of a browser, so it can be anything.
   const { site: siteId = null, workspace: workspaceId = "" } = Object(reach) as { site?: string; workspace?: string }, code = `fs_code_${randomToken(32)}`;
-  const workspace = siteId === null ? (await workspaceFor(memberId, workspaceId))?.workspace.id : (await siteFor(memberId, siteId, true))?.site.workspace_id;
+  const ws = siteId === null ? await workspaceFor(memberId, workspaceId) : undefined;
+  const workspace = siteId === null ? (ws && ws.only_sites === null ? ws.workspace.id : undefined) : (await siteFor(memberId, siteId, true))?.site.workspace_id;
   if (!workspace) throw new Error(`This ${siteId === null ? "workspace" : "site"} no longer exists. Choose another one.`);
   const now = await standing(workspace);
   if (!now.reports) throw new Error(lockedText(now));
@@ -193,8 +194,8 @@ export async function readerFor(headers: Headers): Promise<Reader | undefined> {
   const token = /^Bearer\s+(fs_app_\S+)$/i.exec(headers.get("authorization") || "")?.[1];
   const own = (site: Site | undefined) => site && reader(site.workspace_id, site.id, [site], false, [SCOPE]);
   if (!token) return own(await siteForKey(headers, "read"));
-  const grant = await one<{ id: string; site_id: string | null; workspace_id: string; member_id: string; rights: string[] | null; role: string; stale: boolean }>(
-    `select g.id, g.site_id, g.workspace_id, g.member_id, g.rights, p.role,
+  const grant = await one<{ id: string; site_id: string | null; workspace_id: string; member_id: string; rights: string[] | null; role: string; only_sites: string[] | null; stale: boolean }>(
+    `select g.id, g.site_id, g.workspace_id, g.member_id, g.rights, p.role, p.only_sites,
        (not g.used or g.last_used_at is null or g.last_used_at < now() - interval '1 minute') as stale
      from frondsight.oauth_grants g
      join frondsight.workspace_members p on p.workspace_id = g.workspace_id and p.member_id = g.member_id
@@ -203,9 +204,15 @@ export async function readerFor(headers: Headers): Promise<Reader | undefined> {
   );
   if (!grant) return undefined;
   if (grant.stale) await sql("update frondsight.oauth_grants set last_used_at = now(), used = true where id = $1", [grant.id]);
-  const extra = grant.role === "admin" && Array.isArray(grant.rights) ? grant.rights.filter(r => r === "sites:write") : [];
+  if (grant.site_id) {
+    if (grant.only_sites && !grant.only_sites.includes(grant.site_id)) return undefined;
+    return own(await siteById(grant.site_id));
+  }
+  const all = await sitesOf(grant.workspace_id);
+  const allowed = grant.only_sites ? all.filter(site => grant.only_sites!.includes(site.id)) : all;
+  const extra = grant.role === "admin" && grant.only_sites === null && Array.isArray(grant.rights) ? grant.rights.filter(r => r === "sites:write") : [];
   const scopes = [SCOPE, ...extra];
-  return grant.site_id ? own(await siteById(grant.site_id)) : reader(grant.workspace_id, grant.member_id, await sitesOf(grant.workspace_id), true, scopes);
+  return reader(grant.workspace_id, grant.member_id, allowed, true, scopes);
 }
 
 /* Looking after */

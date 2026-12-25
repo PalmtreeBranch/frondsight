@@ -6,6 +6,7 @@ import { createKey } from "../lib/auth/keys.ts";
 import { checkRedirect, letIn, readAsk, readerFor, registerApp, tokensForCode } from "../lib/auth/oauth.ts";
 import { recordServerEvents, takeHit } from "../lib/ingest/record.ts";
 import { answerMcp } from "../lib/reports/mcp.ts";
+import { enrichSite, resolveSurfacePair } from "../lib/reports/surfaces.ts";
 import { homeWorkspace } from "../lib/workspace/workspaces.ts";
 
 const HOME = "https://stats.example.com";
@@ -222,5 +223,60 @@ describe("MCP structuredContent, Resources, Prompts, and Surface tools", () => {
       productRouteRules: { includeHosts: ["app.nova.example"] },
     });
     expect(created.result.structuredContent.installSnippet).toContain('data-product-hosts="app.nova.example"');
+  });
+
+  it("enforces workspace_members.only_sites on OAuth letIn, readerFor, compare_surfaces, and resources", async () => {
+    const ws = await homeWorkspace();
+    await makeSite("voca_mkt", { workspace_id: ws, name: "Voca Marketing", surface: "marketing", product_group: "Voca", hostnames: ["voca.example"] });
+    await makeSite("voca_prod", { workspace_id: ws, name: "Voca Portal", surface: "product", product_group: "Voca", hostnames: ["app.voca.example"] });
+
+    // Create a viewer who initially has full workspace grant + a single-site grant on voca_prod
+    const viewer = await makeMember("scoped@example.com", "viewer", ws);
+    const wsTokens = await connectWorkspace(viewer.id, ["sites:write"]);
+
+    const client = await registerApp({ redirect_uris: [BACK], client_name: "PortalClient" });
+    const { verifier, challenge } = proof();
+    const askedProd = await readAsk({ client_id: client.client_id, redirect_uri: BACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", resource: `${HOME}/api/mcp` }, HOME);
+    const prodCodeUrl = new URL(await letIn(askedProd.ask!, HOME, viewer.id, { site: "voca_prod" }));
+    const prodTokens = await tokensForCode({ app: client.client_id, code: prodCodeUrl.searchParams.get("code")!, redirect: BACK, verifier });
+
+    // Admin now restricts viewer to only_sites = ['voca_mkt']
+    await sql("update frondsight.workspace_members set only_sites = $1 where workspace_id = $2 and member_id = $3", [["voca_mkt"], ws, viewer.id]);
+
+    // 1. New workspace-wide OAuth grant must be rejected
+    const { challenge: ch2 } = proof();
+    const askedWs = await readAsk({ client_id: client.client_id, redirect_uri: BACK, response_type: "code", code_challenge: ch2, code_challenge_method: "S256", resource: `${HOME}/api/mcp` }, HOME);
+    await expect(letIn(askedWs.ask!, HOME, viewer.id, { workspace: ws })).rejects.toThrow("This workspace no longer exists. Choose another one.");
+    await expect(letIn(askedWs.ask!, HOME, viewer.id, { site: "voca_prod" })).rejects.toThrow("This site no longer exists. Choose another one.");
+
+    // 2. Existing single-site grant for voca_prod is immediately revoked
+    expect(await readerFor(bearer(prodTokens.access_token))).toBeUndefined();
+
+    // 3. Existing workspace grant can ONLY see voca_mkt — never voca_prod, compare_surfaces, or sites:write
+    const hdr = bearer(wsTokens.access_token);
+    const listed = (await ask(hdr, "tools/call", { name: "list_sites", arguments: {} })).body as any;
+    expect(listed.result.structuredContent.items.map((s: any) => s.id)).toEqual(["voca_mkt"]);
+    expect(listed.result.structuredContent.items[0].paired_site_id).toBeNull();
+
+    const compared = (await ask(hdr, "tools/call", { name: "compare_surfaces", arguments: { product_group: "Voca" } })).body as any;
+    expect(compared.result.isError).toBe(true);
+
+    const prodResource = (await ask(hdr, "resources/read", { uri: "frondsight://sites/voca_prod/summary" })).body as any;
+    expect(prodResource.error.code).toBe(-32002);
+  });
+
+  it("never pairs sites across different workspaces and handles malformed resource URIs gracefully", async () => {
+    const mktA = await makeSite("mkt_a", { workspace_id: (await sql<{ id: string }>("insert into frondsight.workspaces (name) values ('WS A') returning id"))[0].id, name: "Acme Marketing", surface: "marketing", product_group: "Acme" });
+    const prodB = await makeSite("prod_b", { workspace_id: (await sql<{ id: string }>("insert into frondsight.workspaces (name) values ('WS B') returning id"))[0].id, name: "Acme Portal", surface: "product", product_group: "Acme" });
+
+    expect(enrichSite(mktA, [mktA, prodB]).paired_site_id).toBeNull();
+    expect(resolveSurfacePair([mktA, prodB], { site: "mkt_a" })).toBeNull();
+    expect(() => resolveSurfacePair([mktA, prodB], { product_group: "Acme" })).toThrow(/No paired marketing \+ product sites/);
+    expect(resolveSurfacePair([mktA, prodB], {})).toBeNull();
+
+    // Malformed percent encoding in resource URI returns -32002 instead of throwing URIError (-32603)
+    const key = bearer(await createKey("mkt_a", "k", "read"));
+    const bad = (await ask(key, "resources/read", { uri: "frondsight://sites/%E0%A4%A/summary" })).body as any;
+    expect(bad.error.code).toBe(-32002);
   });
 });

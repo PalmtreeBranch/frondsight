@@ -42,6 +42,7 @@ export default async function SiteLayout({ children, params }: { children: React
     siteId: site.id, email: member.email, role, nouns: plural(site.account_noun), bots: !botSettings(site).hidden,
     sites: sites.map(item => ({
       id: item.id,
+      workspaceId: item.workspace_id,
       name: item.name,
       surface: item.surface,
       productGroup: item.product_group,
