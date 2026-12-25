@@ -89,12 +89,15 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { vi.useRealTimers(); off(); await stop(); });
 
+/** The overview waits for the unusual days only when they are there before its figures, and that depends on how busy the machine is. Here they never are, and what they say is compared by itself. */
+const strange: Promise<unknown>[] = [];
+vi.mock("../lib/query/unusual.ts", async real => { const all = await real<typeof import("../lib/query/unusual.ts")>(); return { ...all, unusualDays: (...asked: Parameters<typeof all.unusualDays>) => { strange.push(all.unusualDays(...asked)); return new Promise(() => {}); } }; });
 /** The page Live goes by the clock of the database, which no test holds, so what only says when it was asked is left out. */
 const still = (route: string, text: string) => (route.startsWith("live") ? JSON.stringify(JSON.parse(text), (key, value) => (["at", "minutes"].includes(key) ? undefined : value)) : text);
 /** Every answer about a site, by what was asked. The demo site is asked for its own things, and the others for those of the twin. */
 async function everything(site: string) {
   const { account, funnel, rule, visit, last, segment } = site === "demo" ? mine : theirs, found: Record<string, string> = {}; found.layout = String(await ann.show((await at("[site]/layout.tsx")).default, { site }));
-  for (const [path, queries] of Object.entries(PAGES)) { const page = (await at(`[site]/${path && `${path}/`}page.tsx`)).default, id = path.startsWith("funnels") ? funnel : path.startsWith("alerts") ? rule : path.startsWith("visits") ? visit : account; for (const query of queries) found[`/${path}?${query}`] = String(await ann.show(page, { site, name: EVENT, id }, Object.fromEntries(new URLSearchParams(query.replace("SEGMENT", segment))))); }
+  for (const [path, queries] of Object.entries(PAGES)) { const page = (await at(`[site]/${path && `${path}/`}page.tsx`)).default, id = path.startsWith("funnels") ? funnel : path.startsWith("alerts") ? rule : path.startsWith("visits") ? visit : account; for (const query of queries) { found[`/${path}?${query}`] = String(await ann.show(page, { site, name: EVENT, id }, Object.fromEntries(new URLSearchParams(query.replace("SEGMENT", segment))))); if (strange.length) found[`/${path}?${query} unusual`] = JSON.stringify(await Promise.all(strange.splice(0))); } }
   for (const route of ROUTES) { const { GET } = await at(`api/app/[site]/${route.split("?")[0]}/route.ts`), answer = await ann.ask(GET, `/api/app/${site}/${route.replace("ACCOUNT", account).replace("FUNNEL", funnel).replace("RULE", rule).replace("OWN", last).replace("FOREIGN", theirs.last).replace("SEGMENT", segment)}`, { site }); found[`/api/${route}`] = `${answer.status} ${still(route, await answer.text())}`; }
   const steps = [{ event: "$pageview" }, { event: "signup_completed" }], asked: Record<string, object[]> = {
     get_breakdown: [{ by: "event" }, { by: "page" }], get_event: [{ event: EVENT }, { event: EVENT, by: "channel" }], run_funnel: [{ funnel_id: funnel }, { funnel_id: funnel, by: "channel" }, { steps, counts: "visitor" }, { steps, counts: "mixed", ordering: "any" }], explain_funnel: [{ funnel_id: funnel, step: 2 }], get_stuck_accounts: [{ funnel_id: funnel, step: 2 }],
