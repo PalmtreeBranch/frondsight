@@ -64,6 +64,14 @@ describe("the page Bots", () => {
     const site = (await siteById("s1"))!, { followed } = await import("../lib/query/bots.ts"), { resolveRange } = await import("../lib/query/range.ts"), sums = (await followed(site, resolveRange({ range: "7d" }, site.timezone), {}, ["ccbot", "company:openai", "gptbot"])).lines.map(({ id, values }) => [id, values.reduce((a, b) => a + b, 0)]);
     expect(sums).toEqual([["ccbot", 7], ["company:openai", 45], ["gptbot", 5]]);
   });
+  it("draws no empty line for a ticked bot that does not come for the chosen purpose, and gives its place to another", async () => {
+    const { ann } = await start(); await came("chatgpt-user", "/pricing", 40); await came("gptbot", "/a", 5); await came("ccbot", "/pricing", 7);
+    const legend = async (query: Record<string, string | string[]>) => { const page = words(await ann.show(BotsPage, { site: "s1" }, query)); return page.slice(page.search(/Pages fetched (over|by)/), page.indexOf("Who read them")); };
+    const line = ["company:openai", "chatgpt-user", "gptbot", "company:google"]; for (const name of ["OpenAI", "ChatGPT-User", "GPTBot", "Google"]) expect(await legend({ line })).toContain(name);
+    // One bot of OpenAI trains, so the row is that of the bot, and the company has none that somebody could untick.
+    const training = await legend({ line, class: "training" }); expect(training).toMatch(/^Pages fetched by GPTBot /); for (const name of ["OpenAI", "ChatGPT-User", "Googlebot"]) expect(training).not.toContain(name);
+    expect(await legend({ line: ["chatgpt-user"], class: "training" })).toMatch(/Tick up to 8 .*OpenAI .*Common Crawl/);
+  });
   it("gives programs the fetches over time, for a page too, and goes on in a long list", async () => {
     await start(); await came("chatgpt-user", "/pricing", 40, { ago: 2 }); await came("gptbot", "/a", 5, { ago: 30 }); await came("ccbot", "/b", 3, { ago: 30 }); const site = (await siteById("s1"))!, ask = (name: string, args = {}) => reportByName(name)!.run(site, args) as Promise<any>;
     const all = await ask("get_bots", { range: "7d" }), sum = (series: any[], key: string) => series.reduce((sum, point) => sum + point[key], 0);

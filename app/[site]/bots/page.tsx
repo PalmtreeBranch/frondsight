@@ -39,8 +39,10 @@ export default async function Bots({ params, searchParams }: { params: Promise<{
   const { unseen } = botSettings(site), bare = text(query.hidden) === "1", without = bot || bare ? [] : unseen, some = unseen.length > 4 ? [...unseen.slice(0, 3).map(nameOf), `${unseen.length - 3} more`] : unseen.map(nameOf);
   // A class and a company together mean what is in both, and nothing when there is no such bot.
   const both = [...(bot ? idsOf([bot]) : [])].filter(id => !type || idsOf([`class:${type}`]).has(id)), wide: BotFilters = { ...(bot ? { only: [bot] } : {}), without, believed: !doubted }, filters: BotFilters = { ...wide, ...(type || bot ? { only: bot ? (both.length ? both : ["-"]) : [`class:${type}`] } : {}) };
-  // Ticked rows are drawn: companies and bots in place of the purposes, and pages above their table.
-  const several = (value: string | string[] | undefined) => [...new Set([value ?? []].flat())].filter(Boolean).slice(0, LINES), ticked = several(query.line).filter(word => wordsIn([word]).length > 0 && !/^(class|kind):/.test(word)), read = several(query.read).map(path => path.slice(0, 1_000));
+  // Ticked rows are drawn: companies and bots in place of the purposes, and pages above their table. With a purpose chosen, a tick counts
+  // while its row can be there: not for a bot that comes for something else, nor for a company with one bot of the kind, which has the row.
+  const ofType = type && idsOf([`class:${type}`]), inType = (word: string) => [...idsOf([word])].filter(id => ofType?.has(id)).length;
+  const several = (value: string | string[] | undefined) => [...new Set([value ?? []].flat())].filter(Boolean).slice(0, LINES), asLines = several(query.line), ticked = asLines.filter(word => wordsIn([word]).length > 0 && !/^(class|kind):/.test(word) && (!type || inType(word) > (word.startsWith("company:") ? 1 : 0))), read = several(query.read).map(path => path.slice(0, 1_000));
   const [{ bar }, report, everything, narrowed, drawn, chosen, pages, missed, files, never] = await Promise.all([
     narrowedBy(site, member, query, "visits"),
     botReport(site, range, wide), botReport(site, range, { ...wide, believed: false }), type ? botReport(site, range, filters) : null, ticked.length ? followed(site, range, filters, ticked) : botSeries(site, range, bot ? "bot" : type ? "company" : "class", filters), read.length ? botSeries(site, range, "page", filters, read) : null,
@@ -60,8 +62,8 @@ export default async function Bots({ params, searchParams }: { params: Promise<{
       <Stat label="Ended with an error" value={share === null ? "Unknown" : percent(share, 1)} note={share === null ? "Your setup does not tell how a page was answered" : undefined} />
     </Stats>
     {!shown.totals.fetches && !shown.before?.fetches ? <p className={ui.muted}>No {bot ? nameOf(bot) : "such bot"} came in this period.</p> : <>
-      <LineTicks most={LINES}>
-        <Section title="Pages fetched over time" action={ticked.length > 0 && <NoLines />} hint={ticked.length ? undefined : `Tick up to ${LINES} companies or bots below to hold them against each other.`}>{chart("Pages fetched by bots", drawn)}</Section>
+      <LineTicks most={LINES} gone={asLines.filter(word => !ticked.includes(word))}>
+        <Section title={ticked.length === 1 ? `Pages fetched by ${nameOf(ticked[0])}` : "Pages fetched over time"} action={ticked.length > 0 && <NoLines />} hint={ticked.length ? undefined : `Tick up to ${LINES} companies or bots below to hold them against each other.`}>{chart("Pages fetched by bots", drawn)}</Section>
         <Companies companies={shown.companies} place={{ path, query, range }} all={text(query.all) === "1"} />
       </LineTicks>
       <Section title="What they read" action={<SearchBox label="Search pages" placeholder="/blog/* or part of an address" />}>

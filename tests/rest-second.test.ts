@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { insert, makeSite, reset, sql, stop } from "./helpers.ts";
+import { insert, keyTo, makeSite, reset, sql, stop } from "./helpers.ts";
+import { POST as change } from "../app/api/v1/changes/[name]/route.ts";
 import { forgetKept } from "../lib/core/kept.ts";
 import { siteById } from "../lib/core/sites.ts";
 import type { Model } from "../lib/query/attribution-math.ts";
@@ -125,5 +126,24 @@ describe("unusual days", () => {
     expect(await days()).toEqual(["2026-06-05"]);
     // Two weeks are left, and that is not enough to know what is usual. What goes on being deleted meanwhile would look like empty days.
     await sql("update frondsight.sites set gone_until = '2026-05-22T00:00:00Z' where id = 's1'"); await sql("delete from frondsight.sessions where started_at < '2026-04-20'"); expect(await days()).toEqual([]);
+  });
+});
+
+describe("the settings for bots, over the API", () => {
+  const send = async (key: string, body: string) => { const answer = await change(new Request("https://stats.example.com/api/v1/changes/save_bots", { method: "POST", headers: { authorization: `Bearer ${key}` }, body }) as never, { params: Promise.resolve({ name: "save_bots" }) } as never); return { status: answer.status, body: await answer.json() as any }; };
+  const stored = async () => (await sql<{ bots: unknown }>("select bots from frondsight.sites where id = 's1'"))[0].bots;
+  it("take known words alone, whatever is sent", async () => {
+    await makeSite("s1"); const key = await keyTo("s1", "read", "manage"), odd = ["<script>alert(1)</script>", "=1+1", "@everyone", "gpt\nbot", "\u202egptbot", "x".repeat(10_000), "__proto__", "constructor", "company:__proto__", "company:constructor", "class:toString", "kind:", "%", "_", "'", "\\", "gptbot\0", "", "company:"], was = await stored();
+    for (const field of ["off", "unseen"]) for (const word of odd) { const { status, body } = await send(key, JSON.stringify({ [field]: [word] })); expect([status, body.code, body.field], word.slice(0, 30)).toEqual([400, "wrong_value", field]); expect(body.error.length).toBeLessThan(400); }
+    for (const body of [{ off: null }, { off: {} }, { off: "all" }, { off: [1] }, { off: [["gptbot"]] }, { proven: 1 }, { proven: null }, { hidden: "false" }, { off: ["gptbot"], unseen: ["nobody"] }]) expect((await send(key, JSON.stringify(body))).status, JSON.stringify(body)).toBe(400);
+    expect((await send(key, '{"__proto__":{"off":["gptbot"]}}')).status).toBe(400); expect(await stored()).toEqual(was);
+    // The same word a thousand times is one word, and two changes at once keep each other's part.
+    expect((await send(key, JSON.stringify({ off: Array(1_000).fill("GPTBot ") }))).body.settings.off).toEqual(["gptbot"]);
+    await Promise.all([send(key, '{"unseen":["ccbot"]}'), send(key, '{"proven":true}'), send(key, '{"hidden":true}')]); expect(await stored()).toMatchObject({ off: ["gptbot"], unseen: ["ccbot"], proven: true, hidden: true });
+  });
+  it("want the right to manage, and a key of this site", async () => {
+    await makeSite("s1"); await makeSite("s2"); const was = await stored(), reads = await keyTo("s1", "read", "visits", "notes", "money");
+    expect(await send(reads, '{"off":["gptbot"]}')).toMatchObject({ status: 403, body: { code: "no_right" } }); expect((await send("fs_read_none", '{"off":["gptbot"]}')).status).toBe(401);
+    await send(await keyTo("s2", "read", "manage"), '{"off":["gptbot"]}'); expect(await stored()).toEqual(was);
   });
 });
