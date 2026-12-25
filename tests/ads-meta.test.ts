@@ -229,6 +229,23 @@ describe("the connection", () => {
     // The costs of an account that was chosen by mistake can go with it.
     await setMetaAccounts(site, ME, ["1234567890"], { amounts: true }); expect(await stored()).toHaveLength(4); expect(Object.keys((await settings()).campaigns)).toEqual(["1234567890"]);
   });
+  it("counts only the campaigns that somebody ticks, on the days before as well, until all count again", async () => {
+    const OTHER = "120000000000000777"; ours().ran.push(ran("2026-12-22", "9", OTHER, "Another product"), ran("2026-12-21", "2", "120000000000000999", "Gone", { gone: true })); await connect(); await readAll();
+    const all = await brief(), others = all.filter(([, name]) => name !== "spring-launch"); expect(others.map(([, name]) => name)).toEqual(["retargeting,-all", null, "another-product", "retargeting,-all"]); expect(await metaState("s1", ME)).toMatchObject({ every: true, rest: { days: 1 } }); expect((await metaState("s1", ME)).campaigns.map(({ name, chosen }) => [name, chosen])).toContainEqual(["Another product", true]);
+    await setMetaAccounts(site, ME, ["1234567890"], { only: [SPRING, "5"] }); expect((await settings()).only).toEqual([SPRING]); expect(await metaState("s1", ME)).toMatchObject({ every: false, reading: true });
+    // Neither the other one nor what belongs to no campaign is left, and a new campaign waits until somebody ticks it.
+    ours().ran.push(ran("2026-12-22", "7", "120000000000000888", "Brand new")); await readAll(); expect(await brief()).toEqual(all.filter(([, name]) => name === "spring-launch")); expect((await metaState("s1", ME)).rest).toBeNull();
+    expect((await metaState("s1", ME)).campaigns).toContainEqual({ id: "120000000000000888", name: "Brand new", account: "Acme", chosen: false }); expect((await metaState("s1")).campaigns).toEqual([]);
+    // Whoever saves the accounts alone, or gives a new token, changes nothing about it.
+    await setMetaAccounts(site, ME, ["1234567890"]); await connect(); expect((await settings()).only).toEqual([SPRING]);
+    await expect(setMetaAccounts(site, ME, ["1234567890"], { only: ["5"] })).rejects.toThrow("Choose at least one campaign, or let all of them count.");
+    await setMetaAccounts(site, ME, ["1234567890"], { only: null }); await readAll(); expect(await brief()).toHaveLength(all.length + 1); expect((await settings()).only).toBeUndefined();
+  });
+  it("begins anew when somebody chooses other campaigns in the middle of it", async () => {
+    ours().ran.push(ran("2026-12-22", "9", "120000000000000777", "Another product")); await connect(); await readAll(); await readMetaSoon("s1");
+    let done = false; meta.instead.push(({ path }) => { if (path.endsWith("insights") && !done) { done = true; void setMetaAccounts(site, ME, ["1234567890"], { only: [SPRING] }); return { body: { data: [] }, after: 200 }; } return undefined; });
+    const first = await readMeta(site, { now: NOW }); expect(first).toMatchObject({ reading: null, minutes: 0 }); await readAll(); expect(new Set((await stored()).map(row => row.number))).toEqual(new Set([SPRING]));
+  });
   it("saves nothing more once it was taken away, or got another token", async () => {
     await connect(); let done = false; meta.instead.push(({ path, params }) => { if (params.get("level") === "campaign" && !done) { done = true; void disconnectMeta(site); return { body: { data: [{ account_currency: "SEK", campaign_id: SPRING, campaign_name: "Spring launch", spend: "1", date_start: "2026-12-22", date_stop: "2026-12-22" }] }, after: 200 }; } return undefined; });
     expect(await readMeta(site, { now: NOW })).toMatchObject({ reading: null, minutes: 0, problem: null }); expect(await stored()).toEqual([]); expect(await sql("select 1 from frondsight.outside")).toEqual([]); expect(await why(readMetaSoon("s1"))).toBe("none"); expect(await readMeta(site)).toMatchObject({ problem: { why: "none" } });

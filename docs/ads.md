@@ -32,6 +32,10 @@ Meta gives costs to a token that you make yourself, in an app of your own. That 
 
 A token can often see more than one ad account. Whoever connected it chooses which of them are read, or an editor or an admin who is in for all sites. Others see only those that are read.
 
+All campaigns of these accounts count, also new ones. To count only some, for example when an account runs ads for several products, choose **Only those that I tick** under **Campaigns** and tick them, once the first costs are here. What the others cost is then taken away on earlier days as well, and so is what belongs to no campaign. A new campaign counts once you tick it. Choose **All campaigns** again, and FrondSight reads everything once more.
+
+It does not read how many people an ad reached. Meta counts them for each day, and somebody who saw it on two days would count twice in a week. Nor does it read what Meta says an ad earned, because Sources shows that from your own payments.
+
 FrondSight reads in the night after each day, and the last 28 days again, with what each campaign cost, how often it was shown, and how often it was clicked. When the campaigns add up to less than the whole account, the rest stands as a cost without a campaign, and the page says how much it is.
 
 Not every business has system users at Meta. If yours has none, bring in a file.

@@ -22,7 +22,7 @@ export const META_TEST = "Test version. We have not tried this with a real accou
 const SERVICE = "meta_ads", HOST = "graph.facebook.com";
 /** The newest version that is known here. An app may only use the one that was newest when it was made, or a newer one. When Meta has ended it, the next one is tried, up to `LAST`. */
 const VERSION = 27, LAST = 32;
-const DAYS = 30, MONTHS = 37, ROWS = 500, PAGES = 40, WORTH = 2_500, FIRST_STEP = 3, LONGEST_STEP = 90, KNOWN = 10_000;
+const DAYS = 30, MONTHS = 37, ROWS = 500, PAGES = 40, WORTH = 2_500, FIRST_STEP = 3, LONGEST_STEP = 90, KNOWN = 10_000, NAMED = 500;
 const DAY = 86_400_000, MINUTE = 60_000;
 
 export type MetaWhy = "none" | "choose" | "token" | "lost" | "right" | "app" | "proof" | "currency" | "busy" | "later" | "large" | "ended" | "wrong";
@@ -149,6 +149,7 @@ function costOf(row: Record<string, unknown>, since: string, until: string): Cos
 interface Wait { until: string; times: number; why: MetaWhy }
 interface Settings {
   accounts?: MetaAccount[]; /** The ones to read. */ chosen?: string[]; version?: number; plain?: boolean;
+  /** The campaigns whose costs count. Without it all do, also new ones. */ only?: string[]; /** What the campaigns of each account are called, for whoever chooses. */ names?: Record<string, Record<string, string>>;
   /** The campaigns that came from each account: what is not there any more on a day is taken away, and that is known by these. */ campaigns?: Record<string, string[]>;
   /** The first and the last day that was read of each account. */ first?: Record<string, string>; last?: Record<string, string>;
   /** Somebody asked for older days. */ from?: string; /** When to read again. */ next?: string;
@@ -184,7 +185,7 @@ export async function connectMeta(site: Site, member: string, text: string, { da
   const accounts = await accountsOf(session).catch(error => { throw error instanceof MetaProblem && (error.why === "later" || error.why === "busy") ? new MetaProblem(error.why, "Meta does not answer right now, so the token could not be checked. Try again in some minutes.") : error; });
   if (!accounts.length) throw new MetaProblem("right", "The token works, but it can see no ad account. Give the user of the token the account with View performance, as in step 6.");
   const ids = new Set(accounts.map(({ id }) => id)), kept = (before?.settings.chosen ?? []).filter(id => ids.has(id)), chosen = kept.length ? kept : accounts.length === 1 ? [accounts[0].id] : [];
-  const { campaigns, first, last } = before?.settings ?? {}, settings: Settings = { accounts, chosen, version: session.version, ...(campaigns ? { campaigns } : {}), ...(first ? { first } : {}), ...(last ? { last } : {}) };
+  const { campaigns, first, last, names, only } = before?.settings ?? {}, settings: Settings = { accounts, chosen, version: session.version, ...(campaigns ? { campaigns } : {}), ...(first ? { first } : {}), ...(last ? { last } : {}), ...(names ? { names } : {}), ...(only ? { only } : {}) };
   await sql(`insert into frondsight.outside (site_id, service, kind, secret_enc, settings, key_until, created_by) values ($1, $2, 'key', $3, $4, $5, $6)
     on conflict (site_id, service) do update set secret_enc = excluded.secret_enc, settings = excluded.settings, key_until = excluded.key_until, created_by = excluded.created_by, created_at = now(), asked_at = null, ok_at = null, error = null`,
   [site.id, SERVICE, encrypt(session.token), settings, days ? new Date(now.getTime() + days * DAY) : null, member]);
@@ -213,8 +214,18 @@ async function takeAway(db: Queryable, siteId: string, settings: Settings, accou
   if (freed) tally(db, new Date(), { bytes: -freed });
   return gone;
 }
+/** The campaigns that somebody can choose from: the chosen ones first, then the newest, whose numbers are the highest. There is room for so many. */
+const toChoose = (all: Record<string, string>, only: readonly string[] = []) => Object.fromEntries(Object.entries(all).sort(([a], [b]) => Number(only.includes(b)) - Number(only.includes(a)) || b.length - a.length || (a < b ? 1 : -1)).slice(0, NAMED));
+/** The campaigns whose costs count: some of them, or with null all, also those that are still to come. Everything that was read is read once more, so that the days before follow as well. */
+async function chooseCampaigns(connection: Connection, only: readonly string[] | null): Promise<void> {
+  const { names = {}, chosen = [], first = {}, only: before } = connection.settings, known = new Set([...chosen.flatMap(id => Object.keys(names[id] ?? {})), ...before ?? []]), picked = only && [...new Set(only)].filter(id => known.has(id)).sort();
+  if (picked && !picked.length) throw new Error("Choose at least one campaign, or let all of them count.");
+  if (picked?.join() === before?.join()) return;
+  const from = chosen.flatMap(id => first[id] ?? []).sort()[0];
+  await change(connection, { ...(picked ? { only: picked } : {}), ...(from ? { from } : {}) }, ["next", "wait", ...(picked ? [] : ["only" as const])]);
+}
 /** Which accounts to read. `amounts` also deletes what came from the ones that are not read any more. Whoever chose the account of somebody else first wants that. */
-export async function setMetaAccounts(site: Site, who: Asking, ids: readonly string[], { amounts = false }: { amounts?: boolean } = {}): Promise<void> {
+export async function setMetaAccounts(site: Site, who: Asking, ids: readonly string[], { amounts = false, only }: { amounts?: boolean; /** Which campaigns count, or null for all. Left out, that stays as it is. */ only?: readonly string[] | null } = {}): Promise<void> {
   const connection = await connectionOf(site.id);
   if (!connection) throw new MetaProblem("none");
   if (!seesAll(connection, who)) throw new Error(`${CHOOSES}${await whomToAsk(site.workspace_id)}`);
@@ -225,8 +236,9 @@ export async function setMetaAccounts(site: Site, who: Asking, ids: readonly str
   if (amounts && left.length) {
     await storing(site, db => takeAway(db, site.id, connection.settings, left), { slow: true });
     const without = <T>(all: Record<string, T> = {}) => Object.fromEntries(Object.entries(all).filter(([id]) => !left.includes(id)));
-    await change(connection, { campaigns: without(connection.settings.campaigns), first: without(connection.settings.first), last: without(connection.settings.last) });
+    await change(connection, { campaigns: without(connection.settings.campaigns), first: without(connection.settings.first), last: without(connection.settings.last), names: without(connection.settings.names) });
   }
+  if (only !== undefined) await chooseCampaigns(connection, only);
   await wake(site.id);
 }
 /** Reads once more now: after something was mended at Meta, or with `from` for days that are older than the last thirty. Meta keeps 37 months. */
@@ -254,6 +266,7 @@ export interface MetaState {
   /** META_TEST. */ label: string; connected: boolean;
   /** Whether they choose the accounts. Whoever does not is told of those that are read, and of no other. */ chooses: boolean;
   /** `last` is the last day whose costs are here. */ accounts: (MetaAccount & { chosen: boolean; last: string | null })[];
+  /** What there is to choose from, for whoever chooses. */ campaigns: { id: string; name: string; account: string; chosen: boolean }[]; /** All campaigns count, also new ones. */ every: boolean;
   /** What is wrong and what helps. */ problem: { why: MetaWhy; text: string } | null; /** Not everything has been read yet. */ reading: boolean;
   /** When it was connected, when Meta gave everything for the last time, and when it is read again. */ since: Date | null; okAt: Date | null; next: Date | null; /** When the token ends, by what was said about it. */ until: Date | null;
   /** On these days Meta's campaigns add up to less than the account. The rest stands as a cost without a campaign, here in the currency of the site. */ rest: { days: number; amount: number } | null;
@@ -261,11 +274,12 @@ export interface MetaState {
 }
 /** For the page of `who`, and without them only what anybody may know who is in for the site. Never holds the token. */
 export async function metaState(siteId: string, who?: Asking): Promise<MetaState> {
-  const connection = await connectionOf(siteId), { accounts = [], chosen = [], last = {}, why, wait, next, doubled = [] } = connection?.settings ?? {}, chooses = !!connection && seesAll(connection, who);
+  const connection = await connectionOf(siteId), { accounts = [], chosen = [], last = {}, why, wait, next, doubled = [], names = {}, only } = connection?.settings ?? {}, chooses = !!connection && seesAll(connection, who);
   const rest = connection ? await one<{ days: number; amount: number }>("select count(*)::int as days, coalesce(sum(amount), 0) as amount from frondsight.spend where site_id = $1 and starts_with(external_id, $2)", [siteId, `api:${REST}`]) : null;
   const problem = !connection ? null : connection.error && why ? { why, text: connection.error } : !chosen.length ? { why: "choose" as const, text: chooses ? META_SAID.choose : "No ad account is chosen yet, so no costs come." } : wait ? { why: wait.why, text: META_SAID[wait.why] } : null;
   return {
     label: META_TEST, connected: !!connection, chooses, accounts: accounts.filter(({ id }) => chooses || chosen.includes(id)).map(account => ({ ...account, chosen: chosen.includes(account.id), last: last[account.id] ?? null })), problem,
+    campaigns: chooses ? accounts.filter(({ id }) => chosen.includes(id)).flatMap(account => Object.entries(names[account.id] ?? {}).map(([id, name]) => ({ id, name, account: account.name, chosen: !only || only.includes(id) }))).sort((a, b) => a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : 1)) : [], every: !only,
     reading: !!connection && chosen.length > 0 && !next && !connection.error, since: connection?.created_at ?? null, next: next ? new Date(next) : null, okAt: connection?.ok_at ?? null, until: connection?.key_until ?? null, rest: rest?.days ? rest : null, doubled,
   };
 }
@@ -276,7 +290,7 @@ export async function metaState(siteId: string, who?: Asking): Promise<MetaState
 const REST = "meta:", restOf = (account: string, day = "") => `${REST}${account}:${day}`;
 /** Where a round stopped, for the next one. An account can be too large for one. */
 export interface Reading {
-  /** Everything that this reading is about. When that changes, a new one begins. */ chosen: string[]; /** Still to read, the first one now. */ accounts: string[]; /** The first and the last day of it that are still to read. */ since?: string; until?: string;
+  /** Everything that this reading is about. When that changes, a new one begins. */ chosen: string[]; /** The campaigns that count, when they were chosen. */ only?: string; /** Still to read, the first one now. */ accounts: string[]; /** The first and the last day of it that are still to read. */ since?: string; until?: string;
   /** Older days that somebody asked for. */ from?: string; /** How many days to ask for at once. */ step: number; /** More than so many were too much for this account. */ most?: number; /** How often the time was up in the middle of a single day. */ late?: number;
   /** What Meta works out by itself, because it was too much to wait for. */ report?: { id: string; asked: string; tries: number };
   /** Accounts that could not be read. */ failed?: { why: MetaWhy; text: string }[]; doubled?: Doubled[];
@@ -289,18 +303,18 @@ export function nextNight(now: Date, zone: string, siteId: string): Date {
 }
 
 /** The days of one account, by day and campaign, with the rest that no campaign stands for. */
-async function readDays(session: Session, account: MetaAccount, since: string, until: string, report?: string): Promise<{ costs: Cost[]; totals: Map<string, number> }> {
-  const place = `act_${account.id}/insights`, totals = new Map<string, number>(), costs: Cost[] = [];
+async function readDays(session: Session, account: MetaAccount, since: string, until: string, report?: string): Promise<{ costs: Cost[]; totals: Map<string, number>; /** The campaigns by number, with their names as Meta writes them. */ called: Record<string, string> }> {
+  const place = `act_${account.id}/insights`, totals = new Map<string, number>(), costs: Cost[] = [], called: Record<string, string> = {};
   // The sum comes first. Whatever is added while the campaigns are read does not look like a rest then.
   for await (const rows of pages(session, place, { level: "account", fields: "account_id,account_currency,spend", ...days(since, until) })) for (const row of rows) { const { day, amount } = figure(row, since, until); totals.set(day, (totals.get(day) ?? 0) + amount); }
-  try { for await (const rows of pages(session, report ? `${report}/insights` : place, report ? { limit: String(ROWS) } : byCampaign(session, since, until))) costs.push(...rows.map(row => costOf(row, since, until))); }
+  try { for await (const rows of pages(session, report ? `${report}/insights` : place, report ? { limit: String(ROWS) } : byCampaign(session, since, until))) for (const row of rows) { const cost = costOf(row, since, until); costs.push(cost); called[cost.campaignId!] = cleanTag(row.campaign_name) ?? cost.campaignId!; } }
   catch (error) {
     // A name that a later version does not know would stop everything, for something that is only nice to have.
     if (!(error instanceof MetaProblem) || error.why !== "wrong" || session.plain || report) throw error;
     session.plain = true;
     return readDays(session, account, since, until);
   }
-  return { costs, totals };
+  return { costs, totals, called };
 }
 /** Asks Meta to work it out by itself. The number of the report can be longer than a number may be here, so it is taken from the text. */
 async function startReport(session: Session, account: MetaAccount, day: string): Promise<string> {
@@ -348,7 +362,7 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
   if (connection.error && (settings.why === "token" || settings.why === "lost")) return { reading: null, problem: new MetaProblem(settings.why) };
   if (settings.wait && Date.parse(settings.wait.until) > now.getTime()) return { reading: reading ?? null, minutes: Math.ceil((Date.parse(settings.wait.until) - now.getTime()) / MINUTE), problem: new MetaProblem(settings.wait.why) };
   const token = decrypt(connection.secret_enc), byId = new Map(chosen.map(account => [account.id, account])), started = Date.now(), all = chosen.map(({ id }) => id), same = (a: readonly string[], b: readonly string[]) => a.join() === b.join();
-  const plan: Reading = reading?.accounts?.length && same(reading.chosen ?? [], all) ? structuredClone(reading) : { chosen: all, accounts: [...all], step: FIRST_STEP, ...(settings.from ? { from: settings.from } : {}) }, begins = plan.accounts.length === all.length && !plan.until;
+  const only = settings.only?.join(), plan: Reading = reading?.accounts?.length && same(reading.chosen ?? [], all) && reading.only === only ? structuredClone(reading) : { chosen: all, ...(only === undefined ? {} : { only }), accounts: [...all], step: FIRST_STEP, ...(settings.from ? { from: settings.from } : {}) }, begins = plan.accounts.length === all.length && !plan.until;
   const session: Session = { token: token ?? "", version: Math.max(VERSION, settings.version ?? 0), ...(settings.plain ? { plain: true } : {}), ...(signal ? { signal } : {}) };
   const stop = async (problem: MetaProblem) => { const minutes = await trouble(connection, problem, now); return { reading: problem.why === "token" || problem.why === "lost" ? null : plan, minutes, problem }; };
   if (!token) return stop(new MetaProblem("lost"));
@@ -383,7 +397,9 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
         }
         if (!done) return { reading: plan, minutes: 1, problem: null };
       }
-      const { costs, totals } = await readDays(session, account, since, until, plan.report?.id), rows = await withRest(site, account, known, costs, totals), silent = !costs.length && !totals.size, campaigns = [...new Set([...rows.flatMap(({ campaignId }) => campaignId ?? []), ...known])].slice(0, KNOWN);
+      const { costs, totals, called } = await readDays(session, account, since, until, plan.report?.id), found = await withRest(site, account, known, costs, totals), silent = !costs.length && !totals.size, campaigns = [...new Set([...found.flatMap(({ campaignId }) => campaignId ?? []), ...known])].slice(0, KNOWN);
+      // What does not count is left out here, and so taken away where it was. Nobody knows whose the rest is, so it goes too.
+      const rows = settings.only ? found.filter(({ campaignId }) => campaignId && settings.only!.includes(campaignId)) : found;
       // A rest that is gone has to go here too, and so has one that was never there.
       for (let day = since; day <= until; day = on(day, 1)) if (!rows.some(({ id }) => id === restOf(account.id, day))) rows.push({ id: restOf(account.id, day), from: day, to: day, channel: PLATFORM.meta.channel, source: PLATFORM.meta.source, campaign: null, amount: 0, currency: account.currency });
       // An answer with nothing in it is what an account without ads gives. What was paid before does not vanish because of it.
@@ -393,6 +409,7 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
       const first = settings.first?.[account.id];
       await change(connection, {
         campaigns: { ...settings.campaigns, [account.id]: campaigns }, first: { ...settings.first, [account.id]: first && first < since ? first : since }, version: session.version, ...(session.plain ? { plain: true } : {}),
+        names: { ...settings.names, [account.id]: toChoose({ ...settings.names?.[account.id], ...called }, settings.only) },
         ...(until === last ? { last: { ...settings.last, [account.id]: last } } : {}),
       }, ["wait"]);
       plan.doubled = [...new Map([...plan.doubled ?? [], ...doubled].map(one => [JSON.stringify([one.channel, one.source, one.campaign]), one])).values()].slice(0, 3);
@@ -422,7 +439,7 @@ export async function readMeta(site: Site, { reading, now = new Date(), signal, 
     }
   }
   // Somebody can have chosen other accounts or asked for older days in the meantime. Then there is more to do.
-  const [failed] = plan.failed ?? [], problem = failed ? new MetaProblem(failed.why, failed.text) : null, { from, chosen: wanted = [] } = (await connectionOf(site.id))?.settings ?? {}, done = same(wanted.filter(id => byId.has(id)), all) && wanted.length === all.length && (!from || from === plan.from);
+  const [failed] = plan.failed ?? [], problem = failed ? new MetaProblem(failed.why, failed.text) : null, { from, chosen: wanted = [], only: picked } = (await connectionOf(site.id))?.settings ?? {}, done = same(wanted.filter(id => byId.has(id)), all) && wanted.length === all.length && (!from || from === plan.from) && picked?.join() === only;
   await change(connection, { doubled: plan.doubled ?? [], ...(done ? { next: nextNight(now, byId.get(all[0])!.zone, site.id).toISOString() } : {}), ...(failed ? { why: failed.why } : {}) }, ["wait", ...(done ? ["from" as const] : []), ...(failed ? [] : ["why" as const])],
     { asked: now, error: failed?.text ?? null, ...(failed ? {} : { ok: now }) });
   return { reading: null, ...(done ? {} : { minutes: 0 }), problem };

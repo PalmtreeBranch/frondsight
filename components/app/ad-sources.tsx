@@ -51,7 +51,7 @@ export function CostScript({ siteId, platform, name, origin }: { siteId: string;
   </>;
 }
 
-export interface MetaRow { label: string; connected: boolean; accounts: { id: string; name: string; currency: string; chosen: boolean; last: string | null }[]; problem: string | null; reading: boolean; /** What the campaigns leave open. */ rest: string | null; /** Costs that count beside these. */ doubled: string[]; /** How many amounts came from there. */ costs: number }
+export interface MetaRow { label: string; connected: boolean; accounts: { id: string; name: string; currency: string; chosen: boolean; last: string | null }[]; problem: string | null; reading: boolean; /** What the campaigns leave open. */ rest: string | null; /** Costs that count beside these. */ doubled: string[]; /** How many amounts came from there. */ costs: number; /** What there is to choose from. */ campaigns: { id: string; name: string; account: string; chosen: boolean }[]; /** All of them count, also new ones. */ every: boolean }
 
 function MetaToken({ siteId, again, onDone }: { siteId: string; again?: boolean; onDone?: () => void }) {
   const [days, setDays] = useState("never"), { busy, error, act } = useAct(), toast = useToast();
@@ -64,7 +64,7 @@ function MetaToken({ siteId, again, onDone }: { siteId: string; again?: boolean;
 }
 /** `ask` says who chooses the ad accounts, for somebody who does not. */
 export function MetaAds({ siteId, row, ask }: { siteId: string; row: MetaRow; ask: ReactNode }) {
-  const [ids, setIds] = useState(row.accounts.filter(({ chosen }) => chosen).map(({ id }) => id)), [amounts, setAmounts] = useState(false), [anew, setAnew] = useState(false), [leaving, setLeaving] = useState(false), { busy, error, act } = useAct(), toast = useToast();
+  const [ids, setIds] = useState(row.accounts.filter(({ chosen }) => chosen).map(({ id }) => id)), [amounts, setAmounts] = useState(false), [every, setEvery] = useState(row.every), [picked, setPicked] = useState(row.campaigns.filter(({ chosen }) => chosen).map(({ id }) => id)), [anew, setAnew] = useState(false), [leaving, setLeaving] = useState(false), { busy, error, act } = useAct(), toast = useToast();
   const left = row.accounts.some(({ id, chosen, last }) => chosen && last && !ids.includes(id));
   useRefresh(row.reading ? 5_000 : null);
   const steps = <ol className={ui.numbered}>{META_STEPS.map(step => <li key={step}>{step}</li>)}</ol>;
@@ -77,9 +77,12 @@ export function MetaAds({ siteId, row, ask }: { siteId: string; row: MetaRow; as
     {ask ? <>{row.accounts.map(({ id, name, currency, last }) => <div key={id} className={ui.itemText}><strong>{name || id}</strong><span className={ui.hint}>{[id, currency, last && `costs until ${last}`].filter(Boolean).join(", ")}</span></div>)}<p className={ui.hint}>{ask}</p></>
       : row.accounts.map(({ id, name, currency, last }) => <Checkbox key={id} label={name || id} description={[id, currency, last && `costs until ${last}`].filter(Boolean).join(", ")} checked={ids.includes(id)} onCheckedChange={on => setIds(on === true ? [...ids, id] : ids.filter(one => one !== id))} />)}
     {left && <Checkbox label="Also delete the amounts that came from the accounts I left out" checked={amounts} onCheckedChange={on => setAmounts(on === true)} />}
+    {!ask && row.campaigns.length > 0 && <><Select label="Campaigns" value={every ? "all" : "some"} onValueChange={value => setEvery(value === "all")} options={[{ value: "all", label: "All campaigns, also new ones" }, { value: "some", label: "Only those that I tick" }]} />
+      {!every && <><div className={ui.stack} style={{ maxHeight: 320, overflow: "auto" }} role="group" aria-label="Campaigns that count">{row.campaigns.map(({ id, name, account }) => <Checkbox key={id} label={name} description={[row.accounts.length > 1 && account, id].filter(Boolean).join(", ")} checked={picked.includes(id)} onCheckedChange={on => setPicked(on === true ? [...picked, id] : picked.filter(one => one !== id))} />)}</div>
+        <p className={ui.hint}>What the others cost does not count, on earlier days either. A new campaign counts once you tick it here.</p></>}</>}
     {error && <Alert tone="danger" title={error} />}
     <div className={ui.row}>
-      {!ask && <Button loading={busy} disabled={!ids.length} onClick={() => act(() => chooseMetaAds(siteId, ids, amounts && left), () => toast("Saved"))}>Save accounts</Button>}
+      {!ask && <Button loading={busy} disabled={!ids.length || (!every && !picked.length)} onClick={() => act(() => chooseMetaAds(siteId, ids, amounts && left, row.campaigns.length ? (every ? null : picked) : undefined), () => toast("Saved", "The costs follow within a few minutes."))}>{row.campaigns.length ? "Save" : "Save accounts"}</Button>}
       <Button variant="secondary" loading={!!ask && busy} disabled={busy} onClick={() => act(() => readMetaAds(siteId, ""), () => toast("Reading again", "The costs come within a few minutes."))}>Read again now</Button>
       <Button variant="ghost" disabled={busy} onClick={() => setAnew(!anew)}>New token</Button>
       <Button variant="ghost" disabled={busy} onClick={() => { setAmounts(false); setLeaving(true); }}>Disconnect</Button>

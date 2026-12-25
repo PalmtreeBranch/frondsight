@@ -32,7 +32,7 @@ export const makeCostKey = async (siteId: string, platform: ScriptPlatform) => r
 });
 export const connectMetaAds = async (siteId: string, token: string, days: string) => run(async () => { const { member, site } = await openSite(siteId, "share"); await connectMeta(site, member.id, word(token, 1_000), { days: days === "60" ? 60 : null }); refresh(); });
 /** Which ad accounts to read. With `amounts`, what came from the others goes too. */
-export const chooseMetaAds = async (siteId: string, ids: string[], amounts: boolean) => run(async () => { const { site, member } = await openSite(siteId, "share"); await setMetaAccounts(site, member, (Array.isArray(ids) ? ids : []).slice(0, 200).map(id => word(id, 40)), { amounts: amounts === true }); refresh(); });
+export const chooseMetaAds = async (siteId: string, ids: string[], amounts: boolean, /** Which campaigns count, or null for all. */ only?: string[] | null) => run(async () => { const { site, member } = await openSite(siteId, "share"); await setMetaAccounts(site, member, (Array.isArray(ids) ? ids : []).slice(0, 200).map(id => word(id, 40)), { amounts: amounts === true, only: Array.isArray(only) ? only.slice(0, 5_000).map(id => word(id, 40)) : only === null ? null : undefined }); refresh(); });
 /** Now instead of tonight, or older days once. */
 export const readMetaAds = async (siteId: string, from: string) => run(async () => { const { site } = await openSite(siteId, "share"); await readMetaSoon(site.id, word(from, 10) || undefined); refresh(); });
 export const endMetaAds = async (siteId: string, amounts: boolean) => run(async () => { const { site } = await openSite(siteId, "share", { locked: "fine" }), told = await disconnectMeta(site, { amounts: amounts === true }); refresh(); return { told }; });
