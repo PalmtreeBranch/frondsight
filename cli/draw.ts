@@ -172,6 +172,8 @@ export function draw(answer: unknown, look: Look): string {
   return [...(top ? [wrap(top) + (against ? `\n${dim(wrap(`Compared with ${against}`))}` : "")] : []), ...parts.filter(lines => lines.length).map(lines => lines.join("\n")), ...(end.length ? [end.map(wrap).join("\n")] : [])].join("\n\n");
 }
 
+/** Whether a list is there and has nothing in it, by its name or as the one that the answer is about. */
+export const isBare = (answer: unknown, list?: string): boolean => (Array.isArray(answer) ? !answer.length : (list ? [list] : MAIN).some(name => { const at = name.split(".").reduce<unknown>((row, part) => (isRow(row) ? row[part] : undefined), answer); return Array.isArray(at) && !at.length; }));
 /** One list with all of its columns, by the rules that the app has for its own files. */
 export function csv(rows: Row[]): string {
   const names = [...new Set(rows.flatMap(row => Object.keys(row)))];

@@ -36,6 +36,7 @@ export async function send(url: string, init: RequestInit = {}, seconds = 120): 
 /** What came back as JSON. Something else is a page of a proxy, or another program at that address. */
 export function read({ status, text }: Said, address: string): any {
   try { const said = JSON.parse(text); if (said && typeof said === "object") return said; } catch { /* Said below. */ }
+  if ([429, 502, 503, 504].includes(status)) throw new Stop(3, `${address} is busy or starting (status ${status}). Try again in a minute.`);
   throw new Stop(3, `${address} answers, but not like FrondSight (status ${status}). Look whether the address is right, and whether it is running.`);
 }
 

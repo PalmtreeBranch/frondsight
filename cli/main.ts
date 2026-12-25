@@ -5,7 +5,7 @@ import { meant } from "../lib/reports/wrong.ts";
 import { addressOf, send, serverFor, type Server } from "./ask.ts";
 import { ALWAYS, contents, find, firstOf, OWN, SHORT, typed, wordOf, words, type Command, type Known, type Site } from "./commands.ts";
 import { complete, SCRIPTS } from "./complete.ts";
-import { csv, draw, listsOf, mainOf, pairs } from "./draw.ts";
+import { csv, draw, isBare, listsOf, mainOf, pairs } from "./draw.ts";
 import { connection, forget, keep, known, remember, writeAside, type Connection } from "./keep.ts";
 import { isAppToken, leave, withBrowser, withKey } from "./login.ts";
 import { Stop } from "./stop.ts";
@@ -122,12 +122,12 @@ async function run(word: string, more: string[]): Promise<void> {
   }
   const answer = await server.ask(command, given, site?.id);
   let text: string;
-  const lists = listsOf(answer.value), list = always.list ?? mainOf(lists);
-  if (always.list !== undefined && !lists.has(always.list)) throw new Stop(2, `This answer has no list ${JSON.stringify(clean(always.list))}.${lists.size ? ` It has ${[...lists.keys()].map(clean).join(", ")}.` : ""}`);
+  const lists = listsOf(answer.value), list = always.list ?? mainOf(lists), bare = (always.list !== undefined || !lists.size) && isBare(answer.value, always.list);
+  if (always.list !== undefined && !lists.has(always.list) && !bare) throw new Stop(2, `This answer has no list ${JSON.stringify(clean(always.list))}.${lists.size ? ` It has ${[...lists.keys()].map(clean).join(", ")}.` : ""}`);
   if (always.json) text = stdout.isTTY && !always.out ? cleanJson(answer.text) : answer.text;
   else if (always.csv) {
-    text = csv(list === undefined ? pairs(answer.value) : lists.get(list)!); const others = [...lists.keys()].filter(name => name !== list);
-    if (others.length && always.list === undefined) tell(`This is the list ${clean(list)}. Also there: ${others.map(clean).join(", ")}. Choose with --list.`);
+    if (bare) tell("The list is empty."); text = bare ? "" : csv(list === undefined ? pairs(answer.value) : lists.get(list)!); const others = [...lists.keys()].filter(name => name !== list);
+    if (others.length && !bare && always.list === undefined) tell(`This is the list ${clean(list)}. Also there: ${others.map(clean).join(", ")}. Choose with --list.`);
   } else text = draw(answer.value, { ...look, list: always.list });
   if (!always.out) return print(text);
   try { writeAside(always.out, text.endsWith("\n") ? text : `${text}\n`); } catch (error) { throw new Stop(2, `${clean(always.out)} cannot be written (${(error as NodeJS.ErrnoException).code ?? "unknown"}).`); }
