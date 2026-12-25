@@ -65,7 +65,7 @@ async function siteFor(asked: string | undefined, mine: Here): Promise<Site | un
     // One that was made since the list was kept.
     if (!more.length && !mine.fresh()) { await mine.again(); return siteFor(asked, mine); }
     // A key that may not read hears the names alone. The server knows the domains, and says when it is none of them.
-    if (!more.length && now.kind === "key" && sites.length && sites.every(({ domains }) => !domains) && /^[\w-]+(?:\.[\w-]+)+$/.test(wanted)) return { id: wanted, name: wanted };
+    if (!more.length && sites.length && sites.every(({ domains }) => !domains) && /^[\w-]+(?:\.[\w-]+)+$/.test(wanted)) return { id: wanted, name: wanted };
     const all = sites.flatMap(({ name, domains }) => [name, ...domains ?? []]), near = meant(wanted, all);
     throw new Stop(2, more.length ? `${more.length} sites are called ${JSON.stringify(clean(wanted))}. Use the id: ${more.map(({ id }) => id).join(", ")}.` : `This connection opens no site ${JSON.stringify(clean(wanted))}.${near ? ` Did you mean ${clean(near)}?` : sites.length ? ` It opens ${sites.slice(0, 10).map(({ name }) => clean(name)).join(", ")}${sites.length > 10 ? " and others" : ""}.` : ""}${wanted === now.site && !asked ? " That was the one from frondsight use. Choose another with it." : ""}`);
   }
