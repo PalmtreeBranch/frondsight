@@ -38,7 +38,7 @@ export default async function SiteLayout({ children, params }: { children: React
   if (!hosted()) return <ViewProvider siteId={site.id} view={view}><EventTitles titles={called}><AppShell {...shell}>{device}{children}</AppShell></EventTitles></ViewProvider>;
   const { workspace } = (await workspaceFor(member.id, site.workspace_id)) ?? notFound(), [now, days] = await Promise.all([standing(workspace.id), refusedDays(workspace.id)]);
   return <ViewProvider siteId={site.id} view={view}><EventTitles titles={called}><AppShell {...shell} place={{ id: workspace.id, name: workspace.name, locked: !now.reports }}>
-    {device}<div className={ui.notices}>{all && <PlanBanner workspace={workspace} standing={now} role={role} />}<GapNotice days={days} timezone={site.timezone} /></div>
+    {device}<div className={ui.notices}>{all && <PlanBanner workspace={workspace} standing={now} role={role} />}<GapNotice days={days.map(({ day, others, ...much }) => ({ day, others, ...(others ? { refused: 0, slowed: 0 } : much) }))} timezone={site.timezone} /></div>
     {children}
   </AppShell></EventTitles></ViewProvider>;
 }
