@@ -75,6 +75,7 @@ const EVERY = ["By the month", "By the year"], CHOOSE = [...EVERY, "Choose Start
 /** How a workspace can stand, and what an admin can do then, in the order of the page. */
 const PLACES: [string, () => Promise<string>, string[]][] = [
   ["open", () => workspaceIn("open"), []],
+  ["free", () => workspaceIn("free"), CHOOSE],
   ["trial", () => workspaceIn("trial"), CHOOSE],
   ["ended", () => workspaceIn("ended"), CHOOSE],
   ["new", () => workspaceIn("new"), CHOOSE],
@@ -101,10 +102,10 @@ describe("the tab", () => {
     stripe.card(sub.customer, "confirm"); const { change } = await ann.run(() => askChange(id, "scale", "month")), { address } = await ann.run(() => switchPlan(id, "scale", "month", change)), waits = await tab(ann, id);
     expect(words(waits)).toMatch(/^The change to Scale waits for a payment of EUR [\d.]+\. Until it is paid nothing changes/); expect(waits).toContain(`href="${address}"`); expect(pressable(waits)[0]).toBe("Pay");
     vi.spyOn(console, "error").mockImplementation(() => {}); stripe.before = () => "lost";
-    const silent = words(await tab(ann, id)); expect(silent).toMatch(/^Growth The plan Growth is paid by the month\./); expect(silent).toContain(card("EUR 12")); expect(silent).not.toMatch(/next payment|waits/);
+    const silent = words(await tab(ann, id)); expect(silent).toMatch(/^Growth The plan Growth is paid by the month\./); expect(silent).toContain(card("EUR 15")); expect(silent).not.toMatch(/next payment|waits/);
   });
   it("begins with the prices that somebody pays by", async () => {
-    const { id } = await bought("growth", "year"), said = words(await tab((await people(id)).ann, id)); expect(said).toContain("Starter EUR 50 a year"); expect(said).toContain("Growth EUR 120 a year"); expect(said).not.toContain("EUR 5 a month");
+    const { id } = await bought("growth", "year"), said = words(await tab((await people(id)).ann, id)); expect(said).toContain("Starter EUR 70 a year"); expect(said).toContain("Growth EUR 150 a year"); expect(said).not.toContain("EUR 7 a month");
   });
   it("knows what was paid when somebody comes back, before Stripe has told us", async () => {
     const id = await workspaceIn("ended"), { ann } = await people(id), { address } = await ann.run(() => goToCheckout(id, "growth", "month"));

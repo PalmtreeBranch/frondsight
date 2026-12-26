@@ -7,6 +7,7 @@ import { LinkButton } from "@/components/app/link-button";
 import { useToast } from "@/components/app/providers";
 import { ui } from "@/components/app/ui";
 import { Alert } from "@/components/arc/alert/alert";
+import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { CopyButton } from "@/components/arc/copy-button/copy-button";
 import { Select } from "@/components/arc/select/select";
@@ -16,6 +17,7 @@ import { Textarea } from "@/components/arc/textarea/textarea";
 export function ConnectSearch({ siteId, signIn, back, hosted }: { siteId: string; signIn: boolean; back: string | null; hosted: boolean }) {
   const [key, setKey] = useState(""), { busy, error, act } = useAct();
   return <div className={`${ui.card} ${ui.stack}`}>
+    <div className={ui.row}><Badge tone="info" size="sm">Beta</Badge><span className={ui.hint}>Search Console sync is in beta. Compare totals with Google Search Console after connecting.</span></div>
     <p>Everybody in this workspace will see these search terms. FrondSight may only read, changes nothing at Google, and keeps a copy for a day at most.</p>
     {signIn ? <div><LinkButton href={`/api/app/${siteId}/search/connect`} plain>Connect Search Console</LinkButton></div>
       : !hosted && <p className={ui.hint}>To sign in with Google here, make a client in Google Cloud once. The guide says how. {back ? <>It needs this address: <span className={ui.address}><span>{back}</span><CopyButton iconOnly variant="plain" value={back} label="Copy the address" /></span></> : "For that, this install has to be open to the internet over https."} A key works without it.</p>}

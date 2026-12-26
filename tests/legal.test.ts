@@ -192,25 +192,25 @@ test("the agreement names the customer and the operator, whatever somebody typed
 
 test("every number comes from what enforces it", async () => {
   // Another set of numbers has to change every sentence that names one of them.
-  const odd = { TRIAL_DAYS: 11, TRIAL_EVENTS: 2_345_678, CEILING: 5, HISTORY_MONTHS: 27, PAST_DUE_DAYS: 19, COLLECT_DAYS: 17, KEEP_DAYS: 83, WARN_DAYS: 6, CLOSE_DAYS: 9, ALONE_DAYS: 95, AGREEMENT_YEARS: 12, TRIALS_MONTHS: 29, SESSION_DAYS: 33, LINK_HOURS: 23, INVITE_DAYS: 8 };
+  const odd = { FREE_EVENTS: 12_345, FREE_HISTORY_MONTHS: 8, TRIAL_DAYS: 11, TRIAL_EVENTS: 2_345_678, CEILING: 5, HISTORY_MONTHS: 27, PAST_DUE_DAYS: 19, COLLECT_DAYS: 17, KEEP_DAYS: 83, WARN_DAYS: 6, CLOSE_DAYS: 9, ALONE_DAYS: 95, AGREEMENT_YEARS: 12, TRIALS_MONTHS: 29, SESSION_DAYS: 33, LINK_HOURS: 23, INVITE_DAYS: 8 };
   const others = [{ id: "starter", name: "Starter", events: 111_000, month: 6, year: 66 }, { id: "growth", name: "Growth", events: 555_000, month: 13, year: 143 }, { id: "scale", name: "Scale", events: 1_111_000, month: 21, year: 231 }];
   const all = (name: TextName, texts: { legalText: typeof legalText }) => pieces({ ...texts.legalText(name, undefined, at("2027-01-05T12:00:00Z"))!, parts: texts.legalText(name)!.parts.filter(part => !part.id.startsWith("section-")) }).map(plain);
   service({ OWN_SITE: "abcdefghijkl", BACKUP_DAYS: "41" });
   const before = Object.fromEntries(NAMES.map(name => [name, all(name, { legalText })])), saidBefore = Object.values(facts());
   vi.resetModules();
   vi.doMock("../lib/billing/plans.ts", async original => ({ ...(await original<object>()), ...odd, plans: others }));
-  vi.doMock("../lib/workspace/caps.ts", async original => ({ ...(await original<object>()), PER_WORKSPACE: { sites: 61, people: 62, databases: 13, alerts: 230 }, IN_TRIAL: { databases: 3, alerts: 24 }, PER_SITE: { databases: 7, alerts: 56 } }));
+  vi.doMock("../lib/workspace/caps.ts", async original => ({ ...(await original<object>()), PER_WORKSPACE: { sites: 61, people: 62, databases: 13, alerts: 230, hooks: 25 }, IN_FREE: { sites: 3, people: 4, databases: 2, alerts: 7, hooks: 3 }, IN_TRIAL: { databases: 3, alerts: 24 }, PER_SITE: { databases: 7, alerts: 56 } }));
   const changed = await import("../lib/legal/texts.ts"), said = Object.values((await import("../lib/legal/facts.ts")).facts());
   // Amounts of money, and numbers with a unit behind them. "After 60" stands without one, right behind days.
-  const AMOUNTS = /€[\d,.]*\d|(?:\b\d[\d,]*|\b(?:one|two|three|four|five|ten|eleven|twelve)) (?:days?|months?|hours?|years?|weeks?|minutes?|times|events?|sites|people|databases|alerts|characters|properties|kB)\b|\d+(?= and \d+ for one site)|\d+(?= for one site)|(?:after|for) \d+(?=[.,])/g, fixed = new Set<string>();
+  const AMOUNTS = /€[\d,.]*\d|(?:\b\d[\d,]*|\b(?:one|two|three|four|five|ten|eleven|twelve)) (?:days?|months?|hours?|years?|weeks?|minutes?|times|events?|sites|people|databases?|alerts?|characters|properties|kB)\b|\d+(?= and \d+ for one site)|\d+(?= for one site)|(?:after|for) \d+(?=[.,])/g, fixed = new Set<string>();
   const compare = (was: string[], is: string[], where: string) => {
     expect(is.length, where).toBe(was.length);
     was.forEach((text, i) => { const [a, b] = [text, is[i]].map(text => text.match(AMOUNTS) ?? []); expect(b.length, text).toBe(a.length); a.forEach((amount, n) => { if (amount === b[n]) fixed.add(amount); }); });
   };
   for (const name of NAMES) compare(before[name], all(name, changed), name);
   compare(saidBefore, said, "facts");
-  // Held by the next test, by BACKUP_DAYS (41, and a week more), by the contract (90 days for notes to the operator, two days before the end of a trial), or a matter of the contract itself: 30 days before a change, and a year of damage.
-  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "200 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "twelve months", "two days"]);
+  // Held by the next test, by BACKUP_DAYS (41, and a week more), by the contract (90 days for notes to the operator, two days for daily salts, €0 for the Free plan), or a matter of the contract itself: 30 days before a change, and a year of damage.
+  expect([...fixed].sort()).toEqual(["10 characters", "2 kB", "200 characters", "30 days", "30 properties", "41 days", "48 days", "90 days", "one day", "one year", "twelve months", "two days", "€0"]);
 });
 
 test("the numbers that stand in other files are the ones we name", async () => {
@@ -280,9 +280,9 @@ const TOLD: Record<string, [text: TextName, words: string, columns: string]> = {
   mail_links: ["privacy", "The links that we send for signing up, for a new password or for a new address", "id kind email member_id token_hash created_at expires_at"],
   invitations: ["privacy", "Your email address, the workspace, the role you would have, and who invites you", "id workspace_id email role token_hash invited_by created_at expires_at"],
   agreements: ["privacy", "The name, the country, the address and the registration number of the company, your email address, when you accepted, and the texts", "id workspace_id company country address company_number accepted_by accepted_at terms dpa workspace_deleted_at"],
-  trials: ["privacy", "For the trial we also keep a hash of your email address", "address_hash used_at"],
+  trials: ["privacy", "For the free workspace we also keep a hash of your email address", "address_hash used_at"],
   billing: ["privacy", "the number under which Stripe knows you", "workspace_id customer_id subscription_id checkout_id plan interval events status period_end cancel_at past_due_since checked_at"],
-  workspaces: ["privacy", "If we suspend a workspace, the reason is kept with it", "id name created_at trial_ends_at gift_plan gift_until lifted_until suspended_at suspended_for ended_at closed_at delete_after"],
+  workspaces: ["privacy", "If we suspend a workspace, the reason is kept with it", "id name created_at free_plan trial_ends_at gift_plan gift_until lifted_until suspended_at suspended_for ended_at closed_at delete_after"],
   operator_notes: ["privacy", "It can name a workspace or an email address", "key text noted_at sent_at"],
   removed: ["privacy", "we keep its random id and the day", "kind id at"],
 };
@@ -385,6 +385,6 @@ test("plain Node gives the same texts, so the commands for the operator can use 
 test("the date at the top belongs to these words", () => {
   const words: string[] = [];
   everywhere(text => words.push(plainText(text)));
-  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("a93a63455512ddf4f9ea33a29c687d11705ab117a444e431795af71ebf537847");
+  expect(sha(words.join("\n")), `The words of the terms, the privacy notice or the agreement have changed. Set CHANGED in lib/legal/texts.ts to the day from which they count, write the new hash here, and tell customers 30 days before that day, unless no customer has seen the old words yet. The hash is ${sha(words.join("\n"))}.`).toBe("f0722ab587773cb183a0f3e8357656583cb6a0b9d6417bd692f3177af2c8cebc");
   expect(CHANGED).toMatch(/^\d{4}-\d\d-\d\d$/);
 });

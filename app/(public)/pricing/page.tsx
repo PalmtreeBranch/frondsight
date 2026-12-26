@@ -5,7 +5,7 @@ import { publicMetadata } from "@/components/public/metadata.ts";
 import { Figures, Offer, Start } from "@/components/public/offer";
 import page from "@/components/public/page.module.css";
 import styles from "@/components/public/pricing.module.css";
-import { CEILING, plans } from "@/lib/billing/plans.ts";
+import { CEILING, FREE_EVENTS, plans } from "@/lib/billing/plans.ts";
 import { hosted } from "@/lib/core/env.ts";
 import { count } from "@/lib/format.ts";
 import { facts, word } from "@/lib/legal/facts.ts";
@@ -14,7 +14,7 @@ import { billingReady, signupOpen, supportEmail } from "@/lib/operator.ts";
 export const dynamic = "force-dynamic";
 export function generateMetadata() {
   if (!hosted()) return {};
-  return publicMetadata("/pricing", "Pricing", billingReady() ? `${plans.map(plan => `${count(plan.events)} events a month for €${plan.month}`).join(", ")}. ${facts().trial}` : signupOpen() ? `${facts().price} ${facts().over}` : `${NOTHING}.`);
+  return publicMetadata("/pricing", "Pricing", billingReady() ? `Free up to ${count(FREE_EVENTS)} events a month, then ${plans.map(plan => `${count(plan.events)} for €${plan.month}`).join(", ")}. No card needed.` : signupOpen() ? `${facts().price} ${facts().over}` : `${NOTHING}.`);
 }
 
 /** For a service that is not ready. One that has no plans on purpose says so. */
@@ -28,14 +28,14 @@ export default function Pricing() {
   const fact = facts(), paid = billingReady(), email = supportEmail(), [smallest] = plans;
   const together = EXAMPLE.reduce((sum, [, events]) => sum + events, 0), fits = plans.find(plan => plan.events >= together)!;
   return <div className={page.page} data-arc-density="comfortable">
-    <Offer heading="h1" id="title" title={paid ? `From €${smallest.month} a month, and never a bill for extra use` : signupOpen() ? fact.price.slice(0, -1) : NOTHING} lead={paid ? "Every plan has everything: sources, leads, revenue, funnels, retention, journeys, alerts and a live view. You choose by how many events you send." : signupOpen() ? fact.over : undefined} />
+    <Offer heading="h1" id="title" title={paid ? `Free for small projects, paid plans from €${smallest.month} a month` : signupOpen() ? fact.price.slice(0, -1) : NOTHING} lead={paid ? "Every plan has everything: sources, leads, revenue, funnels, retention, journeys, alerts and a live view. Start free for small projects, and upgrade as your events grow." : signupOpen() ? fact.over : undefined} />
 
     {paid && <section className={cx(page.inside, styles.events)} aria-labelledby="events">
       <h2 id="events">What an event is, and how many you need</h2>
       <div className={page.text}>
         <p>{fact.counted}</p>
         <p>{fact.free}</p>
-        <p>Not sure how many you have? The trial shows it after a few days.</p>
+        <p>Not sure how many you have? Start on the Free plan and see your volume after a few days.</p>
       </div>
       <Figures label="An example">
         <thead><tr><th scope="col">For example, in one month</th><th scope="col">Events</th></tr></thead>
@@ -52,17 +52,17 @@ export default function Pricing() {
       <ol className={styles.line}>
         <li><h3>The month begins</h3><p>{fact.month}</p></li>
         <li><h3>You reach your plan, with {smallest.name} at {count(smallest.events)} events</h3><p>{fact.over}</p><p>{fact.slowed}</p></li>
-        <li><h3>You reach {word(CEILING)} times your plan</h3><p>{fact.ceiling}</p><p>{fact.size}</p><p>{fact.gaps}</p></li>
+        <li><h3>You reach {word(CEILING)} times your paid plan</h3><p>{fact.ceiling}</p><p>{fact.freeStop}</p><p>{fact.size}</p><p>{fact.gaps}</p></li>
       </ol>
     </section>}
 
     <section className={cx(page.inside, styles.answers)} aria-labelledby="answers">
-      <h2 id="answers">{paid ? "Trying, paying and leaving" : "What you get"}</h2>
+      <h2 id="answers">{paid ? "Free plan, paying and leaving" : "What you get"}</h2>
       <div className={styles.list}>
         {paid && <>
-          <Answer to="What can I try, and for how long?"><p>{fact.trial} {fact.trialRoom}</p><p>{fact.trialOnce}</p></Answer>
-          <Answer to="What happens after the trial?"><p>{fact.trialEnds}</p><p>{fact.ended}</p></Answer>
-          <Answer to="When do I pay, and to whom?"><p>{fact.trialPlan}</p><p>{fact.renews}</p>{fact.seller && <p>{fact.seller}</p>}</Answer>
+          <Answer to="What is in the Free plan?"><p>{fact.freePlan} {fact.freeRoom}</p><p>{fact.freeOnce}</p></Answer>
+          <Answer to="What happens when a paid plan ends?"><p>{fact.freeReturn}</p><p>{fact.ended}</p></Answer>
+          <Answer to="When do I pay, and to whom?"><p>{fact.renews}</p>{fact.seller && <p>{fact.seller}</p>}</Answer>
           <Answer to="Can I change my plan?"><p>{fact.change}</p></Answer>
           <Answer to="Can I cancel?"><p>{fact.cancel}</p><p>{fact.refund}</p></Answer>
           <Answer to="What if a payment fails?"><p>{fact.failed}</p></Answer>

@@ -245,7 +245,7 @@ async function full(workspaceId: string, now: Standing, from: From, at: Date): P
   const most = (past ? now.past! : ceilingIn(now, { trial_ends_at: trialEndsAt }, month)!) + (from === "payments" ? payments(now) : 0);
   const few = amount.events - browser * amount.browser < most;
   if (few && amount.bytes - browser * amount.browserBytes < most * EVENT_BYTES) return undefined;
-  const what = now.plan ? "plan" : "trial", way = now.plan === "scale" ? writeTo("for a larger one") : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
+  const what = now.plan ? "plan" : now.state === "free" ? "Free plan" : "trial", way = now.plan === "scale" ? writeTo("for a larger one") : `An admin can choose a ${now.plan ? "larger " : ""}plan.`;
   if (past) return { reason: "full", text: `The ${what} of this workspace has no more room for events from before it was made. ${way}` };
   const when = month === dayOf(new Date()).slice(0, 7) ? `until ${monthAfter(month).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}` : `for ${new Date(`${month}-01`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`;
   // Few events with a lot in them fill a month as well, and whoever reads that they sent too many looks for the mistake in the wrong place.

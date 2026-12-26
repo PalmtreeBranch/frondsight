@@ -1,5 +1,4 @@
 import { mailKey } from "../auth/rules.ts";
-import { TRIAL_DAYS } from "../billing/plans.ts";
 import { isUuid, one, sql, tx, type Queryable } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { hmac } from "../core/secret.ts";
@@ -10,8 +9,10 @@ import { standingOf, WORKSPACE, type WorkspaceRow } from "./standing.ts";
 /** One customer: people with a role each, sites, one plan. A self-hosted install has exactly one, and never says so. */
 export interface Workspace {
   id: string; name: string; created_at: Date;
-  /** Empty for one that is nobody's customer. Such a one never ends. */
+  /** Empty for one that is nobody's customer or one on the Free plan without an active trial. */
   trial_ends_at: Date | null;
+  /** True for a workspace granted the permanent Free plan (at most one per email address). */
+  free_plan: boolean;
   gift_plan: string | null; gift_until: Date | null; lifted_until: Date | null;
   suspended_at: Date | null; suspended_for: string | null; ended_at: Date | null; closed_at: Date | null; delete_after: Date | null;
 }
@@ -65,7 +66,7 @@ export function checkParty(given: Party): Party {
   return { ...party, address: party.address || undefined, number: party.number || undefined };
 }
 
-/** Without a running plan, somebody can be admin of so many workspaces at once. */
+/** Without a running paid plan, somebody can be admin of so many workspaces at once. */
 const FREE = 3;
 
 /**
@@ -79,10 +80,10 @@ export async function makeWorkspace(db: Queryable, given: { memberId: string; em
   await db.query("select 1 from frondsight.members where id = $1 for no key update", [given.memberId]);
   const mine: WorkspaceRow[] = (await db.query(`${WORKSPACE} where exists (select 1 from frondsight.workspace_members p where p.workspace_id = w.id and p.member_id = $1 and p.role = 'admin')`, [given.memberId])).rows;
   if (mine.some(row => row.suspended_at)) throw new Error(`One of your workspaces is suspended. Write to ${supportEmail() ?? "us"} before you make another one.`);
-  if (mine.filter(row => !row.closed_at && standingOf(row, row, billing).state !== "active").length >= FREE) throw new Error(billing ? `You already have ${FREE} workspaces without a plan. Choose a plan for one of them, or delete one, then you can make another.` : `You already have ${FREE} workspaces. Delete one, then you can make another.`);
-  // One trial for a person. The address is remembered as a hash that only this install can make, and outlives the account.
+  if (mine.filter(row => !row.closed_at && standingOf(row, row, billing).state !== "active").length >= FREE) throw new Error(billing ? `You already have ${FREE} workspaces without a paid plan. Choose a plan for one of them, or delete one, then you can make another.` : `You already have ${FREE} workspaces. Delete one, then you can make another.`);
+  // One Free workspace for a person. The address is remembered as a hash that only this install can make, and outlives the account.
   const first = billing && !!(await db.query("insert into frondsight.trials (address_hash) values ($1) on conflict do nothing returning 1", [hmac(mailKey(given.email), "trial")])).rows.length;
-  const id: string = (await db.query("insert into frondsight.workspaces (name, trial_ends_at) values ($1, now() + $2::int * interval '1 day') returning id", [nameFrom(party.company), billing ? (first ? TRIAL_DAYS : 0) : null])).rows[0].id;
+  const id: string = (await db.query("insert into frondsight.workspaces (name, trial_ends_at, free_plan) values ($1, case when $2 then now() else null end, $3) returning id", [nameFrom(party.company), billing && !first, first])).rows[0].id;
   await db.query("insert into frondsight.workspace_members (workspace_id, member_id, role) values ($1, $2, 'admin')", [id, given.memberId]);
   await db.query("insert into frondsight.agreements (workspace_id, company, country, address, company_number, accepted_by, terms, dpa) values ($1, $2, $3, $4, $5, $6, $7, $8)", [id, party.company, party.country, party.address ?? null, party.number ?? null, party.acceptedBy, terms, dpa]);
   return id;

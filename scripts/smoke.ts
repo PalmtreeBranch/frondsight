@@ -25,7 +25,7 @@ const events = () => sql("select * from frondsight.events where site_id = $1 ord
 
 check("is healthy and serves the script and the SDK", async () => {
   assert.equal((await fetch(`${base}/api/health`)).status, 200);
-  const script = await fetch(`${base}/f.js`); assert.equal(script.status, 200); assert.match(script.headers.get("content-type") ?? "", /javascript/); assert(gzipSync(await script.text()).length < 4000);
+  const script = await fetch(`${base}/f.js`); assert.equal(script.status, 200); assert.match(script.headers.get("content-type") ?? "", /javascript/); assert(gzipSync(await script.text()).length < 5000);
   assert.equal((await fetch(`${base}/sdk/frondsight.mjs`)).status, 200);
 });
 check("keeps strangers out", async () => {

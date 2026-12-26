@@ -71,8 +71,9 @@ for (const [table, old] of [["crawls", "hour < $2"], ["skipped", "day < $2::date
  * install also forgets people who were not seen since and have nothing left, and which alerts went out. It goes in small steps,
  * so new events never wait for a long delete, and for about `forMs`. What is left then goes the next time.
  */
-export async function dropOldData(site: Pick<Site, "id" | "retention_months">, now = new Date(), forMs = Infinity): Promise<number> {
-  const began = performance.now(), before = keptSince(site, now);
+export async function dropOldData(site: Pick<Site, "id" | "retention_months"> & { workspace_id?: string }, now = new Date(), forMs = Infinity): Promise<number> {
+  const maxMonths = hosted() && site.workspace_id ? (await standing(site.workspace_id)).history : null;
+  const began = performance.now(), before = keptSince(site, now, maxMonths);
   if (!before) return 0;
   let dropped = 0;
   for (const { size, visits, people, text } of OLD) {

@@ -1,6 +1,6 @@
-import { CEILING, CLOSE_DAYS, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS, PAST_DUE_DAYS, plans, TRIAL_DAYS, TRIAL_EVENTS } from "../billing/plans.ts";
+import { CEILING, CLOSE_DAYS, COLLECT_DAYS, FREE_EVENTS, FREE_HISTORY_MONTHS, HISTORY_MONTHS, KEEP_DAYS, PAST_DUE_DAYS, plans } from "../billing/plans.ts";
 import { billingReady, billingSettings, operator, ownSite, supportEmail } from "../operator.ts";
-import { IN_TRIAL, PER_SITE, PER_WORKSPACE } from "../workspace/caps.ts";
+import { IN_FREE, PER_SITE, PER_WORKSPACE } from "../workspace/caps.ts";
 
 const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 /** A small number as a word, as in "three times". */
@@ -18,21 +18,21 @@ export const NO_BACKUPS = "We make no backups. What is lost in a failure stays l
 /**
  * What the public pages and the legal texts claim, by name. A number in a claim comes from the constant or the setting that
  * enforces it, so what we say and what we do cannot drift apart. Every claim stands on its own and speaks to the customer.
- * One that has nothing to say on this install is an empty text: a service without billing has no trial, for example.
+ * One that has nothing to say on this install is an empty text: a service without billing has no plans, for example.
  */
 export function facts() {
   const paid = billingReady(), { tax } = billingSettings(), who = operator(), support = supportEmail();
   const withPlans = (text: string) => (paid ? text : "");
   return {
-    // The trial.
-    trial: withPlans(`You can try everything for ${many(TRIAL_DAYS, "day")}. No card is needed.`),
-    trialEnds: withPlans("Nothing is charged after the trial unless you have chosen a plan."),
-    trialOnce: withPlans("Everybody gets one trial. A second workspace needs a plan from the start."),
-    trialRoom: withPlans(`The trial takes in up to ${many(TRIAL_EVENTS, "event")} a month, and as many from before it. It has room for ${many(IN_TRIAL.databases, "database")} and ${many(IN_TRIAL.alerts, "alert")}. A plan has room for ${many(PER_WORKSPACE.databases, "database")} and ${many(PER_WORKSPACE.alerts, "alert")}, with at most ${PER_SITE.databases} and ${PER_SITE.alerts} for one site.`),
-    trialPlan: withPlans("If you choose a plan during the trial, you pay from the day on which the trial ends. If at most two days of it are left, you pay from the day on which you choose. If you cancel before the first payment, nothing is charged."),
+    // The Free plan.
+    freePlan: withPlans(`Free up to ${many(FREE_EVENTS, "event")} a month, with no card needed.`),
+    freeOnce: withPlans("Everybody gets one free workspace. A second workspace needs a paid plan from the start."),
+    freeRoom: withPlans(`The Free plan has room for ${many(IN_FREE.sites, "site")}, ${IN_FREE.people} people, ${many(IN_FREE.databases, "database")}, ${many(IN_FREE.alerts, "alert")}, ${many(FREE_EVENTS, "event")} from before you came to us, and ${many(FREE_HISTORY_MONTHS, "month")} of history. A paid plan has room for ${many(PER_WORKSPACE.databases, "database")} and ${many(PER_WORKSPACE.alerts, "alert")}, with at most ${PER_SITE.databases} and ${PER_SITE.alerts} for one site.`),
+    freeStop: withPlans(`On the Free plan, collecting stops at ${many(FREE_EVENTS, "event")} until the next month begins.`),
+    freeReturn: withPlans("If a workspace started on the Free plan and its paid plan ends, it returns to the Free plan instead of closing."),
 
     // What it costs, and who sells it.
-    price: paid ? `Plans start at €${plans[0].month} a month.` : "There are no plans here, and nothing to pay.",
+    price: paid ? `Paid plans start at €${plans[0].month} a month.` : "There are no plans here, and nothing to pay.",
     yearly: withPlans(`A year costs as much as ${word(plans[0].year / plans[0].month)} months.`),
     vat: withPlans(tax === "off" ? "Prices are in euros. No VAT is added to them." : "Prices are in euros and without VAT. Where VAT applies, it is added at checkout."),
     seller: withPlans(tax === "managed" ? "Stripe sells the plans in its own name, through its service Link. LINK.COM stands on your card statement, and at checkout you may see the price in your own currency." : who ? `You buy from ${who.name}. Stripe takes the payment.` : ""),
@@ -47,19 +47,19 @@ export function facts() {
     counted: "An event is one thing that happened and was stored: a page view, an action you track, a lead, a payment, a refund, a change of a subscription, or an event read from your own database.",
     free: "Accounts, people, bots that we recognise, visits from domains that are not on your list, and anything that arrives twice do not count.",
     month: "An event counts in the month in which it happened, in UTC.",
-    past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of your plan.`),
-    over: paid ? "When you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
-    ceiling: withPlans(`Collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
-    size: withPlans(`A month is also full when what is stored for it takes up ${EVENT_KB} kB for each event of ${word(CEILING)} times your plan. Accounts, people, leads, subscriptions and ad spend count towards that too.`),
+    past: withPlans(`What happened before you came to us uses up no month. There is room for ${HISTORY_MONTHS} times the monthly events of a paid plan, or ${many(FREE_EVENTS, "event")} on the Free plan.`),
+    over: paid ? "On a paid plan, when you go over your plan, we keep counting and ask you to choose a larger one. There is never a bill for extra use." : "There is no monthly limit on events.",
+    ceiling: withPlans(`On a paid plan, collecting stops at ${word(CEILING)} times your plan, until the next month begins. That is a guard against loops and abuse.`),
+    size: withPlans(`A month is also full when what is stored for it takes up ${EVENT_KB} kB for each event of ${word(CEILING)} times your paid plan, or of the Free plan. Accounts, people, leads, subscriptions and ad spend count towards that too.`),
     slowed: withPlans("While a month is over your plan, some of what the script sends is left out when very much comes from one IP address, such as a large office."),
     gaps: withPlans("Your reports name the days on which events were left out because a month was full or over your plan."),
-    room: `A workspace has room for ${many(PER_WORKSPACE.sites, "site")} and ${PER_WORKSPACE.people} people.`,
-    people: "Everybody in a workspace sees all of its sites.",
+    room: paid ? `A paid workspace has room for ${many(PER_WORKSPACE.sites, "site")} and ${PER_WORKSPACE.people} people, and the Free plan has room for ${many(IN_FREE.sites, "site")} and ${IN_FREE.people} people.` : `A workspace has room for ${many(PER_WORKSPACE.sites, "site")} and ${PER_WORKSPACE.people} people.`,
+    people: "By default everybody in a workspace sees all of its sites, and admins can limit editors and viewers to chosen sites.",
 
     // Keeping, leaving and deleting.
-    history: `Visits and events are kept for ${many(HISTORY_MONTHS, "month")}, or for a shorter time that you choose. Older ones are not taken in. Payments, subscriptions, leads and accounts stay until you delete them.`,
-    ended: withPlans(`When a trial or a plan is over, the reports close. We go on collecting for ${many(COLLECT_DAYS, "day")} and keep your data for ${KEEP_DAYS}, so you can come back or take it with you.`),
-    leave: paid ? `You can leave on any day. Cancel your plan, and your data can be downloaded for ${many(KEEP_DAYS, "day")} after it ends. Delete your workspace, and it goes sooner.` : "You can leave on any day. Download your data, and delete your workspace.",
+    history: paid ? `Visits and events are kept for ${many(HISTORY_MONTHS, "month")} on a paid plan and ${many(FREE_HISTORY_MONTHS, "month")} on the Free plan, or for a shorter time that you choose. Older ones are not taken in. Payments, subscriptions, leads and accounts stay until you delete them.` : `Visits and events are kept for ${many(HISTORY_MONTHS, "month")}, or for a shorter time that you choose. Older ones are not taken in. Payments, subscriptions, leads and accounts stay until you delete them.`,
+    ended: withPlans(`When a paid plan on a workspace without the Free plan is over, the reports close. We go on collecting for ${many(COLLECT_DAYS, "day")} and keep your data for ${KEEP_DAYS}, so you can come back or take it with you.`),
+    leave: paid ? `You can leave on any day. Cancel your plan, and if your workspace is not on the Free plan your data can be downloaded for ${many(KEEP_DAYS, "day")} after it ends. Delete your workspace, and it goes sooner.` : "You can leave on any day. Download your data, and delete your workspace.",
     export: "An admin can download the data of a site on any day, one file for each kind of data, with every value as it is stored. FrondSight cannot read these files back in yet.",
     deleting: `A site or a workspace that you delete is closed at once, and its data is deleted ${many(CLOSE_DAYS, "day")} later. Until then we can bring it back.`,
     backups: who ? `What is deleted is ${goneAfter(who.backupDays)}.` : "",

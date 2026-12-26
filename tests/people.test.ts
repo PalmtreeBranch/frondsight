@@ -84,8 +84,8 @@ describe("an invitation", () => {
     expect([into, row.email, row.session_epoch, await verifyPassword(PASSWORD, row.password_hash)]).toEqual([workspace, "new@example.com", member.session_epoch, true]);
     expect(await roles(workspace)).toEqual({ boss: "admin", new: "admin" });
     expect(await openInvitations(workspace)).toEqual([]);
-    // Their own trial is still there.
-    expect(await newWorkspacePage(member.id)).toMatchObject({ begins: "trial", alone: false });
+    // Their own free workspace is still there.
+    expect(await newWorkspacePage(member.id)).toMatchObject({ begins: "free", alone: false });
     expect(await joinPage(token)).toBeUndefined();
     await expect(join({ token, password: PASSWORD, headers })).rejects.toThrow(DEAD.invitation);
   });

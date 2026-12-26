@@ -30,9 +30,9 @@ export function askToSignUp(given: { email: unknown; trap?: unknown; headers: He
   return email;
 }
 
-/** How a new workspace of this address begins: with a trial, with choosing a plan because the trial was used before, or without any end because nothing is sold here. */
-export type Begins = "trial" | "plan" | "free";
-export const beginsWith = async (email: string): Promise<Begins> => (!billingReady() ? "free" : (await one("select 1 from frondsight.trials where address_hash = $1", [trialHash(email)])) ? "plan" : "trial");
+/** How a new workspace of this address begins: on the Free plan, with choosing a paid plan because the free workspace was used before, or open without any end because nothing is sold here. */
+export type Begins = "free" | "plan" | "open";
+export const beginsWith = async (email: string): Promise<Begins> => (!billingReady() ? "open" : (await one("select 1 from frondsight.trials where address_hash = $1", [trialHash(email)])) ? "plan" : "free");
 /** As `makeWorkspace` remembers it. */
 export const trialHash = (email: string) => hmac(mailKey(email), "trial");
 

@@ -31,7 +31,7 @@ interface Props { siteId: string; timezone: string; /** For the channels of what
 /** What was found, and how it comes in: from files in this browser, or with a key that is typed in here. */
 interface Seen { tool: Tool; look: Look; opened?: Opened; key?: string; website?: string }
 
-const TOOLS: { value: Tool; label: string }[] = [{ value: "datafast", label: "DataFast" }, { value: "plausible", label: "Plausible" }, { value: "google", label: "Google Analytics" }, { value: "umami", label: "Umami" }, { value: "csv", label: "Another tool" }];
+const TOOLS: { value: Tool; label: string }[] = [{ value: "datafast", label: "DataFast (Beta)" }, { value: "plausible", label: "Plausible" }, { value: "google", label: "Google Analytics (Beta)" }, { value: "umami", label: "Umami" }, { value: "csv", label: "Another tool" }];
 const LISTS: Partial<Record<Kind, string>> = { source: "sources", page: "pages", entry: "first pages", exit: "last pages", country: "countries", device: "devices", browser: "browsers", os: "systems", event: "events" };
 const listed = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const asFile = (text: string, type: string) => `data:${type};charset=utf-8,${encodeURIComponent(text)}`;

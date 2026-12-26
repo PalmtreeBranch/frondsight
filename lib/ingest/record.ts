@@ -6,6 +6,7 @@ import { isBusy } from "../core/gate.ts";
 import { forgetSite, lastKnown, siteById, type Site } from "../core/sites.ts";
 import { MARKS, markOf } from "../links.ts";
 import { countUsage, overPlan, refusal, refusals, storing, tally, tallyRoom, type Amount } from "../usage/meter.ts";
+import { standing } from "../workspace/standing.ts";
 import { campaignOf, cleanCampaignId } from "./campaign.ts";
 import { classify, passedThrough, ruleFor } from "./channel.ts";
 import { placeFor } from "../places/lookup.ts";
@@ -238,6 +239,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
   const result: ServerResult = { accepted: 0, duplicates: 0, erased: 0, errors: [], droppedProps: [] };
   const dropped = new Set<string>();
   const checked: (StoredEvent & { visit: string | null; index: number })[] = [];
+  const maxMonths = hosted() ? (await standing(site.workspace_id)).history : null;
   events.forEach((input, index) => {
     const fail = (message: string) => { result.errors.push({ index, message }); };
     if (!input || typeof input !== "object" || Array.isArray(input)) return fail("Each event must be an object.");
@@ -259,7 +261,7 @@ export async function recordServerEvents(site: Site, events: ServerEvent[], now 
       currency = (input.currency || site.currency).toUpperCase();
       if (!/^[A-Z]{3}$/.test(currency)) return fail("currency must be a three letter code.");
     }
-    if (tooOld(site, { ts, name, revenue }, now)) return fail("timestamp is older than this site keeps events. An admin can keep them for longer under Settings, Site.");
+    if (tooOld(site, { ts, name, revenue }, now, maxMonths)) return fail("timestamp is older than this site keeps events. An admin can keep them for longer under Settings, Site.");
     const given = input.id;
     if (given !== undefined && given !== null && typeof given !== "string" && typeof given !== "number") return fail("id must be text or a number.");
     const { props, dropped: left } = cleanProps(input.props, site.privacy_guard);

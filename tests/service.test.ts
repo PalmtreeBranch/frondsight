@@ -40,7 +40,7 @@ import { stripeState } from "../lib/stripe/connect.ts";
 import { listSources } from "../lib/sync/status.ts";
 import { storing, usageByMonth, usageOf, written } from "../lib/usage/meter.ts";
 import { closeWorkspace } from "../lib/workspace/close.ts";
-import { standing } from "../lib/workspace/standing.ts";
+import { forgetStanding, standing } from "../lib/workspace/standing.ts";
 
 const HERE = "https://stats.example.com", START = new Date("2026-01-10T09:00:00Z"), MINUTE = 1 / 1_440, PASSWORD = "open-sesame", KEY = "rk_live_working1234567890", SECRET = "whsec_shop1234567890";
 const SHOP = `${new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)}_shop`, READER = own("test_reads"), ADDRESS = `postgres://${READER}:${PASSWORD}@db.example.com:5432/${SHOP}`;
@@ -151,64 +151,55 @@ const over = (what: "plan" | "trial") => ({ ...SHUT, key: `402 The ${what} of th
 describe("a customer, from the first day to the last", () => {
   it("is told the same on the page, in the mail and at every door, and what is said beforehand is what comes", async () => {
     const acme = await signUp(), { person: anna, id, site } = acme; await round();
-    const TRIAL = "The trial runs until 24 Jan 2026. After that the reports close until an admin chooses a plan.", trial = {
-      ...QUIET, state: "trial 2026-01-24", title: "Trial", facts: ["The trial runs until 24 Jan 2026, with 1,000,000 events a month. After that the reports close until an admin chooses a plan. Events are taken in until 7 Feb 2026, and what is stored is deleted on 25 Mar 2026."], banner: [TRIAL, "Choose a plan"], viewer: TRIAL,
+    const free = {
+      ...QUIET, state: "free", title: "Free", facts: ["Up to 10,000 events a month and 6 months of history, with nothing to pay."],
     };
-    expect(await look(acme)).toEqual({ ...trial, month: "0 of 1,000,000 events this month.", mails: ["anna@example.com: Finish signing up for FrondSight"] });
+    expect(await look(acme)).toEqual({ ...free, month: "0 of 10,000 events this month.", mails: ["anna@example.com: Finish signing up for FrondSight"] });
 
-    // A colleague comes in, and two years of orders and two payments of before.
+    // A colleague comes in (2nd person fits on Free), and 6 months of orders plus two payments from before.
     await on("2026-01-11"); await done(anna.run(() => invite(id, form({ email: "berit@example.com", role: "viewer" })))); const berit = await signedIn(); expect(await berit.run(() => joinWorkspace(null, form({ token: tokenFor("berit@example.com"), password: PASSWORD })))).toBe(`/${site}`);
-    await rows("orders", 729, "2024-01-11T08:00:00Z", 1_440); const database = await connect(acme, orders()); shop.add("/v1/products", { id: "prod_pro", object: "product", name: "Pro", created: seconds("2025-01-01") });
+    await rows("orders", 175, "2025-07-16T08:00:00Z", 1_440); const database = await connect(acme, orders()); shop.add("/v1/products", { id: "prod_pro", object: "product", name: "Pro", created: seconds("2025-01-01") });
     const pro = shop.add("/v1/prices", price(10_000, { product: "prod_pro" })), plan = shop.add("/v1/subscriptions", subscription(shop.add("/v1/customers", customer("2025-12-01", { account_id: "acme" })), [[pro]], "2025-12-05"));
     shop.add("/v1/invoices", ...[["2025-12-05", "2026-01-05"], ["2026-01-05", "2026-02-05"]].map(([start, end]) => invoice(plan, [{ amount: 10_000, from: start, to: end, price: pro }]))); await done(anna.run(() => linkStripe(site, form({ key: KEY }))));
     await round(); expect((await listSources(site)).map(source => [source.doing, source.warnings])).toEqual([["read", []]]); expect(await stripeState(site)).toMatchObject({ error: null, payments: 3, subscriptions: 1, left: 0 });
     // What happened before the first day uses up nothing of the month.
-    expect(await look(acme)).toEqual({ ...trial, month: "4 of 1,000,000 events this month.", mails: ["berit@example.com: You are invited to a workspace on FrondSight"] });
+    expect(await look(acme)).toEqual({ ...free, month: "4 of 10,000 events this month.", mails: ["berit@example.com: You are invited to a workspace on FrondSight"] });
 
-    // Nobody loses a day of the trial by buying early, and nobody is reminded who has bought.
+    // Upgrading from Free starts billing immediately (€7 + 25% tax = €8.75).
     await on("2026-01-13"); await buy(acme, "starter"); await news();
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-01-24", title: "Starter", facts: ["The plan Starter is paid by the month. The first payment is on 24 Jan 2026, and nothing is charged before."], steps: "cancel portal", month: "8 of 1,000 events this month." });
-    await on("2026-01-22"); await on("2026-01-24");
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-02-24", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: "12 of 1,000 events this month.", charged: [625] });
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-02-13", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 13 Feb 2026."], steps: "cancel portal", month: "8 of 1,000 events this month.", charged: [875] });
 
     // Three times what the plan holds, and a little more. Payments still find room, or a sum would have holes.
     await on("2026-02-10"); await many(acme, 3_010); await round(); const full = "3,010 events this month, and the plan Starter holds 1,000. Nothing more is taken in until 1 Mar 2026.";
     expect(await look(acme)).toEqual({
-      ...QUIET, state: "active 2026-02-24", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: full, banner: [full, "Choose a larger plan"], viewer: `${full} An admin can choose a larger plan.`, mails: ['anna@example.com: "Acme AB" takes in no more visits until 1 March 2026'],
+      ...QUIET, state: "active 2026-02-13", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 13 Feb 2026."], steps: "cancel portal", month: full, banner: [full, "Choose a larger plan"], viewer: `${full} An admin can choose a larger plan.`, mails: ['anna@example.com: "Acme AB" takes in no more visits until 1 March 2026'],
       doors: { ...SHUT, key: "402 This workspace has taken in far more than its plan holds, so nothing more is taken in until 1 March. An admin can choose a larger plan.", stored: 1 },
     });
-    // 7 euros more for the 14 days that are left of 31, and a quarter of it on top for taxes. The doors are open with the answer of Stripe, before anything goes round.
-    const more = await take(acme, "growth"); expect(more[1]).toBe(1_500); expect(Math.abs(more[0] - 394), CENT).toBeLessThanOrEqual(1);
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-02-24", title: "Growth", facts: ["The plan Growth is paid by the month. It renews on 24 Feb 2026."], steps: "cancel portal", month: "3,011 of 5,000 events this month.", charged: [more[0]] });
+    // €8 more for the 3 days left of 31, plus 25% tax (800 * 3/31 * 1.25 ≈ 97 cents). Doors open at once.
+    const more = await take(acme, "growth"); expect(more[1]).toBe(1_875); expect(Math.abs(more[0] - 97), CENT).toBeLessThanOrEqual(2);
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-02-13", title: "Growth", facts: ["The plan Growth is paid by the month. It renews on 13 Feb 2026."], steps: "cancel portal", month: "3,011 of 5,000 events this month.", charged: [more[0]] });
 
     // A smaller one, once the month that needed the larger one is over. What is paid already is credit.
-    await on("2026-02-24"); await on("2026-03-05"); const less = await take(acme, "starter"); expect(less[1]).toBe(625);
-    expect(Math.abs(less[0] + 592), CENT).toBeLessThanOrEqual(1);
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-24", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 24 Mar 2026."], steps: "cancel portal", month: "0 of 1,000 events this month.", charged: [1_500] });
+    await on("2026-02-14"); await on("2026-03-05"); const less = await take(acme, "starter"); expect(less[1]).toBe(875);
+    expect(Math.abs(less[0] + 286), CENT).toBeLessThanOrEqual(2);
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-13", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 13 Mar 2026."], steps: "cancel portal", month: "0 of 1,000 events this month.", charged: [1_875] });
 
-    await on("2026-03-20"); await cancelPlan(id);
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-24 cancels", title: "Starter", facts: ["The plan Starter was cancelled and ends on 24 Mar 2026. Until then everything stays as it is. After that the reports close until an admin chooses a plan. Events are taken in until 7 Apr 2026, and what is stored is deleted on 23 May 2026."], steps: "keep portal", month: "4 of 1,000 events this month." });
-    await on("2026-03-24"); const ended = "The plan Starter has ended, so the reports are closed.";
-    expect(await look(acme)).toEqual({
-      ...QUIET, state: "ended", title: "The plan Starter has ended", facts: ["The reports are closed until an admin chooses a plan.", "Events are taken in until 7 Apr 2026.", "What is stored is kept until 23 May 2026, and then deleted."], steps: "portal", month: "8 of 1,000 events this month.",
-      banner: [`${ended} Events are taken in until 7 Apr 2026.`, "Choose a plan"], viewer: `${ended} Events are taken in until 7 Apr 2026. An admin can choose a plan.`, mails: ['anna@example.com: The plan of "Acme AB" has ended'], doors: { ...OPEN, reports: `402 ${locked("plan")}`, claude: locked("plan") },
-    });
-    await on("2026-04-08"); const kept = `${ended} What is stored is kept until 23 May 2026, and then deleted.`;
-    expect(await look(acme)).toEqual({
-      ...QUIET, state: "ended", title: "The plan Starter has ended", facts: ["The reports are closed until an admin chooses a plan.", "No events have been taken in since 7 Apr 2026.", "What is stored is kept until 23 May 2026, and then deleted."], steps: "portal",
-      banner: [kept, "Choose a plan"], viewer: `${kept} An admin can choose a plan.`, mails: ['anna@example.com: "Acme AB" takes in no more visits and events'], doors: over("plan"),
-    });
+    // Cancelling a paid plan on a workspace that started on Free returns it to the Free plan instead of closing.
+    await on("2026-03-10"); await cancelPlan(id);
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-03-13 cancels", title: "Starter", facts: ["The plan Starter was cancelled and ends on 13 Mar 2026. Until then everything stays as it is. After that the Free plan counts, with 10,000 events a month."], steps: "keep portal", month: "4 of 1,000 events this month." });
+    await on("2026-03-14");
+    expect(await look(acme)).toEqual({ ...free, steps: "portal", month: "8 of 10,000 events this month." });
 
-    // Comes back, and pays less what was left over.
+    // Upgrades back to Growth, and pays less the leftover credit.
     await on("2026-04-20"); await buy(acme, "growth");
-    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-05-20", title: "Growth", facts: ["The plan Growth is paid by the month. It renews on 20 May 2026."], steps: "cancel portal", month: "0 of 5,000 events this month.", charged: [1_500 + less[0]] });
+    expect(await look(acme)).toEqual({ ...QUIET, state: "active 2026-05-20", title: "Growth", facts: ["The plan Growth is paid by the month. It renews on 20 May 2026."], steps: "cancel portal", month: "0 of 5,000 events this month.", charged: [1_875 + less[0]] });
 
     // Leaves for good. What is paid at Stripe ends with it, and nobody can tell from outside that there was ever anything here.
     await on("2026-05-02"); await closeWorkspace(id, "anna@example.com"); expect([...stripe.subscriptions.values()].map(sub => [sub.status, sub.cancel_at_period_end])).toEqual([["canceled", true], ["active", true]]);
     const [write, read] = ["write", "read"].map(kind => `401 Send a ${kind} key: "Authorization: Bearer fs_${kind}_...". Keys are made under Settings.`);
     expect(await look(acme)).toEqual({ ...QUIET, state: "closed", title: "This workspace no longer exists.", facts: [], mails: ['anna@example.com: The workspace "Acme AB" was deleted'], doors: { script: "404 not counted", payments: "400 The signature does not match.", key: write, erase: write, reports: read, claude: "401", stored: 0 } });
     await on("2026-05-10"); expect(mail()).toEqual(['anna@example.com: The workspace "Acme AB" is deleted']); expect(charged()).toEqual([]); expect([...stripe.subscriptions.values()].map(sub => sub.status)).toEqual(["canceled", "canceled"]);
-    // What is kept: what was agreed on, who had a trial, what was deleted, and two people who can still sign in. The rest is about this install.
+    // What is kept: what was agreed on, who used a free workspace, what was deleted, and two people who can still sign in. The rest is about this install.
     const left = await everything(); expect(Object.keys(left).filter(table => left[table].length)).toEqual(["agreements", "chores", "leases", "members", "migrations", "removed", "trials"]);
     expect(Object.keys(left).filter(table => left[table].some(row => row.includes(site)))).toEqual(["removed"]);
     await on("2026-08-10"); expect(await sql("select email from frondsight.members")).toEqual([]);
@@ -253,9 +244,11 @@ describe("a payment for a workspace that takes in nothing any more", () => {
   it.each<[string, (who: Customer) => Promise<unknown>, (who: Customer) => Promise<unknown>]>([
     ["at once when somebody comes back from the checkout before Stripe has told us", back, news], ["at once when Stripe tells us before somebody comes back", news, back], ["within the hour when nobody comes back and Stripe is not heard", lost, back],
   ])("opens every door %s", async (_, first, then) => {
-    const acme = await signUp(), runs = { ...QUIET, state: "active 2026-03-08", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 8 Mar 2026."], steps: "cancel portal" }; await on("2026-01-24"); await on("2026-02-08"); mail();
+    const acme = await signUp(), runs = { ...QUIET, state: "active 2026-03-08", title: "Starter", facts: ["The plan Starter is paid by the month. It renews on 8 Mar 2026."], steps: "cancel portal" };
+    await sql("update frondsight.workspaces set free_plan = false, trial_ends_at = '2026-01-24T09:00:00Z' where id = $1", [acme.id]); forgetStanding(acme.id);
+    await on("2026-01-24"); await on("2026-02-08"); mail();
     // How a workspace stands is remembered for some seconds, and that must not hold up whoever has just paid.
-    await pay(acme, "starter"); expect(await doors(acme)).toEqual(over("trial")); await first(acme); expect(await look(acme)).toEqual({ ...runs, month: "0 of 1,000 events this month.", charged: [625] });
+    await pay(acme, "starter"); expect(await doors(acme)).toEqual(over("trial")); await first(acme); expect(await look(acme)).toEqual({ ...runs, month: "0 of 1,000 events this month.", charged: [875] });
     // Whoever says it second changes nothing.
     await then(acme); await round(); expect(await look(acme)).toEqual({ ...runs, month: "4 of 1,000 events this month." }); expect(stripe.subscriptions.size).toBe(1);
   }, 60_000);

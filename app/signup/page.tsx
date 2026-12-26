@@ -16,7 +16,7 @@ export default async function SignUp() {
   if (!hosted()) notFound();
   if (await currentMember()) redirect("/workspace/new");
   if (!signupOpen()) return <SignupClosed inside={false} />;
-  const { trial } = facts();
-  return <AskForLink kind="signup" title={trial ? "Start your free trial" : "Create your account"} lead={[trial, "It begins with a link that we send to your email address."].filter(Boolean).join(" ")}
+  const { freePlan } = facts();
+  return <AskForLink kind="signup" title={freePlan ? "Start for free" : "Create your account"} lead={[freePlan, "It begins with a link that we send to your email address."].filter(Boolean).join(" ")}
     foot={<p className={ui.hint}>Have an account already? <Link className={ui.link} href="/login">Sign in</Link></p>} />;
 }

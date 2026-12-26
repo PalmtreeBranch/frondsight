@@ -96,30 +96,29 @@ describe("a new workspace", () => {
   const party: Party = { company: "Acme A/S", country: "Denmark", acceptedBy: "jo@example.com" };
   const make = (member: { id: string; email: string }, over: Partial<Party> = {}) => tx(db => makeWorkspace(db, { memberId: member.id, email: member.email, party: { ...party, ...over } }));
 
-  it("comes with its admin, a trial and the texts that were agreed to", async () => {
+  it("comes with its admin, the Free plan and the texts that were agreed to", async () => {
     service(); const jo = await makeMember("jo@example.com", "admin", null), id = await make(jo, { address: "Street 1", number: "12 34" });
-    expect(await workspaceById(id)).toMatchObject({ id, name: "Acme A/S" }); expect(await standing(id)).toMatchObject({ state: "trial", limit: 1_000_000 });
-    const days = ((await workspaceById(id))!.trial_ends_at!.getTime() - Date.now()) / 86_400_000; expect(days).toBeGreaterThan(13.99); expect(days).toBeLessThanOrEqual(14);
+    expect(await workspaceById(id)).toMatchObject({ id, name: "Acme A/S", free_plan: true, trial_ends_at: null }); expect(await standing(id)).toMatchObject({ state: "free", limit: 10_000, ceiling: 10_000, history: 6 });
     expect(await adminsOf(id)).toEqual([{ id: jo.id, email: "jo@example.com" }]);
     const [agreement] = await sql("select * from frondsight.agreements"); expect(agreement).toMatchObject({ workspace_id: id, company: "Acme A/S", country: "Denmark", address: "Street 1", company_number: "12 34", accepted_by: "jo@example.com", workspace_deleted_at: null });
     for (const text of [agreement.terms, agreement.dpa]) expect(text).toMatch(/Acme AB.*Acme A\/S/s);
-    // The address itself is not in the list of trials.
+    // The address itself is not in the list of free workspaces.
     expect((await sql("select address_hash from frondsight.trials"))[0].address_hash).not.toContain("jo");
   });
-  it("has one trial for a person, whatever stands after a plus", async () => {
+  it("has one free workspace for a person, whatever stands after a plus", async () => {
     service(); const jo = await makeMember("jo@example.com", "admin", null); await make(jo);
     expect(await standing(await make(jo))).toMatchObject({ state: "new", reports: false, collects: false });
     expect((await standing(await make(await makeMember("jo+2@example.com", "admin", null)))).state).toBe("new");
-    expect((await standing(await make(await makeMember("joe@example.com", "admin", null)))).state).toBe("trial"); expect(await count("trials")).toBe(2);
+    expect((await standing(await make(await makeMember("joe@example.com", "admin", null)))).state).toBe("free"); expect(await count("trials")).toBe(2);
   });
   it("has no end where nothing is sold", async () => {
     service({ BILLING_STRIPE_KEY: "none", BILLING_STRIPE_WEBHOOK_SECRET: undefined }); const jo = await makeMember("jo@example.com", "admin", null), id = await make(jo);
-    expect((await workspaceById(id))!.trial_ends_at).toBeNull(); expect(await count("trials")).toBe(0);
+    expect(await workspaceById(id)).toMatchObject({ trial_ends_at: null, free_plan: false }); expect(await count("trials")).toBe(0);
     // Billing that is set up later changes nothing for those who are there.
     off(); service(); expect((await standing(id, true)).state).toBe("open");
   });
   it("is the fourth without a plan only for somebody who has fewer than three open ones", async () => {
-    service(); const jo = await makeMember("jo@example.com", "admin", null), full = /You already have 3 workspaces without a plan/;
+    service(); const jo = await makeMember("jo@example.com", "admin", null), full = /You already have 3 workspaces without a paid plan/;
     const [one, two] = [await make(jo), await make(jo)];
     // A place as viewer, a workspace that is paid for and one that is closed do not count.
     await makeMember("jo@example.com", "viewer", await workspaceIn("trial")); await makeMember("jo@example.com", "admin", await workspaceIn("active")); await makeMember("jo@example.com", "admin", await workspaceIn("closed"));
@@ -185,7 +184,7 @@ describe("the way in", () => {
       // Whoever may not do it at all reads that first.
       await expect(site(jo, state, "admin")).rejects.toThrow("Only an admin can do this.");
     }
-    for (const state of ["open", "trial", "active", "past_due"] as const) { const id = await workspaceIn(state); await makeMember("jo@example.com", "viewer", id); await makeSite(state, { workspace_id: id }); expect((await site(jo, state)).site.id).toBe(state); }
+    for (const state of ["open", "free", "trial", "active", "past_due"] as const) { const id = await workspaceIn(state); await makeMember("jo@example.com", "viewer", id); await makeSite(state, { workspace_id: id }); expect((await site(jo, state)).site.id).toBe(state); }
     const closed = await workspaceIn("active"); await makeMember("jo@example.com", "admin", closed); await makeSite("closed", { workspace_id: closed }); await site(jo, "closed"); await sql("update frondsight.workspaces set closed_at = now() where id = $1", [closed]);
     await expect(site(jo, "closed", undefined, { locked: "fine" })).rejects.toThrow(noSite); await expect(workspace(jo, closed, undefined, { locked: "fine" })).rejects.toThrow(noWorkspace);
   });
@@ -346,6 +345,19 @@ describe("room", () => {
     const id = await workspaceIn("trial"); await makeSite("s1", { workspace_id: id }); await makeSite("s2", { workspace_id: id });
     for (const [kind, each] of [["databases", 1], ["alerts", 10]] as const) { const [table, columns, values] = rows[kind]; for (const site of ["s1", "s2"]) await fill(table, columns, values, site, each); expect(await say(roomFor(kind, "s1"))).toMatch(/^During the trial a workspace has room for (2 databases|20 alerts)\. Choose a plan to add more\.$/); }
     await insert("billing", { workspace_id: id, status: "trialing", plan: "starter", events: 100_000 }); expect(await say(roomFor("databases", "s1"))).toBe("room");
+  });
+  it("is smaller on the Free plan", async () => {
+    const id = await workspaceIn("free");
+    await makeSite("s1", { workspace_id: id }); await makeSite("s2", { workspace_id: id });
+    expect(await say(roomFor("sites", id))).toBe("On the Free plan a workspace has room for 2 sites. Choose a paid plan to add more.");
+    await makeMember("a@example.com", "admin", id); await makeMember("b@example.com", "viewer", id);
+    expect(await say(roomFor("people", id))).toBe("On the Free plan a workspace has room for 2 people, open invitations included. Choose a paid plan to add more.");
+    await fill(...rows.databases, "s1", 1);
+    expect(await say(roomFor("databases", "s1"))).toBe("On the Free plan a workspace has room for 1 database. Choose a paid plan to add more.");
+    await fill(...rows.alerts, "s1", 5);
+    expect(await say(roomFor("alerts", "s1"))).toBe("On the Free plan a workspace has room for 5 alerts. Choose a paid plan to add more.");
+    await insert("billing", { workspace_id: id, status: "active", plan: "starter", events: 100_000 });
+    expect([await say(roomFor("sites", id)), await say(roomFor("people", id)), await say(roomFor("databases", "s1")), await say(roomFor("alerts", "s1"))]).toEqual(["room", "room", "room", "room"]);
   });
   it("counts people together with the invitations that are still open", async () => {
     const id = await workspaceIn("active"), { id: ann } = await makeMember("ann@example.com", "admin", id);

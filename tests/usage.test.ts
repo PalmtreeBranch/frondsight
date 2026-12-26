@@ -631,7 +631,9 @@ describe("alerts on a hosted install", () => {
   });
   it("leave a week with a gap as it is, and say so below", async () => {
     const { workspace, site } = await open("active"), monday = at("2026-12-21T08:00:00Z"); await quiet("Quiet", 3); await quiet("Long quiet", 90); await did("a", "call", 100); expect((await weeklyMessage(site, monday)).lines.map(line => line.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^Quiet: 1 account right now/), expect.stringMatching(/^Long quiet: 1 account right now/)]));
-    expect((await weeklyMessage(site, monday)).footer).toBeUndefined(); for (const day of ["2026-12-09", "2026-12-16"]) await insert("usage", { workspace_id: workspace, day, refused: 4 }); await used(workspace, inDays(-20), { refused: 1 });
+    expect((await weeklyMessage(site, monday)).footer).toBeUndefined(); for (const day of ["2026-12-09", "2026-12-16"]) await insert("usage", { workspace_id: workspace, day, refused: 4 });
+    const outside = inDays(-20) >= at("2026-12-06T00:00:00Z") && inDays(-20) <= at("2026-12-22T00:00:00Z") ? inDays(-45) : inDays(-20);
+    await used(workspace, outside, { refused: 1 });
     const { lines, footer } = await weeklyMessage(site, monday); expect(footer).toBe("8 events from 9 December and 16 December (UTC) were not taken in, so these days show too little."); expect(lines.some(line => line.text.startsWith("Long quiet"))).toBe(false);
   });
 });

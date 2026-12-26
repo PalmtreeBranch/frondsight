@@ -85,7 +85,7 @@ export function FrontPage() {
       <section className={cx(page.inside, styles.connect)} aria-labelledby="connect">
         <div className={styles.begin}><h2 id="connect">Start with one script tag. Connect the rest when you like</h2><Start /></div>
         <dl>
-          <div><dt>Your website</dt><dd>The script is about 3 kB. It counts visits and where they came from. {fact.ties}</dd></div>
+          <div><dt>Your website</dt><dd>The script is about 4 kB. It counts visits and where they came from. {fact.ties}</dd></div>
           <div><dt>Stripe</dt><dd>Paste a key that can only read. Payments, refunds and subscriptions come in, also the ones from before you came to us.</dd></div>
           <div><dt>Your own Postgres</dt><dd>Pick the tables on a screen: customers, subscriptions, leads, and what people do. We only read, over an encrypted connection.</dd></div>
           <div><dt>Your server</dt><dd>A small JavaScript client, or plain HTTP, for payments that do not go through Stripe, and everything else that happens in your product.</dd></div>
@@ -117,7 +117,10 @@ function StructuredData() {
   const data = {
     "@context": "https://schema.org", "@type": "SoftwareApplication", name: "FrondSight", description: WHAT, url, applicationCategory: "BusinessApplication", operatingSystem: "Web",
     provider: who ? { "@type": "Organization", name: who.name, address: who.address, email: who.email, vatID: who.vat } : undefined,
-    offers: billingReady() ? plans.map(plan => ({ "@type": "Offer", name: plan.name, price: plan.month, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: plan.month, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } })) : undefined,
+    offers: billingReady() ? [
+      { "@type": "Offer", name: "Free", price: 0, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: 0, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } },
+      ...plans.map(plan => ({ "@type": "Offer", name: plan.name, price: plan.month, priceCurrency: "EUR", priceSpecification: { "@type": "UnitPriceSpecification", price: plan.month, priceCurrency: "EUR", unitCode: "MON", valueAddedTaxIncluded: false } })),
+    ] : undefined,
   };
   // Settings could hold a "<", which would end the element.
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replaceAll("<", "\\u003c") }} />;

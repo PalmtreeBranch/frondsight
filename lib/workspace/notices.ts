@@ -32,8 +32,8 @@ const named = (name: string) => `"${printable(name)}"`;
 /** A sentence with the address to write to. Without one it is left out. */
 const write = (text: (email: string) => string) => { const email = supportEmail(); return email && text(email); };
 
-const over = ({ plan }: Standing) => (plan ? "plan" : "trial");
-const holder = ({ plan, state }: Standing) => planById(plan)?.name ?? (state === "trial" ? "the trial" : "the plan");
+const over = ({ plan, state }: Standing) => (plan || state === "free" ? "plan" : "trial");
+const holder = ({ plan, state }: Standing) => planById(plan)?.name ?? (state === "trial" ? "the trial" : state === "free" ? "the Free plan" : "the plan");
 /** What happens once nobody has a plan any more. */
 const without = ({ stopsAt, deletesAt }: Standing, now: Date) => [
   stopsAt && stopsAt > now && `Visits and events are still taken in until ${day(stopsAt)}, so nothing is missing if you choose a plan before then.`,
@@ -56,7 +56,7 @@ const WORDS: Record<string, (about: About) => Words> = {
     const then = standingOf({ ...row, suspended_at: null, ended_at: null }, row, true, until!), first = `${named(row.name)} has the plan ${planById(plan)!.name} for free until ${day(until!)}.`, choose = " Choose a plan before then, and everything goes on as it is.";
     return {
       subject: `The free plan of ${named(row.name)} ends on ${day(until!)}`, go: ["plan", then.endedAt ? "Choose a plan" : "See your plan"],
-      intro: first + (then.endedAt ? `${choose} Without one nobody can read the reports from then on.` : then.state === "trial" ? ` From then on your trial goes on, until ${day(then.until!)}.` : ` From then on the plan counts that you pay for: ${holder(then)}, with ${count(then.limit!)} events a month.`),
+      intro: first + (then.endedAt ? `${choose} Without one nobody can read the reports from then on.` : then.state === "trial" ? ` From then on your trial goes on, until ${day(then.until!)}.` : then.state === "free" ? ` From then on the Free plan counts, with ${count(then.limit!)} events a month.` : ` From then on the plan counts that you pay for: ${holder(then)}, with ${count(then.limit!)} events a month.`),
       lines: then.endedAt ? without(then, now) : [then.state === "past_due" && `A payment for it is open. Please pay it by ${moment(then.until!)}.`, then.state === "trial" ? "To go on after that, choose a plan." : "If that is not enough, choose a larger plan before then."],
     };
   },
