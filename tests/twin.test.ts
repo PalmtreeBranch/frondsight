@@ -32,7 +32,7 @@ const PAGES: Record<string, string[]> = {
 };
 const TABLES = ["accounts&sort=revenue", "accounts&sort=events", "accounts&q=Partner", "sources&goal=first_real_call", "sources&by=link", "leads", "leads&by=status", "lead_list", "revenue", "revenue&by=prop:plan", "recurring", "recurring&split=channel", "changes", "alert&id=RULE", "stopped&step=2&id=FUNNEL", "events", "event&by=channel", "event&by=prop:kind", "event_accounts"];
 /** What the routes below /api/app/<site> can be asked for. */
-const ROUTES = ["notes", "notes?from=2026-01-01&to=2099-01-01", "bots", "live", "live?page=/pricing", "live?history", "live?today", "live?brief", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`), ...FILES.map(({ table }) => `download?table=${table}`)];
+const ROUTES = ["notes", "notes?from=2026-01-01&to=2099-01-01", "bots", "live", "live?page=/pricing", "live?history", "live?today", "live?brief", "segments", "status", `props?event=${EVENT}`, ...["", "&pages=hide", "&before=OWN", "&before=FOREIGN", "&before=FOREIGN&pages=hide"].map(more => `timeline?account=ACCOUNT${more}`), "breakdown?by=event", "breakdown?by=page&event=signup_clicked", ...[...BY, "exit", "browser", "os"].map(by => `breakdown?by=${by}&${QUARTER}`), ...TABLES.map(table => `export?${QUARTER}&name=${EVENT}&report=${table}`), ...FILES.map(({ table }) => `download?table=${table}`)];
 
 type Things = { account: string; funnel: string; rule: string; visit: string; last: string };
 let ann: Browser, mine: Things, theirs: Things, workspace: string, off = () => {};
@@ -103,7 +103,7 @@ async function everything(site: string) {
 describe("what a site shows", () => {
   it("is asked for here on every page, and by every route", () => {
     const below = (path: string, file: RegExp) => readdirSync(fileURLToPath(new URL(`../app/${path}`, import.meta.url)), { recursive: true }).map(String).filter(name => file.test(name)).map(name => name.replace(file, "")).sort();
-    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", "import/[id]/[n]", "search/connect", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
+    expect(Object.keys(PAGES).sort()).toEqual(below("[site]", /(^|\/)page\.tsx$/)); expect([...new Set(["funnel", "import/[id]/[n]", "search/connect", "segments/[id]", ...ROUTES.map(route => route.split("?")[0])])].sort()).toEqual(below("api/app/[site]", /\/route\.ts$/));
   });
   it("does not depend on what another workspace holds", async () => {
     const all = async () => ({ demo: await everything("demo"), begun: await everything("begun"), empty: await everything("empty") }), next = await all();

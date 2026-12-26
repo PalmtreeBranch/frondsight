@@ -21,7 +21,7 @@ export function usualOrder(rows: First[], start: string, end?: string, most = 5)
   const chain: { name: string; people: Map<string, number> }[] = [{ name: start, people: begun }];
   const least = Math.max(3, begun.size * .02), goal = end === undefined ? undefined : first.get(end);
   const leads = (people: Map<string, number>) => { let both = 0, before = 0; for (const [account, at] of goal!) { const was = people.get(account); if (was !== undefined) { both++; if (was < at) before++; } } return both >= goal!.size * .5 && before >= both * .7; };
-  const rest = [...first].filter(([name, people]) => name !== start && name !== end && people.size >= least && (!goal || leads(people))).sort((a, b) => b[1].size - a[1].size);
+  const rest = [...first].filter(([name, people]) => name !== start && name !== end && people.size >= least && (!goal || leads(people))).sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0]));
   if (goal && goal.size >= least) rest.push([end!, goal]);
   for (const [name, people] of rest) {
     const last = chain[chain.length - 1].people, went = new Map<string, number>();
@@ -47,14 +47,14 @@ const PRICES = /^\/([a-z]{2}\/)?(pricing|prices|price|plans|priser|paket|preise|
 export async function suggestFunnels(site: Site, known: Known): Promise<Suggestion[]> {
   const [rows, [paid]] = await Promise.all([
     ask<First>(site.id, `
-      with a as (select id, created_at from frondsight.accounts where site_id = $1 and not excluded and coalesce(created_at, first_seen_at) > now() - interval '180 days' order by coalesce(created_at, first_seen_at) desc limit 2000)
+      with a as (select id, created_at from frondsight.accounts where site_id = $1 and not excluded and coalesce(created_at, first_seen_at) > now() - interval '180 days' order by coalesce(created_at, first_seen_at) desc, id asc limit 2000)
       select e.account_id as account, e.name, (extract(epoch from min(e.ts)) * 1000)::float8 as at from a join frondsight.events e on e.site_id = $1 and e.account_id = a.id
-      where e.name <> '$pageview' and not starts_with(e.name, '$') and (a.created_at is null or e.ts >= a.created_at - interval '1 hour') group by 1, 2`, [site.id]),
-    ask<{ name: string }>(site.id, "select name from frondsight.events where site_id = $1 and revenue > 0 and account_id is not null group by 1 order by count(distinct account_id) desc limit 1", [site.id]),
+      where e.name <> '$pageview' and not starts_with(e.name, '$') and (a.created_at is null or e.ts >= a.created_at - interval '1 hour') group by 1, 2 order by 1, 2`, [site.id]),
+    ask<{ name: string }>(site.id, "select name from frondsight.events where site_id = $1 and revenue > 0 and account_id is not null group by 1 order by count(distinct account_id) desc, name asc limit 1", [site.id]),
   ]);
   const reach = new Map<string, number>();
   for (const row of rows) reach.set(row.name, (reach.get(row.name) ?? 0) + 1);
-  const start = reach.has(site.signup_event) ? site.signup_event : [...reach].sort((a, b) => b[1] - a[1])[0]?.[0], signup = start === site.signup_event ? start : undefined;
+  const start = reach.has(site.signup_event) ? site.signup_event : [...reach].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0], signup = start === site.signup_event ? start : undefined;
   const found: Suggestion[] = [], nouns = plural(site.account_noun), label = (event: string) => conditionLabel({ event }).toLowerCase();
   const paying = start && paid && paid.name !== start ? usualOrder(rows, start, paid.name) : undefined, whole = !!paying && paying.events.length > 2 && paying.events.at(-1) === paid.name;
   const { events, hours } = whole ? paying : start ? usualOrder(rows, start) : { events: [], hours: 0 };
