@@ -69,11 +69,12 @@ export function readTime(value: unknown, now: Date): Date | string {
   return at;
 }
 
-/** From when on a site keeps its visits and events. Null when it keeps all of them. */
-export function keptSince({ retention_months: months }: Pick<Site, "retention_months">, now: Date): Date | null {
-  if (!months) return null;
+/** From when on a site keeps its visits and events. Null when it keeps all of them. `maxMonths` caps retention to the workspace's plan. */
+export function keptSince({ retention_months: months }: Pick<Site, "retention_months">, now: Date, maxMonths?: number | null): Date | null {
+  const effective = maxMonths ? (months ? Math.min(months, maxMonths) : maxMonths) : months;
+  if (!effective) return null;
   const since = new Date(now);
-  since.setUTCMonth(since.getUTCMonth() - months);
+  since.setUTCMonth(since.getUTCMonth() - effective);
   // A month before the 31st can be a day that does not exist. It would come out later, and take a few days too many.
   if (since.getUTCDate() !== now.getUTCDate()) since.setUTCDate(0);
   return since;
@@ -85,8 +86,8 @@ const KEPT: readonly string[] = ["lead", ...LIFECYCLE];
  * it is not even taken in, or a server that sends five years again and again would have them stored, counted and deleted
  * each time.
  */
-export function tooOld(site: Pick<Site, "retention_months">, event: Pick<StoredEvent, "ts" | "name" | "revenue">, now = new Date()): boolean {
-  const since = hosted() ? keptSince(site, now) : null;
+export function tooOld(site: Pick<Site, "retention_months">, event: Pick<StoredEvent, "ts" | "name" | "revenue">, now = new Date(), maxMonths?: number | null): boolean {
+  const since = hosted() ? keptSince(site, now, maxMonths) : null;
   return !!since && event.ts < since && (event.revenue ?? null) === null && !KEPT.includes(event.name);
 }
 

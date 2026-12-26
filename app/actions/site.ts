@@ -22,6 +22,7 @@ import { parseFunnel } from "@/lib/query/funnels.ts";
 import { endSearch } from "@/lib/search/connection.ts";
 import { roomFor } from "@/lib/workspace/caps.ts";
 import { closeSite } from "@/lib/workspace/close.ts";
+import { standing } from "@/lib/workspace/standing.ts";
 import { idOf, run, word } from "./run.ts";
 
 /* Sites */
@@ -104,8 +105,9 @@ export const saveSite = async (id: string, form: FormData) => run(async () => {
   const name = word(form.get("name"), 60);
   if (!name) throw new Error("Give the site a name.");
   const months = Math.trunc(Number(form.get("retention_months"))), kept = months >= 1 && months <= 120 ? months : null;
+  const maxRetention = hosted() ? ((await standing(site.workspace_id)).history ?? HISTORY_MONTHS) : null;
   // A site from before the install had many customers keeps what it has.
-  if (hosted() && (kept ?? Infinity) > HISTORY_MONTHS && kept !== site.retention_months) throw new Error(`Visits and events are kept for at most ${HISTORY_MONTHS} months.`);
+  if (maxRetention && (kept ?? Infinity) > maxRetention && kept !== site.retention_months) throw new Error(`Visits and events are kept for at most ${maxRetention} months.`);
   const unit = currency(form.get("currency")), convert = form.get("convert") === "on", keepClickIds = form.get("keep_click_ids") === "on";
   const surface = form.has("surface") ? readSurface(form.get("surface")) : site.surface;
   const productGroup = form.has("product_group") ? (word(form.get("product_group"), 60) || null) : site.product_group;

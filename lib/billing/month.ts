@@ -19,7 +19,7 @@ export const tooLarge = (bytes: number, name: string, events: number) => (bytes 
 /** How the running month stands against what it may hold. Null where nothing is taken in. */
 export function monthOf(now: Standing, row: Pick<WorkspaceRow, "trial_ends_at">, { month, events, browser, bytes, browserBytes }: Usage): Month | null {
   if (!now.collects) return null;
-  const { limit } = now, ceiling = ceilingIn(now, row, month), name = now.state === "trial" ? "the trial" : thePlan(now.plan);
+  const { limit } = now, ceiling = ceilingIn(now, row, month), name = now.state === "trial" ? "the trial" : now.state === "free" ? "the Free plan" : thePlan(now.plan);
   if (limit === null || ceiling === null) return { events, limit: null, share: null, over: false, full: false, text: `${count(events)} events this month.` };
   // Next to nothing takes up next to nothing, so the room is only spoken of from a tenth on.
   const large = bytes > Math.max(events, limit / 10) * EVENT_BYTES, used = large ? bytes / EVENT_BYTES : events, over = used > limit, full = used >= ceiling;

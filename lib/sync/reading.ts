@@ -53,7 +53,7 @@ const settled = ({ cursor_ts, updated_at }: Reached) => { const ago = updated_at
 export async function room(site: Site, kind: Kind) { if (await noRoom(site, kind)) throw new Enough(); }
 export const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 /** Before this day, a hosted site keeps nothing of what `dropOldData` would take away again. */
-export const keptSince = (site: Site, now: Date): Date | null => (hosted() ? kept(site, now) : null);
+export const keptSince = (site: Site, now: Date, maxMonths?: number | null): Date | null => (hosted() ? kept(site, now, maxMonths) : null);
 /** The days among these for which there is no room any more, though there is some for today. */
 export async function fullDays(site: Site, dates: Date[]): Promise<Set<string>> {
   const full = new Set<string>();

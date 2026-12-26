@@ -82,7 +82,7 @@ describe("buying", () => {
     expect(await row(workspace)).toMatchObject({ subscription_id: sub.id, checkout_id: null, plan: "growth", interval: "month", events: 500_000, status: "active", cancel_at: null, past_due_since: null, period_end: at(sub.items.data[0].current_period_end) });
     expect(await now(workspace)).toEqual({ state: "active", plan: "growth", until: at(sub.items.data[0].current_period_end), cancels: false });
     expect(await sql("select ended_at from frondsight.workspaces")).toEqual([{ ended_at: null }]);
-    expect([...stripe.invoices.values()].map(({ status, amount_paid }) => ({ status, amount_paid }))).toEqual([{ status: "paid", amount_paid: 1_500 }]);
+    expect([...stripe.invoices.values()].map(({ status, amount_paid }) => ({ status, amount_paid }))).toEqual([{ status: "paid", amount_paid: 1_875 }]);
   });
 
   it("takes for every plan what the pages say, and gives what they promise", async () => {
@@ -110,7 +110,7 @@ describe("buying", () => {
     expect(await now(workspace)).toEqual({ state: "active", plan: "growth", until: end, cancels: false });
     expect(invoices().map(invoice => invoice.total)).toEqual([0]);
     stripe.pass(10.1);
-    expect(invoices().map(invoice => invoice.total)).toEqual([0, 1_500]);
+    expect(invoices().map(invoice => invoice.total)).toEqual([0, 1_875]);
     await refreshSubscription(workspace);
     expect((await row(workspace)).status).toBe("active");
     // Less than two days are too little for Stripe, so it costs from now on.
@@ -163,7 +163,7 @@ describe("buying", () => {
       Object.assign(price, before);
       return (await notes()).at(-1);
     };
-    expect(await wrong({ unit_amount: 1_300 })).toContain("frondsight_growth_month at Stripe is not what is sold here: the amount is 1300 and not 1200");
+    expect(await wrong({ unit_amount: 1_300 })).toContain("frondsight_growth_month at Stripe is not what is sold here: the amount is 1300 and not 1500");
     expect(await wrong({ currency: "usd" })).toContain("the currency is usd and not eur");
     expect(await wrong({ tax_behavior: "inclusive" })).toContain("the tax behavior is inclusive");
     expect(await wrong({ recurring: { interval: "year", interval_count: 1 } })).toContain("the interval is year and not month");
@@ -568,7 +568,7 @@ describe("changing", () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace, "starter");
     stripe.pass(12);
     const seen = await previewChange(workspace, "growth", "month"), end = ends(sub);
-    expect(seen).toEqual({ price: priceOf("growth").id, due: settled(sub, "starter", "growth", {}, seen.prorationDate), then: 1_500, from: at(end), prorationDate: expect.any(Number), dueTax: expect.any(Number), thenTax: 300, currency: "EUR", credit: 0, warning: undefined, converted: undefined });
+    expect(seen).toEqual({ price: priceOf("growth").id, due: settled(sub, "starter", "growth", {}, seen.prorationDate), then: 1_875, from: at(end), prorationDate: expect.any(Number), dueTax: expect.any(Number), thenTax: 375, currency: "EUR", credit: 0, warning: undefined, converted: undefined });
     expect(seen.due).toBeGreaterThan(300);
     expect(seen.dueTax).toBe(seen.due - Math.round(seen.due / 1.25));
     // A preview changes nothing, neither here nor there.
@@ -576,7 +576,7 @@ describe("changing", () => {
     // Some time passes before somebody presses the button. The amount stays the one they saw.
     await pause(1_100);
     expect(await changePlan(workspace, "growth", "month", seen)).toBeUndefined();
-    expect(invoices("paid").map(invoice => invoice.amount_paid)).toEqual([625, seen.due]);
+    expect(invoices("paid").map(invoice => invoice.amount_paid)).toEqual([875, seen.due]);
     expect(await row(workspace)).toMatchObject({ plan: "growth", events: 500_000, subscription_id: sub.id, period_end: at(end) });
     stripe.pass(20);
     expect(invoices("paid").at(-1).amount_paid).toBe(seen.then);
@@ -587,21 +587,21 @@ describe("changing", () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace, "scale");
     stripe.pass(3);
     const seen = await previewChange(workspace, "starter", "month");
-    expect(seen).toMatchObject({ due: settled(sub, "scale", "starter", {}, seen.prorationDate), then: 625, from: at(ends(sub)) });
+    expect(seen).toMatchObject({ due: settled(sub, "scale", "starter", {}, seen.prorationDate), then: 875, from: at(ends(sub)) });
     expect(seen.due).toBeLessThan(-1_400);
     expect(await changePlan(workspace, "starter", "month", seen)).toBeUndefined();
     expect(stripe.customers.get(sub.customer).balance).toBe(seen.due);
     // The next payments are smaller. Nothing is paid back.
-    expect(invoices().map(invoice => invoice.amount_paid)).toEqual([2_375, 0]);
+    expect(invoices().map(invoice => invoice.amount_paid)).toEqual([3_625, 0]);
     stripe.pass(28.5);
-    expect([invoices().at(-1).amount_paid, stripe.customers.get(sub.customer).balance]).toEqual([0, seen.due + 625]);
+    expect([invoices().at(-1).amount_paid, stripe.customers.get(sub.customer).balance]).toEqual([0, seen.due + 875]);
   });
 
   it("starts a new period when somebody goes from months to years, and back", async () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace, "growth");
     stripe.pass(15);
     const seen = await previewChange(workspace, "growth", "year"), year = later(seconds(), "year");
-    expect(seen).toMatchObject({ due: settled(sub, "growth", "growth", { next: "year" }, seen.prorationDate), then: 15_000, price: priceOf("growth", "year").id });
+    expect(seen).toMatchObject({ due: settled(sub, "growth", "growth", { next: "year" }, seen.prorationDate), then: 18_750, price: priceOf("growth", "year").id });
     expect(Math.abs(seen.from!.getTime() / 1000 - year)).toBeLessThan(60);
     expect(await changePlan(workspace, "growth", "year", seen)).toBeUndefined();
     expect(stripe.sentTo(/^POST \/v1\/subscriptions/)[0].params).toMatchObject({ billing_cycle_anchor: { type: "now" } });
@@ -610,7 +610,7 @@ describe("changing", () => {
     expect(Math.abs(ends(sub) - year)).toBeLessThan(60);
     stripe.pass(100);
     const back = await previewChange(workspace, "starter", "month");
-    expect(back).toMatchObject({ due: settled(sub, "growth", "starter", { old: "year", next: "month" }, back.prorationDate), then: 625 });
+    expect(back).toMatchObject({ due: settled(sub, "growth", "starter", { old: "year", next: "month" }, back.prorationDate), then: 875 });
     expect(back.due).toBeLessThan(-9_000);
     expect(Math.abs(back.from!.getTime() / 1000 - later(seconds(), "month"))).toBeLessThan(60);
     await changePlan(workspace, "starter", "month", back);
@@ -619,7 +619,7 @@ describe("changing", () => {
 
   it("costs nothing in the trial, whatever somebody chooses", async () => {
     const workspace = await workspaceIn("trial", { trial_ends_at: inDays(9) }), sub = await buy(workspace, "starter"), end = ends(sub);
-    for (const [plan, interval, then] of [["scale", "month", 2_375], ["growth", "year", 15_000], ["starter", "month", 625]] as const) {
+    for (const [plan, interval, then] of [["scale", "month", 3_625], ["growth", "year", 18_750], ["starter", "month", 875]] as const) {
       const seen = await previewChange(workspace, plan, interval);
       expect(seen).toMatchObject({ due: 0, dueTax: 0, then, from: at(end) });
       expect(await changePlan(workspace, plan, interval, seen)).toBeUndefined();
@@ -628,7 +628,7 @@ describe("changing", () => {
     }
     expect(invoices("paid").map(invoice => invoice.amount_paid)).toEqual([0]);
     stripe.pass(9.1);
-    expect(invoices("paid").at(-1).amount_paid).toBe(625);
+    expect(invoices("paid").at(-1).amount_paid).toBe(875);
   });
 
   it("waits for the bank, and changes nothing until it is paid", async () => {
@@ -670,7 +670,7 @@ describe("changing", () => {
     const first = await change("scale", "year");
     expect([first.seen.credit, customer.balance]).toEqual([credit, 0]);
     // The first one is dropped after a day when nobody pays it, so the next payment has the credit again.
-    expect((await paymentsOf(workspace))!.next).toMatch(/^The next payment is EUR 0 on .*, after EUR 6\.25 of credit\.$/);
+    expect((await paymentsOf(workspace))!.next).toMatch(/^The next payment is EUR 0 on .*, after EUR 8\.75 of credit\.$/);
     const second = await change("growth", "year"), [open, ...more] = invoices("open");
     expect([second.seen.credit, second.address, open.starting_balance, open.amount_remaining, more]).toEqual([credit, open.hosted_invoice_url, -credit, second.seen.due, []]);
     expect(() => stripe.payInvoice(first.address!)).toThrow("This invoice is void");
@@ -727,7 +727,7 @@ describe("changing", () => {
     expect(results.map(result => result.status).sort()).toEqual(["fulfilled", "rejected", "rejected"]);
     for (const result of results) if (result.status === "rejected") expect(result.reason.message).toMatch(BUSY);
     expect(await press()).toBeUndefined();
-    expect(invoices("paid").map(invoice => invoice.amount_paid)).toEqual([625, seen.due]);
+    expect(invoices("paid").map(invoice => invoice.amount_paid)).toEqual([875, seen.due]);
     await expect(previewChange(workspace, "growth", "month")).rejects.toThrow("That is the plan you have already");
   });
 
@@ -1342,7 +1342,7 @@ describe("the operator's commands", () => {
       expect((await run(checkBilling)).error).toBeUndefined();
     }
     // Prices are never changed: whoever pays the old one goes on with it.
-    expect([price.lookup_key, price.active, price.unit_amount]).toEqual([null, true, 1_200]);
+    expect([price.lookup_key, price.active, price.unit_amount]).toEqual([null, true, 1_500]);
   });
 
   it("leaves alone what the account has for something else", async () => {
@@ -1361,12 +1361,12 @@ describe("the operator's commands", () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace), old = priceOf("growth");
     old.unit_amount = 900;
     const { said } = await run(setUpBilling);
-    expect(wrongLines(said)).toEqual(["Price frondsight_growth_month: the amount is 900 and not 1200. Put right."]);
-    expect([priceOf("growth").unit_amount, priceOf("growth").id === old.id, sub.items.data[0].price]).toEqual([1_200, false, old.id]);
+    expect(wrongLines(said)).toEqual(["Price frondsight_growth_month: the amount is 900 and not 1500. Put right."]);
+    expect([priceOf("growth").unit_amount, priceOf("growth").id === old.id, sub.items.data[0].price]).toEqual([1_500, false, old.id]);
     stripe.pass(31);
     expect(invoices("paid").at(-1).amount_paid).toBe(1_125);
     // They can go to another plan, and to the new price of the same one.
-    expect(await previewChange(workspace, "growth", "month")).toMatchObject({ then: 1_500 });
+    expect(await previewChange(workspace, "growth", "month")).toMatchObject({ then: 1_875 });
   });
 
   it("says what a restricted key lacks, all of it, and changes nothing before", async () => {
@@ -1583,8 +1583,8 @@ describe("what a page says", () => {
 
   it("puts everything on a card that somebody needs to choose", () => {
     expect(see(inTrial, undefined, 120_000).offers.slice(1, 3)).toEqual([
-      { plan: "starter", interval: "year", name: "Starter", events: 100_000, price: 50, current: false, does: "buy", note: "Nothing is charged before 31 Dec 2026.", small: "Your busiest month had 120,000 events." },
-      { plan: "growth", interval: "month", name: "Growth", events: 500_000, price: 12, current: false, does: "buy", note: "Nothing is charged before 31 Dec 2026.", small: null },
+      { plan: "starter", interval: "year", name: "Starter", events: 100_000, price: 70, current: false, does: "buy", note: "Nothing is charged before 31 Dec 2026.", small: "Your busiest month had 120,000 events." },
+      { plan: "growth", interval: "month", name: "Growth", events: 500_000, price: 15, current: false, does: "buy", note: "Nothing is charged before 31 Dec 2026.", small: null },
     ]);
     // Whoever bought it when it had another size does not have this one.
     expect(see({}, { events: 750_000 }).offers.map(({ current, does }) => [current, does])).toEqual(plans.flatMap(() => [[false, "change"], [false, "change"]]));
@@ -1662,6 +1662,7 @@ describe("what a page says", () => {
   const paid = async (state: "ended" | "trial" = "ended") => { const workspace = await workspaceIn(state); return { workspace, sub: await buy(workspace) }; };
   const ways: [name: string, make: () => Promise<string>][] = [
     ["the trial", () => workspaceIn("trial")], ["the last day of the trial", () => workspaceIn("trial", { trial_ends_at: inDays(1) })], ["no trial", () => workspaceIn("new")], ["a trial that is over", () => workspaceIn("ended")],
+    ["the Free plan", () => workspaceIn("free")],
     ["a gift without an end", () => workspaceIn("ended", { gift_plan: "growth" })], ["a gift with an end", () => workspaceIn("ended", { gift_plan: "growth", gift_until: inDays(40) })],
     ["a plan", async () => (await paid()).workspace], ["a plan bought in the trial", async () => (await paid("trial")).workspace],
     ["a plan that was cancelled", async () => { const { workspace } = await paid(); await cancelPlan(workspace); return workspace; }],
@@ -1707,12 +1708,12 @@ describe("what is paid, in words", () => {
 
   it("says what the plan costs, and what is paid next", async () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace);
-    expect(await paymentsOf(workspace)).toEqual({ costs: "EUR 12 a month, without tax", next: `The next payment is EUR 15 on ${on(ends(sub))}, including EUR 3 of tax.`, waits: null });
+    expect(await paymentsOf(workspace)).toEqual({ costs: "EUR 15 a month, without tax", next: `The next payment is EUR 18.75 on ${on(ends(sub))}, including EUR 3.75 of tax.`, waits: null });
     const early = await workspaceIn("trial"), other = await buy(early, "scale", "year");
-    expect(await paymentsOf(early)).toEqual({ costs: "EUR 190 a year, without tax", next: `The first payment is EUR 237.50 on ${on(other.trial_end)}, including EUR 47.50 of tax.`, waits: null });
+    expect(await paymentsOf(early)).toEqual({ costs: "EUR 290 a year, without tax", next: `The first payment is EUR 362.50 on ${on(other.trial_end)}, including EUR 72.50 of tax.`, waits: null });
     // That is what is charged then.
     stripe.pass(15);
-    expect(invoices("paid").at(-1)).toMatchObject({ customer: other.customer, amount_paid: 23_750 });
+    expect(invoices("paid").at(-1)).toMatchObject({ customer: other.customer, amount_paid: 36_250 });
     // It asked, and changed nothing.
     expect(stripe.sentTo(/^(POST|DELETE)/).slice(-1)[0].path).toBe("/v1/invoices/create_preview");
   });
@@ -1733,9 +1734,9 @@ describe("what is paid, in words", () => {
   it("speaks of the currency that somebody pays in", async () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace, "starter");
     sub.presentment_details = { presentment_currency: "eur" };
-    expect((await paymentsOf(workspace))!.next).toBe(`The next payment is EUR 6.25 on ${on(ends(sub))}, including EUR 1.25 of tax.`);
+    expect((await paymentsOf(workspace))!.next).toBe(`The next payment is EUR 8.75 on ${on(ends(sub))}, including EUR 1.75 of tax.`);
     sub.presentment_details = { presentment_currency: "usd" };
-    expect((await paymentsOf(workspace))!.next).toBe(`The next payment is EUR 6.25 on ${on(ends(sub))}, including EUR 1.25 of tax. You pay in USD, and Stripe converts the amount when it charges you.`);
+    expect((await paymentsOf(workspace))!.next).toBe(`The next payment is EUR 8.75 on ${on(ends(sub))}, including EUR 1.75 of tax. You pay in USD, and Stripe converts the amount when it charges you.`);
     expect(changeInWords(await previewChange(workspace, "growth", "month"), "growth", "month").at(-1)).toBe("You pay in USD, and Stripe converts the amount when it charges you.");
   });
 
@@ -1747,7 +1748,7 @@ describe("what is paid, in words", () => {
     expect([sub.status, balance < -20_000]).toEqual(["canceled", true]);
     expect(await paymentsOf(workspace)).toEqual({ costs: null, next: `EUR ${(-balance / 100).toFixed(2)} of credit is left over. It counts towards your next plan.`, waits: null });
     const next = await buy(workspace);
-    expect(stripe.invoices.get(next.latest_invoice)).toMatchObject({ status: "paid", total: 1_500, amount_due: 0, ending_balance: balance + 1_500 });
+    expect(stripe.invoices.get(next.latest_invoice)).toMatchObject({ status: "paid", total: 1_875, amount_due: 0, ending_balance: balance + 1_875 });
     // Somebody who began to buy and never did has nothing left, and neither has one who is gone at Stripe.
     const other = await workspaceIn("ended"); await startCheckout(other, "growth", "month", JO);
     expect(await paymentsOf(other)).toBeUndefined();
@@ -1760,12 +1761,12 @@ describe("what is paid, in words", () => {
   it("names a payment that is open, and where to pay it", async () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace);
     await cancelPlan(workspace);
-    expect(await paymentsOf(workspace)).toEqual({ costs: "EUR 12 a month, without tax", next: null, waits: null });
+    expect(await paymentsOf(workspace)).toEqual({ costs: "EUR 15 a month, without tax", next: null, waits: null });
     await keepPlan(workspace);
     stripe.card(sub.customer, "declined"); stripe.pass(32);
     await refreshSubscription(workspace);
     const [open] = invoices("open");
-    expect(await paymentsOf(workspace)).toEqual({ costs: "EUR 12 a month, without tax", next: null, waits: { text: "EUR 15 is still open.", address: open.hosted_invoice_url } });
+    expect(await paymentsOf(workspace)).toEqual({ costs: "EUR 15 a month, without tax", next: null, waits: { text: "EUR 18.75 is still open.", address: open.hosted_invoice_url } });
     stripe.payInvoice(open.hosted_invoice_url);
     expect((await paymentsOf(workspace))!.waits).toBeNull();
     // Every invoice is open for a while before Stripe charges the card by itself. Nobody has to do anything about it.
@@ -1778,11 +1779,11 @@ describe("what is paid, in words", () => {
     stripe.card(sub.customer, "confirm");
     const seen = await previewChange(workspace, "scale", "month"), address = await changePlan(workspace, "scale", "month", seen);
     expect(await paymentsOf(workspace)).toEqual({
-      costs: "EUR 5 a month, without tax", next: `The next payment is EUR 6.25 on ${on(ends(sub))}, including EUR 1.25 of tax.`,
+      costs: "EUR 7 a month, without tax", next: `The next payment is EUR 8.75 on ${on(ends(sub))}, including EUR 1.75 of tax.`,
       waits: { address, text: `The change to Scale waits for a payment of ${euros(seen.due)}. Until it is paid nothing changes, and after ${on(sub.pending_update.expires_at)} it is dropped.` },
     });
     stripe.payInvoice(address!);
-    expect(await paymentsOf(workspace)).toMatchObject({ costs: "EUR 19 a month, without tax", waits: null });
+    expect(await paymentsOf(workspace)).toMatchObject({ costs: "EUR 29 a month, without tax", waits: null });
   });
 
   it("tells the operator when the key is gone, and nobody else about it", async () => {
@@ -1815,25 +1816,25 @@ describe("what is paid, in words", () => {
     const workspace = await workspaceIn("ended"), sub = await buy(workspace, "starter");
     stripe.pass(12);
     const larger = await previewChange(workspace, "scale", "month"), end = on(ends(sub));
-    expect(changeInWords(larger, "scale", "month")).toEqual([`${euros(larger.due)} is charged now, including ${euros(larger.dueTax)} of tax. The unused part of your current plan is already taken off.`, `Scale starts as soon as that is paid, with 1,000,000 events a month. From ${end} it costs EUR 23.75 a month, including EUR 4.75 of tax.`]);
+    expect(changeInWords(larger, "scale", "month")).toEqual([`${euros(larger.due)} is charged now, including ${euros(larger.dueTax)} of tax. The unused part of your current plan is already taken off.`, `Scale starts as soon as that is paid, with 1,000,000 events a month. From ${end} it costs EUR 36.25 a month, including EUR 7.25 of tax.`]);
     await changePlan(workspace, "scale", "month", larger);
     expect(invoices("paid").at(-1).amount_paid).toBe(larger.due);
 
     // Down again, which leaves credit, and that pays for a part of the year after.
     const smaller = await previewChange(workspace, "starter", "month"), credit = -smaller.due;
-    expect(changeInWords(smaller, "starter", "month")).toEqual([`Nothing is charged now. ${euros(credit)} of what you have paid is left over, and the next payments use it up.`, `Starter starts right away, with 100,000 events a month. From ${end} it costs EUR 6.25 a month, including EUR 1.25 of tax.`]);
+    expect(changeInWords(smaller, "starter", "month")).toEqual([`Nothing is charged now. ${euros(credit)} of what you have paid is left over, and the next payments use it up.`, `Starter starts right away, with 100,000 events a month. From ${end} it costs EUR 8.75 a month, including EUR 1.75 of tax.`]);
     await changePlan(workspace, "starter", "month", smaller);
-    expect((await paymentsOf(workspace))!.next).toBe(`The next payment is EUR 0 on ${end}, after EUR 6.25 of credit.`);
+    expect((await paymentsOf(workspace))!.next).toBe(`The next payment is EUR 0 on ${end}, after EUR 8.75 of credit.`);
     const year = await previewChange(workspace, "starter", "year");
     expect(year.credit).toBe(credit);
-    expect(changeInWords(year, "starter", "year")).toEqual([`${euros(year.due)} is charged now, after ${euros(credit)} of credit. The unused part of your current plan is already taken off.`, `Starter starts as soon as that is paid, with 100,000 events a month. From ${on(later(seconds(), "year"))} it costs EUR 62.50 a year, including EUR 12.50 of tax.`]);
+    expect(changeInWords(year, "starter", "year")).toEqual([`${euros(year.due)} is charged now, after ${euros(credit)} of credit. The unused part of your current plan is already taken off.`, `Starter starts as soon as that is paid, with 100,000 events a month. From ${on(later(seconds(), "year"))} it costs EUR 87.50 a year, including EUR 17.50 of tax.`]);
     await changePlan(workspace, "starter", "year", year);
     expect(invoices("paid").at(-1).amount_paid).toBe(year.due);
   });
 
   it("knows a change that costs nothing now", async () => {
     const early = await workspaceIn("trial"), sub = await buy(early, "starter");
-    expect(changeInWords(await previewChange(early, "growth", "year"), "growth", "year")).toEqual(["Nothing is charged now.", `Growth starts right away, with 500,000 events a month. From ${on(sub.trial_end)} it costs EUR 150 a year, including EUR 30 of tax.`]);
+    expect(changeInWords(await previewChange(early, "growth", "year"), "growth", "year")).toEqual(["Nothing is charged now.", `Growth starts right away, with 500,000 events a month. From ${on(sub.trial_end)} it costs EUR 187.50 a year, including EUR 37.50 of tax.`]);
     // Credit from somewhere else, as when the operator was kind.
     const workspace = await workspaceIn("ended"), other = await buy(workspace, "starter");
     stripe.customers.get(other.customer).balance = -100_000;

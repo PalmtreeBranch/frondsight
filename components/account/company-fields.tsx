@@ -5,15 +5,15 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { Combobox } from "@/components/arc/combobox/combobox";
 import { Input } from "@/components/arc/input/input";
 import type { Begins } from "@/lib/accounts/signup.ts";
-import { TRIAL_DAYS, TRIAL_EVENTS } from "@/lib/billing/plans.ts";
+import { FREE_EVENTS, FREE_HISTORY_MONTHS } from "@/lib/billing/plans.ts";
 import { count, several } from "@/lib/format.ts";
 import styles from "./account.module.css";
 
 /** Where nothing is sold there is nothing to say. */
 const BEGINS: Record<Begins, string | undefined> = {
-  trial: `Your free trial begins at once. It lasts ${several(TRIAL_DAYS, "day")}, takes in up to ${count(TRIAL_EVENTS)} events a month, and needs no card.`,
-  plan: "You have had your free trial already, so you choose a plan next.",
-  free: undefined,
+  free: `Your workspace starts on the Free plan: up to ${count(FREE_EVENTS)} events a month and ${several(FREE_HISTORY_MONTHS, "month")} of history, with no card needed.`,
+  plan: "You have used your free workspace already, so you choose a paid plan next.",
+  open: undefined,
 };
 
 /** Whom a new workspace belongs to, and that they agree to the terms. The names of the `countries` come from the server, because a browser can write some of them another way, and only those count. */

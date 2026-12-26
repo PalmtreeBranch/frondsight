@@ -73,12 +73,14 @@ function Connect({ siteId, source, domain, connection }: { siteId: string; sourc
   </div>;
 }
 
+const BETA_SOURCES = new Set<SourceKind>(["github", "gitlab", "hackernews", "bluesky"]);
+
 function Card({ siteId, source, domain, editable, begins }: { siteId: string; source: SourceItem; domain: string; editable: boolean; /** What it needs over there, right after it was added. */ begins?: Connection | null }) {
   const { busy, error, act } = useAct(), toast = useToast(), [connection, setConnection] = useState<Connection | null>(begins ?? null), [changing, setChanging] = useState(false), [leaving, setLeaving] = useState<"keep" | "all" | null>(null), { id, kind, name, enabled } = source;
   useRefresh(connection && !source.askedAt ? 5_000 : null);
   const toggle = () => (connection ? setConnection(null) : act(() => showConnection(siteId, id), ({ connection }) => setConnection(connection)));
   return <div>
-    <div className={cx(ui.item, styles.item)}><div className={ui.itemText}><span className={ui.row}><strong className={ui.breakAll}>{name === SOURCES[kind] ? name : `${SOURCES[kind]}: ${name}`}</strong>{!enabled ? <Badge>Off</Badge> : source.error ? <Badge tone="danger">Not working</Badge> : !source.ready ? <Badge tone="warning">Needs its token</Badge> : null}</span><span className={ui.hint}>{source.said}</span></div>
+    <div className={cx(ui.item, styles.item)}><div className={ui.itemText}><span className={ui.row}><strong className={ui.breakAll}>{name === SOURCES[kind] ? name : `${SOURCES[kind]}: ${name}`}</strong>{BETA_SOURCES.has(kind) && <Badge tone="info" size="sm">Beta</Badge>}{!enabled ? <Badge>Off</Badge> : source.error ? <Badge tone="danger">Not working</Badge> : !source.ready ? <Badge tone="warning">Needs its token</Badge> : null}</span><span className={ui.hint}>{source.said}</span></div>
       {editable && <div className={ui.itemActions}>{sends(kind) && <Button size="sm" variant="secondary" loading={busy} aria-expanded={!!connection} onClick={toggle}>{connection ? "Close" : "How to connect"}</Button>}
         <DropdownMenu label="More" name={`More for ${name}`} items={[...(kind === "posts" ? [] : [{ label: "Change", onSelect: () => setChanging(true) }]), { label: enabled ? "Turn off" : "Turn on", onSelect: () => act(() => changeNoteSource(siteId, id, { enabled: !enabled }), () => toast(enabled ? `${name} is off` : `${name} is on`)) }, { label: "Remove", destructive: true, separatorBefore: true, onSelect: () => setLeaving("keep") }, ...(source.notes ? [{ label: `Remove with ${several(source.notes, "note")}`, destructive: true, onSelect: () => setLeaving("all") }] : [])]} /></div>}</div>
     {error && <Alert tone="danger" title={error} />}
@@ -94,7 +96,7 @@ export function NoteSources({ siteId, sources, domain, editable }: { siteId: str
   const single: SourceKind[] = sources.map(source => source.kind).filter(there => isWatch(there) || there === "posts"), open = (Object.keys(SOURCES) as SourceKind[]).filter(one => !single.includes(one));
   return <div className={ui.stack}>
     {sources.length > 0 && <div className={ui.group}>{sources.map(source => <Card key={source.id} siteId={siteId} source={source} domain={domain} editable={editable} begins={fresh?.id === source.id ? fresh.connection : null} />)}</div>}
-    {editable && <><Select label={sources.length ? "Add another one" : "Add one"} placeholder="Choose where notes come from" value={kind} onValueChange={next => { setKind(next as SourceKind); setError(undefined); }} options={open.map(value => ({ value, label: SOURCES[value] }))} description={kind ? ABOUT[kind] : undefined} />
+    {editable && <><Select label={sources.length ? "Add another one" : "Add one"} placeholder="Choose where notes come from" value={kind} onValueChange={next => { setKind(next as SourceKind); setError(undefined); }} options={open.map(value => ({ value, label: BETA_SOURCES.has(value) ? `${SOURCES[value]} (Beta)` : SOURCES[value] }))} description={kind ? ABOUT[kind] : undefined} />
       {kind && <Choices key={kind} siteId={siteId} kind={kind} domain={domain} busy={busy} error={error} save={sends(kind) ? "Get the address" : kind === "feed" ? "Follow" : "Switch on"} onCancel={() => setKind("")} onSave={settings => act(() => addNoteSource(siteId, kind, settings), ({ id, connection }) => { setFresh({ id, connection }); setKind(""); if (!connection) toast(`${SOURCES[kind]} is on`, "The first look takes a minute."); })} />}</>}
   </div>;
 }

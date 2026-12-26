@@ -114,7 +114,7 @@ describe("asking for a link to sign up", () => {
 describe("the link for signing up", () => {
   it("is not used up by looking at it, however often a mail program does", async () => {
     const token = await signupLink("new@example.com");
-    for (let n = 0; n < 60; n++) expect(await welcomePage(token)).toEqual({ email: "new@example.com", taken: false, begins: "trial", invitations: [] });
+    for (let n = 0; n < 60; n++) expect(await welcomePage(token)).toEqual({ email: "new@example.com", taken: false, begins: "free", invitations: [] });
     expect((await signUp({ token, password: PASSWORD, ...COMPANY, headers })).member.id).toBeTruthy();
     expect(await welcomePage(token)).toBeUndefined();
   });
@@ -127,13 +127,13 @@ describe("the link for signing up", () => {
       await expect(signUp({ token, password: PASSWORD, ...COMPANY, headers })).rejects.toThrow(DEAD.signup);
     }
   });
-  it("makes the account, its workspace with a trial, and the agreement, and signs in", async () => {
+  it("makes the account, its workspace on the Free plan, and the agreement, and signs in", async () => {
     const token = await signupLink("jo@example.com"), { member: signed, workspace } = await signUp({ token, password: PASSWORD, ...COMPANY, headers });
     const [row] = await sql("select id, email, password_hash, session_epoch from frondsight.members");
     expect(row).toMatchObject({ email: "jo@example.com", ...signed });
     expect(await verifyPassword(PASSWORD, row.password_hash)).toBe(true);
     expect(await workspacesFor(signed.id)).toMatchObject([{ id: workspace, name: "Acme AB", role: "admin", sites: 0 }]);
-    expect((await standing(workspace)).state).toBe("trial");
+    expect((await standing(workspace)).state).toBe("free");
     expect(await sql("select workspace_id, company, country, accepted_by from frondsight.agreements")).toEqual([{ workspace_id: workspace, company: "Acme AB", country: "Sweden", accepted_by: "jo@example.com" }]);
   });
   it("is worth as much after a mistake in the form as before", async () => {
@@ -177,11 +177,11 @@ describe("the link for signing up", () => {
   });
 });
 
-describe("the trial", () => {
+describe("the free workspace", () => {
   const begin = async (email: string) => { const said = await beginsWith(email), { member: { id }, workspace } = await signUp({ token: await signupLink(email), password: PASSWORD, ...COMPANY, headers }); return { id, said, is: (await standing(workspace, true)).state }; };
   it("is there once for a person, and the page says before what will be", async () => {
     const jo = await begin("jo@example.com");
-    expect([jo.said, jo.is]).toEqual(["trial", "trial"]);
+    expect([jo.said, jo.is]).toEqual(["free", "free"]);
     expect(await newWorkspacePage(jo.id)).toEqual({ begins: "plan", invitations: [], alone: false });
     const { workspace } = await newWorkspace(jo.id, { ...COMPANY, company: "Another", headers });
     expect((await standing(workspace)).state).toBe("new");
@@ -190,7 +190,7 @@ describe("the trial", () => {
   });
   it("is no matter where nothing is sold", async () => {
     service({ BILLING_STRIPE_KEY: "none" });
-    expect(await begin("jo@example.com")).toMatchObject({ said: "free", is: "open" });
+    expect(await begin("jo@example.com")).toMatchObject({ said: "open", is: "open" });
   });
   it("does not come back with another address", async () => {
     const { id } = await begin("jo@example.com");
@@ -203,7 +203,7 @@ describe("the trial", () => {
 describe("one more workspace", () => {
   it("is made for somebody who is signed in, with the agreement of its own", async () => {
     const jo = await member("jo@example.com", "viewer", null);
-    expect(await newWorkspacePage(jo.id)).toEqual({ begins: "trial", invitations: [], alone: true });
+    expect(await newWorkspacePage(jo.id)).toEqual({ begins: "free", invitations: [], alone: true });
     await expect(newWorkspace(jo.id, { ...COMPANY, accepts: undefined, headers })).rejects.toThrow("Tick the box");
     const { workspace } = await newWorkspace(jo.id, { ...COMPANY, headers });
     expect(await workspacesFor(jo.id)).toMatchObject([{ id: workspace, role: "admin", name: "Acme AB" }]);

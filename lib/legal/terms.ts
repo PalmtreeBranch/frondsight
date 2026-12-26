@@ -1,4 +1,4 @@
-import { AGREEMENT_YEARS, COLLECT_DAYS, KEEP_DAYS, plans, WARN_DAYS } from "../billing/plans.ts";
+import { AGREEMENT_YEARS, COLLECT_DAYS, FREE_EVENTS, KEEP_DAYS, plans, WARN_DAYS } from "../billing/plans.ts";
 import { publicUrl } from "../core/env.ts";
 import { billingReady, billingSettings } from "../operator.ts";
 import { facts, many, NO_BACKUPS, NOTICE_DAYS } from "./facts.ts";
@@ -35,22 +35,22 @@ export function terms({ who, party, at, changed }: Given): Text {
         "The code of FrondSight is public and has licences of its own. This contract does not change them."),
 
       part("team", "You and your team",
-        `Whoever signs up is the first admin of your workspace. Admins can invite others and change everything. Viewers can only read. ${f.people}`,
+        `Whoever signs up is the first admin of your workspace. Admins can invite others, manage keys${paid ? " and the plan" : ""}, and change everything. Editors can run sites, funnels, alerts, notes and connections. Viewers can only read. ${f.people}`,
         "Keep passwords and keys to yourselves, and write to us at once when somebody else may have got hold of one.",
         "Remove people who leave you. The keys that they made go on working, because your servers use them. So look at the list of keys before: it says who made each one for as long as that person is in your workspace, and you can end a key there.",
         "You see to it that everybody in your workspace keeps to these terms."),
 
-      paid && part("trial", "The trial",
-        `${f.trial} ${f.trialEnds} ${f.trialOnce}`,
-        f.trialRoom,
-        f.trialPlan),
+      paid && part("free", "The Free plan",
+        `${f.freePlan} ${f.freeOnce}`,
+        f.freeRoom,
+        f.freeReturn),
 
       paid && part("prices", "Plans and prices",
-        { head: ["Plan", "Events a month", "A month", "A year"], rows: plans.map(plan => [plan.name, plan.events.toLocaleString("en"), euro(plan.month), euro(plan.year)]) },
+        { head: ["Plan", "Events a month", "A month", "A year"], rows: [["Free", FREE_EVENTS.toLocaleString("en"), euro(0), euro(0)], ...plans.map(plan => [plan.name, plan.events.toLocaleString("en"), euro(plan.month), euro(plan.year)])] },
         f.vat,
         `${f.counted} ${f.free} ${f.month}`,
         f.past,
-        `${f.over} ${f.ceiling}`,
+        `${f.over} ${f.ceiling} ${f.freeStop}`,
         "What the script on your site sends is turned away as soon as all your events together reach that number. What comes with a key or from your database is measured without the events of the script, so nobody can push it out with made-up visits. Payments still have some room when a month is full.",
         f.size,
         `${f.slowed} ${f.gaps}`,
@@ -64,7 +64,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         tax === "automatic" && "The VAT is worked out from the address and the VAT number that you give at checkout.",
         "The first payment is taken when the plan begins, and each further one at the start of its month or year. The Plan tab of your workspace leads to your invoices and to the way you pay.",
         `${f.renews} We do not write to you before that.`,
-        `${f.change} When more is left than the new one costs, the rest counts towards your next payments, also those of a later plan. It is not paid out. During the trial a change costs nothing. When a payment is open, pay it first. When you have cancelled, take that back first.`,
+        `${f.change} When more is left than the new one costs, the rest counts towards your next payments, also those of a later plan. It is not paid out. When a payment is open, pay it first. When you have cancelled, take that back first.`,
         `${f.failed} If it is still open then, the plan ends, and the open invoice with it. If you dispute a payment at your bank, the plan ends at once.`),
 
       part("leaving", "Cancelling and leaving",
@@ -76,7 +76,7 @@ export function terms({ who, party, at, changed }: Given): Text {
         say`If you cannot sign in any more, write to ${mail}.`),
 
       paid && part("after", "What happens after the end",
-        "When a trial or a plan is over and no other one begins, this happens:",
+        "When a paid plan on a workspace without the Free plan is over and no other one begins, this happens:",
         lines({
           "At once": "The reports close for everybody. Admins can still choose a plan, download the data and delete it. We go on collecting, so nothing is missing if you come back soon.",
           [`After ${many(COLLECT_DAYS, "day")}`]: "We stop collecting. What your sites and your servers send from then on is turned away, and we no longer read your database and your payment providers.",
@@ -84,7 +84,7 @@ export function terms({ who, party, at, changed }: Given): Text {
           ...(who.backupDays && { [`At most ${many(who.backupDays, "day")} after that`]: "The data is gone from our backups too." }),
         }),
         "Choose a plan before the data is deleted, and your reports open again. What was turned away in between stays missing.",
-        `A workspace that begins without a trial shows and collects nothing until it has a plan. Without one it is deleted after ${many(KEEP_DAYS, "day")} as well.`),
+        `A workspace that begins without the Free plan shows and collects nothing until it has a paid plan. Without one it is deleted after ${many(KEEP_DAYS, "day")} as well.`),
 
       part("moving", "Taking your data with you",
         `${f.export}${paid ? " The download also works while the reports are closed." : ""} Download what you want to keep before you delete a site or the workspace, because it is closed from then on.`,
@@ -101,7 +101,7 @@ export function terms({ who, party, at, changed }: Given): Text {
 
       part("rules", "What is not allowed",
         "Do not use the service to:",
-        points("break the law or the rights of somebody else", "send us data that you may not pass on", "get at what belongs to another customer", "flood the service or disturb others who use it", paid && "get more than one trial"),
+        points("break the law or the rights of somebody else", "send us data that you may not pass on", "get at what belongs to another customer", "flood the service or disturb others who use it", paid && "get more than one free workspace"),
         `When a workspace does one of these things, or puts the service or other customers at risk, we can suspend it. Its reports then close, and nothing more is collected. We write to the admins and say why.${paid ? " We also cancel the plan, at the end of the time you have paid for." : ""}`,
         say`Admins of a suspended workspace can still download the data and delete it. If you think that we are wrong, write to ${mail}.`,
         paid && say`The days under "${after}" count for a suspended workspace too.`),

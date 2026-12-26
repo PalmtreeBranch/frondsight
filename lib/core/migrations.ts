@@ -1021,4 +1021,11 @@ alter table frondsight.sites
 create index sites_workspace_group on frondsight.sites (workspace_id, product_group) where product_group is not null;
 `,
   },
+  {
+    id: "016_free_plan",
+    sql: /* sql */ `
+-- True for a workspace that starts on the permanent Free plan (and falls back to it if a paid plan ends).
+alter table frondsight.workspaces add column free_plan boolean not null default false;
+`,
+  },
 ];

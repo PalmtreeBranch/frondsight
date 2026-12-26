@@ -1,15 +1,15 @@
-import { CEILING, COLLECT_DAYS, HISTORY_MONTHS, KEEP_DAYS, LIFTED, PAST_DUE_DAYS, planById, plans, TRIAL_EVENTS, type Interval, type PlanId } from "../billing/plans.ts";
+import { CEILING, COLLECT_DAYS, FREE_CEILING, FREE_EVENTS, FREE_HISTORY_MONTHS, HISTORY_MONTHS, KEEP_DAYS, LIFTED, PAST_DUE_DAYS, planById, plans, TRIAL_EVENTS, type Interval, type PlanId } from "../billing/plans.ts";
 import { one } from "../core/db.ts";
 import { hosted } from "../core/env.ts";
 import { billingReady, supportEmail } from "../operator.ts";
 import type { Workspace } from "./workspaces.ts";
 
-export type State = "open" | "trial" | "active" | "past_due" | "ended" | "new" | "suspended" | "closed";
+export type State = "open" | "free" | "trial" | "active" | "past_due" | "ended" | "new" | "suspended" | "closed";
 
-/** What a workspace may do right now, worked out from its trial, its subscription, its gift and a suspension. */
+/** What a workspace may do right now, worked out from its Free plan, trial, subscription, gift and suspension. */
 export interface Standing {
   state: State;
-  /** What it has, or had last. Empty during a trial. */
+  /** What it has, or had last. Empty during a trial or on the Free plan. */
   plan: PlanId | null; gift: boolean;
   /** Events a month in the plan. Empty without a limit. */
   limit: number | null;
@@ -17,6 +17,8 @@ export interface Standing {
   ceiling: number | null;
   /** How many events from before the workspace was made are taken in, altogether. */
   past: number | null;
+  /** Maximum months of event/visit history kept. Empty without a limit. */
+  history: number | null;
   /** May the reports be read. */
   reports: boolean;
   /** Are events taken in at all, apart from the ceiling. */
@@ -36,7 +38,7 @@ export interface BillingRow {
   period_end: Date | null; cancel_at: Date | null; past_due_since: Date | null; checked_at: Date;
 }
 
-const OPEN: Standing = Object.freeze({ state: "open", plan: null, gift: false, limit: null, ceiling: null, past: null, reports: true, collects: true, until: null, cancels: false, endedAt: null, stopsAt: null, deletesAt: null });
+const OPEN: Standing = Object.freeze({ state: "open", plan: null, gift: false, limit: null, ceiling: null, past: null, history: null, reports: true, collects: true, until: null, cancels: false, endedAt: null, stopsAt: null, deletesAt: null });
 const later = (date: Date, days: number) => new Date(date.getTime() + days * 86_400_000);
 
 /** The first case that fits counts, from the top down. `billing` is whether there are plans at all. */
@@ -46,8 +48,9 @@ export function standingOf(workspace: Workspace | undefined, subscription: Billi
   if (!billing) return OPEN;
 
   const lifted = !!workspace.lifted_until && workspace.lifted_until > now;
-  const plan = (id: PlanId | null, limit: number, gift: boolean) => ({ plan: id, gift, limit, ceiling: limit * (lifted ? LIFTED : CEILING), past: limit * HISTORY_MONTHS });
-  const trial = { plan: null, gift: false, limit: TRIAL_EVENTS, ceiling: TRIAL_EVENTS * (lifted ? LIFTED : 1), past: TRIAL_EVENTS };
+  const plan = (id: PlanId | null, limit: number, gift: boolean) => ({ plan: id, gift, limit, ceiling: limit * (lifted ? LIFTED : CEILING), past: limit * HISTORY_MONTHS, history: HISTORY_MONTHS });
+  const trial = { plan: null, gift: false, limit: TRIAL_EVENTS, ceiling: TRIAL_EVENTS * (lifted ? LIFTED : 1), past: TRIAL_EVENTS, history: HISTORY_MONTHS };
+  const free = { plan: null, gift: false, limit: FREE_EVENTS, ceiling: FREE_EVENTS * (lifted ? LIFTED : FREE_CEILING), past: FREE_EVENTS, history: FREE_HISTORY_MONTHS };
   // What was bought counts, not today's list of plans. A number that is missing must never turn into "no limit".
   const status = subscription && !["none", "incomplete", "incomplete_expired"].includes(subscription.status) ? subscription.status : null, known = planById(subscription?.plan);
   const bought = status ? plan(known?.id ?? null, subscription!.events ?? known?.events ?? plans.at(-1)!.events, false) : null;
@@ -60,12 +63,13 @@ export function standingOf(workspace: Workspace | undefined, subscription: Billi
   const payBy = later(subscription?.past_due_since ?? now, PAST_DUE_DAYS);
   if (bought && ["past_due", "unpaid", "paused"].includes(status!) && now <= payBy) return { ...OPEN, ...bought, state: "past_due", until: payBy };
 
-  if (!workspace.trial_ends_at) return OPEN;
-  if (now < workspace.trial_ends_at) return { ...OPEN, ...trial, state: "trial", until: workspace.trial_ends_at };
+  if (!workspace.trial_ends_at && !workspace.free_plan) return OPEN;
+  if (workspace.trial_ends_at && now < workspace.trial_ends_at) return { ...OPEN, ...trial, state: "trial", until: workspace.trial_ends_at };
+  if (workspace.free_plan) return { ...OPEN, ...free, state: "free" };
 
   // Until the background work has written the end down, it is now. So every end gets its full time, whatever date Stripe or a trial names.
   const endedAt = workspace.ended_at ?? now, over = { reports: false, endedAt, deletesAt: later(endedAt, KEEP_DAYS) }, had = larger(bought, gift);
-  if (!had && workspace.trial_ends_at <= workspace.created_at) return { ...OPEN, ...over, state: "new", collects: false };
+  if (!had && workspace.trial_ends_at! <= workspace.created_at) return { ...OPEN, ...over, state: "new", collects: false };
   const stopsAt = later(endedAt, COLLECT_DAYS);
   return { ...OPEN, ...(had ?? trial), ...over, state: "ended", collects: now < stopsAt, stopsAt };
 }

@@ -8,19 +8,21 @@ export type Interval = "month" | "year";
 /** Prices are in euros without VAT. A year costs ten months. */
 export interface Plan { id: PlanId; name: string; /** A month. */ events: number; month: number; year: number }
 
-/** From the smallest to the largest. */
+/** From the smallest to the largest paid plan. */
 export const plans: readonly Plan[] = [
-  { id: "starter", name: "Starter", events: 100_000, month: 5, year: 50 },
-  { id: "growth", name: "Growth", events: 500_000, month: 12, year: 120 },
-  { id: "scale", name: "Scale", events: 1_000_000, month: 19, year: 190 },
+  { id: "starter", name: "Starter", events: 100_000, month: 7, year: 70 },
+  { id: "growth", name: "Growth", events: 500_000, month: 15, year: 150 },
+  { id: "scale", name: "Scale", events: 1_000_000, month: 29, year: 290 },
 ];
 export const planById = (id: string | null | undefined): Plan | undefined => plans.find(plan => plan.id === id);
 
-/** A trial, and the events a month that go with it. */
+/** The permanent Free plan for very small projects: monthly events, hard ceiling multiple, and months of retention. */
+export const FREE_EVENTS = 10_000, FREE_CEILING = 1, FREE_HISTORY_MONTHS = 6;
+/** A trial (when granted by the operator), and the events a month that go with it. */
 export const TRIAL_DAYS = 14, TRIAL_EVENTS = 1_000_000;
-/** Collecting stops at so many times the plan, and after `lift` at so many. */
+/** Collecting stops at so many times a paid plan, and after `lift` at so many. */
 export const CEILING = 3, LIFTED = 10;
-/** How long visits and events are kept. As many months of the plan is what fits in of the time before somebody came to us. */
+/** How long visits and events are kept on paid plans. As many months of the plan is what fits in of the time before somebody came to us. */
 export const HISTORY_MONTHS = 24;
 /** After a payment failed, there is so much time to pay it. */
 export const PAST_DUE_DAYS = 14;

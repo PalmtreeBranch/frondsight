@@ -9,7 +9,7 @@ import { usageByMonth, usageOf, type Usage } from "../usage/meter.ts";
 import { standingOf, WORKSPACE, type BillingRow, type Standing, type State, type WorkspaceRow } from "../workspace/standing.ts";
 import { convertedAt, creditIn, firstPayment, inTime, isCancelled, lives, mayAsk, owes, runs, taxIn, timeOf, withHeld, type Change } from "./billing.ts";
 import { monthOf, thePlan, tooLarge, type Month } from "./month.ts";
-import { planById, plans, type Interval, type PlanId } from "./plans.ts";
+import { FREE_HISTORY_MONTHS, planById, plans, type Interval, type PlanId } from "./plans.ts";
 import { stripe } from "./stripe.ts";
 
 /**
@@ -44,6 +44,7 @@ function afterwards(row: WorkspaceRow, at: Date, over: boolean, closed = false):
   if (row.suspended_at) return then.deletesAt ? `What is stored is kept until ${day(then.deletesAt)}, and then deleted.` : "";
   if (then.state === "ended") return `After that the reports ${closed ? "stay closed" : "close"} until an admin chooses a plan. Events are taken in until ${day(then.stopsAt!)}, and what is stored is deleted on ${day(then.deletesAt!)}.`;
   if (then.state === "trial") return `After that the trial goes on until ${day(then.until!)}.`;
+  if (then.state === "free") return `After that the Free plan counts, with ${count(then.limit!)} events a month.`;
   return then.limit === null ? "After that everything stays open, without a limit." : `After that ${thePlan(then.plan)} counts, with ${count(then.limit)} events a month.`;
 }
 
@@ -62,6 +63,7 @@ function bannerOf(now: Standing, row: WorkspaceRow, owing: boolean, month: Month
   if (owing) return tab("Pay", `A payment for ${thePlan(row.plan)} is still open.`);
   const more = !!month && (month.over || month.full);
   if (state === "trial") return more ? tab("Choose a plan", month.text, month.full) : tab("Choose a plan", `The trial runs until ${day(until!)}. After that the reports close until an admin chooses a plan.`, until!.getTime() - at.getTime() < 3 * 86_400_000);
+  if (state === "free") return more ? tab("Choose a plan", month.text, month.full) : null;
   // Whoever has as much as the largest plan needs one that is not for sale.
   return !more ? null : now.limit! < plans.at(-1)!.events ? tab("Choose a larger plan", month.text, month.full) : write(month.text, month.full);
 }
@@ -86,6 +88,7 @@ export function viewOf(row: WorkspaceRow | undefined, used: Usage, busiest: numb
   const kept = keptText(now, at);
   const words: Record<Exclude<State, "closed">, () => [title: string, ...facts: (string | null)[]]> = {
     open: () => [OPEN.title, ...(bill ? ["Everything is open here.", bill] : OPEN.facts)],
+    free: () => ["Free", `Up to ${count(now.limit!)} events a month and ${FREE_HISTORY_MONTHS} months of history, with nothing to pay.`, bill, begun],
     trial: () => ["Trial", `The trial runs until ${day(until!)}, with ${count(now.limit!)} events a month.${then(until!, false)}`, bill, begun],
     active: () => (now.gift ? [`${planById(now.plan)!.name}, free of charge`, until ? `It is free until ${day(until)}.${then(until, false)}` : "It is free, and it has no end.", bill, begun] : [planById(now.plan)?.name ?? "Your plan", bill]),
     past_due: () => [planById(now.plan)?.name ?? "Your plan", bill],

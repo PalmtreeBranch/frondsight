@@ -20,7 +20,7 @@ export async function PublicFrame({ children }: { children: ReactNode }) {
     <header className={styles.top} data-arc-density="comfortable">
       <div className={styles.bar}>
         <a href="/" className={styles.brand}><Mark field size={28} />FrondSight</a>
-        <nav className={cx(styles.nav, inside && styles.inside)} aria-label="Main">{link("/pricing", "Pricing")}<a href={REPOSITORY} className={styles.spare}>Source code</a>{door}</nav>
+        <nav className={cx(styles.nav, inside && styles.inside)} aria-label="Main">{link("/pricing", "Pricing")}{link("/docs", "Docs")}<a href={REPOSITORY} className={styles.spare}>Source code</a>{door}</nav>
       </div>
     </header>
     <main id="content" tabIndex={-1} className={styles.main}>{children}</main>
@@ -28,8 +28,9 @@ export async function PublicFrame({ children }: { children: ReactNode }) {
       <div className={styles.bottom}>
         <Imprint />
         <nav aria-label="All pages"><ul className={styles.links}>
-          <li>{link("/pricing", "Pricing")}</li><li>{link("/terms", "Terms")}</li><li>{door}</li>
-          <li>{link("/privacy", "Privacy")}</li><li><a href={REPOSITORY}>Source code</a></li><li>{link("/dpa", "Data processing")}</li>
+          <li>{link("/pricing", "Pricing")}</li><li>{link("/terms", "Terms")}</li><li>{link("/docs", "Docs")}</li>
+          <li>{link("/privacy", "Privacy")}</li><li>{door}</li><li>{link("/dpa", "Data processing")}</li>
+          <li><a href={REPOSITORY}>Source code</a></li>
         </ul></nav>
       </div>
     </footer>

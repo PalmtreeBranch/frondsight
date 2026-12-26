@@ -106,12 +106,12 @@ async function check(at: Place, mapping: Mapping, site: Site | undefined, until:
 
 /** Whether what is from before the workspace was made has room there. Nothing is said about a database that is known already: some of its rows are stored, and nobody can tell which. */
 async function pastOf(source: Reader, place: Place, mapping: Mapping, counts: SourceCheck["counts"], site: Site): Promise<SourceCheck["past"]> {
-  const { past } = await standing(site.workspace_id), lines = linesOf(mapping).filter(line => line.kind === "events" || line.kind === "leads"), all = counts.filter(count => lines.some(line => line.stream.name === count.stream));
+  const { past, history } = await standing(site.workspace_id), lines = linesOf(mapping).filter(line => line.kind === "events" || line.kind === "leads"), all = counts.filter(count => lines.some(line => line.stream.name === count.stream));
   if (past === null) return undefined;
   const room = Math.max(0, past - (await usageOf(site.workspace_id)).past);
   if (all.every(count => count.rows < MOST_COUNTED) && all.reduce((sum, count) => sum + count.rows, 0) <= room) return undefined;
   if (await connectedAs(site.id, place) !== undefined || await formerIn(site.id, place)) return undefined;
-  const made = dayOf((await one<{ created_at: Date }>("select created_at from frondsight.workspaces where id = $1", [site.workspace_id]))!.created_at), kept = keptSince(site, new Date()), params: unknown[] = [];
+  const made = dayOf((await one<{ created_at: Date }>("select created_at from frondsight.workspaces where id = $1", [site.workspace_id]))!.created_at), kept = keptSince(site, new Date(), history), params: unknown[] = [];
   const from = lines.map(({ kind, stream }) => {
     const time = q(stream.time), where = (stream.where ?? []).map(item => condition(item, params)), add = (value: string) => { params.push(value); return `$${params.length}::timestamptz`; };
     // A date like 1970 stands for none, and `readTime` leaves it out. Money is kept for as long as the site is there, and so are leads.

@@ -10,7 +10,7 @@ import { hostedOn, makeMember, reset, sql, stop } from "./helpers.ts";
 import { TITLE, PUBLIC_PAGES } from "../components/public/pages.ts";
 import { alert, link, monday, pictures } from "../components/public/pictures.ts";
 import { startSession } from "../lib/auth/session.ts";
-import { plans, TRIAL_DAYS } from "../lib/billing/plans.ts";
+import { FREE_EVENTS, plans } from "../lib/billing/plans.ts";
 import { pool } from "../lib/core/db.ts";
 import { facts, NO_BACKUPS } from "../lib/legal/facts.ts";
 import config from "../next.config.ts";
@@ -72,7 +72,8 @@ describe("what search engines see of a service", () => {
     for (const path of PUBLIC_PAGES) { expect(said(path), path).toBe("all"); expect(said(`${path}?utm_source=news`), path).toBe("all"); }
     for (const path of ["/login", "/signup", "/account", "/demo-ab12", "/demo-ab12/pricing", "/pricing/", "/pricing/x", "/Pricing", "/terms.txt", "//pricing", "/robots.txt"]) expect(said(path), path).toBeNull();
     expect(await robots()).toEqual({ rules: { userAgent: "*", allow: "/" }, sitemap: "https://stats.example.com/sitemap.xml" });
-    expect(await sitemap()).toEqual(["/", "/pricing", "/terms", "/privacy", "/dpa"].map(path => ({ url: `https://stats.example.com${path}` })));
+    expect(PUBLIC_PAGES).toContain("/docs"); expect(PUBLIC_PAGES).toContain("/docs/tracking");
+    expect(await sitemap()).toEqual(PUBLIC_PAGES.map(path => ({ url: `https://stats.example.com${path}` })));
   });
   it("is nothing at all while strangers cannot sign up", async () => {
     // Each of them leaves the pages whole, but not one that somebody should find.
@@ -85,7 +86,7 @@ describe("what search engines see of a service", () => {
   });
   it("names every page that stands in the frame of the public ones", () => {
     const found = readdirSync(new URL("../app/(public)", import.meta.url), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => `/${entry.name}`);
-    expect(found).toContain("/pricing"); expect(PUBLIC_PAGES).toEqual(expect.arrayContaining(found));
+    expect(found).toContain("/pricing"); expect(found).toContain("/docs"); expect(PUBLIC_PAGES).toEqual(expect.arrayContaining(found));
   });
   it("has a title, a description and a picture for a link, with addresses that work from anywhere", () => {
     service();
@@ -103,7 +104,7 @@ describe("what search engines see of a service", () => {
     service();
     const html = await show("/"), data = told(html);
     expect(data).toMatchObject({ "@type": "SoftwareApplication", url: "https://stats.example.com", provider: { name: "Acme AB", email: "support@example.com" } });
-    expect(data.offers.map((offer: any) => [offer.name, offer.price, offer.priceCurrency])).toEqual(plans.map(plan => [plan.name, plan.month, "EUR"]));
+    expect(data.offers.map((offer: any) => [offer.name, offer.price, offer.priceCurrency])).toEqual([["Free", 0, "EUR"], ...plans.map(plan => [plan.name, plan.month, "EUR"])]);
     for (const text of [data.description, data.provider.name, data.provider.address, data.provider.vatID]) expect(words(html)).toContain(text);
     service({ ...NO_BILLING, OPERATOR_NAME: "Acme </script><script>alert(1)</script>" });
     const hostile = await show("/");
@@ -149,9 +150,9 @@ describe("the prices", () => {
   const table = (html: string) => [...html.matchAll(/<tr>(?:<th scope="row">)([^<]*)<\/th><td>([^<]*)<\/td><td>€([^<]*)<\/td><td>€([^<]*)<\/td><\/tr>/g)].map(row => row.slice(1));
   it("are the ones that are charged, on both pages", async () => {
     service();
-    const sold = plans.map(plan => [plan.name, plan.events.toLocaleString("en"), String(plan.month), String(plan.year)]);
-    for (const path of PAGES) { const html = await show(path); expect(table(html), path).toEqual(sold); expect(words(html)).toContain(`${TRIAL_DAYS} days`); }
-    expect(words(await show("/pricing"))).toContain(`From €${Math.min(...plans.map(plan => plan.month))} a month`);
+    const sold = [["Free", FREE_EVENTS.toLocaleString("en"), "0", "0"], ...plans.map(plan => [plan.name, plan.events.toLocaleString("en"), String(plan.month), String(plan.year)])];
+    for (const path of PAGES) { const html = await show(path); expect(table(html), path).toEqual(sold); expect(words(html)).toContain(`${FREE_EVENTS.toLocaleString("en")} events`); }
+    expect(words(await show("/pricing"))).toContain(`paid plans from €${Math.min(...plans.map(plan => plan.month))} a month`);
     // "A year costs as much as ten months" has to be true of every plan.
     for (const plan of plans) expect(plan.year / plan.month, plan.name).toBe(plans[0].year / plans[0].month);
   });
@@ -167,7 +168,7 @@ describe("the prices", () => {
     for (const tax of ["managed", "automatic", "off"]) {
       service({ BILLING_TAX: tax });
       const text = words(await show("/pricing")), fact = facts();
-      for (const name of ["trial", "trialEnds", "trialOnce", "trialRoom", "trialPlan", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "gaps", "past", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
+      for (const name of ["freePlan", "freeOnce", "freeRoom", "freeStop", "freeReturn", "vat", "yearly", "seller", "renews", "cancel", "refund", "change", "failed", "counted", "free", "month", "size", "over", "slowed", "ceiling", "gaps", "past", "history", "ended", "leave", "export", "room", "people", "business", "selfhost"] as const) { expect(fact[name], `${tax}: ${name}`).not.toBe(""); expect(text, `${tax}: ${name}`).toContain(fact[name]); }
     }
   });
   it("are none without billing, and the page says so", async () => {
@@ -218,7 +219,7 @@ describe("what the front page says about visitors and messages", () => {
 describe("signing up", () => {
   it("is offered only when it works, and what is missing stays with the operator", async () => {
     service();
-    for (const path of PAGES) expect(await show(path)).toMatch(/<a href="\/signup"[^>]*>Start a free trial</);
+    for (const path of PAGES) expect(await show(path)).toMatch(/<a href="\/signup"[^>]*>Start for free</);
     for (const over of [{ OPERATOR_VAT: undefined }, { SMTP_URL: undefined }, { APP_SECRET: "short" }, { ...NO_BILLING, BILLING_STRIPE_KEY: undefined }]) {
       service(over);
       for (const path of PAGES) {
@@ -250,7 +251,7 @@ describe("somebody who is signed in", () => {
     const { id } = await signIn(), like = async (what: string) => { for (const path of ALL) expect(ways(await show(path)), `${path}: ${what}`).toEqual(stranger[path]); };
     const session = new Map(asked.cookies), stranger: Record<string, string[]> = {};
     asked.cookies.clear(); for (const path of ALL) stranger[path] = ways(await show(path));
-    const door = "Sign in /login", start = "Start a free trial /signup";
+    const door = "Sign in /login", start = "Start for free /signup";
     // On the front page at the top, under the one line that somebody has to write, and at the end.
     expect(stranger["/"]).toEqual([door, start, start, start, door]); expect(stranger["/pricing"]).toEqual([door, start, start, door]);
     for (const [name, value] of session) asked.cookies.set(name, `${value}0`);

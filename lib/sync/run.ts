@@ -142,12 +142,13 @@ const LASTING = new Set<string>([LEAD, ...LIFECYCLE]);
 
 async function syncEvents(reading: Reading, line: Line<"events">) {
   const { reader, site, source, warnings } = reading, { stream } = line, types = await columnTypes(reader, stream.table), { select, read } = eventReader(site, stream, types, warnings), prefix = lineKey(source.id, stream.name);
+  const maxMonths = (await standing(site.workspace_id)).history, effectiveMonths = maxMonths ? (site.retention_months ? Math.min(site.retention_months, maxMonths) : maxMonths) : site.retention_months;
   for await (const page of turn(reading, line, types, select)) {
-    const now = new Date(), since = keptSince(site, now), unique = new Map<string, Keyed>();
+    const now = new Date(), since = keptSince(site, now, maxMonths), unique = new Map<string, Keyed>();
     for (const row of page.rows) {
       const event = read(row, now), id = dedupeId(String(row.__id));
       if (!event) continue;
-      if (since && event.at < since && event.revenue === null && !LASTING.has(event.name)) { warnings.add(`${stream.name}: rows from before ${dayOf(since)} are left out, because this site keeps its events for ${site.retention_months} months.`); continue; }
+      if (since && event.at < since && event.revenue === null && !LASTING.has(event.name)) { warnings.add(`${stream.name}: rows from before ${dayOf(since)} are left out, because this site keeps its events for ${effectiveMonths} months.`); continue; }
       unique.set(id, { ...event, id, key: prefix + id });
     }
     const full = await fullDays(site, [...unique.values()].map(event => event.at));

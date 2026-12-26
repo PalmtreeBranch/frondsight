@@ -67,7 +67,7 @@ export function privacy({ who, changed }: Given): Text {
           "To be able to show who agreed to what.",
           `Our legitimate interest in having proof of the contract ${INTEREST}.`,
           `As long as the workspace exists, and ${many(AGREEMENT_YEARS, "year")} after it was deleted. So this stays when you delete your account.`),
-        paid && `For the trial we also keep a hash of your email address. It is made with a key that only we have, and the address cannot be read from it. It is there so that everybody gets one trial, which is our legitimate interest ${INTEREST}. It is deleted after ${many(TRIALS_MONTHS, "month")}, and stays that long when you delete your account.`),
+        paid && `For the free workspace we also keep a hash of your email address. It is made with a key that only we have, and the address cannot be read from it. It is there so that everybody gets one free workspace, which is our legitimate interest ${INTEREST}. It is deleted after ${many(TRIALS_MONTHS, "month")}, and stays that long when you delete your account.`),
 
       paid && part("billing", "If you pay",
         kept(

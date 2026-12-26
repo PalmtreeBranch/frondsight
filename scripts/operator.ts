@@ -53,6 +53,7 @@ function stands(row: WorkspaceRow): string {
     case "closed": return `Closed since ${day(row.closed_at!)}. For its people it no longer exists.${row.delete_after ? ` Its data is deleted from ${day(row.delete_after)} on.` : ""}`;
     case "suspended": return `Suspended since ${day(row.suspended_at!)}: ${(row.suspended_for ?? "no reason was written down").replace(/\.+$/, "")}. Nobody can read its reports, and nothing is taken in.${deletesAt ? ` Its time goes on meanwhile, so it is deleted from ${day(deletesAt)} on.` : ""}`;
     case "open": return billingReady() ? "Open without a plan, a limit or an end." : "Open without a limit, because this install has no plans.";
+    case "free": return `On the Free plan, ${count(limit ?? 0)} events a month.`;
     case "trial": return `In its trial until ${day(until!)}.`;
     case "active": return `${what} ${!until ? "It has no end." : cancels ? `It ends on ${day(until)}.` : `It renews on ${day(until)}.`}`;
     case "past_due": return `${what} A payment is open. Without it, the plan counts as ended after ${day(until!)}.`;

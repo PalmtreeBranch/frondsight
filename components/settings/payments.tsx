@@ -7,6 +7,7 @@ import { hookAddress, providerStates, type ProviderState } from "@/lib/payments/
 import type { Other, PaymentProvider } from "@/lib/payments/types.ts";
 import { stripeMinutes } from "@/lib/stripe/run.ts";
 import { standing } from "@/lib/workspace/standing.ts";
+import { Badge } from "@/components/arc/badge/badge";
 import { AddProvider, ProviderCard, type Guide, type ProviderRow } from "./payment-card";
 
 const guideOf = (provider: PaymentProvider): Guide => ({ id: provider.id, name: provider.name, fields: [...provider.fields], steps: provider.steps(), page: provider.keyPage() });
@@ -37,7 +38,7 @@ export async function OtherPayments({ site, origin }: { site: Site; origin: stri
     };
   };
   const minutes = stripeMinutes();
-  return <Section id="providers" title="Other payment providers" hint={`Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. Everything since your first day, and what is new every ${minutes === 1 ? "minute" : `${minutes} minutes`}. Names, emails and cards are never stored.`}>
+  return <Section id="providers" title="Other payment providers" action={<Badge tone="info" size="sm">Beta</Badge>} hint={`Beta: Polar, Paddle, Dodo Payments, Creem, WooCommerce and Shopify. Compare totals with your provider after the first sync. Everything since your first day, and what is new every ${minutes === 1 ? "minute" : `${minutes} minutes`}. Names, emails and cards are never stored.`}>
     {states.map(state => <ProviderCard key={state.provider} siteId={site.id} row={row(state)} locked={locked} />)}
     {!locked && free.length > 0 && <AddProvider key={free.length} siteId={site.id} guides={free.map(guideOf)} />}
   </Section>;
